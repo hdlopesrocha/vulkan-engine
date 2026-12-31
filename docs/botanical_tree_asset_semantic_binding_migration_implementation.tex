@@ -1,0 +1,607 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{pdflscape}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single}
+
+\title{Botanical Tree Asset Semantic Material Binding Migration\\
+Implementation and Verification Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Botanical Tree Asset Semantic Material Binding Migration Implementation and Verification Report}
+}
+
+\begin{document}
+\maketitle
+
+\section{Scope, baseline and commits}
+\label{sec:baseline}
+
+This report records the Task~28 implementation of the explicit, CPU-only
+migration of the 159 committed production \code{.vktree} assets from v2 with
+empty semantic material bindings to v3 with authoritative six-slot botanical
+bindings. It follows the mandatory Task~27 specification
+\fpath{docs/botanical_tree_asset_semantic_binding_migration_specification.tex}
+and the approved Task~28 prompt. It is a document migration only: no tree
+geometry, skeleton, roots, foliage sidecar, model, generator or legacy loader
+behaviour was regenerated or changed.
+
+\begin{center}
+\begin{tabular}{@{}L{4.2cm}L{11.6cm}@{}}
+\toprule
+Item & Value \\
+\midrule
+Repository & \url{https://github.com/hdlopesrocha/vulkan-engine} \\
+Baseline Task~26 commits & \code{e96045d1} (codec/tests/UI), \code{3633f105} (documentation) \\
+Task~27 specification commit & \code{b58c7061f3c05ee9f51139d499452e1f37cd5e2e} \\
+Task~28 baseline HEAD & \code{b58c7061f3c05ee9f51139d499452e1f37cd5e2e} \\
+Task~28 implementation and migration commit & \code{28d4f98bdac3a4582efe776a642f6c5486de0961} \\
+Report source & \fpath{docs/botanical_tree_asset_semantic_binding_migration_implementation.tex} \\
+Report PDF & \fpath{logs/reports/botanical-tree-asset-semantic-binding-migration/botanical_tree_asset_semantic_binding_migration_implementation.pdf} \\
+Working logs and manifests & \fpath{logs/tree-asset-migration/} (local, Git-ignored) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Evidence labels follow the Task~27 convention: \textbf{[C]} verified in current
+source/committed assets and execution output, \textbf{[D]} implementation
+decision, \textbf{[E]} verification target actually executed in this task.
+
+\section{Implementation architecture and files}
+\label{sec:architecture}
+
+\begin{longtable}{@{}L{7.5cm}L{8.1cm}@{}}
+\toprule
+File & Responsibility \\
+\midrule
+\fpath{src/world/trees/document/TreeAssetBindingMigration.hpp/.cpp} &
+CPU-only migration subsystem. The header exposes one public class,
+\code{TreeAssetBindingMigration}, with \\
+& \code{static int run(std::span<const std::string> arguments, std::ostream& out, std::ostream& err)}. \\
+& The \code{.cpp} anonymous namespace owns argument parsing, authoritative
+catalogue discovery, binding derivation/cross-checks, metadata validation,
+deep JSON snapshot comparison, SHA-256 hashing, deterministic manifest and
+JSON output, backup/journal creation, atomic apply/reload verification,
+rollback and interrupted-run recovery. It does not include or invoke the tree
+asset generator. \\
+\fpath{tests/tree_asset_migration_tool.cpp} &
+Minimal CLI entry point: copies \code{argv[1..]} to a vector and forwards to
+\code{TreeAssetBindingMigration::run()}; no migration logic. \\
+\fpath{scripts/migrate_tree_asset_semantic_bindings.sh} &
+Explicit wrapper for the CLI contract. Builds the CPU-only tool via the shared
+helper and forwards all arguments. It never creates repository log directories
+and performs no asset write unless \code{--apply} is passed. \\
+\fpath{scripts/build_tree_asset_migration_common.sh} &
+CPU-only shared build helper used by the CLI wrapper and tests. Compiles the
+document/catalog/migration dependencies in parallel into a \code{TMPDIR}
+object cache; no Vulkan, GPU, ImGui or runtime app code is linked. \\
+\fpath{tests/tree_asset_migration_test.cpp} &
+Fixture and invariant test suite: authoritative catalogue/binding checks,
+full 159-asset fixture discovery/dry-run/scoped apply/manifest checks,
+independent snapshot preservation, sidecar/model byte checks, permissions,
+idempotence, conflict rejection, preflight atomicity, rollback, manifest
+failure, rollback-failure recovery and production read-only dry-run. \\
+\fpath{scripts/test_tree_asset_migration.sh} &
+Builds the test executable from the shared object cache and runs 13 CLI
+contract checks plus the 59-check C++ fixture suite. Destructive fixtures use
+an isolated temporary work root and never target committed assets. \\
+\fpath{src/world/trees/document/TreeDocument.hpp/.cpp} &
+Unchanged public v3 API used for load, validation, save and reload; no legacy
+loader or codec behaviour changed. \\
+\fpath{tests/tree_document_test.cpp} &
+Updated only the built-in asset loop assertions so migrated v3 assets require
+\code{defaultBinding(species)} while synthetic legacy v1/v2 compatibility
+tests remain unchanged. \\
+\bottomrule
+\end{longtable}
+
+The migration subsystem uses only public existing APIs:
+\fpath{TreeDocument::loadFromFile}/\fpath{validate}/\fpath{saveToFile},
+\fpath{BotanicalMaterialCatalog::defaultBinding}/\fpath{validateBinding},
+\fpath{TreeBiomeCatalog}, \fpath{TreeValidationCatalog},
+\fpath{treeSpeciesParameters}, \fpath{treeSpecimenParameters},
+\fpath{treebiome::parameters}, \fpath{treeSpeciesParameters} cross-checks and
+\fpath{geojson::parse} plus \fpath{documentJsonString}/JSON helpers. No species
+to material mapping is duplicated in migration code and
+\fpath{BotanicalMaterialCatalog::resolve()} is never called.
+
+\section{Authoritative discovery, provenance and binding rules}
+\label{sec:discovery}
+
+\subsection{Catalogue discovery [C][D]}
+
+\begin{itemize}[nosep]
+  \item \textbf{Canonical scope:} loops \code{treebiome::kFamilyCount} (3) and
+        \code{treebiome::kGenerations} (3), deriving exact
+        \code{treeType}, \code{layerName}, \code{family}, expected
+        \code{treebiome::parameters(family,generation)} species/age/season/seed,
+        \code{treebiome::worldHeight}, \code{treebiome::trunkMaterial}, three
+        \code{treebiome::placementProfile(family).materials}, root-relative
+        foliage/model paths and document-relative references. This yields the
+        exact 9 canonical assets.
+  \item \textbf{Validation-library scope:} enumerates
+        \code{TreeValidationCatalog::entries()} after
+        \code{TreeValidationCatalog::validate()}; verifies 150 entries,
+        \code{TreeSpeciesRegistry::contains()}, species slug agreement with
+        \code{treeSpeciesSlug()}, exact catalogue helper paths, library family
+        classification (pine/eucalyptus/cork-oak), trunk material 30 and
+        placement \code{\{3,22\}}.
+  \item All expected assets are sorted lexicographically by root-relative
+        POSIX path; duplicate tree paths and tree types are rejected.
+        Discovery scans the selected target filesystem scope and rejects any
+        unexpected category \code{.vktree}. Runtime staging copies such as
+        \code{bin/assets/trees/} are outside the selected root catalogue and
+        never discovered.
+  \item Every selected asset must be a regular file; its referenced
+        \code{.vkfoliage} sidecar and \code{.vkmodel} model must exist. Sidecar
+        JSON must declare format \code{vulkan-foliage} and raw version 2.
+        Sidecar and model SHA-256 and sizes are recorded before any write.
+  \item Metadata checked before assignment: exact tree type, layer name,
+        family, metadata name, engine version \code{0.1.0}, species id, age
+        stage, season, seed, float world height, trunk material, placement
+        materials, exact relative foliage reference and exact relative model
+        reference. Errors are path-qualified and deterministic.
+  \item Only explicitly versioned v2 (eligible for migration) or v3
+        (idempotent or conflict) documents are accepted. Versionless/v1/other
+        versions are rejected. A v2 document containing raw
+        \code{parameters.materials} is rejected rather than silently ignored.
+\end{itemize}
+
+\subsection{Binding derivation and known-but-unavailable identities [C][D]}
+
+For every catalogue entry the expected binding is exactly
+\begin{center}
+\code{BotanicalMaterialCatalog::defaultBinding(expectedSpecies)}.
+\end{center}
+It is checked non-empty and validated with
+\code{BotanicalMaterialCatalog::validateBinding()} only. Derivation is
+cross-checked against:
+\begin{itemize}[nosep]
+  \item canonical: \code{treebiome::parameters(family,generation).materials}
+        and \code{treeSpeciesParameters(species, ageStage, seed).materials};
+  \item library: \code{treeSpeciesParameters(species, ageStage, seed).materials}
+        and \code{treeSpecimenParameters(species, ageStage, seed, season, 1.0f).materials}.
+\end{itemize}
+Any disagreement fails preflight; no heuristic chooses one value. The
+implementation never calls \code{resolve()}, never derives identity from
+legacy integer material fields/filenames/descriptions and never substitutes
+generic bark/wood fallback identities.
+
+\textbf{[C]} All 30 species have non-empty valid six-slot defaults; 8 species
+are currently fully available and 22 species have known-but-unavailable bark
+identities. Those 22 species cover exactly 110 library assets and 0 canonical
+assets. The migration persisted their exact canonical identities unchanged
+and verified every one through \code{validateBinding()} and reload; treating
+identity validity separately from current material availability is preserved.
+
+\section{Snapshot preservation and sidecar/model protection}
+\label{sec:snapshot}
+
+\subsection{Migration algorithm [C][D]}
+
+For each eligible v2 asset, in sorted order:
+\begin{enumerate}[nosep]
+  \item Read original raw bytes, raw version and raw parameter object; record
+        SHA-256, size and permissions; parse original JSON for comparison.
+  \item Load with normal \code{TreeDocument::loadFromFile()}, which validates
+        the document and resolves/loads its sidecar; confirm the loaded v2
+        binding is empty.
+  \item Construct the in-memory migrated document using public
+        \code{TreeDocument} APIs: assign all six authoritative slots together
+        and set canonical version 3. No other field is touched.
+  \item Validate, serialize in memory and deep-compare parsed JSON with the
+        original: every value must be equivalent except top-level
+        \code{version} and newly added \code{parameters.materials}. A diff
+        rejects the asset with path-qualified details.
+  \item In apply, save through normal \code{TreeDocument::saveToFile()} (its
+        validated temporary-file rename), restore original permissions, reload
+        with \code{TreeDocument::loadFromFile()}, re-check version 3, exact
+        binding, metadata and document validation, then deep-compare the saved
+        parsed JSON against the backed-up original parsed JSON.
+  \item Verify all selected sidecars and models still match their preflight
+        SHA-256/size. Sidecars are never opened for writing; models are never
+        generated, parsed for rewrite or touched.
+\end{enumerate}
+
+\subsection{Snapshot and byte-preservation results [C][E]}
+
+\begin{itemize}[nosep]
+  \item The independent fixture test compared original v2 parsed JSON with
+        migrated v3 parsed JSON for all 159 assets excluding only
+        \code{version} and \code{parameters.materials}: 0 snapshot mismatches.
+  \item Production apply verified each saved tree against its backup in
+        addition to the preflight in-memory comparison; all 159 saved trees
+        passed reload and snapshot comparison.
+  \item All 9 canonical metadata descriptions retain their original literal
+        ``v2 snapshot'' wording; no description/metadata text changed.
+  \item All 159 \code{.vkfoliage} sidecars remain raw v2 and byte-identical
+        (aggregate checksum unchanged); all 159 \code{.vkmodel} files remain
+        byte-identical (aggregate checksum unchanged).
+  \item File-level tree checksums changed as expected because serialized JSON
+        now contains \code{version: 3} and the six-string
+        \code{parameters.materials} object; parsed authored snapshots did not
+        change.
+\end{itemize}
+
+\section{Transaction safety, rollback and recovery}
+\label{sec:transaction}
+
+\begin{itemize}[nosep]
+  \item \textbf{All-or-nothing preflight:} complete selected discovery,
+        catalogue/metadata validation, binding derivation/cross-checks,
+        sidecar/model checks, in-memory snapshot checks, manifest path safety
+        and source-state checks run before any target write. Any selected
+        failure returns 1 with zero asset writes and no manifest/recovery
+        directory.
+  \item \textbf{Recovery journal and backups:} before the first write, original
+        bytes for every would-migrate tree are copied under
+        \fpath{<root>/logs/tree-asset-migration/recovery/backup/} and a
+        deterministic \fpath{journal.json} records tree paths, original
+        SHA-256/sizes, permissions and backup paths. The journal is written
+        atomically before any tree change.
+  \item \textbf{Atomic replacement and verification:} each tree uses
+        \code{TreeDocument::saveToFile()}; original permissions are restored;
+        each saved file is reloaded and validated against expected binding,
+        metadata and snapshot-preservation checks. Source bytes are checked
+        against preflight checksums immediately before each write.
+  \item \textbf{Rollback:} on save/verify/manifest failure, modified trees are
+        restored in reverse order from journaled backups via temporary file +
+        atomic rename, original permissions are restored, restored SHA-256 is
+        checked, tool temporary files are removed and successful rollback
+        removes the recovery directory. A manifest write failure triggers the
+        same rollback and leaves no manifest or partial temporary manifest.
+  \item \textbf{Rollback failure and interrupted execution:} if restore
+        itself fails, recovery data/journal remain on disk, the tool reports
+        \code{RECOVERY_REQUIRED} and distinguishes \code{rollback-failed}; it
+        never exits 0. A subsequent \code{--apply} detects the journal at
+        startup, restores all journaled originals with checksum verification,
+        removes the recovery directory after verified recovery and then
+        performs normal preflight/apply. \code{--dry-run} with a pending
+        journal fails with \code{pending-recovery} and makes no writes.
+  \item \textbf{Idempotence and conflicts:} valid already-migrated v3 assets
+        are reported \code{already-migrated} and rewritten never. v3 assets
+        with wrong/partial/invalid bindings, changed metadata or snapshots
+        conflicting with canonical serialization are rejected. No
+        force-overwrite flag exists. Already-migrated apply with manifest
+        writes only the manifest and leaves every tree/sidecar/model intact.
+  \item \textbf{Test-only failure seams [D]:} deterministic environment hooks
+        \code{TREE_ASSET_MIGRATION_FAULT} (\code{save_fail_at=N},
+        \code{verify_fail_at=N}, \code{manifest_write_fail}) and
+        \code{TREE_ASSET_MIGRATION_ROLLBACK_FAULT} (\code{fail_at=N}) are used
+        only by the fixture suite to exercise rollback and recovery without
+        relying on permission tricks; normal runs do not set them.
+\end{itemize}
+
+\section{CLI and deterministic manifest contract}
+\label{sec:cli}
+
+\begin{lstlisting}
+scripts/migrate_tree_asset_semantic_bindings.sh \
+  (--dry-run | --apply) \
+  (--canonical | --validation-library | --all) \
+  [--root <repoRoot>] [--manifest <path>] [--help]
+\end{lstlisting}
+
+\begin{itemize}[nosep]
+  \item Exactly one action and one selection are required. Unknown options,
+        duplicate options, missing option values, combined actions/selections
+        and \code{--manifest} with \code{--dry-run} exit 2 with usage text.
+        \code{--help} exits 0. Nonexistent root exits 1 with
+        \code{root-not-found}. No implicit apply or selection exists.
+  \item \code{--root} defaults to the current directory; relative
+        \code{--manifest} paths resolve against the root. Manifest paths
+        inside selected asset trees/models, recovery data or colliding with
+        selected paths are rejected in preflight.
+  \item Output is deterministic and sorted by root-relative tree path. Each
+        entry reports status, provenance, identity, versions, binding,
+        tree/sidecar/model checksums and errors where relevant; the final
+        line always reports \code{expected}, \code{selected},
+        \code{wouldMigrate}, \code{migrated}, \code{alreadyMigrated},
+        \code{rejected}, \code{sidecarsChecked}, \code{modelsChecked}.
+        Statuses are \code{would-migrate}, \code{migrated},
+        \code{already-migrated} and \code{rejected}; failed rollback entries
+        may report \code{recovery-required} with explicit recovery output.
+  \item Apply manifest JSON is written atomically after all tree verifications
+        and sidecar/model checks. It carries format
+        \code{vulkan-tree-asset-migration-manifest}, version 1, mode, scope,
+        summary counts, errors and sorted entries with provenance, tree type,
+        layer, family, species id/slug/key/name, age stage, original/result
+        versions, status, exact six-slot binding, before/after tree SHA-256,
+        sidecar path and before/after SHA-256, model path and before/after
+        SHA-256. It contains no timestamps, random identifiers or PIDs.
+\end{itemize}
+
+\section{Actual production migration execution}
+\label{sec:execution}
+
+The production migration followed the required staged sequence. Logs and
+manifests referenced below are under \fpath{logs/tree-asset-migration/}.
+
+\subsection{Stage 1 --- baseline checksums and dry-run [C][E]}
+
+Before any production write, the audited baseline aggregate checksums matched
+the Task~27 baseline exactly:
+\begin{center}
+\begin{tabular}{@{}L{5.3cm}L{1.2cm}L{9.1cm}@{}}
+\toprule
+Collection & Count & Aggregate SHA-256 \\
+\midrule
+\fpath{assets/trees/**/*.vktree} & 159 & \fpath{0fd35622c1614999d9be4173fa3484f7f7545383fec120864f82779850a28d66} \\
+\fpath{assets/trees/**/*.vkfoliage} & 159 & \fpath{0bbd686e560d999959a5af8e22ef30df9cd4d1acd02b91d9b6d59a0a1f9e9b35} \\
+\fpath{assets/models/trees/**/*.vkmodel} & 159 & \fpath{c488af16724ad0c1eb8b796c4b78afcfe3e5ae8342b7c139bb67700df87f8adb} \\
+\bottomrule
+\end{tabular}
+\end{center}
+The baseline dry-run was:
+\begin{lstlisting}
+scripts/migrate_tree_asset_semantic_bindings.sh --dry-run --all --root . \
+  > logs/tree-asset-migration/stage1-dry-run-all-baseline.log
+\end{lstlisting}
+Result: exit 0; \code{expected=159 selected=159 wouldMigrate=159
+migrated=0 alreadyMigrated=0 rejected=0 sidecarsChecked=159
+modelsChecked=159}; 159 sorted \code{would-migrate} entries, zero errors and
+no filesystem changes. Baseline tree digest was rechecked before Stage~2 and
+remained identical.
+
+\subsection{Stage 2 --- canonical biome migration [C][E]}
+
+\begin{lstlisting}
+scripts/migrate_tree_asset_semantic_bindings.sh --apply --canonical --root . \
+  --manifest logs/tree-asset-migration/canonical-manifest.json
+scripts/migrate_tree_asset_semantic_bindings.sh --dry-run --canonical --root .
+\end{lstlisting}
+Apply result: exit 0; summary \code{expected=9 selected=9 wouldMigrate=9
+migrated=9 alreadyMigrated=0 rejected=0 sidecarsChecked=9 modelsChecked=9}.
+All 9 canonical trees reloaded/validated and passed snapshot and
+sidecar/model checks. The manifest
+\fpath{logs/tree-asset-migration/canonical-manifest.json} records all 9
+canonical entries. The follow-up canonical dry-run exited 0 with
+\code{alreadyMigrated=9 wouldMigrate=0 rejected=0} and no writes.
+
+Relevant document loading/validation tests were compiled with the missing
+pre-existing dependency sources included explicitly (see
+Section~\ref{sec:tests}) and passed after Stage~2: \code{tree_document_test}
+reported 2916 checks, 0 failures, including canonical load/validate,
+synthetic legacy v1/v2 compatibility, v3 binding round-trips and model/foliage
+loading.
+
+\subsection{Stage 3 --- validation-library migration [C][E]}
+
+\begin{lstlisting}
+scripts/migrate_tree_asset_semantic_bindings.sh --apply \
+  --validation-library --root . \
+  --manifest logs/tree-asset-migration/validation-library-manifest.json
+\end{lstlisting}
+Result: exit 0; summary \code{expected=150 selected=150 wouldMigrate=150
+migrated=150 alreadyMigrated=0 rejected=0 sidecarsChecked=150
+modelsChecked=150}. All 150 library trees reloaded and passed metadata,
+authoritative binding, snapshot-preservation, sidecar/model and permission
+checks. The manifest
+\fpath{logs/tree-asset-migration/validation-library-manifest.json} records all
+150 entries sorted by path. All 110 known-but-unavailable identities across
+22 species were retained verbatim; no canonical asset or library asset had an
+empty binding.
+
+\subsection{Stage 4 --- final idempotent verification [C][E]}
+
+\begin{lstlisting}
+scripts/migrate_tree_asset_semantic_bindings.sh --dry-run --all --root .
+scripts/test_tree_asset_migration.sh
+\end{lstlisting}
+Final dry-run exited 0 with summary \code{expected=159 selected=159
+wouldMigrate=0 migrated=0 alreadyMigrated=159 rejected=0
+sidecarsChecked=159 modelsChecked=159}, 159 sorted
+\code{already-migrated} entries and no errors/writes. The final tree document
+regression test also passed (2916 checks, 0 failures).
+
+\subsection{Final production inventory and checksums [C][E]}
+
+\begin{center}
+\begin{tabular}{@{}L{6.8cm}L{9.0cm}@{}}
+\toprule
+Property & Result after migration \\
+\midrule
+\code{.vktree} population & 159 total: 9 canonical + 150 validation-library \\
+\code{.vktree} format/version & 159/159 \code{format=vulkan-tree}, explicit \code{version=3} \\
+\code{parameters.materials} & 159/159 contain exactly six string slots \\
+Distinct authoritative bindings & 30 species bindings (all valid/non-empty) \\
+Canonical ``v2 snapshot'' descriptions & 9/9 preserved verbatim \\
+Known-but-unavailable library assets & 110/110 retain exact \code{defaultBinding} identities \\
+\code{.vkfoliage} sidecars & 159/159 raw v2, byte-identical to baseline \\
+\code{.vkmodel} files & 159/159 byte-identical to baseline \\
+Snapshot differences beyond \code{version}/\code{materials} & 0 \\
+After \code{.vktree} aggregate SHA-256 & \fpath{1ce5ba9588290febdc383f2d8346c893e8d161834bb230a9361bb067623f9c38} \\
+\bottomrule
+\end{tabular}
+\end{center}
+The post-migration \code{.vkfoliage} aggregate checksum remained
+\fpath{0bbd686e560d999959a5af8e22ef30df9cd4d1acd02b91d9b6d59a0a1f9e9b35} and
+the \code{.vkmodel} aggregate remained
+\fpath{c488af16724ad0c1eb8b796c4b78afcfe3e5ae8342b7c139bb67700df87f8adb}.
+The full migration suite output is recorded in
+\code{logs/tree-asset-migration/}\allowbreak\code{tree-asset-migration-tests.log}.
+
+\section{Test matrix and actual results}
+\label{sec:tests}
+
+\subsection{Migration tool suite [C][E]}
+
+\code{scripts/test_tree_asset_migration.sh} ran 13 CLI contract checks plus
+59 C++ fixture/invariant checks: \textbf{72 PASS, 0 FAIL}, exit 0. Coverage
+includes:
+\begin{itemize}[nosep]
+  \item catalogue completeness 9 canonical + 150 validation = 159 unique
+        identities; all 30 species default bindings valid/non-empty/distinct;
+  \item full fixture dry-run deterministic, zero filesystem changes and no
+        logs directory creation under target root; summary counts and sorted
+        entries; no manifest during dry-run;
+  \item validation-library 150 apply and canonical 9 apply with deterministic
+        manifests, checksum fields, exact authoritative bindings, statuses,
+        permissions preservation and no sidecar/model changes;
+  \item independent deep parsed-JSON snapshot preservation for all 159;
+        9 canonical descriptions preserved; 110 known-but-unavailable
+        identities preserved;
+  \item idempotent already-migrated dry-run and apply (no rewrites);
+        deterministic manifest/output across two identical fixtures;
+  \item conflict rejection (wrong v3 binding, partial binding, metadata
+        mismatch), v2 unexpected \code{parameters.materials}, missing sidecar,
+        unexpected extra asset, each all-or-nothing with zero writes and no
+        recovery directory;
+  \item injected post-write verification failure rollback, manifest write
+        failure rollback, rollback-failure journal retention, dry-run pending
+        recovery reporting, and subsequent apply startup recovery followed by
+        successful migration;
+  \item production read-only dry-run reports 159 already-migrated and leaves
+        all production trees/models unchanged.
+\end{itemize}
+
+\subsection{Document regression tests and dependency-debt accounting [C][E]}
+
+\code{tests/tree_document_test.cpp} was compiled against the shared CPU-only
+object cache with the known pre-existing dependency omissions explicitly
+included: all \fpath{src/core/memory/*.cpp} sources and
+\fpath{src/world/geotime/GeologicalRockType.cpp}, alongside the existing
+tree/document test sources. It passed 2916 checks, 0 failures, covering
+built-in asset discovery/loading/validation, v3 serialization round-trips,
+synthetic v1/v2/versionless legacy compatibility, v3 material persistence
+fixtures (including known-unavailable identities), foliage v1/v2 round-trips,
+export/import and model library validation. The pre-existing
+\fpath{scripts/test_tree_documents.sh} source list was intentionally not
+modified; its memory/geology dependency debt remains separate maintenance and
+does not affect the migration implementation. Logs:
+\fpath{logs/tree-asset-migration/stage4-tree-document-test.log}.
+
+\subsection{Acceptance matrix}
+
+\begin{longtable}{@{}L{3.4cm}L{5.0cm}L{7.2cm}@{}}
+\toprule
+Requirement & Evidence & Actual result \\
+\midrule
+\endfirsthead
+\toprule
+Requirement & Evidence & Actual result \\
+\midrule
+\endhead
+Standalone migration tool & New subsystem, thin CLI, wrapper, build helper & Built CPU-only without Vulkan/ImGui; CLI checks passed \\
+Dry-run read-only & Fixture full dry-run; production dry-run & Zero target changes; no target logs dir created \\
+Preflight atomicity & Invalid binding/metadata/v2 materials/missing sidecar/extra asset & Exit 1, zero asset writes, no backup/manifest \\
+Apply rollback & Injected post-write verify and manifest failure & All trees restored byte-identically; no manifest/recovery left \\
+Rollback failure recovery & Injected rollback failure, pending dry-run, subsequent apply & Journal retained; dry-run read-only error; apply recovered then migrated \\
+Idempotence & Full migrated fixture + production dry-run/apply & 159 already-migrated; no tree rewrites \\
+Conflict rejection & Wrong/partial v3 binding; metadata mismatch & Rejected without overwrite; no force option \\
+Authoritative derivation & `defaultBinding` + constructor cross-checks + `validateBinding` & All 9+150 entries passed; no `resolve()` call \\
+Snapshot preservation & Preflight in-memory and post-save backup comparison + independent test & 159/159 snapshot-equal except allowed fields \\
+Sidecar/model protection & Before/after SHA-256 and aggregate checksum & 159 sidecars + 159 models byte-identical \\
+Production assets v3 & Final inventory & 159/159 explicit version 3 with six slots \\
+Known-unavailable identities & 22 species / 110 library assets & 110/110 exact canonical identities preserved \\
+Document tests & 2916-check tree document suite & 0 failures \\
+Migration tests & 13 CLI + 59 C++ checks & 72 checks, 0 failures \\
+\bottomrule
+\end{longtable}
+
+\section{Files changed and explicit exclusions}
+\label{sec:files}
+
+Task~28 changed or added exactly:
+\begin{itemize}[nosep]
+  \item migration subsystem \fpath{src/world/trees/document/TreeAssetBindingMigration.hpp/.cpp};
+  \item \fpath{tests/tree_asset_migration_tool.cpp}, \fpath{tests/tree_asset_migration_test.cpp};
+  \item \item \fpath{scripts/migrate_tree_asset_semantic_bindings.sh}, \fpath{scripts/test_tree_asset_migration.sh}, \fpath{scripts/build_tree_asset_migration_common.sh};;
+  \item built-in asset assertions in \fpath{tests/tree_document_test.cpp} (legacy synthetic v1/v2 tests unchanged);
+  \item folder/spec/handbook documentation for the migrated assets and new subsystem;
+  \item the 159 approved production \code{.vktree} files (only \code{version} and \code{parameters.materials} semantic changes);
+  \item this report source and its PDF under \fpath{logs/reports/botanical-tree-asset-semantic-binding-migration/}.
+\end{itemize}
+
+Explicitly not modified: \fpath{scripts/generate_tree_assets.sh},
+\fpath{tests/tree_asset_generator.cpp}, tree geometry/foliage generation,
+\fpath{TreeDocument} legacy loader semantics, any \code{.vkfoliage} sidecar,
+any \code{.vkmodel} file, Vulkan/GPU/shaders/ImGui, growth/morphology,
+octree/brush systems, arbitrary authored/external assets, or unrelated
+Stadium/anatomy/Phase~6B worktree changes.
+
+\section{Deviations, limitations and deferred work}
+\label{sec:limitations}
+
+\begin{itemize}[nosep]
+  \item Migration is intentionally a separate explicit operation; normal app
+        loading, \code{TreeDocument::loadFromFile()} and the asset generator
+        still do not infer or backfill semantic bindings for legacy/arbitrary
+        documents.
+  \item Only the authoritative 9 canonical and 150 validation-library
+        catalogue assets are automatically migratable. Authored/external
+        assets remain excluded and require explicit future provenance.
+  \item \code{.vkmodel} semantic material resolution, cache keys, mask
+        restamping, scene stamping/octree brush activation and renderer work
+        remain deferred as specified; models stayed byte-identical legacy
+        procedural exports.
+  \item The pre-existing generator source-list/comment debt and
+        \fpath{scripts/test_tree_documents.sh} memory/geology dependency
+        omissions were left unchanged as required. Tests used the shared build
+        helper with those missing sources included explicitly and this is
+        documented rather than hidden.
+  \item Test fixtures synthesize v2 inputs from the committed assets by
+        removing \code{parameters.materials} and resetting \code{version} to
+        2 in temporary copies; production assets were only ever read by
+        dry-runs and explicitly migrated in Stages~2--3. Manifests and logs
+        under \fpath{logs/tree-asset-migration/} are local Git-ignored audit
+        artifacts, not committed source.
+\end{itemize}
+
+\section{Reproduction commands}
+\label{sec:repro}
+
+\begin{lstlisting}
+# Read-only preflight over all production assets
+scripts/migrate_tree_asset_semantic_bindings.sh --dry-run --all --root .
+
+# Explicit scoped apply (in order) with deterministic manifests
+scripts/migrate_tree_asset_semantic_bindings.sh --apply --canonical --root . \
+  --manifest logs/tree-asset-migration/canonical-manifest.json
+scripts/migrate_tree_asset_semantic_bindings.sh --dry-run --canonical --root .
+scripts/migrate_tree_asset_semantic_bindings.sh --apply --validation-library --root . \
+  --manifest logs/tree-asset-migration/validation-library-manifest.json
+
+# Post-migration idempotence and tests
+scripts/migrate_tree_asset_semantic_bindings.sh --dry-run --all --root .
+scripts/test_tree_asset_migration.sh
+
+# CPU-only document regression test built with explicit pre-existing
+# memory/GeologyRockType dependency inclusion via the shared object cache
+source scripts/build_tree_asset_migration_common.sh
+build_tree_asset_migration_common
+g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function \
+  -I. -Ithird_party -c tests/tree_document_test.cpp \
+  -o "$TREE_ASSET_MIGRATION_BUILD_DIR/tree_document_test.o"
+g++ -std=c++23 -O2 "$TREE_ASSET_MIGRATION_BUILD_DIR/tree_document_test.o" \
+  $TREE_ASSET_MIGRATION_COMMON_OBJS \
+  -Wl,--allow-multiple-definition -lstb -lz -lpthread \
+  -o "$TREE_ASSET_MIGRATION_BUILD_DIR/tree_document_test"
+"$TREE_ASSET_MIGRATION_BUILD_DIR/tree_document_test"
+\end{lstlisting}
+
+\end{document}
