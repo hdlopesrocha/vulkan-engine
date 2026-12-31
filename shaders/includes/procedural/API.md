@@ -10,8 +10,8 @@ binding-free and takes `ProceduralTextureParamsGpu` from
   (`ProceduralSdfNoise/Primitives/ExtendedPrimitives/Lipschitz/Repeat.glsl`,
   `Proc3Types/Math/Lattice/Components/Block/Composition.glsl`).
 - `materials/` — 14 category folders with `Category.glsl` dispatchers +
-  `Recipe.glsl` builders and 161 per-material profile files (113 base + 48
-  expanded subtypes); scope-included sub-bodies (no emitted per-material
+  `Recipe.glsl` builders and 163 per-material profile files (113 base + 48
+  expanded subtypes + 2 stadium-specific recipes); scope-included sub-bodies (no emitted per-material
   function signatures). See [`materials/API.md`](materials/API.md).
 - `graph/` — graph op ids/domain/primitives/noise/value/material-tint. See
   [`graph/API.md`](graph/API.md).
@@ -142,7 +142,7 @@ Requires `SceneBindings.glsl` (`proceduralMaterialParams[]` at set 0 binding 45,
 ## Generator adapter (`ProceduralTextureFields.glsl`)
 
 - `struct ProcTexSample { float height; vec3 albedo; float roughness; float ao; }`
-- `ProcTexSample procEvaluateTexture(const ProceduralTextureParamsGpu p, vec2 uv)` — binding-free helper evaluating `procEvaluateMaterial3D(p, vec3(uv, 0.5))` and clamping to the generator's channel ranges (water shows up as darkened, low-roughness, AO-open reflective puddles in the baked maps/preview). The surface/normal/preview compute stages bind `procTex` via `../../ssbo/ProceduralTextureParams.glsl`; the thumbnail pass binds the full 113-record profile array and evaluates every base in one dispatch.
+- `ProcTexSample procEvaluateTexture(const ProceduralTextureParamsGpu p, vec2 uv)` — binding-free helper evaluating `procEvaluateMaterial3D(p, vec3(uv, 0.5))` and clamping to the generator's channel ranges (water shows up as darkened, low-roughness, AO-open reflective puddles in the baked maps/preview). The surface/normal/preview compute stages bind `procTex` via `../../ssbo/ProceduralTextureParams.glsl`; the thumbnail pass binds the full 253-record profile array and evaluates every base in one dispatch.
 
 ## Contracts
 
@@ -152,7 +152,7 @@ Requires `SceneBindings.glsl` (`proceduralMaterialParams[]` at set 0 binding 45,
 - **Conservative Lipschitz contract:** every recipe contribution is covered by `src/geometry/procedural/ProceduralSdfBounds::lipschitzBoundQ()` (domain-warp Jacobian, periodic wave partials, noise/Worley/fBm bounds, cell scaling, smoothstep weak slopes, primitive bounds, smooth-CSG max-preservation and accent transition). The 1-Lipschitz normalized solid field and the shift bound are consumed by `rmFieldExLip()`; material cell faces (discontinuities of `proc3Cell` local/hash) are clamped by `proc3CellBoundaryDistanceFields()`/`proc3CellBoundaryDistance()` with per-axis warp-speed bounds and forward-face distance. Numerical validation: `tests/sdf_lipschitz_gpu_test.cpp` + `ProceduralSdfValidation.comp`.
 - **Per-sample distance LOD:** only the shading sample (`proc3EvaluateBrushSampleAndHeightLod` → `procEntrySampleLod`/`procEntrySampleAndGeoRelief` → `procEvaluateMaterial3DLod`/graph/Lab Lod) fades noise octaves by the world pixel footprint from `rmPixelWorldSize`; lattice counts, repetition positions, seeds and the marched geometry/bounds are untouched so geometry never swims with distance. `qPixel <= 0` is the full-detail path used by generator/preview/debug and all geometry-only trace variants.
 - Water is not a separate texture channel: `surfaceA.w` (wetness) drives `proc3BuildWater`. Mud, wet ground, wet pebbles/rocks, slurry/clay, wet sand, flesh and other wet profiles get standing puddle basins filling recessed joints/cracks plus a thin wet film. Shading darkens the substrate, drops roughness toward ~0.04, lifts AO in puddles and returns `Proc3Sample.water`/`wet`; `MaterialMixSample` boosts procedural reflection strength and flattens the shading normal in puddles so the existing Fresnel/sky reflection and specular response read as water.
-- `ProceduralMaterial3D.glsl` (with `common/Proc3*.glsl` and `materials/*.glsl`), `ProceduralTextureFields.glsl` and `ProceduralPreview.glsl` must stay free of descriptor bindings; generator single-profile binding 0 lives in `shaders/ssbo/ProceduralTextureParams.glsl` (`ProceduralTextureThumbnail.comp` declares its own 113-record array binding), scene binding 45 in `shaders/ssbo/ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
+- `ProceduralMaterial3D.glsl` (with `common/Proc3*.glsl` and `materials/*.glsl`), `ProceduralTextureFields.glsl` and `ProceduralPreview.glsl` must stay free of descriptor bindings; generator single-profile binding 0 lives in `shaders/ssbo/ProceduralTextureParams.glsl` (`ProceduralTextureThumbnail.comp` declares its own 253-record array binding), scene binding 45 in `shaders/ssbo/ProceduralMaterialTable.glsl` via `SceneBindings.glsl`.
 - Variant macros: base procedural octree variants define `OCTREE_NO_LEGACY_PROCEDURAL=1` (exclude legacy `Proc3`/`ProceduralMaterial3D` while keeping `ProceduralSdfGraph.glsl`, `common/Proc3Types/Math/Lattice` and the Graph runtime); flat octree variants define `OCTREE_NO_PROCEDURAL_SDF=1` (exclude `ProceduralMaterialScene.glsl`/legacy procedural branches but still include the Graph runtime through `SurfaceRuntime.glsl`); geometry-only trace variants define `OCTREE_PROCEDURAL_GEOMETRY_ONLY` (compile out Graph value interpreter and shading-only legacy helpers, keep structural Graph geometry and legacy solid/gap/shift geometry).
 - Family ids/subtype counts mirror `src/geometry/procedural/ProceduralTextureFamily.hpp`; catalogue/defaults live in `services/ProceduralTextureCatalog.*` / `ProceduralTextureSettings.*`.
 - See [`../../../docs/specs/procedural_materials.md`](../../../docs/specs/procedural_materials.md).
@@ -210,3 +210,23 @@ intensity/variation/enabled); zero words select subtle defaults and bit 1 of
 `surfaceRuntime.x` disables weathering for preview/bake. All functions are
 compiled only outside `OCTREE_NO_PROCEDURAL_SDF` and
 `OCTREE_PROCEDURAL_GEOMETRY_ONLY`.
+
+### Stadium material-base mapping (`common/Proc3Math.glsl`)
+
+`PROC3_STADIUM_MATERIAL_BASE = 199`, `PROC3_STADIUM_MATERIAL_LAST = 252`,
+`PROC3_STADIUM_PROFILE_BASE = 113`, `PROC3_STADIUM_PROFILE_LAST = 166`;
+`bool proc3StadiumMaterialSlot(ProceduralTextureParamsGpu)` and
+`int proc3StadiumProfileId(ProceduralTextureParamsGpu)` map a dedicated
+material base (`header.x`) to the canonical profile ID used by `Proc3Stadium`.
+These helpers are available in full, geometry-only and generator builds.
+`Proc3Appearance.glsl` calls the stadium hook only when the record is a
+stadium material base. Category headers use `proc3StadiumProfileId(p)` for
+explicit stadium dispatch: masonry profile 117 -> `Pavement_006`, metal
+123/124/156 -> `Stadium_Brushed_Metal`, coating 125/126/128/129--132/134/145/
+148/155/158--161 -> `Stadium_Smooth_Coating`, and coating 151 -> `Plaster_002`.
+`ProcGraphCommon.glsl` exposes `PROC_GRAPH_DEFINITION_COUNT = 113`,
+`PROC_GRAPH_ENTRY_COUNT = 8` and `procGraphIndexValid(useEntryGraphs, index)`;
+`ProceduralMaterialScene.glsl` bounds-checks every definition/entry graph
+lookup and exposes `proc3BrushHasGraph()`/`proc3BrushLiveSampleEnabled()` so
+graph-less stadium brushes use the generated cache layer under
+`OCTREE_NO_LEGACY_PROCEDURAL` instead of returning a neutral sample.

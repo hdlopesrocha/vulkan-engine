@@ -19,9 +19,10 @@ signed-distance composition evaluated on the GPU at world-space (or local)
 points. The same definition drives live ray-marched CSG geometry, world-space
 solid shading and a representative GPU-baked slice used for preview and
 fallback. The material library has since expanded to \textbf{14 category
-folders} with \textbf{161 material GLSL files} (113 base profiles plus 48
-expanded subtype materials), 14 \code{Category.glsl} dispatch headers and 14
-\code{Recipe.glsl} builders (189 files under \fpath{materials/}) and a
+folders} with \textbf{163 material GLSL files} (113 base profiles plus 48
+expanded subtype materials plus 2 stadium-specific recipes), 14
+\code{Category.glsl} dispatch headers and 14 \code{Recipe.glsl} builders (191
+files under \fpath{materials/}) and a
 \textbf{112-entry recipe catalogue}; the original 113 base indices, caches and
 texture-array layers are preserved unchanged. Materials support continuous
 3D coordinate space (world or local origin/yaw and frequency), true positive
@@ -80,9 +81,9 @@ thumbnails, active-brush gating and revision counter. \\
 multi-scale shift, subtype integration, bounds),
 \file{Proc3SubtypeDetail.glsl} (family/subtype anisotropic periodic detail and
 q-space bound) and \file{Proc3Appearance.glsl} (profile-role/roughness/AO/wet/
-emissive refinement); \file{materials/} with 14 category folders, 161 material
+emissive refinement); \file{materials/} with 14 category folders, 163 material
 files, 14 \code{Category.glsl} dispatch headers and 14 \code{Recipe.glsl}
-files (189 GLSL files); facade \file{ProceduralSdf.glsl}, graph \file{graph/}
+files (191 GLSL files); facade \file{ProceduralSdf.glsl}, graph \file{graph/}
 + \file{effects/} modules behind \file{ProceduralSdfGraph.glsl}, scene bridge
 \file{ProceduralMaterialScene.glsl}, \file{ProceduralTextureLab.glsl},
 \file{ProceduralTextureFields.glsl} and \file{ProceduralPreview.glsl}. \\
@@ -94,7 +95,7 @@ preview tabs, cache/resolution/profiling controls. \\
 \end{tabularx}
 \end{modulebox}
 
-\section{Thirteen families, fourteen categories, 161 material files and 112 recipes}
+\section{Thirteen families, fourteen categories, 163 material files and 112 recipes}
 
 The base catalogue follows the exact source order of
 \fpath{assets/materials/scene.vktextures}, and every procedural variable
@@ -144,9 +145,10 @@ fissures, crystal prism$\cap$facet intersections, veins, plaid weave and rings. 
 \bottomrule
 \end{tabularx}
 \caption{The 14 categorized material folders: 113 base profiles plus 48
-expanded subtype materials give 161 material GLSL files. Each folder also has a
-\code{Category.glsl} dispatcher and a \code{Recipe.glsl} builder (13 family
-builders; \code{snow_ice} delegates to the ground builder), for 189 GLSL files
+expanded subtype materials plus 2 stadium-specific recipes give 163 material
+GLSL files. Each folder also has a \code{Category.glsl} dispatcher and a
+\code{Recipe.glsl} builder (13 family builders; \code{snow_ice} delegates to
+the ground builder), for 191 GLSL files
 under \code{materials/}.}
 \label{tab:procedural-families}
 \end{table}
@@ -156,7 +158,7 @@ additional leaf files (Ground 16 subtype entries, Grass 7, Rock 16, Sand 9,
 Mud 9, Gravel 8, Masonry 16, Tile 15, Wood 13, Bark 10, Metal 14, Coating 13,
 Snow/Ice 8; Organic keeps its 10 base profiles). Each material file owns only
 four \code{vec4} assignments (\code{recipeA}--\code{recipeD}) for structural,
-appearance and displacement tuning plus a unique include guard; all 161
+appearance and displacement tuning plus a unique include guard; all 163
 parameter tuples are distinct and every file is referenced exactly once by its
 category index. \code{ProceduralMaterialRecipeCatalog} exposes \textbf{112
 recipes}: the 48 expanded subtype materials plus 64 curated recipes over the
@@ -193,7 +195,7 @@ coordinate and displacement groups.
 \code{ProceduralTextureParamsGpu} is a 288-byte std430 record pinned by
 \code{static_assert} on both sides of the CPU/GPU boundary: eighteen
 16-byte vectors, with explicit offsets up to \code{cellOffset} at byte 272.
-The same layout is used by the host-coherent 113-record scene table at set~0
+The same layout is used by the host-coherent 253-record scene table at set~0
 binding~45 and by the generator's single-profile parameter SSBO at compute
 binding~0.
 
@@ -612,7 +614,7 @@ Material Groups fit simultaneously. Slots are assigned by base material,
 pinned while referenced by active brushes, and evicted least-recently-used
 only when all 41 slots are full; an evicted base falls back to its loaded
 source layer until regenerated. The generator owns one host-visible 288-byte
-parameter buffer, one host-coherent scene table of 113 records
+parameter buffer, one host-coherent scene table of 253 records
 ($113\times 288=32{,}544$ bytes), 41 compute descriptor sets (one per slot),
 a persistent $1024^2$ RGBA32F surface intermediate (16 MiB), one shared
 $1024^2$ RGBA8 preview (4 MiB) and a $64\times64\times113$ RGBA8 lit
@@ -629,7 +631,7 @@ already-generated base only schedules the combined preview.
 \item \textbf{Pack and publish.} \code{packProceduralTextureParameters()}
 packs the edited profile into its 288-byte record, including the quality
 payload and the CPU-derived Lipschitz/cell metadata. The host-coherent scene
-table (113 records, set~0 binding~45) is updated immediately so live ray
+table (253 records, set~0 binding~45) is updated immediately so live ray
 marching and shading see the edit without a scene or octree rebuild.
 \code{sceneParamsRevision()} increments whenever the packed table changes;
 SVSO includes this revision in its cache key.
@@ -897,13 +899,13 @@ GPU thumbnails to compare loaded and procedural entries side by side.
 Validation is layered: \code{tests/procedural_material_test.cpp} checks the
 288-byte layout, offsets, continuous coordinate/displacement encoding,
 technique/water defaults, quality payload, MSB encoding, 113-entry catalogue
-coverage, 161 categorized material files, 112 recipe coverage and
+coverage, 163 categorized material files, 112 recipe coverage and
 Minimal/Maximum displacement gates (\textbf{2534 checks, 0 failures});
 \code{tests/procedural_displacement_test.cpp} adds \textbf{2056 checks} for
 continuous 3D coordinates, positive/negative multi-scale displacement,
 conservative Lipschitz bounds/stepping, final-field six-tap central-difference
-normals, categorized GLSL file coverage (14 folders/161 material files/14
-category + 14 recipe headers = 189 files, unique guards/parameter tuples, 112
+normals, categorized GLSL file coverage (14 folders/163 material files/14
+category + 14 recipe headers = 191 files, unique guards/parameter tuples, 112
 recipes), appearance/emission source contract and CPU microbenchmarks.
 \code{tests/universal_sdf_test.cpp} checks periodic waves,
 repetition/wrapped hashes, negative-coordinate safety, bounded pebble
@@ -946,12 +948,12 @@ separate metallic or specular map. Metallic response is expressed through
 roughness/gloss and shading energy shifts, and the baked arrays are
 preview/fallback only, not the 3D source of truth.
 \item Distinguish counts: there are 113 source materials/base profiles, 156
-named subtypes, 161 categorized material files in 14 folders (189 GLSL files
+named subtypes, 163 categorized material files in 14 folders (191 GLSL files
 including 14 \code{Category.glsl} and 14 \code{Recipe.glsl}), and 112 recipes
 (48 new subtype + 64 curated existing). Only 41 cache layers exist:
 painting more than 41 distinct procedural materials simultaneously evicts LRU
 slots and falls back to loaded layers until regenerated. It is not a
-161-slot GPU cache.
+163-file GPU cache.
 \item The default Minimal preset disables the true-displacement/CSG march,
 not the live procedural shading evaluation. Do not describe Minimal as
 ``loaded textures only'' when the scene has active procedural brushes; do not
@@ -1022,13 +1024,13 @@ primitives, extended primitives, Lipschitz arithmetic and repetition live in
 \fpath{shaders/includes/procedural/common/ProceduralSdf*.glsl};
 \fpath{ProceduralSdf.glsl} remains the compatibility facade. The former flat
 \fpath{materials/Proc3Material<Family>*.glsl} files were replaced by
-\textbf{14 category folders} with \textbf{161 material files} (113 base
-profiles + 48 expanded subtypes), 14 \texttt{Category.glsl} dispatch headers
-plus 14 \texttt{Recipe.glsl} files (13 family builders; the
-\texttt{snow\_ice} recipe delegates to the ground builder) = \textbf{189 GLSL
-files} under \fpath{materials/}. Each material file owns only four
+\textbf{14 category folders} with \textbf{163 material files} (113 base
+profiles + 48 expanded subtypes + 2 stadium-specific recipes), 14
+\texttt{Category.glsl} dispatch headers plus 14 \texttt{Recipe.glsl} files
+(13 family builders; the \texttt{snow\_ice} recipe delegates to the ground
+builder) = \textbf{191 GLSL files} under \fpath{materials/}. Each material file owns only four
 \texttt{vec4} assignments (\texttt{recipeA}..\texttt{recipeD}) for its
-structural/appearance/displacement tuning and a unique include guard; all 161
+structural/appearance/displacement tuning and a unique include guard; all 163
 parameter tuples are distinct and each file is referenced exactly once by its
 category index. Shared material
 types/math/lattice/components/block/composition live in
@@ -1041,28 +1043,41 @@ generator, raymarch geometry/shading and debug paths read the same evaluator
 files. Subfolder README/API files document every file.
 
 
-\subsection{Football Stadium appended profiles (December 2026)}
+\subsection{Football Stadium profiles (December 2026)}
 \label{sec:procedural-stadium-appended}
 The source catalogue of 113 profiles remains the stable base. The Football
 Stadium uses a separate append-only document,
 \fpath{assets/materials/stadium.vkprocedural}, loaded by
-\code{StadiumMaterialProfiles} into base slots 113--166 (54 profiles;
-\code{kSlotCount=167}). The 288-byte \code{ProceduralTextureParamsGpu} layout
-and geometry-only trace contract are unchanged. The nine stadium model
-programs resolve 129 active aliases to 41 distinct bases, exactly filling the
-41-layer procedural cache. \code{publishMapping()} mirrors appended-base cache
-layers into the low \code{brushMap[base]} fallback as well as
-\code{brushMap[4096+base]} so the cached RADV-safe flat module resolves the
-generated texture while source layers 0--112 stay untouched; the stadium
-scene supplies a grass mask restricted to its dedicated grass profiles to
-avoid collisions with legacy terrain-mix mask indices. \code{Proc3Stadium.glsl}
-adds material-specific microgeometry, geometry-aware weathering packed into
-the unused \code{surfaceRuntime.y/z/w} words, optical clamps and LED emission
-on the live procedural path; it is compiled out of
-\code{OCTREE_NO_PROCEDURAL_SDF} so the flat solid-shade SPIR-V remains
-byte-identical to the cached baseline. Consequently RADV compatibility
-captures show baked albedo/normal/height/roughness/AO and material-table
-properties, while live weathering, LED emission, spot-cone lighting and the
-new \code{sceneReflectionMix()} reflection response are validated by shader
-compilation and the 1{,}490-check CPU contract. See the eight task reports in
-\fpath{docs/} and \fpath{docs/reports/} for measured results and limitations.
+\code{StadiumMaterialProfiles} into canonical profile slots 113--166 (54
+profiles; \code{kSlotCount=167}). The engine material table already uses
+113--145 for terrain mixers, 146--198 for paint/video/extra/texture-mixer/
+pattern slots, so the stadium models use dedicated material/brush bases
+199--252 (one-to-one with profile slots 113--166); \code{kMaterialSlotLimit=253}
+and \code{kBaseMaterialCount=253} keep CPU material indices, packed
+\code{header.x}, GPU profile-table indices and material-table indices equal.
+The 288-byte \code{ProceduralTextureParamsGpu} layout and geometry-only trace
+contract are unchanged. The nine stadium model programs resolve 129 active
+aliases to 41 distinct material bases, exactly filling the 41-layer procedural
+cache. \code{MaterialMixLibrary} keeps bases 199--252 direct (never expanding
+the terrain-mix hierarchy); \code{publishMapping()} mirrors only those
+dedicated bases into the low \code{brushMap[base]} fallback as well as
+\code{brushMap[4096+base]}, and the stadium grass mask is restricted to
+material bases 229/230. \code{Proc3Math.glsl} maps material bases to profile
+IDs for category dispatch; two stadium-specific recipes
+(\code{Stadium_Smooth_Coating}, \code{Stadium_Brushed_Metal}) cover glass,
+polymer, paint, fabric, net, lamp, flower, polished/chrome/mirror surfaces,
+while profile 117 uses \code{Pavement_006} and profile 151 uses
+\code{Plaster_002}. \code{Proc3Stadium.glsl} adds material-specific
+microgeometry, geometry-aware weathering packed into the unused
+\code{surfaceRuntime.y/z/w} words, optical clamps and LED emission on the live
+procedural path; it is compiled out of \code{OCTREE_NO_PROCEDURAL_SDF} so the
+flat solid-shade SPIR-V remains byte-identical to the cached baseline.
+\code{ProcGraphCommon.glsl} and \code{ProceduralMaterialScene.glsl} bounds-check
+all definition/entry graph lookups, and graph-less stadium profiles fall back
+to their generated cache layer under \code{OCTREE_NO_LEGACY_PROCEDURAL}.
+Consequently RADV compatibility captures show baked albedo/normal/height/
+roughness/AO and material-table properties, while live weathering, LED
+emission, spot-cone lighting and the new \code{sceneReflectionMix()} reflection
+response are validated by shader compilation and the CPU contract; the
+RADV live-procedural attempt and its exact blocker are recorded in the
+correction audit/implementation reports.

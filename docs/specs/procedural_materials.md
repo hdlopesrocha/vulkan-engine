@@ -20,9 +20,9 @@ path never reads texture data back to the CPU. The live field uses continuous
 3D coordinates (world or rigid local frame) and true-SDF displacement
 `F(p)=d(p)-h(p)` with independent positive/negative gains and up to four
 band-limited detail scales; accepted hit normals are adaptive central
-differences of the final displaced field. The material library has 161
+differences of the final displaced field. The material library has 163
 categorized per-material GLSL files (113 original + 48 expanded subtype
-materials) and a 112-entry CPU recipe catalogue.
+materials + 2 stadium-specific recipes) and a 112-entry CPU recipe catalogue.
 
 Definitive handbook chapter: [`13-procedural-materials.tex`](../handbook/chapters/materials/13-procedural-materials.tex).
 Widget: `widgets/ProceduralMaterialsWidget.*` (exact title
@@ -162,9 +162,9 @@ live in `shaders/includes/procedural/common/Proc3*.glsl` (including
 Under `shaders/includes/procedural/materials/`, 14 category folders (`ground`,
 `snow_ice`, `grass`, `rock`, `sand`, `mud`, `gravel`, `masonry`, `tile`, `wood`,
 `bark`, `metal`, `coating`, `organic`) each hold a `Category.glsl` dispatch
-header and a shared `Recipe.glsl` parameter builder, plus **161 material
-files** (113 original catalogue profiles + 48 expanded subtype materials; 189
-GLSL files total). Each material file owns only its four `vec4 recipeA..D`
+header and a shared `Recipe.glsl` parameter builder, plus **163 material
+files** (113 original catalogue profiles + 48 expanded subtype materials + 2
+stadium-specific recipes; 191 GLSL files total). Each material file owns only its four `vec4 recipeA..D`
 structural/appearance/displacement parameter blocks; `Category.glsl` selects
 the file by expanded subtype (`header.z`) or base profile (`header.x`) into
 scope and calls `proc3Evaluate<Category>Category()` → `Recipe.glsl` builder
@@ -378,7 +378,7 @@ effective bounds are `proc3ShiftLipschitzWorld()` = `(1.65·|R|·s·maxGain·L_q
 `proc3DetailLipschitzWorld()`; Graph-backed paths keep the historical 2×
 allowance on top. `rmDisplacementWavelength()` divides the base world tile by
 the profile coordinate frequency. The expanded subtype detail can increase
-`L_q`; all 161 material files' defaults and shape/texture combinations are
+`L_q`; all 163 material files' defaults and shape/texture combinations are
 covered by the CPU bound checks and, on GPU, by `ProceduralSdfValidation.comp`
 (which evaluates every profile's legacy/expanded evaluator). `rmFieldExLip()` combines the trilinear node
 bound `rmNodeLipBound()`, the material/offset bounds and the snow bound
@@ -482,7 +482,7 @@ tracks its loaded source texture's look while remaining fully editable.
 ```
 ProceduralTextureSettings (CPU profile, widget-edited)
   -> packProceduralTextureParameters() -> 288 B record
-       -> host-coherent scene table (113 records, set 0 binding 45)
+       -> host-coherent scene table (253 records, set 0 binding 45)
        -> 288 B generator parameter SSBO (compute binding 0)
   -> Stage 1 ProceduralTextureSurface.comp
        procEvaluateMaterial3D(procTex, vec3(uv, 0.5))  [same 3D evaluator]
@@ -495,7 +495,7 @@ ProceduralTextureSettings (CPU profile, widget-edited)
   -> Stage 3 ProceduralTexturePreview.comp (when selected)
        lit preview from the actual generated layers -> shared RGBA8 preview
   -> Material-picker thumbnail pass ProceduralTextureThumbnail.comp
-       one dispatch (z = 113): procEvaluateTexture() centre + 4 wrapped height
+       one dispatch (z = 253): procEvaluateTexture() centre + 4 wrapped height
        neighbours -> shared normal/cavity + procPreviewLighting() -> 64x64
        RGBA8 image2DArray layer per procedural base
 ```
@@ -505,10 +505,10 @@ Transactions use one Synchronization2 command buffer via
 storage barrier; normal dispatch; optional preview dispatch; output layer
 transitions `GENERAL -> TRANSFER_DST_OPTIMAL`, mip generation and
 `SHADER_READ_ONLY_OPTIMAL`; persistent `RGBA32F` intermediate (16 MiB at
-1024²), one shared `RGBA8` preview (4 MiB) and the 64x64x113 `RGBA8` thumbnail
-array (1.8 MiB). Set 0 bindings: 0 parameter SSBO, 1 `surfaceTex`, 2 albedo,
+1024²), one shared `RGBA8` preview (4 MiB) and the 64x64x253 `RGBA8` thumbnail
+array (3.95 MiB). Set 0 bindings: 0 parameter SSBO, 1 `surfaceTex`, 2 albedo,
 3 normal, 4 height, 5 roughness, 6 AO, 7 preview image; the thumbnail pass
-uses its own two-binding set (0 all 113 profiles, 1 write-only
+uses its own two-binding set (0 all 253 profile records, 1 write-only
 `image2DArray`). All patterns use integer-frequency periodic noise/Voronoi from
 `shaders/includes/noise/ProceduralNoise.glsl` and periodic 3D noise/Voronoi/SDF
 primitives from `shaders/includes/procedural/ProceduralSdf.glsl` (modular
@@ -530,14 +530,16 @@ are GPU-evaluated) plus 8 appended reserve layers (`[148,156)`). The default
 array shape is therefore 156 layers at 1024² (source 113, mixer/cache 33, paint
 margin 2, reserve 8). Cache slots are assigned by base material, pinned while
 referenced, and LRU-evicted only when the 41-slot cache overflows. Mapping
-pairs remain fallback-safe (evicted base falls back to its loaded layer).
+pairs remain fallback-safe: an evicted source base falls back to its loaded
+source layer, while an evicted dedicated stadium base falls back to cache
+layer 0 until regenerated; low brushMap entries 113--198 are never modified.
 
 `ProceduralMaterialGenerator::update()` coalesces edits (80 ms throttle / 30 ms
 settle) and dispatches at most one pending base per frame: profile edits run
 surface + normal (+ preview when selected), selection of an already generated
 base only re-runs preview, and steady state does no work. The generator owns
 one host-visible 288-byte parameter buffer, one host-coherent scene-wide
-113-record profile table (~31.8 KiB), 41 compute descriptor sets (one per
+253-record profile table (~72.9 KiB), 41 compute descriptor sets (one per
 cache slot, persistent storage layer views), lazily registered sampled-image
 ImGui descriptors (`ImGui_ImplVulkan_AddTexture`) for the shared preview and
 thumbnails, and
@@ -681,7 +683,7 @@ resident on frame 0. No octree or terrain rebuild is needed for widget edits.
    independence; D final-field central-difference normals vs high-precision
    reference at eight orientations; E conservative Lipschitz bound/stepping and
    no missed front crossing + finite bounds over all profiles/subtypes; F
-   weighted blend continuity, recipe category coverage, 161 categorized
+   weighted blend continuity, recipe category coverage, 163 categorized
    material files referenced exactly once with unique guards/unique parameter
    tuples and 112 recipes mapping to existing files; G/H/I shader source
    contracts for shadows/water lobes/GI/LOD normals/bounds/final field and
@@ -841,38 +843,66 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
 The Procedural Texture Lab (`docs/specs/procedural_texture_lab.md`) builds arbitrary multi-material compositions from the same catalogue/settings/evaluator without adding a second procedural architecture. The reserved lab brush (`makeLabBrush()`, MSB | base 253; 254/255 remain Normal/Land brush sentinels) routes through `ProceduralMaterialScene.glsl` to `ProceduralTextureLab.glsl`, which evaluates up to `maxActiveMaterials` active entries packed into the fixed 215776-byte GPU composition/graph table at set 0 binding 46 (2816-byte composition base + 113 definition graphs + 8 live entry graphs) (`src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp`). Geometry sums every active entry's weighted real 3D SDF relief field in the raymarcher; shading evaluates every active entry with `procEvaluateMaterial3D()` and blends albedo/roughness/metallic/AO/water/wet/relief/component weights plus an explicit background record. `Proc3Sample`/`CornerMix` now carry an explicit metallic channel, and debug ids 129–133 were appended for the Lab preview views. `ProceduralMaterialGenerator::setActiveLabComposition()` includes the lab brush in active procedural/SDF gates and relief bounds without touching the 113 base profiles or cache slots. The existing flat/procedural wall is preserved; the procedural trace SPIR-V size guard is documented in `scripts/test_procedural_materials.sh` (600000 B flat / 740000 B procedural after the Graph/Surface Effects field-core update; measured 554388 B flat / 616156 B procedural) while the flat variant stays below its procedural counterpart. The generic Graph runtime is compiled in both variants; flat excludes only the legacy Proc3 evaluator/branches, and the full procedural solid module disables the compact geometry-aware indirect branch on RADV. The studio graph system and all 113 individual definitions are documented in [`procedural_sdf_studio.md`](procedural_sdf_studio.md).
 
 
-## Football Stadium appended profiles (slots 113--166)
+## Football Stadium profiles (canonical slots 113--166; material bases 199--252)
 
 The 113 source profiles 0--112 in `assets/materials/scene.vkprocedural` remain
-unchanged. `assets/materials/stadium.vkprocedural` appends 54 authored
-Football Stadium profiles in the same `vulkan-procedural` format, addressed by
-`StadiumMaterialProfiles` at base slots 113--166 (`kBaseSlot=113`,
-`kProfileCount=54`, `kSlotCount=167`). `resetProceduralTextureSettings()` and
-`packProceduralTextureParameters()` resolve appended slots from that document;
-the 288-byte `ProceduralTextureParamsGpu` layout, 113-entry source catalogue
-and geometry-only trace contract are unchanged. The nine stadium `.vkmodel`
-programs declare 129 active material aliases that resolve to 41 distinct
-stadium bases, exactly fitting the 41-layer procedural cache (33 reused
+unchanged. `assets/materials/stadium.vkprocedural` contains 54 authored
+Football Stadium profiles in the same `vulkan-procedural` format at canonical
+profile slots 113--166 (`kBaseSlot=113`, `kProfileCount=54`,
+`kSlotCount=167`). Those integers are **profile authoring slots only**: the
+engine material/brush table already uses 113--145 for the 33 terrain-mix
+slots (`assets/materials/scene.vkmixers` targets 113--145), 146--151 for
+paint/video/extra materials, 152--183 for explicit texture-mixer brushes and
+184--198 for secondary-SDF patterns. The correction task therefore maps the 54
+profiles one-to-one onto the existing unused material slots **199--252**
+(`StadiumMaterialProfiles::kMaterialBase=199`,
+`kMaterialSlotCount=54`, `kMaterialSlotLimit=253`); profile slot 113 maps to
+material base 199, ..., profile slot 166 maps to material base 252. The
+terrain-mix/video/texture-mixer slots are not modified.
+
+`resetProceduralTextureSettings()` and `packProceduralTextureParameters()`
+resolve stadium material bases 199--252 from the stadium document; the
+288-byte `ProceduralTextureParamsGpu` layout, 113-entry source catalogue and
+geometry-only trace contract are unchanged. The scene profile buffer has 253
+records (`kBaseMaterialCount = kMaterialSlotLimit`), and for every stadium
+base the CPU material index, packed `header.x`, GPU table index and material
+table index are identical; `header.y/z/w` carry the authored family, subtype
+and seed. `MaterialMixLibrary` leaves bases 199--252 in direct mode, so they
+never expand through the terrain-mix hierarchy. The nine stadium `.vkmodel`
+programs declare 129 active material aliases over 41 distinct stadium material
+bases (199--252), exactly fitting the 41-layer procedural cache (33 reused
 mixer/cache layers + 8 reserve layers; the initial source base 0 slot is
 evicted by `Stadium_Rock`).
 
 `ProceduralMaterialGenerator::publishMapping()` publishes the generated cache
-layer to both `brushMap[4096 + base]` and, for appended bases
-(`base >= sourceCount`), the low `brushMap[base]` fallback slot; source base
-layers remain unmodified. This keeps the flat compatibility shader on the
-correct generated layer regardless of its runtime `BrushMap` view bound while
-preserving loaded source textures for other scenes.
+layer to `brushMap[4096 + base]` for every valid base and, only for the
+dedicated stadium material bases 199--252, also to the low `brushMap[base]`
+fallback slot. Low entries 113--198 stay owned by terrain mixers, paint/video/
+extra materials and texture-mixer brushes. Source base layers remain
+unmodified. `SceneMaterialTable.cpp` applies stadium optical properties only
+to material bases 199--252; slots 113--198 keep their existing properties.
+The stadium grass-mask override uses dedicated grass material bases 229/230
+(profile slots 143/144) and compares the MSB-stripped base in the vegetation
+sampler.
 
-`Proc3Stadium.glsl` adds material-specific microgeometry, geometry-aware
-weathering (`surfaceRuntime.y/z/w` packed from optional
+The category dispatcher uses `proc3StadiumProfileId()` (`Proc3Math.glsl`,
+material base 199..252 -> profile ID 113..166): masonry profile 117 uses
+`Pavement_006`; metal profiles 123/124/156 use `Stadium_Brushed_Metal`;
+coating profiles 125/126/128/129--132/134/145/148/155/158--161 use
+`Stadium_Smooth_Coating`; coating profile 151 uses `Plaster_002`. Profiles
+123/124/156 are authored in the Metal family. `Proc3Stadium.glsl` adds
+material-specific microgeometry, geometry-aware weathering
+(`surfaceRuntime.y/z/w` packed from optional
 `sceneConfiguration.proceduralWeathering`), optical clamps and LED emission on
 the live procedural shading path. `Proc3Stadium.glsl` is compiled out of flat
 (`OCTREE_NO_PROCEDURAL_SDF`) and geometry-only builds, and the flat solid
 shade module remains byte-identical to the cached RADV-safe baseline
 (1,591,668 B) so screenshots can use `VULKAN_DISABLE_PROCEDURAL_SHADING=1`
-without triggering the host driver cold-compile failure. Composed valley/roof
-checks, lighting spot metadata and reflection mix formulas are documented in
-the eight task reports under `docs/` and `docs/reports/`; captures under
-`logs/stadium-procedural-materials/` use the flat compatibility path, so
-live-only weathering/emission/spot-cone/reflection-mix terms are validated by
-CPU tests and shader compilation, not visible in those flat PNGs.
+without triggering the host driver cold-compile failure. `ProcGraphCommon.glsl`
+and `ProceduralMaterialScene.glsl` bounds-check every `definitionGraphs[113]` /
+`entryGraphs[8]` lookup; under `OCTREE_NO_LEGACY_PROCEDURAL` graph-less stadium
+brushes fall back to their generated cache layer in `MaterialMixSample.glsl`
+instead of returning a neutral sample. Captures under
+`logs/stadium-material-correction/` use the flat compatibility path; the
+live-procedural RADV attempt and its exact blocker are documented in the
+correction audit/implementation reports.

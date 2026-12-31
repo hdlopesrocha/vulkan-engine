@@ -9,7 +9,11 @@ Public header contracts for this module. Include the owning header directly.
 
 `ProceduralMaterialGenerator::publishMapping(uint32_t base, uint32_t layer)`
 updates the generator's BrushMap pointer and host-visible GPU brush-map buffer.
-For `base < sourceCount_` it updates `brushMap[kProceduralBrushMapOffset + base]`
-only; for appended stadium bases (`base >= sourceCount_`) it also mirrors the
-layer into `brushMap[base]` as the compatibility-shader fallback. `baseCount()`
-is `StadiumMaterialProfiles::kSlotCount` (167).
+For every valid base it updates `brushMap[kProceduralBrushMapOffset + base]`;
+only for the dedicated stadium material bases 199--252
+(`StadiumMaterialProfiles::validMaterialBase(base)`) does it also mirror the
+layer into the low `brushMap[base]` fallback slot. Low entries 113--198 remain
+owned by terrain mixers/paint/video/extra/texture-mixer brushes. `baseCount()`
+is `StadiumMaterialProfiles::kMaterialSlotLimit` (253), and the scene profile
+buffer contains 253 records so CPU material bases and GPU profile indices agree
+exactly for source 0--112 and stadium 199--252.

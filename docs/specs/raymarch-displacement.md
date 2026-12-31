@@ -85,7 +85,7 @@ procedural brush (MSB set) whose profile has `componentB.w = 1` resolves to a
 real 3D SDF volume, not a scalar height offset. `RmDisplacement` gains
 `procedural = true`; `R = proc3ReliefMeters(profile)` is the physical
 shell/feature depth in metres (`componentB.y * shapeD.w * shapeB.w`). The
-profile comes from the scene-wide 113-record table at set 0 binding 45, and
+profile comes from the scene-wide 253-record table at set 0 binding 45, and
 coordinates are continuous 3D functions:
 
 ```

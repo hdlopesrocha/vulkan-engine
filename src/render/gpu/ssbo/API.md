@@ -25,7 +25,7 @@ This folder declares no classes.
 | `TerrainGroupEntryGpu` | `TerrainGroupEntryGpu.hpp` | 16 B | embedded in 16 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TextureMixerEntryGpu` | `TextureMixerGpu.hpp` | 48 B | embedded in 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
 | `TextureMixerGpu` | `TextureMixerGpu.hpp` | 208 B | set 0, binding 18 | `../../shaders/includes/solid/MaterialMixCore.glsl` |
-| `ProceduralTextureParamsGpu` | `ProceduralTextureParamsGpu.hpp` | 288 B | compute set 0 binding 0 (single record) / scene set 0 binding 45 (113-record array) | `../../shaders/ssbo/ProceduralTextureParams.glsl`, `../../shaders/ssbo/ProceduralMaterialTable.glsl` |
+| `ProceduralTextureParamsGpu` | `ProceduralTextureParamsGpu.hpp` | 288 B | compute set 0 binding 0 (single record) / scene set 0 binding 45 (253-record array) | `../../shaders/ssbo/ProceduralTextureParams.glsl`, `../../shaders/ssbo/ProceduralMaterialTable.glsl` |
 | `ProceduralLabEntryGpu` | `ProceduralLabEntryGpu.hpp` | 336 B | embedded in binding 46 entries | `../../shaders/types/ProceduralLabGpu.glsl` |
 | `ProceduralLabGpuTable` | `ProceduralLabGpuTable.hpp` | 215776 B | scene set 0 binding 46 | `../../shaders/ssbo/ProceduralLabTable.glsl` |
 | `CompositeOpcode` | `CompositeOpcode.hpp` | enum | set 1, binding 1 | `../../shaders/ssbo/CompositeInstruction.glsl` |
@@ -138,7 +138,7 @@ Six structs mirror the hierarchical material-mixing tables. One `GroupMixerGpu` 
 
 ### Procedural texture record
 
-`ProceduralTextureParamsGpu` (288 B) is the procedural material profile record. `qualityParams` (offset 224) packs geometry/shading detail multipliers, fBm octaves and pebble candidate radius; `lipParams` (offset 240) packs the conservative Lipschitz bound `L_q` and `1/L_q`; `cellParams` (offset 256) packs precomputed geometry cell counts + flags; `cellOffset` (offset 272) holds the constant gravel lattice offset. The pure type lives in `shaders/types/ProceduralTextureParamsGpu.glsl`; the generator binds one record at compute binding 0 (`ProceduralTextureParams.glsl`) and scene shaders read the 113-record table at set 0 binding 45 (`ProceduralMaterialTable.glsl`, included by `SceneBindings.glsl`).
+`ProceduralTextureParamsGpu` (288 B) is the procedural material profile record. `qualityParams` (offset 224) packs geometry/shading detail multipliers, fBm octaves and pebble candidate radius; `lipParams` (offset 240) packs the conservative Lipschitz bound `L_q` and `1/L_q`; `cellParams` (offset 256) packs precomputed geometry cell counts + flags; `cellOffset` (offset 272) holds the constant gravel lattice offset. The pure type lives in `shaders/types/ProceduralTextureParamsGpu.glsl`; the generator binds one record at compute binding 0 (`ProceduralTextureParams.glsl`) and scene shaders read the 253-record table at set 0 binding 45 (`ProceduralMaterialTable.glsl`, included by `SceneBindings.glsl`).
 
 | Field | Offset | Contents |
 |---|---|---|
@@ -170,7 +170,7 @@ This folder declares no free functions.
 - Adding a field means updating the C++ struct, the GLSL struct, the named accessor and every packer in the same change.
 - `Material` is bound at set 0, binding 5; `WaterParams` at set 0, binding 7 (`shaders/includes/SceneBindings.glsl`).
 - The material-mixing records are bound at set 0 bindings 15 (`MaterialGroupGpu`), 16 (`TerrainMixerGpu`) and 17 (`MaterialMixRefGpu`); `GroupMixerGpu`, `MaterialVariationGpu` and `TerrainGroupEntryGpu` are embedded and have no binding of their own. Sizes are pinned by `static_assert` in every header and by `tests/material_mix_test.cpp`.
-- The procedural material record is `static_assert`-pinned in its header and checked by `tests/procedural_material_test.cpp`; the generator binds one record at its private compute binding 0 and the scene binds the 113-record array at set 0 binding 45 (`ProceduralMaterialTable.glsl`).
+- The procedural material record is `static_assert`-pinned in its header and checked by `tests/procedural_material_test.cpp`; the generator binds one record at its private compute binding 0 and the scene binds the 253-record array at set 0 binding 45 (`ProceduralMaterialTable.glsl`).
 - Related APIs: [`../ubo/API.md`](../ubo/API.md), [`../resources/API.md`](../resources/API.md), [`../../shaders/ssbo/README.md`](../../shaders/ssbo/README.md).
 
 

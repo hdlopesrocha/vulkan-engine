@@ -35,7 +35,7 @@ Shared true-3D SDF evaluator, generator adapter and preview lighting live in
 - `ProceduralTextureFields.glsl` is binding-free (it includes only the profile
   type); `ProceduralTextureSurface.comp` and `ProceduralTextureNormal.comp`
   declare `procTex` via `../../ssbo/ProceduralTextureParams.glsl`, while the
-  thumbnail pass binds the 113-record scene table as a runtime array.
+  thumbnail pass binds the 253-record scene table as a runtime array.
 - No CPU texture generation or normal-path readback occurs; the generator
   writes only mapped cache layers in the existing material arrays and the
   separate 64x64 thumbnail image array.

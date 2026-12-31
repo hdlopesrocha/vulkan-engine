@@ -35,3 +35,23 @@ recipeA, recipeB, recipeC, recipeD, f)`.
   dispatches by `header.y` family; `ProceduralMaterialRecipeCatalog` maps
   curated recipes to the same category paths. Complete file inventory and
   counts are in [README.md](README.md).
+
+## Stadium material-base dispatch
+
+`Proc3Math.glsl` maps dedicated stadium material bases 199--252 one-to-one to
+canonical profile IDs 113--166 (`proc3StadiumProfileId`). Category headers call
+this helper before source-profile checks:
+
+- `masonry/Category.glsl`: profile 117 selects `Pavement_006.glsl` (concrete
+  paving slabs) instead of the subtype-14 brick fallback.
+- `metal/Category.glsl`: profiles 123/124/156 select
+  `Stadium_Brushed_Metal.glsl`; profiles 127/133/162--166 keep
+  `Metal_Panels_009.glsl`; 119/120/154 use `Painted_Metal`, 121/157 use
+  `Worn_Metal`, 122 uses `Corroded_Metal`.
+- `coating/Category.glsl`: profiles 125/126/128/129--132/134/145/148/155/
+  158--161 select `Stadium_Smooth_Coating.glsl`; profile 151 selects
+  `Plaster_002.glsl`; source profile dispatch is unchanged.
+
+Two additional material recipe files are therefore present under `materials/`
+(163 material files, 191 GLSL files including the 14 `Category.glsl` and 14
+`Recipe.glsl` headers).

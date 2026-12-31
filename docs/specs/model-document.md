@@ -24,7 +24,7 @@ loaders.
   `defaultTile`.
 - `materials`: map name -> `{base: int, hsv: [h,s,v], procedural: true}`.
   **Every model material must use a procedural texture**
-  (`procedural: true`, `base` in the `.vkprocedural` catalogue 0..112);
+  (`procedural: true`, `base` in the source `.vkprocedural` catalogue 0..112 or a dedicated Football Stadium material base 199..252 (mapped one-to-one to the stadium profile slots 113..166; 113..198 are reserved for engine material slots));
   validation rejects non-procedural materials.
 - `operations`: ordered array of
   `{op: "add"|"cut", shape, material, tile, painterScale?, simplifier?,

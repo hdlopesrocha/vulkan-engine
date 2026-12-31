@@ -28,7 +28,7 @@
 - `struct Proc3Sample { height, relief, albedo, roughness, metallic, ao, primaryWeight, secondaryWeight, jointWeight, accentWeight, water, wet, vec3 emissive }`.
 
 ### `Proc3Math.glsl`
-- `proc3NormalizedPct`, `proc3Technique`, `proc3SurfaceShift`, `proc3Wave`, `proc3Wave1`, `proc3Fbm`, `proc3FbmLod`, `proc3DetailLod01`, `proc3Warp`; includes `Proc3Displacement.glsl` and `Proc3Appearance.glsl`.
+- `proc3NormalizedPct`, `proc3Technique`, `proc3SurfaceShift`, `proc3Wave`, `proc3Wave1`, `proc3Fbm`, `proc3FbmLod`, `proc3DetailLod01`, `proc3Warp`; stadium material-base mapping constants/functions `PROC3_STADIUM_MATERIAL_BASE=199`, `PROC3_STADIUM_MATERIAL_LAST=252`, `PROC3_STADIUM_PROFILE_BASE=113`, `PROC3_STADIUM_PROFILE_LAST=166`, `proc3StadiumMaterialSlot(p)`, `proc3StadiumProfileId(p)`; includes `Proc3Displacement.glsl`, `Proc3Stadium.glsl` (outside geometry-only/flat) and `Proc3Appearance.glsl`.
 
 ### `Proc3Displacement.glsl` / `Proc3SubtypeDetail.glsl`
 - `struct Proc3CoordinateControls { float frequency; bool local; vec3 origin; float yaw; }`, `proc3DecodeCoordinate(ProceduralTextureParamsGpu)`, `proc3CoordinateFrequency`, `proc3CoordinateWorldScale`, `proc3RotateY`.

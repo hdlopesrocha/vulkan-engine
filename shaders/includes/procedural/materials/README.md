@@ -1,11 +1,11 @@
 # `shaders/includes/procedural/materials/` — categorized per-material recipes
 
 One GLSL file per procedural material profile, organized into **14 category
-folders** containing **161 material files** (113 original catalogue
-profiles + 48 expanded subtype materials). Each category folder also owns a
+folders** containing **163 material files** (113 original catalogue
+profiles + 48 expanded subtype materials + 2 stadium-specific recipes). Each category folder also owns a
 `Category.glsl` dispatch header and a `Recipe.glsl` shared parameter builder,
-so the folder contains `161` material files + 14 `Category.glsl` + 14
-`Recipe.glsl` = **189 GLSL files** in total (14 category dispatch headers; 13
+so the folder contains `163` material files + 14 `Category.glsl` + 14
+`Recipe.glsl` = **191 GLSL files** in total (14 category dispatch headers; 13
 family builders, because `snow_ice/Recipe.glsl` includes the ground builder).
 
 ## Dispatch contract
@@ -30,6 +30,14 @@ functions), so adding a profile does not add call/context overhead in SPIR-V.
 `ground/Category.glsl` (`proc3EvaluateSnowIceCategory`); its `Recipe.glsl`
 includes `../ground/Recipe.glsl` so snow/ice share the ground family builder.
 
+**Stadium material bases:** `Proc3Math.glsl` maps dedicated stadium material
+bases 199--252 one-to-one onto canonical profile IDs 113--166
+(`proc3StadiumProfileId`). Masonry selects `Pavement_006` for profile 117;
+metal selects `Stadium_Brushed_Metal` for 123/124/156; coating selects
+`Stadium_Smooth_Coating` for glass, polymer, paint, fabric, net, lamp and
+flower profiles and `Plaster_002` for the interior floor. Source profile
+dispatch is unchanged.
+
 Shared primitives/noise/lattice/displacement/appearance helpers live in
 `../common/`. All files are include-guarded with
 `PROC3_<CATEGORY>_<NAME>_GLSL` / `PROC3_CATEGORY_<CATEGORY>_GLSL` /
@@ -41,12 +49,12 @@ OCTREE_PROCEDURAL_GEOMETRY_ONLY` on shading-only writes.
 | Category folder | Files | Material files |
 |---|---:|---|
 | `bark/` | 12 | `Bark_001.glsl`, `Bark_003.glsl`, `Bark_004.glsl`, `Bark_005.glsl`, `Bark_006.glsl`, `Bark_006_Grey.glsl`, `Bark_Pine_001.glsl`, `Bark_Pine_002.glsl`, `Bark_Pine_003.glsl`, `Lichen_Bark.glsl`, `Mossy_Bark.glsl`, `Root_Bark.glsl` |
-| `coating/` | 10 | `Asphalt_001.glsl`, `Cracked_Concrete.glsl`, `Linoleum_Floor_001.glsl`, `Mortar.glsl`, `Plaster_001.glsl`, `Plaster_002.glsl`, `Plaster_Rough_001.glsl`, `Rough_Concrete.glsl`, `Wall_Plaster_001.glsl`, `Worn_Paint.glsl` |
+| `coating/` | 11 | `Asphalt_001.glsl`, `Cracked_Concrete.glsl`, `Linoleum_Floor_001.glsl`, `Mortar.glsl`, `Plaster_001.glsl`, `Plaster_002.glsl`, `Plaster_Rough_001.glsl`, `Rough_Concrete.glsl`, `Stadium_Smooth_Coating.glsl`, `Wall_Plaster_001.glsl`, `Worn_Paint.glsl` |
 | `grass/` | 7 | `Grass_001.glsl`, `Grass_003.glsl`, `Grass_004.glsl`, `Grass_005.glsl`, `Ground_Grass_001.glsl`, `Root_bound_Turf.glsl`, `Wet_Grass.glsl` |
 | `gravel/` | 6 | `Ground_Wet_Pebbles_001.glsl`, `Loose_Stones.glsl`, `Pebbles_005.glsl`, `Pebbles_006.glsl`, `Stony_Sediment.glsl`, `Wet_Gravel.glsl` |
 | `ground/` | 15 | `Compacted_Soil.glsl`, `Dead_leaves_001.glsl`, `Dirt_006.glsl`, `Forest_Floor_004.glsl`, `Ground_Dirt_007.glsl`, `Ground_Dirt_008.glsl`, `Ground_Forest_002.glsl`, `Ground_Forest_003.glsl`, `Ground_Wet_002.glsl`, `Ground_Wet_003.glsl`, `Loose_Soil.glsl`, `Organic_Debris.glsl`, `Roots.glsl`, `Sandy_Soil.glsl`, `Stony_Soil.glsl` |
 | `masonry/` | 21 | `Concrete_Blocks_013.glsl`, `Cracked_Concrete.glsl`, `Mortar.glsl`, `Pavement_005.glsl`, `Pavement_006.glsl`, `Pavement_Brick_001.glsl`, `Portuguese_Floor_001.glsl`, `Rough_Concrete.glsl`, `Stone_Floor_002.glsl`, `Stone_Floor_003.glsl`, `Stone_Path_001.glsl`, `Stone_Path_002.glsl`, `Stone_Path_003.glsl`, `Stone_Tiles_003.glsl`, `Stone_Tiles_004.glsl`, `Terracotta_Tiles_007.glsl`, `Wall_Stone_010.glsl`, `Wall_Stone_027.glsl`, `Wall_Stone_031.glsl`, `Weathered_Brick.glsl`, `Worn_Brick.glsl` |
-| `metal/` | 13 | `Corroded_Metal.glsl`, `Greeble_Techno_002.glsl`, `Metal_Panels_009.glsl`, `Metal_Pattern_008.glsl`, `Metal_Plate_011.glsl`, `Metal_Plate_Sci-fi_002.glsl`, `Painted_Metal.glsl`, `Plastic_Mesh_001.glsl`, `Sci-Fi_Wall_014.glsl`, `Sci-fi_Armor_001.glsl`, `Sci-fi_Floor_001.glsl`, `Sci-fi_Floor_002.glsl`, `Worn_Metal.glsl` |
+| `metal/` | 14 | `Corroded_Metal.glsl`, `Greeble_Techno_002.glsl`, `Metal_Panels_009.glsl`, `Metal_Pattern_008.glsl`, `Metal_Plate_011.glsl`, `Metal_Plate_Sci-fi_002.glsl`, `Painted_Metal.glsl`, `Plastic_Mesh_001.glsl`, `Sci-Fi_Wall_014.glsl`, `Sci-fi_Armor_001.glsl`, `Sci-fi_Floor_001.glsl`, `Sci-fi_Floor_002.glsl`, `Stadium_Brushed_Metal.glsl`, `Worn_Metal.glsl` |
 | `mud/` | 6 | `Compacted_Mud.glsl`, `Deep_Cracked_Mud.glsl`, `Loose_Mud.glsl`, `Mud_001.glsl`, `Mud_Rocks_001.glsl`, `Organic_Mud.glsl` |
 | `organic/` | 10 | `Abstract_004.glsl`, `Abstract_005.glsl`, `Abstract_006.glsl`, `Abstract_Organic_004.glsl`, `Abstract_Organic_005.glsl`, `Alien_Flesh_002.glsl`, `Crystal_Metal_001.glsl`, `Lava_005.glsl`, `Metal_Alien_001.glsl`, `Sapphire_001.glsl` |
 | `rock/` | 13 | `Canyon_Rock_001.glsl`, `Cracked_Rock.glsl`, `Embedded_Pebbles.glsl`, `Eroded_Rock.glsl`, `Ground_Wet_Rocks_001.glsl`, `Marble.glsl`, `Mossy_Limestone.glsl`, `Rock_Moss_001.glsl`, `Rough_rock_001.glsl`, `Rough_rock_006.glsl`, `Rough_rock_018.glsl`, `Rough_rock_021.glsl`, `Weathered_Rock.glsl` |

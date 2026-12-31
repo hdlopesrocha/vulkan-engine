@@ -137,22 +137,40 @@ The catalogue is validation/test-covered in `tests/procedural_displacement_test.
 ```cpp
 class StadiumMaterialProfiles {
 public:
-    static constexpr uint32_t kBaseSlot = 113;
+    static constexpr uint32_t kSourceCount = 113;
+    static constexpr uint32_t kBaseSlot = 113;               // canonical profile slot
     static constexpr uint32_t kProfileCount = 54;
-    static constexpr uint32_t kSlotCount = kBaseSlot + kProfileCount; // 167
+    static constexpr uint32_t kSlotCount = 167;              // profile slots 113..166
+    static constexpr uint32_t kMaterialBase = 199;           // dedicated material/brush base
+    static constexpr uint32_t kMaterialSlotCount = 54;
+    static constexpr uint32_t kMaterialSlotLimit = 253;      // material bases 199..252
     static bool validSlot(uint32_t slot);
+    static bool validMaterialBase(uint32_t base);
+    static bool isSupportedMaterialBase(uint32_t base);
+    static uint32_t profileSlotForMaterialBase(uint32_t base);
+    static uint32_t materialBaseForProfileSlot(uint32_t slot);
     static const ProceduralTextureEntry* entry(uint32_t slot);
+    static const ProceduralTextureEntry* entryForMaterialBase(uint32_t base);
     static bool findSlot(std::string_view name, uint32_t& slot);
+    static bool findMaterialBase(std::string_view name, uint32_t& base);
     static const char* profileName(uint32_t slot);
+    static const char* profileNameForMaterialBase(uint32_t base);
     static bool available();
 };
 ```
 
 Loads `assets/materials/stadium.vkprocedural` once through
-`ProceduralTextureDocument::resolvePath()`; returns authored entries for slots
-113--166 (names `Stadium_Concrete_Cast` ... `Stadium_LED_Red`).
-`resetProceduralTextureSettings(base, settings)` prefers this entry when
-`validSlot(base)` is true, and `packProceduralTextureParameters()` takes the
-family from the same entry before writing the unchanged 288-byte
-`ProceduralTextureParamsGpu` record (`header.x = base`, 113--166). Missing or
+`ProceduralTextureDocument::resolvePath()`; returns authored entries for
+canonical profile slots 113--166 (names `Stadium_Concrete_Cast` ...
+`Stadium_LED_Red`). The nine stadium models use the dedicated material/brush
+bases 199--252 (one-to-one: base = 199 + (profileSlot - 113)); those slots are
+unused placeholders between the video-cube slot 198 and the reserved Lab slot
+253, so they cannot collide with the 33 terrain-mix material slots 113--145 or
+the paint/video/extra/texture-mixer slots 146--198. `isSupportedMaterialBase()`
+accepts source bases 0--112 and dedicated stadium bases 199--252 only.
+`resetProceduralTextureSettings(base, settings)` and
+`packProceduralTextureParameters(base, ...)` resolve stadium entries through
+`entryForMaterialBase(base)` and write the unchanged 288-byte
+`ProceduralTextureParamsGpu` record with `header.x = base` (material base),
+`header.y = profile family`, `header.z = subtype`, `header.w = seed`. Missing or
 malformed documents leave source behaviour unchanged and log to stderr.
