@@ -1391,3 +1391,82 @@ report is \fpath{docs/camera_prioritized_morton_task_c_implementation.tex} and
 its contract is \fpath{docs/specs/hierarchical_work_scheduling.md}. Task C
 remains CPU-only and does not integrate renderer/GPU/ray-march/residency or
 implement Task D.
+
+\section{Progressive LOD refinement and representation transition (Phase 6B Task D)}
+\label{sec:progressive-lod-refinement}
+Task D adds the CPU-only progressive representation model under
+\fpath{src/geometry/octree/raymarch/progressive/}. It consumes Task A canonical
+Morton identity, Task B immutable priorities and Task C work-scheduler public
+APIs without changing their semantics. It does not modify Vulkan/GPU shaders,
+the raymarch algorithm, \code{OctreeRaymarchTable} record layouts,
+\code{OctreeNode}/\code{ChunkKey}/serialization formats, LocalScene/MyApp
+production lifecycle, residency/paging or runtime defaults.
+
+The audited existing raymarch contract stores only Surface cells in 96-byte
+\code{OctreeRaymarchNode} records (eight SDF corners, cube min/size, meta
+lod/resolved-material/childBase/brush/flags, HSV/texture and UV/inverse-
+Lipschitz/child-mask) with 48-byte per-layer root entries. Non-surface children
+are encoded as two-bit SpaceType in the parent flags; node-cap-pruned Surface
+children use the pruned mask so the primary/water and shadow traversal paths
+fall back to the parent node's trilinear field. There is no separate shader bit
+for progressive-unavailable fallback; Task D reuses the existing parent-field
+fallback bit while keeping node-cap pruning and progressive deferral distinct
+in host diagnostics.
+
+The module introduces immutable value types: \code{RefinementReadiness}
+(ExactSurface, ExactNonSurfaceEmpty/Solid, KnownUnavailableSurface, Loading,
+Unknown, StaleSource, InvalidData), explicit \code{ProgressiveSourceIdentity}
+(content epoch/tree generation/source revision/source snapshot),
+\code{ProgressiveNodeRecord} (exact copied payload preserving SDF corners
+including the documented +INF missing sentinel, cube bounds, material/brush/
+HSV/UV, LOD/chunkLod, Lipschitz, derived flags; rejecting NaN/-INF),
+\code{ProgressiveChildGroup} (eight CUBE\_CORNERS slots, masks/types),
+\code{ProgressiveNodeSet} (canonical roots/nodes/complete groups with exact
+spatial/connectivity validation and deterministic dual-word content version)
+and \code{NodeSetDelta} (atomic parent group replacement plus exact surface
+child records, ordered operations, stale-base rejection, full-content
+revalidation). Deterministic versioning canonicalizes ordering and -0/+0,
+rejects NaN/-INF, uses domain-separated hashes and verifies full content on
+staging/eligibility/commit so stale base/source/tree-generation candidates are
+rejected without mutating published snapshots.
+
+The controller state machine (CoarseValid, DetailWanted, DataUnavailable,
+Staged, Eligible, Published, Retired, Rejected) guarantees a last-valid
+representation: incomplete Loading/Unknown groups defer, stale/invalid/
+spatial/duplicate/cap failures reject or cancel, and only explicit eligible
+commit replaces the current snapshot; superseded snapshots are retained
+immutably as Retired. Source token changes invalidate incompatible staged work;
+fresh-source recovery installs a freshly validated base and retires the old one.
+\code{ProgressiveOctreeCapture} copies exact root/direct-child values from an
+existing \code{Octree} under a short shared \code{treeMutex} read lock and
+retains no pointers or lock; absent child slots classify through exact
+parent-lattice interpolation (crossing -> known-unavailable parent fallback,
+never a hole). Exact validation enforces same-layer strict Morton ancestry,
+exact CUBE\_CORNERS child slot, exact dyadic bounds, unique children and
+complete eight-slot classification before replacement.
+
+\code{ProgressiveTableBuilder} deterministically converts a valid node set to
+the existing \code{OctreeRaymarchTable} layout (canonical root/BFS ordering,
+child masks/base, exact Empty/Solid type bits, pruned fallback bits, coarse
+leaf fallback, root metadata/AABB, host brush provenance) and reports explicit
+node/root-cap failures with output untouched. \code{ProgressiveTableParity}
+normalizes root order and child addressing to compare converged progressive
+tables with the audited full-table baseline. Task C integration uses only
+public scheduler APIs: expansion requests drive exact source capture, exact
+children are inserted as candidates, selection/expansion/completion never
+publish or hide representation, cancellation/resumption and generation tokens
+preserve deterministic scheduling.
+
+The standalone CPU suite (\fpath{scripts/test_progressive_lod_refinement.sh},
+990 checks, 0 failures, normal and ASan/UBSan) covers lifecycle, spatial/readiness/
+fallback/atomicity/payload/stale-source/Task C integration/table parity/
+property stress. The CPU benchmark
+(\fpath{scripts/bench_progressive_lod_refinement.sh}) records median+p95
+timings and structural memory for model depths 1/2/3 and actual fixture
+capture/baseline/progressive/parity/repeated refinement with raw output under
+\fpath{logs/camera-prioritized-morton/task-d/}. Contract and report live at
+\fpath{docs/specs/progressive_lod_refinement.md} and
+\fpath{docs/camera_prioritized_morton_task_d_implementation.tex}. Task D leaves
+Task E to connect residency-aware scheduling and Phase 5B epoch integration
+without modifying this CPU state machine; no GPU/runtime publication is
+implemented or claimed.

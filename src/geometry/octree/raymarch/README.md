@@ -3,6 +3,7 @@
 CPU-side flattened octree raymarch tables and dirty-region/build-mode records.
 
 **API reference:** [API.md](API.md)
+**Progressive Task D module:** [progressive/README.md](progressive/README.md) and [progressive/API.md](progressive/API.md)
 
 ## Contents
 
@@ -14,3 +15,4 @@ CPU-side flattened octree raymarch tables and dirty-region/build-mode records.
 | `OctreeRaymarchTable.hpp` | CPU-side owner of one raymarch table revision. The owner (MyApp) rebuilds it |
 | `RaymarchBuildMode.hpp` | Which table/vegetation build path produced the published revision. |
 | `RaymarchDirtyRegion.hpp` | One pending octree edit, recorded at the paint/apply funnel and consumed by |
+| `progressive/` | Vulkan-free Phase 6B Task D progressive LOD refinement and parent-to-child representation model: immutable `ProgressiveNodeSet`/`NodeSetDelta`, exact child validation, parent fallback policy, deterministic content versioning, last-valid controller, short-lock `Octree` value capture and CPU deterministic bridge/parity to the existing 96-byte `OctreeRaymarchTable`; see [`progressive/README.md`](progressive/README.md) and [`progressive/API.md`](progressive/API.md). |
