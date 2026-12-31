@@ -30,6 +30,12 @@ Options:
   --no-repeat-check    skip the final repeated same-seed capture comparison
   --view N             lab camera framing mode (0 selected, 1 all,
                          2 exterior, 3 interior); default 0
+  --display NAME       existing X11 display to use (with XAUTHORITY from
+                       the environment). By default a private nested
+                       Xwayland display is started on the current Wayland
+                       session so DRI3/real RADV hardware is selected.
+  --xvfb               start a private Xvfb display (software WSI fallback;
+                       not valid for RADV hardware validation)
 """
 from __future__ import annotations
 
@@ -255,6 +261,41 @@ def start_xvfb() -> tuple[subprocess.Popen, str]:
         if proc.poll() is None:
             return proc, display
     raise RuntimeError("could not start a private Xvfb display")
+
+
+def start_xwayland() -> tuple[subprocess.Popen, str, str]:
+    """Start a nested Xwayland display on the current Wayland session.
+
+    Xwayland keeps DRI3/Present so the engine selects the real RADV hardware
+    device; a plain Xvfb display lacks DRI3 and falls back to llvmpipe.
+    """
+    xauth = shutil.which("xauth")
+    if not xauth:
+        raise RuntimeError("xauth is required to start a private Xwayland display")
+    for num in range(91, 110):
+        display = f":{num}"
+        if Path(f"/tmp/.X{num}-lock").exists():
+            continue
+        auth_file = Path(f"/tmp/opencode/civ-labs-xauth-{num}")
+        try:
+            auth_file.unlink()
+        except FileNotFoundError:
+            pass
+        subprocess.run([xauth, "-f", str(auth_file), "add", display, ".",
+                        "0123456789abcdef0123456789abcdef"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=False)
+        log_file = open(f"/tmp/opencode/civ-labs-xwayland-{num}.log", "w")
+        proc = subprocess.Popen(
+            ["Xwayland", display, "-rootless", "-noreset", "-accessx", "-core",
+             "-auth", str(auth_file)],
+            stdout=log_file, stderr=subprocess.STDOUT)
+        time.sleep(1.2)
+        if proc.poll() is None and Path(f"/tmp/.X11-unix/X{num}").exists():
+            return proc, display, str(auth_file)
+        if proc.poll() is None:
+            proc.terminate()
+    raise RuntimeError("could not start a private Xwayland display")
 
 
 def write_scenario_scene(out: Path, kind: str, slug: str, title: str,
@@ -484,6 +525,8 @@ class AgentServer:
             "PATH": os.environ.get("PATH", ""),
             "HOME": os.environ.get("HOME", "/tmp"),
             "DISPLAY": xdisplay,
+            **({"XAUTHORITY": os.environ["XAUTHORITY"]}
+               if os.environ.get("XAUTHORITY") else {}),
             "VULKAN_GRAPHICS_QUALITY": "maximum",
             "VULKAN_HIDE_UI": "1",
             "VULKAN_HIDE_WINDOW": "1",
@@ -510,6 +553,12 @@ class AgentServer:
             stdout=self.log_handle, stderr=subprocess.STDOUT,
             start_new_session=True)
         state = wait_http_ready(self.base, timeout, self.proc)
+        log_text = self.log_path.read_text(errors="replace")
+        if "maxNodes=1398101" in log_text or "maxStorageBufferRange=134217728" in log_text:
+            raise RuntimeError(
+                "software Vulkan device (llvmpipe/lavapipe 128 MiB SSBO range) "
+                "was selected; use a DRI3-capable hardware display instead of "
+                "a private Xvfb display")
         # Initial empty tab is ready; wait until any startup content load ends.
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -821,6 +870,8 @@ def main() -> int:
     parser.add_argument("--flat-shading-compat", action="store_true")
     parser.add_argument("--no-repeat-check", action="store_true")
     parser.add_argument("--view", type=int, default=0, choices=[0, 1, 2, 3])
+    parser.add_argument("--display", default=None)
+    parser.add_argument("--xvfb", action="store_true")
     args = parser.parse_args()
     if not APP.exists():
         raise SystemExit(f"FAIL: missing {APP}; run make -j8 debug first")
@@ -834,8 +885,15 @@ def main() -> int:
     prepare_run_cwd(args.fresh_cwd)
     only = {s for s in args.only.split(",") if s}
     xvfb = None
+    xwayland = None
     try:
-        xvfb, xdisplay = start_xvfb()
+        if args.display:
+            xdisplay = args.display
+        elif args.xvfb:
+            xvfb, xdisplay = start_xvfb()
+        else:
+            xwayland, xdisplay, xauth_file = start_xwayland()
+            os.environ["XAUTHORITY"] = xauth_file
         results = []
         if not args.skip_captures:
             results = run_captures(
@@ -881,12 +939,13 @@ def main() -> int:
               f"passed={len(all_results)-len(failed)} failed={len(failed)}")
         return 0 if not failed else 1
     finally:
-        if xvfb is not None:
-            xvfb.terminate()
-            try:
-                xvfb.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                xvfb.kill()
+        for proc in (xvfb, xwayland):
+            if proc is not None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
 
 
 if __name__ == "__main__":
