@@ -1,0 +1,558 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.75cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.6em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=flexible,frame=single}
+
+\title{Procedural Material Activation and Readiness Failure Correctness\\
+Task 32A Corrective Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Procedural Material Activation and Readiness Failure Correctness Task 32A Corrective Implementation Report}
+}
+
+\begin{document}
+\maketitle
+
+\section{Executive summary}
+\label{sec:summary}
+
+Task~32A corrects the three connected procedural-material generation defects
+identified by the Task~31 audit of the Task~30 botanical semantic-material
+runtime integration. The audited baseline is
+\code{210b4b704f2f47094e8b971f57c0ce2973c01c63}; the correction is implemented
+as focused CPU/control-flow changes in:
+
+\begin{itemize}
+\item \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.hpp}
+\item \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.cpp}
+\item \fpath{src/render/gpu/resources/procedural/ProceduralMaterialActivation.hpp}
+\item \fpath{src/render/gpu/resources/procedural/ProceduralMaterialActivation.cpp}
+\item \fpath{src/app/MyApp.hpp}
+\item \fpath{src/app/MyApp.cpp}
+\item \fpath{tests/procedural_material_generator_test.cpp} (new)
+\item \fpath{scripts/test_procedural_materials.sh}
+\end{itemize}
+
+The implementation commit is recorded in Section~\ref{sec:evidence}; this
+report is the only new document in \fpath{docs/}. No shader, production asset,
+tree geometry/foliage/octree/renderer, semantic tree material resolution,
+stamping, wind-response, or cache-performance code was modified. Task~32B
+(transactional forest/Madeira stamping), Task~32C (\code{windResponse} zero
+sentinel), Task~32D (model-set snapshot warm cost), and the RADV
+device-loss/live-procedural-shading investigation are explicitly untouched.
+
+The three Task~31 findings are closed:
+
+\begin{enumerate}
+\item \textbf{Ambiguous \code{generateBaseNow()} boolean.} The old function
+returned \code{false} when a valid assigned base was already clean, so
+\code{ensureBase(base, true)} reported a false failure for resident bases. It
+now returns an explicit \code{BaseGenerationResult} with
+\code{AlreadyClean}, \code{Generated}, and \code{Failed} outcomes. Clean
+bases succeed without dispatch; dirty bases become clean only after all
+required work completes; every early return is classified and failed
+generation preserves dirty/pending state for retry.
+\item \textbf{Unchecked assigned-base regeneration.}
+\code{regenerateAssignedNow()} was \code{void}, discarded every
+\code{generateBaseNow()} result, and could restore readiness after failures.
+It now returns \code{bool} with an optional diagnostic, attempts every
+assigned base that needs work, verifies clean bases without unnecessary
+dispatch, preserves the first failing base/error context, keeps failed bases
+dirty, and never publishes activation readiness itself.
+\item \textbf{Texture-recreation readiness bypass.} The empty-request branch of
+\code{activatePendingBrushes()} called unchecked regeneration and then
+unconditionally set \code{activatedGeneration_} and \code{activationReady_};
+\code{MyApp::recreateTextureArrays()} ignored both recreation and regeneration
+results. Readiness is now published only after checked regeneration succeeds
+and all assigned/required bases are clean with valid resources.
+\code{onTextureArraysRecreated()} and \code{regenerateAssignedNow()} have
+checked results, partial rebuild failures are cleaned and explicitly reported,
+and \code{MyApp} keeps the app in a degraded/not-ready state with a concise
+failing-base diagnostic until a successful retry or subsequent recreation.
+\end{enumerate}
+
+All focused Task~32A failure-injection tests and requested CPU regression
+suites pass (Section~\ref{sec:evidence}). The decisive failure-injection
+scenario verifies the required transition: ready $\rightarrow$ texture-array
+recreation $\rightarrow$ not ready $\rightarrow$ injected regeneration failure
+$\rightarrow$ still not ready $\rightarrow$ retry success $\rightarrow$ ready.
+No GPU validation was run for this CPU/control-flow correction, and no GPU
+success is claimed.
+
+\section{Baseline and repository scope}
+\label{sec:baseline}
+
+\begin{itemize}
+\item Audited baseline / starting HEAD:
+\code{210b4b704f2f47094e8b971f57c0ce2973c01c63} (Task~31 audit
+\fpath{docs/botanical_tree_semantic_material_runtime_validation.tex}).
+\item Preceding Task~30 implementation:
+\code{624756fc2df1651efcc1f39469451a88866b5d13}.
+\item Shared worktree: unrelated dirty changes from active AIB-02 anatomy,
+Phase~6B progressive-residency, and live-RADV isolation work were present.
+Only Task~32A-owned hunks in \fpath{src/app/MyApp.cpp} and
+\fpath{src/app/MyApp.hpp} were staged; unrelated changes in those files and
+all other unrelated files were left untouched.
+\item Task~32A logs, strict-compile outputs, test logs, and generated objects
+are under \fpath{logs/botanical-procedural-material-activation-readiness/}.
+\item Report build intermediates and the PDF are outside the repository under
+\fpath{/tmp/opencode/botanical-procedural-material-activation-readiness/}.
+\end{itemize}
+
+\section{Truthful synchronous base-generation semantics}
+\label{sec:generation}
+
+\subsection{Explicit result type}
+
+\code{ProceduralMaterialGenerator} now exposes a small strongly typed result:
+
+\begin{lstlisting}
+enum class BaseGenerationResult : std::uint8_t {
+    AlreadyClean, // valid, assigned, current settings; no dispatch needed
+    Generated,    // required stage/preview work ran and completed
+    Failed,       // validation, resources, recording, or submission failed
+};
+BaseGenerationResult generateBaseNow(VulkanApp* app, uint32_t base,
+                                     std::string* error = nullptr);
+\end{lstlisting}
+
+The previous \code{bool} API had no way to distinguish ``nothing to do'' from
+``could not generate''. \code{generateBaseNow()} now clears \code{error} on
+entry, returns a diagnostic only for \code{Failed}, and uses a shared failure
+path that marks the base pending/dirty when the base index is valid.
+
+\subsection{Every early-return path classified}
+
+\begin{longtable}{L{0.36\linewidth}L{0.55\linewidth}}
+\toprule
+Condition & Result / state \\
+\midrule
+Generator uninitialized, missing app, or missing texture manager &
+\code{Failed}; base left pending when valid. \\
+Base index out of range & \code{Failed}; no out-of-bounds write. \\
+Missing compute pipelines, layout, descriptor layout, intermediate surface,
+or preview resources & \code{Failed}; no stale resource treated as valid. \\
+Required texture-array recreation fails & \code{Failed}; recreation
+diagnostic retained; base stays dirty. \\
+Slot capacity exhausted (all slots assigned/pinned) & \code{Failed}; existing
+mappings/pins preserved. \\
+Missing descriptor set or mapped parameter buffer & \code{Failed}; base
+remains dirty/pending. \\
+Missing output views & In production, attempts the existing checked
+destroy/recreate/descriptor rebuild; if views remain missing, \code{Failed}.
+In the CPU seam, deterministically \code{Failed}. \\
+Assigned base is generated and settings match; no preview needed &
+\code{AlreadyClean}; pending cleared; no GPU dispatch. \\
+Dirty/unassigned base, changed settings, or dirty selected preview &
+\code{Generated} only after command recording/submission and state updates
+complete successfully. \\
+Exception during pending-command processing, single-time submission, or wait
+& \code{Failed} with submission diagnostic; dirty/pending preserved. \\
+\bottomrule
+\end{longtable}
+
+The production GPU path now also validates that the compute pipelines,
+pipeline layout, descriptor-set layout, intermediate surface image/view, and
+preview image/view are present before generation. After a recreation failure
+those resources are deliberately invalidated, so a later
+\code{generateBaseNow()} retries through the checked texture-recreation path
+instead of consuming stale views or descriptors.
+
+For the successful production path, \code{slotGenerated_} and
+\code{slotGeneratedSettings_} are written only after the synchronous command
+completes, and \code{pending_[base]} is cleared only after both stage and
+preview state updates finish. The preview-only path is preserved, and the
+capture/completion boundary remains the existing synchronous
+\code{runSingleTimeCommands()} path; no new GPU wait or device idle was added.
+
+\subsection{\code{ensureBaseChecked()} and compatibility}
+
+\code{ensureBase()} keeps its source-compatible signature:
+\code{bool ensureBase(uint32_t base, bool generateNow = false,
+std::string* error = nullptr)}. Its checked implementation:
+
+\begin{itemize}
+\item rejects uninitialized/missing-app state and out-of-range bases with a
+diagnostic;
+\item assigns a cache slot or reports slot-capacity exhaustion including the
+base index;
+\item when \code{generateNow == false}, preserves deferred behavior (assign,
+mark pending if not clean, return success without claiming readiness);
+\item when \code{generateNow == true}, calls \code{generateBaseNow()} and
+treats both \code{AlreadyClean} and \code{Generated} as success;
+\item on \code{Failed}, returns \code{false} with a message containing the
+base index and the underlying diagnostic;
+\item does not treat ``valid slot exists'' as readiness for a dirty base.
+\end{itemize}
+
+\code{ensureBrush()} and \code{ensureBrushForGeneration()} were updated to
+consume the explicit result and include the failing base index in errors.
+Non-procedural brushes retain the successful no-op contract. Expansion,
+deterministic sorting/deduplication, pin-before-assignment, and slot ownership
+are unchanged.
+
+\section{Checked assigned-base regeneration}
+\label{sec:regenerate}
+
+\code{regenerateAssignedNow()} now has the checked signature:
+
+\begin{lstlisting}
+bool regenerateAssignedNow(VulkanApp* app, std::string* error = nullptr);
+\end{lstlisting}
+
+Its policy is documented and tested:
+
+\begin{itemize}
+\item empty assigned-slot set is a successful no-op; \code{error} is cleared;
+\item uninitialized generator or missing app returns \code{false} with a
+diagnostic;
+\item every assigned slot base is checked; clean resident bases return
+\code{AlreadyClean} without GPU dispatch; dirty bases regenerate exactly once;
+\item after a failure, remaining assigned bases are still attempted so healthy
+bases can recover, while the overall result stays \code{false};
+\item the first failing base/error is preserved in \code{error}, including the
+base index and underlying generation message;
+\item failed bases remain dirty/pending for later retry; successful bases
+become clean;
+\item the function does not write \code{activatedGeneration_} or
+\code{activationReady_}; readiness publication belongs solely to
+\code{activatePendingBrushes()}.
+\end{itemize}
+
+Because \code{generateBaseNow()} handles the selected preview as part of its
+base work, and recreation marks \code{previewDirty_} for the selected preview,
+the old side effect that unconditionally re-dirtied the preview after the loop
+is no longer needed; preview selection and preview-only dispatch remain
+preserved.
+
+\section{Activation readiness invariant and retry semantics}
+\label{sec:readiness}
+
+\subsection{Invariant}
+
+\code{isActivationReady(generation)} is true only when all of the following
+hold:
+
+\begin{enumerate}
+\item the generator is initialized with an app and texture-array manager;
+\item \code{generation} is non-zero, is the current activation generation,
+and follows the explicit \code{activatedGeneration_}/\code{activationReady_}
+state;
+\item every assigned base is clean/generated for the current texture-array
+resources (dirty or pending assigned bases make readiness false);
+\item every base pinned by the generation has a matching assigned slot and is
+clean/generated;
+\item the slot's compute descriptor set is valid, the parameter buffer is
+mapped, and all five output storage views for the slot are non-null.
+\end{enumerate}
+
+No new GPU wait was introduced. The invariant uses the existing synchronous
+generation completion boundary plus the existing resource-state checks.
+
+\subsection{Empty-request branch}
+
+When \code{takeRequests()} returns an empty queue, the branch no longer infers
+readiness from the empty queue. It first calls checked
+\code{regenerateAssignedNow()}. Any failure leaves
+\code{activationReady_ == false}, returns the regeneration error, and does not
+publish readiness. On success it verifies every pinned base has a clean
+assigned slot, then publishes \code{activatedGeneration_} and
+\code{activationReady_}. Thus:
+
+\begin{itemize}
+\item an already-ready generation with all clean valid bases stays ready and
+performs no dispatch;
+\item texture-array recreation clears readiness and marks assigned bases
+dirty; a subsequent successful empty-queue drain restores readiness;
+\item a failed empty-queue regeneration keeps readiness false and remains
+retryable on the next drain;
+\item a dirty assigned base after recreation cannot be bypassed merely because
+no new brush requests arrived.
+\end{itemize}
+
+\subsection{Normal request branch}
+
+The deterministic request path is preserved: sorted/deduplicated raw brush
+requests, procedural expansion through the material mix library, pin before
+assignment, base/mapping preservation, and stale-generation rejection. Each
+requested brush is processed with \code{ensureBrushForGeneration(..., true)};
+a failure requeues the full request set for a deterministic retry, preserves
+already-created pins and slot mappings, clears readiness and
+\code{activatedGeneration_}, and returns a diagnostic containing the failed
+brush, generation, and base error. On a full request pass, the generator also
+validates/regenerates all assigned bases and verifies every pinned base before
+publishing readiness. Partial activation can therefore never appear fully
+ready.
+
+\code{endActivationGeneration()} and generation replacement continue to
+release pins and clear readiness; a new generation never inherits readiness
+from a previous generation. \code{ProceduralMaterialActivation} gained one
+read-only query,
+\code{pinnedBasesForGeneration(generation)}, returning a sorted snapshot for
+this validation; queue locking, deduplication, pinning, LRU eviction
+protection, and slot-capacity behavior are unchanged.
+
+\section{Texture-array recreation and \code{MyApp} propagation}
+\label{sec:recreation}
+
+\subsection{Generator recreation result}
+
+\code{onTextureArraysRecreated()} now returns \code{bool} with an optional
+diagnostic. Its production path:
+
+\begin{enumerate}
+\item validates initialization/app state and returns a diagnostic on failure;
+\item invalidates \code{slotGenerated_}, \code{activationReady_}, and the
+selected preview state \emph{before} touching or reallocating resources, so
+even an early failure cannot leave old layers marked ready;
+\item preserves existing base/slot assignments and activation pins;
+\item runs the existing ordered rebuild (destroy preview, output views,
+intermediates; create intermediates, output views, preview; rewrite
+descriptors; update memory stats) inside exception handling;
+\item validates the parameter buffer, intermediate surface,
+preview image/view, descriptor sets, and all output storage views;
+\item on failure cleans up partially rebuilt views/images, invalidates the
+cached resolution and preview layout, and returns \code{false} with a
+diagnostic. This guarantees no stale resource is treated as valid and allows a
+later activation/generation retry to re-enter the checked recreation path;
+\item on success returns \code{true} while leaving activation readiness false
+until a checked activation/regeneration drain validates/regenerates the
+invalidated bases.
+\end{enumerate}
+
+Deferred destruction ordering of the texture arrays themselves and descriptor
+rebinding of the surrounding app are preserved. The failure path adds no
+device-idle wait and does not use stale image views or descriptor sets.
+
+\subsection{\code{MyApp::recreateTextureArrays()}}
+
+The app now checks both calls:
+
+\begin{lstlisting}
+bool recreationOk = proceduralMaterials_->onTextureArraysRecreated(
+    this, &proceduralError);
+bool regenerationOk = false;
+if (recreationOk)
+    regenerationOk = proceduralMaterials_->regenerateAssignedNow(
+        this, &proceduralError);
+\end{lstlisting}
+
+If either fails, MyApp sets \code{proceduralTextureRecreationFailed_} and
+\code{treeMaterialActivationFailed_}, logs one concise
+\code{[ProceduralMaterials] texture-array recreation regeneration failed: ...}
+diagnostic containing the failing base/error context, and keeps the active
+procedural brushes gated. No exception terminates the app solely because a
+base failed. On success it clears those flags, but the generator's
+\code{activationReady_} remains false until the normal activation drain in
+\code{update()}/\code{preRenderPass()} verifies all bases.
+
+\code{treeMaterialActivationReady()} now requires both the generator readiness
+query and \code{!proceduralTextureRecreationFailed_} (and remains false when
+\code{treeMaterialActivationFailed_} is set), including the no-active-generation
+case. \code{drainTreeMaterialActivation()} preserves the recreation failure
+until a subsequent successful activation/regeneration clears it;
+\code{prepareLoadOptions()} seeds the new generation's failure state from any
+still-outstanding recreation failure. Consequently the raymarch-table
+publication/upload gate and the active-scene-brush fallback path cannot
+observe a false-ready window between recreation and regeneration.
+
+\section{Failure-injection test design}
+\label{sec:tests}
+
+\subsection{Narrow compile-time seam}
+
+To test deterministic failures without a GPU or production environment flags,
+the generator has a narrow test-only seam guarded by
+\code{PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM}. It is not defined by normal
+builds. The seam:
+
+\begin{itemize}
+\item initializes synthetic slot/uninitialized state, synthetic output views
+and descriptor handles, mapped parameter sentinel, and configures the real
+\code{ProceduralMaterialActivation} policy;
+\item replaces only the GPU-dispatch/finalization body of
+\code{generateBaseNow()} and the resource-rebuild body of
+\code{onTextureArraysRecreated()} when the seam macro is compiled;
+\item supports per-base failure injection, recreation failure injection,
+missing descriptor/output-view/parameter-resource toggles, and attempt
+counters;
+\item lets the test compile the real generator state machine plus real
+activation policy while linker garbage collection discards unreachable GPU
+methods and the procedural settings equality helper is compiled with function
+sections. No Vulkan API is called at runtime.
+\end{itemize}
+
+\subsection{\code{tests/procedural_material_generator_test.cpp}}
+
+The new CPU test contains 114 checks covering:
+
+\begin{itemize}
+\item explicit generation results for \code{AlreadyClean}, \code{Generated},
+and \code{Failed}; clean base \code{ensureBase(base, true)} success; no
+unnecessary dispatch on repeated ensure; dirty generation success; injected
+failure preserving dirty/pending; retry success; invalid base; uninitialized
+generator/app; missing parameter buffer; missing descriptor; missing output
+view; slot-capacity exhaustion; repeated ensure after success; resource
+restore recovery;
+\item assigned regeneration: empty-set no-op; all-clean no-dispatch
+verification; multiple dirty bases regenerating once; failure in first,
+middle, and last assigned base order; failed base staying dirty; non-failing
+bases completing cleanly; first failing base context in the error; retry
+regenerating only the previously failed base; no partial overall success;
+\item activation readiness: empty queue on empty assignment; partial requested
+brush failure leaving generation not ready with pins/mappings preserved; retry
+restoring readiness and regenerating only the dirty base; clean requested
+base activating as \code{AlreadyClean} without dispatch; stale generation
+rejection; new generation not inheriting readiness; ended generation unable
+to publish readiness;
+\item decisive texture-recreation sequence: ready $\rightarrow$ recreate
+arrays $\rightarrow$ not ready/dirty with pins+slots preserved $\rightarrow$
+injected assigned-base regeneration failure $\rightarrow$ still not ready
+with failed base dirty, clean base clean, pins/slots intact $\rightarrow$
+retry success $\rightarrow$ ready with only the failed base regenerated;
+recreation itself failing and remaining retryable; empty queue with no
+requests still failing when an assigned base regeneration fails and succeeding
+on retry.
+\end{itemize}
+
+Example failing-base diagnostics verified by the test include
+\code{assigned procedural base 32 regeneration failed: injected generation
+failure for base 32} and \code{procedural base N generation failed: ...}.
+
+\section{Verification evidence}
+\label{sec:evidence}
+
+\subsection{Strict compilation}
+
+Changed production and test translation units were compiled with
+\code{-std=c++23 -O2 -Wall -Wextra -Wshadow -Werror}. The project root is
+passed as \code{-isystem .} in the focused compile commands so the pre-existing
+\code{VulkanApp::preRenderPass()} unused-parameter warning in an included
+header does not mask source warnings; the modified generator/test/activation
+sources compile with zero warnings/errors.
+
+\begin{longtable}{L{0.40\linewidth}L{0.51\linewidth}}
+\toprule
+Unit & Result \\
+\midrule
+\fpath{ProceduralMaterialGenerator.cpp} (production, no seam) &
+PASS, zero warnings with \code{-Wall -Wextra -Wshadow -Werror} \\
+\fpath{ProceduralMaterialGenerator.cpp} +
+\fpath{ProceduralMaterialActivation.cpp} +
+\fpath{ProceduralTextureSettings.cpp} + generator test (seam) &
+PASS, strict compile and link; 114 checks, 0 failures \\
+\fpath{ProceduralMaterialActivation.cpp} &
+PASS, strict compile, zero warnings \\
+\fpath{MyApp.cpp} clean-HEAD + Task~32A-hunk overlay strict syntax check &
+PASS for Task~32A hunks with \code{-Wall -Wextra -Wshadow -Werror}; the
+only suppression was \code{-Wno-missing-field-initializers} for a pre-existing
+unrelated warning at the existing \code{LoadOptions} initializer. The live
+shared worktree copy cannot compile independently because another agent's
+untracked progressive-residency files currently declare
+\code{app::ProgressiveResidencyCoordinator} in the global namespace. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Requested CPU regressions}
+
+All four requested CPU commands were executed in this session; logs are under
+\fpath{logs/botanical-procedural-material-activation-readiness/}.
+
+\begin{longtable}{L{0.43\linewidth}L{0.48\linewidth}}
+\toprule
+Command & Actual result \\
+\midrule
+\code{PROCEDURAL_SKIP_GPU=1 scripts/test_procedural_materials.sh} &
+PASS. Exit 0. CPU texture test 2534 checks/0 failures; activation test
+40 checks/0 failures; generator test 114 checks/0 failures; displacement test
+2056 checks/0 failures. Full GPU suite was not run (expected
+\code{PROCEDURAL_SKIP_GPU=1} scope). \\
+\code{scripts/test_tree_material_runtime_integration.sh} &
+PASS. \code{tree material runtime integration test: 42 checks, 0 failure(s)}. \\
+\code{scripts/test_biome_tree_cache.sh} &
+PASS. \code{biome tree cache test: 50 checks, 0 failure(s)}. \\
+\code{scripts/test_tree_material_stamp.sh} &
+PASS. \code{tree material stamp test: 3944 checks, 0 failure(s)}. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Debug build}
+
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock make -j8 debug} was
+run in the shared worktree under the required build lock and exited with
+status~2. Every reported error was in unrelated dirty progressive-residency
+work outside Task~32A ownership: the untracked
+\code{ProgressiveResidencyCoordinator.hpp} declares
+\code{ProgressiveResidencyCoordinator} in the global namespace while the
+dirty \code{MyApp.hpp}/\code{MyApp.cpp} reference it as
+\code{app::ProgressiveResidencyCoordinator}, causing cascading errors in
+unrelated \code{AnimationAppSceneHost}, \code{AnimationEngineSnapshot},
+\code{AnimationStudioController}, and unrelated hunks of \code{MyApp}. The
+full log is \fpath{logs/botanical-procedural-material-activation-readiness/make_debug.log};
+it contains no reported warning or error in the Task~32A generator,
+activation, or test files. The clean-HEAD + Task~32A-hunk overlay compile
+above independently verified the Task~32A \code{MyApp} changes. Unrelated
+dirty files were neither reverted nor modified.
+
+\subsection{Implementation commit and integrity}
+
+\begin{itemize}
+\item Implementation commit SHA (code, tests, script): recorded in the task
+completion response and \fpath{logs/botanical-procedural-material-activation-readiness/commit.log}.
+\item Baseline audited HEAD:
+\code{210b4b704f2f47094e8b971f57c0ce2973c01c63}.
+\item Report PDF: compiled twice with \code{pdflatex} in
+\fpath{/tmp/opencode/botanical-procedural-material-activation-readiness/};
+author metadata is \code{Henrique Lopes Rocha} and
+\code{pdfauthor={Henrique Lopes Rocha}}, with no email address.
+\end{itemize}
+
+\section{Limitations and deferred work}
+\label{sec:deferred}
+
+\begin{itemize}
+\item This task is a CPU/control-flow correction; no physical GPU validation
+was required or performed. The failure-injection seam proves deterministic
+state/result/readiness transitions without executing Vulkan dispatch, and
+does not claim validation-layer coverage of hardware submission.
+\item Production Vulkan failure injection for allocation/submission remains
+outside the seam's reach; the production path uses explicit validation,
+checked exceptions, and resource-state checks around the existing synchronous
+submission boundary.
+\item The shared worktree's unrelated active changes can affect whole-app
+build diagnostics; only Task~32A files/hunks are committed. Any unrelated
+build failure is reported separately, not hidden or fixed by editing other
+agents' files.
+\item Explicitly deferred and untouched: Task~32B transactional forest/Madeira
+unit stamping; Task~32C foliage \code{windResponse} zero override;
+Task~32D model-set snapshot caching; RADV live procedural shading / shader /
+device-loss investigation; procedural SPIR-V size optimization; semantic tree
+catalogue/binding/geometry/foliage/octree/renderer changes; production asset
+regeneration; unrelated cleanup.
+\end{itemize}
+
+\end{document}

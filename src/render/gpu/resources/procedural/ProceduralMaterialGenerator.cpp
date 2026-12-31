@@ -76,6 +76,7 @@ void destroyView(VulkanApp* app, VkImageView& view) {
     view = VK_NULL_HANDLE;
 }
 
+#ifndef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
 void storageBarrier(VkCommandBuffer cmd) {
     // Why: publish compute image writes before the next compute stage reads
     // the same intermediate / layer storage.
@@ -92,6 +93,7 @@ void storageBarrier(VkCommandBuffer cmd) {
     dep.pMemoryBarriers = &mb;
     vkCmdPipelineBarrier2(cmd, &dep);
 }
+#endif
 
 }  // namespace
 
@@ -268,6 +270,10 @@ bool ProceduralMaterialGenerator::loadProfiles(const std::string& path) {
 }
 
 void ProceduralMaterialGenerator::syncSceneParam(uint32_t base) {
+#ifdef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+    (void)base;
+    return;
+#else
     if (sceneParamsBuffer_.mappedData == nullptr ||
         sceneParamsSize_ < static_cast<VkDeviceSize>(kBaseMaterialCount) * sizeof(ProceduralTextureParamsGpu))
         return;
@@ -279,6 +285,7 @@ void ProceduralMaterialGenerator::syncSceneParam(uint32_t base) {
                     static_cast<size_t>(base) * sizeof(ProceduralTextureParamsGpu),
                 &packed, sizeof(packed));
     ++sceneParamsRevision_;
+#endif
 }
 
 void ProceduralMaterialGenerator::syncAllSceneParams() {
@@ -1036,17 +1043,19 @@ void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
     brushMap_ = nullptr;
 }
 
-void ProceduralMaterialGenerator::onTextureArraysRecreated(VulkanApp* app) {
-    if (!initialized_ || !app || !textures_) return;
-    app_ = app;
-    destroyPreviewImage(app);
-    destroyOutputViews(app);
-    destroyIntermediates(app);
-    createIntermediates(app, textures_->width, textures_->height);
-    createOutputViews(app);
-    createPreviewImage(app, textures_->width, textures_->height);
-    writeDescriptors(app);
-    updateMemoryStats();
+bool ProceduralMaterialGenerator::onTextureArraysRecreated(
+    VulkanApp* app, std::string* error) {
+    if (error) error->clear();
+    if (!initialized_ || !app) {
+        if (error) {
+            *error = !initialized_
+                ? "procedural material generator is not initialized"
+                : "missing Vulkan app for texture-array recreation";
+        }
+        return false;
+    }
+#ifdef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+    ++testSeamRecreateAttempts_;
     std::fill(slotGenerated_.begin(), slotGenerated_.end(), false);
     activationReady_ = false;
     for (uint32_t base = 0; base < baseCount_; ++base) {
@@ -1054,6 +1063,94 @@ void ProceduralMaterialGenerator::onTextureArraysRecreated(VulkanApp* app) {
         if (slot >= 0) pending_[base] = true;
     }
     previewDirty_ = previewBase_ >= 0;
+    if (testSeamRecreateFail_) {
+        if (error) {
+            *error = "injected texture-array recreation resource failure";
+        }
+        return false;
+    }
+    return true;
+#else
+    // Invalidate old generated layers before any early return or resource
+    // touch: even a partial/failed rebuild must never leave old state ready.
+    std::fill(slotGenerated_.begin(), slotGenerated_.end(), false);
+    activationReady_ = false;
+    for (uint32_t base = 0; base < baseCount_; ++base) {
+        const int slot = slotForBase(base);
+        if (slot >= 0) pending_[base] = true;
+    }
+    previewDirty_ = previewBase_ >= 0;
+    if (!textures_) {
+        if (error) *error = "missing texture array manager";
+        return false;
+    }
+    app_ = app;
+
+    std::string failure;
+    try {
+        destroyPreviewImage(app);
+        destroyOutputViews(app);
+        destroyIntermediates(app);
+        createIntermediates(app, textures_->width, textures_->height);
+        createOutputViews(app);
+        createPreviewImage(app, textures_->width, textures_->height);
+        writeDescriptors(app);
+        updateMemoryStats();
+    } catch (const std::exception& e) {
+        failure = e.what();
+    } catch (...) {
+        failure = "unknown exception while rebuilding resources";
+    }
+    if (failure.empty()) {
+        if (paramsBuffer_.buffer == VK_NULL_HANDLE ||
+            paramsBuffer_.mappedData == nullptr) {
+            failure = "parameter buffer is unavailable";
+        } else if (surfaceTex_.image == VK_NULL_HANDLE ||
+                   surfaceTex_.view == VK_NULL_HANDLE) {
+            failure = "intermediate surface view is unavailable";
+        } else if (previewImage_.image == VK_NULL_HANDLE ||
+                   previewImage_.view == VK_NULL_HANDLE) {
+            failure = "preview image/view is unavailable";
+        } else if (descriptorSets_.size() < poolLayers_.size()) {
+            failure = "compute descriptor sets are incomplete";
+        } else if (outputViews_.size() < poolLayers_.size() * 5u) {
+            failure = "procedural output views are incomplete";
+        } else {
+            for (uint32_t slot = 0; slot < poolLayers_.size(); ++slot) {
+                if (descriptorSets_[slot] == VK_NULL_HANDLE) {
+                    failure = "compute descriptor set " +
+                              std::to_string(slot) + " is unavailable";
+                    break;
+                }
+                for (uint32_t map = 0; map < 5; ++map) {
+                    if (outputViews_[slot * 5u + map] == VK_NULL_HANDLE) {
+                        failure = "output view for slot " +
+                                  std::to_string(slot) + " map " +
+                                  std::to_string(map) + " is unavailable";
+                        break;
+                    }
+                }
+                if (!failure.empty()) break;
+            }
+        }
+    }
+    if (!failure.empty()) {
+        // Leave no partially rebuilt storage views/descriptors observable and
+        // force a later generateBaseNow()/activation retry through the checked
+        // recreation path by invalidating the cached resolution.
+        destroyPreviewImage(app);
+        destroyOutputViews(app);
+        destroyIntermediates(app);
+        resWidth_ = 0;
+        resHeight_ = 0;
+        previewLayout_ = VK_IMAGE_LAYOUT_UNDEFINED;
+        if (error) {
+            *error = "procedural texture-array recreation failed: " + failure;
+        }
+        return false;
+    }
+    return true;
+#endif
 }
 
 int ProceduralMaterialGenerator::assignSlot(VulkanApp* app, uint32_t base) {
@@ -1071,10 +1168,12 @@ int ProceduralMaterialGenerator::assignSlot(VulkanApp* app, uint32_t base) {
         const int oldBase = static_cast<int>(evictedBase);
         baseToSlot_[static_cast<size_t>(oldBase)] = -1;
         pending_[static_cast<size_t>(oldBase)] = false;
+#ifndef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
         const uint32_t fallbackLayer =
             static_cast<uint32_t>(oldBase) < sourceCount_
                 ? static_cast<uint32_t>(oldBase) : 0u;
         publishMapping(static_cast<uint32_t>(oldBase), fallbackLayer);
+#endif
         ++stats_.cacheEvictions;
         if (mixLibrary_ && oldBase >= 0)
             std::cout << "[ProceduralMaterials] cache evicted base " << oldBase
@@ -1086,8 +1185,12 @@ int ProceduralMaterialGenerator::assignSlot(VulkanApp* app, uint32_t base) {
     slotGenerated_[static_cast<size_t>(slot)] = false;
     pending_[base] = true;
     pendingSince_[base] = useCounter_;
+#ifndef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
     publishMapping(base, poolLayer(static_cast<uint32_t>(slot)));
-    if (textures_) textures_->setLayerInitialized(poolLayer(static_cast<uint32_t>(slot)), false);
+    if (textures_)
+        textures_->setLayerInitialized(poolLayer(static_cast<uint32_t>(slot)),
+                                       false);
+#endif
     (void)app;
     return slot;
 }
@@ -1095,6 +1198,13 @@ int ProceduralMaterialGenerator::assignSlot(VulkanApp* app, uint32_t base) {
 bool ProceduralMaterialGenerator::ensureBaseChecked(uint32_t base,
                                                    bool generateNow,
                                                    std::string* error) {
+    if (error) error->clear();
+    if (!initialized_ || app_ == nullptr) {
+        if (error) *error =
+            "procedural material generator is not initialized for base " +
+            std::to_string(base);
+        return false;
+    }
     if (base >= baseCount_) {
         if (error) *error = "procedural base out of range: " +
                              std::to_string(base);
@@ -1110,13 +1220,26 @@ bool ProceduralMaterialGenerator::ensureBaseChecked(uint32_t base,
         return false;
     }
     if (!isBaseGenerated(base)) pending_[base] = true;
-    if (generateNow && app_ && initialized_) {
-        if (!generateBaseNow(app_, base)) {
-            if (error) *error = "procedural base generation failed: " +
-                                 std::to_string(base);
+    if (generateNow) {
+        std::string generationError;
+        const BaseGenerationResult result =
+            generateBaseNow(app_, base, &generationError);
+        if (result == BaseGenerationResult::Failed) {
+            if (error) {
+                *error = "procedural base " + std::to_string(base) +
+                         " generation failed: " +
+                         (generationError.empty() ? "unknown error"
+                                                  : generationError);
+            }
             return false;
         }
+        // AlreadyClean and Generated are both successful; the caller can now
+        // rely on the base being valid for the current resources/settings.
+        if (error) error->clear();
+        return true;
     }
+    // Deferred mode preserves the existing contract: the base is assigned and
+    // pending if dirty; readiness is not implied by this return alone.
     if (error) error->clear();
     return true;
 }
@@ -1128,6 +1251,10 @@ bool ProceduralMaterialGenerator::ensureBase(uint32_t base, bool generateNow,
 
 void ProceduralMaterialGenerator::collectBrushMaterials(
     uint32_t baseBrush, std::vector<uint32_t>& out) const {
+#ifdef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+    if (baseBrush < baseCount_) out.push_back(baseBrush);
+    return;
+#else
     if (!mixLibrary_) {
         if (baseBrush < baseCount_) out.push_back(baseBrush);
         return;
@@ -1188,6 +1315,7 @@ void ProceduralMaterialGenerator::collectBrushMaterials(
             append(ref.primary);
         }
     }
+#endif
 }
 
 bool ProceduralMaterialGenerator::ensureBrush(int brush, bool generateNow,
@@ -1212,12 +1340,19 @@ bool ProceduralMaterialGenerator::ensureBrush(int brush, bool generateNow,
                              std::to_string(brush);
         return false;
     }
-    if (generateNow && app_ && initialized_) {
+    if (generateNow) {
         for (uint32_t base : bases) {
             if (base >= baseCount_) continue;
-            if (isBaseDirty(base) && !generateBaseNow(app_, base)) {
-                if (error) *error = "procedural base generation failed: " +
-                                     std::to_string(base);
+            std::string generationError;
+            const BaseGenerationResult result =
+                generateBaseNow(app_, base, &generationError);
+            if (result == BaseGenerationResult::Failed) {
+                if (error) {
+                    *error = "procedural base " + std::to_string(base) +
+                             " generation failed: " +
+                             (generationError.empty() ? "unknown error"
+                                                      : generationError);
+                }
                 return false;
             }
         }
@@ -1295,10 +1430,15 @@ bool ProceduralMaterialGenerator::ensureBrushForGeneration(
     if (generateNow) {
         for (uint32_t base : bases) {
             if (base >= baseCount_) continue;
-            if (isBaseDirty(base) && !generateBaseNow(app_, base)) {
+            std::string generationError;
+            const BaseGenerationResult result =
+                generateBaseNow(app_, base, &generationError);
+            if (result == BaseGenerationResult::Failed) {
                 if (error) {
-                    *error = "procedural base generation failed: " +
-                             std::to_string(base);
+                    *error = "procedural base " + std::to_string(base) +
+                             " generation failed: " +
+                             (generationError.empty() ? "unknown error"
+                                                      : generationError);
                 }
                 return false;
             }
@@ -1311,6 +1451,7 @@ bool ProceduralMaterialGenerator::ensureBrushForGeneration(
 bool ProceduralMaterialGenerator::activatePendingBrushes(
     std::string* error, std::vector<int>* activatedBrushes) {
     if (activatedBrushes) activatedBrushes->clear();
+    if (error) error->clear();
     if (!initialized_ || app_ == nullptr) {
         if (error) *error = "procedural material generator is not initialized";
         return false;
@@ -1323,29 +1464,101 @@ bool ProceduralMaterialGenerator::activatePendingBrushes(
     std::vector<int> requests;
     if (!activation_.takeRequests(generation, requests, error)) return false;
     if (requests.empty()) {
-        // Texture recreation marks readiness false while keeping assigned/pinned
-        // slots; regenerate them if the generation was already activated.
-        if (activatedGeneration_ == generation && !activationReady_) {
-            regenerateAssignedNow(app_);
+        // Empty queue is not proof of readiness: verify/regenerate every
+        // assigned base (clean bases validate without dispatch; dirty bases
+        // such as those invalidated by texture-array recreation regenerate).
+        // Readiness is published only after the complete assigned set is clean
+        // and every generation-pinned base has a valid clean slot.
+        std::string regenError;
+        if (!regenerateAssignedNow(app_, &regenError)) {
+            activationReady_ = false;
+            if (error) {
+                *error = regenError.empty()
+                    ? "assigned procedural base regeneration failed"
+                    : regenError;
+            }
+            return false;
+        }
+        const auto pinned =
+            activation_.pinnedBasesForGeneration(generation);
+        for (uint32_t base : pinned) {
+            const int slot = slotForBase(base);
+            if (slot < 0 || !isBaseGenerated(base)) {
+                activationReady_ = false;
+                if (error) {
+                    *error = "required procedural base " +
+                             std::to_string(base) +
+                             " is not cleanly assigned for generation " +
+                             std::to_string(generation);
+                }
+                return false;
+            }
         }
         activatedGeneration_ = generation;
         activationReady_ = true;
         if (error) error->clear();
         return true;
     }
+
+    std::vector<int> completed;
+    completed.reserve(requests.size());
     for (int brush : requests) {
-        if (!ensureBrushForGeneration(brush, generation, true, error)) {
+        std::string brushError;
+        if (!ensureBrushForGeneration(brush, generation, true, &brushError)) {
             // Preserve already-pinned bases/mappings (never evict active
-            // material slots) but keep every requested brush pending for a
-            // later retry; the scene stays gated until activation succeeds.
+            // material slots) and keep every requested brush pending for a
+            // deterministic later retry; the scene stays gated until a full
+            // activation succeeds.
             for (int pending : requests)
                 (void)activation_.requestBrush(generation, pending);
             activatedGeneration_ = 0;
             activationReady_ = false;
+            if (error) {
+                *error = "procedural brush " + std::to_string(brush) +
+                         " activation failed for generation " +
+                         std::to_string(generation) + ": " +
+                         (brushError.empty() ? "unknown error" : brushError);
+            }
             return false;
         }
-        if (activatedBrushes) activatedBrushes->push_back(brush);
+        completed.push_back(brush);
     }
+
+    // Validate all assigned/required bases after processing the new requests
+    // (clean requested bases are AlreadyClean; any dirty base — including a
+    // previously pinned base invalidated by texture recreation — must finish
+    // regeneration before readiness is published).
+    std::string regenError;
+    if (!regenerateAssignedNow(app_, &regenError)) {
+        for (int pending : requests)
+            (void)activation_.requestBrush(generation, pending);
+        activatedGeneration_ = 0;
+        activationReady_ = false;
+        if (error) {
+            *error = regenError.empty()
+                ? "assigned procedural base regeneration failed"
+                : regenError;
+        }
+        return false;
+    }
+    const auto pinned = activation_.pinnedBasesForGeneration(generation);
+    for (uint32_t base : pinned) {
+        const int slot = slotForBase(base);
+        if (slot < 0 || !isBaseGenerated(base)) {
+            for (int pending : requests)
+                (void)activation_.requestBrush(generation, pending);
+            activatedGeneration_ = 0;
+            activationReady_ = false;
+            if (error) {
+                *error = "required procedural base " +
+                         std::to_string(base) +
+                         " is not cleanly assigned for generation " +
+                         std::to_string(generation);
+            }
+            return false;
+        }
+    }
+    if (activatedBrushes) *activatedBrushes = std::move(completed);
     activatedGeneration_ = generation;
     activationReady_ = true;
     if (error) error->clear();
@@ -1353,8 +1566,47 @@ bool ProceduralMaterialGenerator::activatePendingBrushes(
 }
 
 bool ProceduralMaterialGenerator::isActivationReady(uint64_t generation) const {
-    return generation != 0 && activatedGeneration_ == generation &&
-           activationReady_ && activation_.currentGeneration() == generation;
+    if (generation == 0 || activatedGeneration_ != generation ||
+        !activationReady_ || !initialized_ || app_ == nullptr ||
+        activation_.currentGeneration() != generation) {
+        return false;
+    }
+#ifdef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+    if (!testSeamActive_)
+#endif
+    if (!textures_) return false;
+    auto slotReady = [&](uint32_t base) {
+        const int slot = slotForBase(base);
+        if (slot < 0 || slot >= static_cast<int>(slotBase_.size()) ||
+            slotBase_[static_cast<size_t>(slot)] != static_cast<int>(base) ||
+            !isBaseGenerated(base) || isBaseDirty(base)) {
+            return false;
+        }
+        if (slot >= static_cast<int>(descriptorSets_.size()) ||
+            descriptorSets_[static_cast<size_t>(slot)] == VK_NULL_HANDLE ||
+            paramsBuffer_.mappedData == nullptr) {
+            return false;
+        }
+        const size_t offset = static_cast<size_t>(slot) * 5u;
+        if (offset + 5u > outputViews_.size()) return false;
+        for (uint32_t map = 0; map < 5; ++map) {
+            if (outputViews_[offset + map] == VK_NULL_HANDLE) return false;
+        }
+        return true;
+    };
+    // Every assigned base must be clean and backed by valid resources: dirty
+    // assigned bases after texture recreation or profile edits also prevent
+    // readiness, not only the currently pinned subset.
+    for (int signedBase : slotBase_) {
+        if (signedBase < 0) continue;
+        const uint32_t base = static_cast<uint32_t>(signedBase);
+        if (base >= baseCount_ || !slotReady(base)) return false;
+    }
+    for (uint32_t base :
+         activation_.pinnedBasesForGeneration(generation)) {
+        if (!slotReady(base)) return false;
+    }
+    return true;
 }
 
 uint64_t ProceduralMaterialGenerator::activationGeneration() const {
@@ -1554,32 +1806,96 @@ bool ProceduralMaterialGenerator::generatePreviewNow(VulkanApp* app,
     return true;
 }
 
-bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base) {
-    if (!initialized_ || !app || !textures_ || base >= baseCount_) return false;
-    syncSceneParam(base);
+ProceduralMaterialGenerator::BaseGenerationResult
+ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base,
+                                             std::string* error) {
+    if (error) error->clear();
+    auto fail = [&](const std::string& message) {
+        if (base < pending_.size()) pending_[base] = true;
+        if (error) *error = message;
+        return BaseGenerationResult::Failed;
+    };
+
+    if (!initialized_) {
+        return fail("procedural material generator is not initialized");
+    }
+    if (!app) return fail("missing Vulkan app for procedural generation");
+    if (base >= baseCount_) {
+        return fail("procedural base out of range: " + std::to_string(base));
+    }
+#ifndef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+    if (!textures_) {
+        return fail("missing texture array manager for procedural generation");
+    }
+    if (pipelines_[0] == VK_NULL_HANDLE || pipelines_[1] == VK_NULL_HANDLE ||
+        previewPipeline_ == VK_NULL_HANDLE ||
+        pipelineLayout_ == VK_NULL_HANDLE ||
+        descriptorSetLayout_ == VK_NULL_HANDLE) {
+        return fail("procedural compute pipelines/resources are not ready");
+    }
     if (textures_->width != resWidth_ || textures_->height != resHeight_) {
-        onTextureArraysRecreated(app);
+        std::string recreateError;
+        if (!onTextureArraysRecreated(app, &recreateError)) {
+            return fail("texture-array recreation required for base " +
+                        std::to_string(base) + " failed: " +
+                        (recreateError.empty() ? "unknown error"
+                                               : recreateError));
+        }
     }
+#endif
+    syncSceneParam(base);
+#ifndef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+    if (surfaceTex_.image == VK_NULL_HANDLE ||
+        surfaceTex_.view == VK_NULL_HANDLE ||
+        previewImage_.image == VK_NULL_HANDLE ||
+        previewImage_.view == VK_NULL_HANDLE) {
+        return fail("procedural intermediate/preview resources are not ready");
+    }
+#endif
     const int slot = assignSlot(app, base);
-    if (slot < 0) return false;
-    if (descriptorSets_[static_cast<size_t>(slot)] == VK_NULL_HANDLE ||
-        paramsBuffer_.mappedData == nullptr) {
-        std::cerr << "[ProceduralMaterials] not ready for base " << base << "\n";
-        return false;
+    if (slot < 0) {
+        return fail("procedural cache slot capacity exhausted for base " +
+                    std::to_string(base) + " (all slots assigned or pinned)");
     }
+    if (slot >= static_cast<int>(descriptorSets_.size()) ||
+        descriptorSets_[static_cast<size_t>(slot)] == VK_NULL_HANDLE ||
+        paramsBuffer_.mappedData == nullptr) {
+        return fail("procedural GPU resources are not ready for base " +
+                    std::to_string(base));
+    }
+    if (slot * 5 >= static_cast<int>(outputViews_.size())) {
+        return fail("procedural output views are not allocated for base " +
+                    std::to_string(base));
+    }
+    bool missingView = false;
     for (uint32_t map = 0; map < 5; ++map) {
-        if (outputViews_[static_cast<size_t>(slot) * 5u + map] == VK_NULL_HANDLE) {
-            destroyOutputViews(app);
-            createOutputViews(app);
-            writeDescriptors(app);
+        if (static_cast<size_t>(slot) * 5u + map >= outputViews_.size() ||
+            outputViews_[static_cast<size_t>(slot) * 5u + map] ==
+                VK_NULL_HANDLE) {
+            missingView = true;
             break;
         }
     }
-    bool allViews = true;
-    for (uint32_t map = 0; map < 5; ++map)
-        allViews = allViews &&
-            outputViews_[static_cast<size_t>(slot) * 5u + map] != VK_NULL_HANDLE;
-    if (!allViews) return false;
+    if (missingView) {
+#ifndef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+        destroyOutputViews(app);
+        createOutputViews(app);
+        writeDescriptors(app);
+#else
+        return fail("procedural output views are unavailable for base " +
+                    std::to_string(base));
+#endif
+    }
+    bool allViews = outputViews_.size() >=
+                    static_cast<size_t>(slot) * 5u + 5u;
+    for (uint32_t map = 0; allViews && map < 5; ++map) {
+        allViews = outputViews_[static_cast<size_t>(slot) * 5u + map] !=
+                   VK_NULL_HANDLE;
+    }
+    if (!allViews) {
+        return fail("procedural output views are unavailable for base " +
+                    std::to_string(base));
+    }
 
     const ProceduralTextureSettings& s = settings_[base];
     const bool stagesNeeded = !slotGenerated_[static_cast<size_t>(slot)] ||
@@ -1588,8 +1904,32 @@ bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base)
                                (stagesNeeded || previewDirty_);
     if (!stagesNeeded && !previewNeeded) {
         pending_[base] = false;
-        return false;
+        return BaseGenerationResult::AlreadyClean;
     }
+
+#ifdef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+    ++testSeamTotalAttempts_;
+    if (base >= testSeamAttempts_.size())
+        testSeamAttempts_.resize(baseCount_, 0);
+    ++testSeamAttempts_[base];
+    if (base < testSeamFailBases_.size() && testSeamFailBases_[base]) {
+        return fail("injected generation failure for base " +
+                    std::to_string(base));
+    }
+    if (stagesNeeded) {
+        slotGenerated_[static_cast<size_t>(slot)] = true;
+        slotGeneratedSettings_[static_cast<size_t>(slot)] = s;
+        ++stats_.generations;
+        stats_.lastBase = base;
+    }
+    if (previewNeeded) {
+        previewDirty_ = false;
+        previewLayout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        ++stats_.previewDispatches;
+    }
+    pending_[base] = false;
+    return BaseGenerationResult::Generated;
+#else
     if (stagesNeeded) {
         const ProceduralTextureParamsGpu gpu = packParameters(base, s, resWidth_, &quality_);
         std::memcpy(paramsBuffer_.mappedData, &gpu, sizeof(gpu));
@@ -1606,102 +1946,118 @@ bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base)
         &textures_->aoArray,
     };
 
-    app->processPendingCommandBuffers();
     const auto cpuStart = Clock::now();
-    uint32_t dispatches = (stagesNeeded ? 2u : 0u) + (previewNeeded ? 1u : 0u);
-    uint32_t previewMsIndex = 3;
-    app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
-        const bool useTs = timestampsSupported_ && timestampPool_ != VK_NULL_HANDLE;
-        if (useTs) vkCmdResetQueryPool(cmd, timestampPool_, 0, 4);
-        auto mark = [&](uint32_t index) {
-            if (useTs)
-                vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                     timestampPool_, index);
-        };
-        auto bindDispatch = [&](VkPipeline pipe) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                                    pipelineLayout_, 0, 1,
-                                    &descriptorSets_[static_cast<size_t>(slot)],
-                                    0, nullptr);
-            vkCmdDispatch(cmd, gx, gy, 1);
-        };
-        // Host-write -> compute-read visibility for the parameter SSBO.
-        {
-            VkMemoryBarrier2 mb{};
-            mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-            mb.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-            mb.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
-            mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-            mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
-            VkDependencyInfo dep{};
-            dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            dep.memoryBarrierCount = 1;
-            dep.pMemoryBarriers = &mb;
-            vkCmdPipelineBarrier2(cmd, &dep);
-        }
-        if (stagesNeeded || previewNeeded) {
-            for (uint32_t map = 0; map < 5; ++map) {
-                app->recordTransitionImageLayoutLayer(
-                    cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
-                    textures_->getLayerLayout(static_cast<int>(map), layer),
-                    VK_IMAGE_LAYOUT_GENERAL, maps[map]->mipLevels, layer, 1);
+    const uint32_t dispatches = (stagesNeeded ? 2u : 0u) +
+                                (previewNeeded ? 1u : 0u);
+    const uint32_t previewMsIndex = 3;
+    try {
+        app->processPendingCommandBuffers();
+        app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
+            const bool useTs = timestampsSupported_ &&
+                               timestampPool_ != VK_NULL_HANDLE;
+            if (useTs) vkCmdResetQueryPool(cmd, timestampPool_, 0, 4);
+            auto mark = [&](uint32_t index) {
+                if (useTs)
+                    vkCmdWriteTimestamp2(cmd,
+                        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                        timestampPool_, index);
+            };
+            auto bindDispatch = [&](VkPipeline pipe) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+                vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                        pipelineLayout_, 0, 1,
+                                        &descriptorSets_[static_cast<size_t>(slot)],
+                                        0, nullptr);
+                vkCmdDispatch(cmd, gx, gy, 1);
+            };
+            // Host-write -> compute-read visibility for the parameter SSBO.
+            {
+                VkMemoryBarrier2 mb{};
+                mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+                mb.srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+                mb.srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT;
+                mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+                mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+                VkDependencyInfo dep{};
+                dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                dep.memoryBarrierCount = 1;
+                dep.pMemoryBarriers = &mb;
+                vkCmdPipelineBarrier2(cmd, &dep);
             }
-        }
-        mark(0);
-        if (stagesNeeded) {
-            bindDispatch(pipelines_[0]);
-            storageBarrier(cmd);
-            mark(1);
-            bindDispatch(pipelines_[1]);
-            storageBarrier(cmd);
-            mark(2);
-        } else {
-            mark(1);
-            mark(2);
-        }
-        if (previewNeeded) {
-            app->recordTransitionImageLayoutLayer(
-                cmd, previewImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
-                previewLayout_, VK_IMAGE_LAYOUT_GENERAL, 1, 0, 1);
-            bindDispatch(previewPipeline_);
-            app->recordTransitionImageLayoutLayer(
-                cmd, previewImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
-                VK_IMAGE_LAYOUT_GENERAL,
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
-        }
-        mark(previewMsIndex);
-        if (stagesNeeded) {
-            for (uint32_t map = 0; map < 5; ++map) {
-                app->recordTransitionImageLayoutLayer(
-                    cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
-                    VK_IMAGE_LAYOUT_GENERAL,
-                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    maps[map]->mipLevels, layer, 1);
-            }
-            for (uint32_t map = 0; map < 5; ++map) {
-                if (maps[map]->mipLevels > 1) {
-                    app->recordGenerateMipmaps(
-                        cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
-                        static_cast<int32_t>(texW), static_cast<int32_t>(texH),
-                        maps[map]->mipLevels, 1, layer);
-                } else {
+            if (stagesNeeded || previewNeeded) {
+                for (uint32_t map = 0; map < 5; ++map) {
                     app->recordTransitionImageLayoutLayer(
                         cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
-                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, layer, 1);
+                        textures_->getLayerLayout(static_cast<int>(map), layer),
+                        VK_IMAGE_LAYOUT_GENERAL, maps[map]->mipLevels, layer,
+                        1);
                 }
             }
-        } else if (previewNeeded) {
-            for (uint32_t map = 0; map < 5; ++map) {
-                app->recordTransitionImageLayoutLayer(
-                    cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
-                    VK_IMAGE_LAYOUT_GENERAL,
-                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    maps[map]->mipLevels, layer, 1);
+            mark(0);
+            if (stagesNeeded) {
+                bindDispatch(pipelines_[0]);
+                storageBarrier(cmd);
+                mark(1);
+                bindDispatch(pipelines_[1]);
+                storageBarrier(cmd);
+                mark(2);
+            } else {
+                mark(1);
+                mark(2);
             }
-        }
-    });
+            if (previewNeeded) {
+                app->recordTransitionImageLayoutLayer(
+                    cmd, previewImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
+                    previewLayout_, VK_IMAGE_LAYOUT_GENERAL, 1, 0, 1);
+                bindDispatch(previewPipeline_);
+                app->recordTransitionImageLayoutLayer(
+                    cmd, previewImage_.image, VK_FORMAT_R8G8B8A8_UNORM,
+                    VK_IMAGE_LAYOUT_GENERAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1, 0, 1);
+            }
+            mark(previewMsIndex);
+            if (stagesNeeded) {
+                for (uint32_t map = 0; map < 5; ++map) {
+                    app->recordTransitionImageLayoutLayer(
+                        cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_IMAGE_LAYOUT_GENERAL,
+                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        maps[map]->mipLevels, layer, 1);
+                }
+                for (uint32_t map = 0; map < 5; ++map) {
+                    if (maps[map]->mipLevels > 1) {
+                        app->recordGenerateMipmaps(
+                            cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                            static_cast<int32_t>(texW),
+                            static_cast<int32_t>(texH),
+                            maps[map]->mipLevels, 1, layer);
+                    } else {
+                        app->recordTransitionImageLayoutLayer(
+                            cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 1,
+                            layer, 1);
+                    }
+                }
+            } else if (previewNeeded) {
+                for (uint32_t map = 0; map < 5; ++map) {
+                    app->recordTransitionImageLayoutLayer(
+                        cmd, maps[map]->image, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_IMAGE_LAYOUT_GENERAL,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        maps[map]->mipLevels, layer, 1);
+                }
+            }
+        });
+    } catch (const std::exception& e) {
+        // Keep dirty/pending state; never mark the base generated on a
+        // failed record/submit/wait path.
+        return fail("procedural base " + std::to_string(base) +
+                    " generation submission failed: " + e.what());
+    } catch (...) {
+        return fail("procedural base " + std::to_string(base) +
+                    " generation submission failed: unknown exception");
+    }
 
     const float cpuMs = elapsedMs(cpuStart);
     if (stagesNeeded) {
@@ -1711,7 +2067,6 @@ bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base)
                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         slotGenerated_[static_cast<size_t>(slot)] = true;
         slotGeneratedSettings_[static_cast<size_t>(slot)] = s;
-        pending_[base] = false;
     }
     if (previewNeeded) {
         if (!stagesNeeded) {
@@ -1723,6 +2078,7 @@ bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base)
         previewDirty_ = false;
         stats_.previewDispatches++;
     }
+    pending_[base] = false;
 
     stats_.lastStageMs[0] = stats_.lastStageMs[1] = 0.0f;
     stats_.lastPreviewMs = 0.0f;
@@ -1771,9 +2127,9 @@ bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base)
     if (stagesNeeded || previewNeeded)
         logGeneration(base, static_cast<uint32_t>(slot), dispatches,
                       stats_.lastPreviewMs);
-    return true;
+    return BaseGenerationResult::Generated;
+#endif
 }
-
 void ProceduralMaterialGenerator::logGeneration(uint32_t base, uint32_t slot,
                                                 uint32_t dispatches,
                                                 float previewMs) const {
@@ -1853,19 +2209,45 @@ void ProceduralMaterialGenerator::flushAssignedNow(VulkanApp* app) {
     }
 }
 
-void ProceduralMaterialGenerator::regenerateAssignedNow(VulkanApp* app) {
-    if (!initialized_ || !app) return;
+bool ProceduralMaterialGenerator::regenerateAssignedNow(VulkanApp* app,
+                                                        std::string* error) {
+    if (error) error->clear();
+    if (!initialized_ || !app) {
+        if (error) {
+            *error = !initialized_
+                ? "procedural material generator is not initialized"
+                : "missing Vulkan app for assigned-base regeneration";
+        }
+        return false;
+    }
+    bool allOk = true;
+    std::string firstError;
     for (uint32_t slot = 0; slot < slotBase_.size(); ++slot) {
-        const int base = slotBase_[slot];
-        if (base < 0) continue;
-        generateBaseNow(app, static_cast<uint32_t>(base));
+        const int signedBase = slotBase_[slot];
+        if (signedBase < 0) continue;
+        const uint32_t base = static_cast<uint32_t>(signedBase);
+        std::string baseError;
+        const BaseGenerationResult result =
+            generateBaseNow(app, base, &baseError);
+        if (result == BaseGenerationResult::Failed) {
+            // Continue with the remaining assigned bases so healthy bases can
+            // recover; the failed base remains pending/dirty for retry.
+            if (allOk) {
+                firstError = "assigned procedural base " +
+                             std::to_string(base) +
+                             " regeneration failed: " +
+                             (baseError.empty() ? "unknown error"
+                                                : baseError);
+            }
+            allOk = false;
+        }
     }
-    if (previewBase_ >= 0 && isBaseGenerated(static_cast<uint32_t>(previewBase_)))
-        previewDirty_ = true;
-    const uint64_t generation = activation_.currentGeneration();
-    if (generation != 0 && activatedGeneration_ == generation) {
-        activationReady_ = true;
+    if (!allOk) {
+        if (error) *error = firstError;
+        return false;
     }
+    if (error) error->clear();
+    return true;
 }
 
 VkDescriptorSet ProceduralMaterialGenerator::previewDescriptorSet() {
@@ -1898,3 +2280,107 @@ void ProceduralMaterialGenerator::logState(const char* tag, uint32_t base) const
               << " evictions=" << stats_.cacheEvictions
               << std::endl;
 }
+
+#ifdef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+void ProceduralMaterialGenerator::testSeamInitialize(uint32_t baseCount,
+                                                     uint32_t slotCount) {
+    initialized_ = false;
+    app_ = nullptr;
+    textures_ = nullptr;
+    materialManager_ = nullptr;
+    mixLibrary_ = nullptr;
+    brushMap_ = nullptr;
+    sourceCount_ = baseCount;
+    baseCount_ = baseCount;
+    poolLayers_.resize(slotCount);
+    for (uint32_t i = 0; i < slotCount; ++i) poolLayers_[i] = 113u + i;
+    settings_.assign(baseCount_, ProceduralTextureSettings{});
+    descriptorSets_.assign(slotCount,
+        reinterpret_cast<VkDescriptorSet>(static_cast<std::uintptr_t>(1)));
+    outputViews_.assign(static_cast<size_t>(slotCount) * 5u,
+        reinterpret_cast<VkImageView>(static_cast<std::uintptr_t>(1)));
+    paramsBuffer_.mappedData = &testSeamDummyByte_;
+    sceneParamsBuffer_ = Buffer{};
+    sceneParamsSize_ = 0;
+    baseToSlot_.assign(baseCount_, -1);
+    slotBase_.assign(slotCount, -1);
+    slotLastUse_.assign(slotCount, 0);
+    slotGenerated_.assign(slotCount, false);
+    slotGeneratedSettings_.assign(slotCount, ProceduralTextureSettings{});
+    pending_.assign(baseCount_, false);
+    pendingSince_.assign(baseCount_, 0);
+    previewBase_ = -1;
+    previewDirty_ = false;
+    lastEditedBase_ = -1;
+    useCounter_ = 0;
+    throttleTimer_ = 0.0f;
+    settleTimer_ = 0.0f;
+    stats_ = Stats{};
+    activation_.clearAll();
+    activation_.configureSlots(slotCount);
+    activatedGeneration_ = 0;
+    activationReady_ = false;
+    testSeamActive_ = true;
+    testSeamRecreateFail_ = false;
+    testSeamFailBases_.assign(baseCount_, false);
+    testSeamAttempts_.assign(baseCount_, 0);
+    testSeamTotalAttempts_ = 0;
+    testSeamRecreateAttempts_ = 0;
+    app_ = reinterpret_cast<VulkanApp*>(static_cast<std::uintptr_t>(1));
+    initialized_ = true;
+}
+#endif
+#ifdef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+void ProceduralMaterialGenerator::testSeamSetBaseFailure(uint32_t base,
+                                                         bool fail) {
+    if (base >= testSeamFailBases_.size()) return;
+    testSeamFailBases_[base] = fail;
+}
+
+void ProceduralMaterialGenerator::testSeamSetRecreateFailure(bool fail) {
+    testSeamRecreateFail_ = fail;
+}
+
+void ProceduralMaterialGenerator::testSeamSetParamsMapped(bool mapped) {
+    paramsBuffer_.mappedData = mapped ? &testSeamDummyByte_ : nullptr;
+}
+
+void ProceduralMaterialGenerator::testSeamSetDescriptorMissing(
+    uint32_t slot, bool missing) {
+    if (slot >= descriptorSets_.size()) return;
+    descriptorSets_[slot] = missing
+        ? VK_NULL_HANDLE
+        : reinterpret_cast<VkDescriptorSet>(static_cast<std::uintptr_t>(1));
+}
+
+void ProceduralMaterialGenerator::testSeamSetOutputViewMissing(
+    uint32_t slot, uint32_t map, bool missing) {
+    const size_t index = static_cast<size_t>(slot) * 5u + map;
+    if (map >= 5u || index >= outputViews_.size()) return;
+    outputViews_[index] = missing
+        ? VK_NULL_HANDLE
+        : reinterpret_cast<VkImageView>(static_cast<std::uintptr_t>(1));
+}
+
+uint32_t ProceduralMaterialGenerator::testSeamGenerationAttempts(
+    uint32_t base) const {
+    return base < testSeamAttempts_.size() ? testSeamAttempts_[base] : 0u;
+}
+
+uint64_t ProceduralMaterialGenerator::testSeamTotalGenerationAttempts() const {
+    return testSeamTotalAttempts_;
+}
+
+uint64_t ProceduralMaterialGenerator::testSeamRecreateAttempts() const {
+    return testSeamRecreateAttempts_;
+}
+
+uint32_t ProceduralMaterialGenerator::testSeamPinnedBaseCount() const {
+    return activation_.pinnedBaseCount();
+}
+
+void ProceduralMaterialGenerator::testSeamResetGenerationAttempts() {
+    std::fill(testSeamAttempts_.begin(), testSeamAttempts_.end(), 0u);
+    testSeamTotalAttempts_ = 0;
+}
+#endif

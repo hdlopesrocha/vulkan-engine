@@ -55,6 +55,23 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party -Ithird_party/Vulkan-Headers/
     -o "$ACT_BIN"
 "$ACT_BIN"
 
+# CPU failure-injection contract for synchronous procedural base generation,
+# assigned-base regeneration, activation readiness and texture-array recreation
+# failure/retry. Uses the test-only PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM to
+# replace GPU dispatch with deterministic outcomes; no Vulkan calls run.
+GEN_BIN="${TMPDIR:-/tmp}/procedural_material_generator_test"
+g++ -std=c++23 -O2 -Wall -Wextra -Wshadow -Werror \
+    -DPROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM \
+    -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -isystem . -isystem third_party/imgui -isystem third_party/imgui/backends \
+    -isystem third_party/Vulkan-Headers/include -isystem /usr/include/stb \
+    tests/procedural_material_generator_test.cpp \
+    src/render/gpu/resources/procedural/ProceduralMaterialGenerator.cpp \
+    src/render/gpu/resources/procedural/ProceduralMaterialActivation.cpp \
+    src/geometry/procedural/ProceduralTextureSettings.cpp \
+    -o "$GEN_BIN"
+"$GEN_BIN"
+
 # CPU contract test for continuous 3D coordinates, true-SDF displacement,
 # conservative Lipschitz bounds/stepping, central-difference normals,
 # categorized per-material GLSL file coverage and CPU microbenchmark.

@@ -41,6 +41,10 @@ public:
                                       std::uint64_t generation) const;
     void unpinGeneration(std::uint64_t generation);
     [[nodiscard]] std::uint32_t pinnedBaseCount() const;
+    // Sorted snapshot of bases pinned by one generation (empty if none or
+    // obsolete). Used by generator readiness validation.
+    [[nodiscard]] std::vector<std::uint32_t> pinnedBasesForGeneration(
+        std::uint64_t generation) const;
 
     // Logical slot table used by ProceduralMaterialGenerator and pure CPU
     // tests. Pinned bases are never selected as LRU eviction victims; when

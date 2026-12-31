@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include <vulkan/vulkan.h>
@@ -42,6 +43,18 @@ struct BrushMap;
 // procedural implementation with subtype selection and per-feature controls.
 class ProceduralMaterialGenerator {
 public:
+    // Explicit synchronous base-generation outcome. AlreadyClean is a valid
+    // success (assigned, generated and matching current settings; no dispatch
+    // was needed). Generated means the required stage and/or preview work ran
+    // and completed successfully. Failed means validation, allocation,
+    // command recording/submission or resource state did not complete; the
+    // base remains dirty/pending for a later retry where applicable.
+    enum class BaseGenerationResult : std::uint8_t {
+        AlreadyClean,
+        Generated,
+        Failed,
+    };
+
     // Source 0..112 plus the dedicated stadium material slots 199..252. The
     // reserved 113..198 slots stay zero/default so every scene-wide profile
     // lookup is bounded by kMaterialSlotLimit (253).
@@ -179,15 +192,27 @@ public:
     void flushAssignedNow(VulkanApp* app);
 
     // Generate/refresh one base material synchronously (also used at startup,
-    // resolution rebuilds and headless validation).
-    bool generateBaseNow(VulkanApp* app, uint32_t base);
+    // resolution rebuilds and headless validation). AlreadyClean is a success
+    // when the assigned base is valid and already matches current resources;
+    // Failed leaves the base pending/dirty for retry. `error` receives a
+    // diagnostic only on Failed.
+    BaseGenerationResult generateBaseNow(VulkanApp* app, uint32_t base,
+                                         std::string* error = nullptr);
     bool generatePreviewNow(VulkanApp* app, uint32_t base);
-    void regenerateAssignedNow(VulkanApp* app);
+
+    // Regenerate every assigned cache base that actually requires work. Clean
+    // bases are verified without dispatch; all assigned bases are attempted
+    // even after a failure (the first failing base/error is retained), and any
+    // failure returns false without publishing activation readiness. An empty
+    // assignment set is a successful no-op.
+    bool regenerateAssignedNow(VulkanApp* app, std::string* error = nullptr);
 
     // Called by MyApp::recreateTextureArrays() after new images were
-    // allocated: rebuilds intermediates, views and descriptors and marks the
-    // assigned cache slots for regeneration.
-    void onTextureArraysRecreated(VulkanApp* app);
+    // allocated: invalidates generated-slot state, rebuilds intermediates,
+    // views and descriptors and marks assigned bases for regeneration.
+    // Returns false with a diagnostic when the rebuild is incomplete; readiness
+    // remains false until a later successful regeneration.
+    bool onTextureArraysRecreated(VulkanApp* app, std::string* error = nullptr);
 
     // Scene-wide 288-byte profile table bound at set 0 binding 45 for live 3D
     // SDF evaluation (ray-march geometry + world-space shading). Host-coherent
@@ -262,6 +287,24 @@ public:
         const ProceduralSdfSettings* quality = nullptr);
     static bool settingsEqual(const ProceduralTextureSettings& a,
                               const ProceduralTextureSettings& b);
+
+#ifdef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+    // Narrow CPU-only failure-injection seam. It initializes synthetic slot/
+    // resource state and replaces only the Vulkan dispatch body of
+    // generateBaseNow()/onTextureArraysRecreated() so the real state machine
+    // can be tested without a GPU or production env flags.
+    void testSeamInitialize(uint32_t baseCount, uint32_t slotCount);
+    void testSeamSetBaseFailure(uint32_t base, bool fail);
+    void testSeamSetRecreateFailure(bool fail);
+    void testSeamSetParamsMapped(bool mapped);
+    void testSeamSetDescriptorMissing(uint32_t slot, bool missing);
+    void testSeamSetOutputViewMissing(uint32_t slot, uint32_t map, bool missing);
+    [[nodiscard]] uint32_t testSeamGenerationAttempts(uint32_t base) const;
+    [[nodiscard]] uint64_t testSeamTotalGenerationAttempts() const;
+    [[nodiscard]] uint64_t testSeamRecreateAttempts() const;
+    [[nodiscard]] uint32_t testSeamPinnedBaseCount() const;
+    void testSeamResetGenerationAttempts();
+#endif
 
 private:
     void createPipelines(VulkanApp* app);
@@ -373,4 +416,13 @@ private:
     std::chrono::steady_clock::time_point editStamp_{};
     uint32_t generationBase_ = 0;
     Stats stats_{};
+#ifdef PROCEDURAL_MATERIAL_GENERATOR_TEST_SEAM
+    bool testSeamActive_ = false;
+    bool testSeamRecreateFail_ = false;
+    std::vector<bool> testSeamFailBases_;
+    std::vector<uint32_t> testSeamAttempts_;
+    uint64_t testSeamTotalAttempts_ = 0;
+    uint64_t testSeamRecreateAttempts_ = 0;
+    uint8_t testSeamDummyByte_ = 0;
+#endif
 };

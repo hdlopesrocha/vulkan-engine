@@ -961,6 +961,7 @@ public:
     uint64_t treeMaterialGeneration_ = 0;
     bool treeMaterialActivationFailureLogged_ = false;
     bool treeMaterialActivationFailed_ = false;
+    bool proceduralTextureRecreationFailed_ = false;
     // Shared baked desert plant models (four Fibonacci-patterned families x
     // two generations), reused by every Desert scene load.
     std::shared_ptr<PlantCache> plantCache_;
@@ -4705,8 +4706,9 @@ public:
     bool drainTreeMaterialActivation() {
         if (!proceduralMaterials_ ||
             proceduralMaterials_->activationGeneration() == 0) {
-            treeMaterialActivationFailed_ = false;
-            return true;
+            treeMaterialActivationFailed_ =
+                proceduralTextureRecreationFailed_;
+            return !treeMaterialActivationFailed_;
         }
         std::string activationError;
         if (!proceduralMaterials_->activatePendingBrushes(&activationError)) {
@@ -4719,15 +4721,19 @@ public:
             return false;
         }
         treeMaterialActivationFailed_ = false;
+        proceduralTextureRecreationFailed_ = false;
         treeMaterialActivationFailureLogged_ = false;
         return true;
     }
 
     bool treeMaterialActivationReady() const {
-        if (!proceduralMaterials_ ||
-            proceduralMaterials_->activationGeneration() == 0)
+        if (!proceduralMaterials_)
             return true;
+        if (proceduralMaterials_->activationGeneration() == 0)
+            return !treeMaterialActivationFailed_ &&
+                   !proceduralTextureRecreationFailed_;
         return !treeMaterialActivationFailed_ &&
+               !proceduralTextureRecreationFailed_ &&
                proceduralMaterials_->isActivationReady(
                    proceduralMaterials_->activationGeneration());
     }

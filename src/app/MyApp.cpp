@@ -1714,8 +1714,35 @@ void MyApp::recreateTextureArrays(uint32_t size) {
     // reference the new array images; rebuild them and regenerate slot 0 now so
     // the Dynamic Materials terrain is valid on the next frame.
     if (proceduralMaterials_) {
-        proceduralMaterials_->onTextureArraysRecreated(this);
-        proceduralMaterials_->regenerateAssignedNow(this);
+        std::string proceduralError;
+        bool recreationOk =
+            proceduralMaterials_->onTextureArraysRecreated(this,
+                                                           &proceduralError);
+        bool regenerationOk = false;
+        if (recreationOk) {
+            regenerationOk =
+                proceduralMaterials_->regenerateAssignedNow(this,
+                                                            &proceduralError);
+        }
+        if (!recreationOk || !regenerationOk) {
+            // Keep the app explicitly degraded: active procedural brush
+            // publication remains gated until a checked regeneration/recreation
+            // succeeds; no stale generated-layer state is treated as valid.
+            proceduralTextureRecreationFailed_ = true;
+            treeMaterialActivationFailed_ = true;
+            treeMaterialActivationFailureLogged_ = true;
+            std::cerr << "[ProceduralMaterials] texture-array recreation "
+                         "regeneration failed: "
+                      << (proceduralError.empty() ? "unknown error"
+                                                  : proceduralError)
+                      << std::endl;
+        } else {
+            proceduralTextureRecreationFailed_ = false;
+            treeMaterialActivationFailed_ = false;
+            treeMaterialActivationFailureLogged_ = false;
+            // Generator activationReady_ remains false until the normal
+            // activation drain verifies all bases after recreation.
+        }
     }
 
     // The old images/samplers/views are deferred; every queue is idle, so this
@@ -3135,7 +3162,7 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
         proceduralMaterials_->beginActivationGeneration(
             treeMaterialGeneration_);
         treeMaterialActivationFailureLogged_ = false;
-        treeMaterialActivationFailed_ = false;
+        treeMaterialActivationFailed_ = proceduralTextureRecreationFailed_;
     }
     options.videoBrushIndex = videoTestMaterialIndex;
     options.sdfGivenBrushIndex = sdfGivenMaterialIndex;

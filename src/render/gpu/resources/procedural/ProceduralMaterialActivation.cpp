@@ -155,6 +155,19 @@ std::uint32_t ProceduralMaterialActivation::pinnedBaseCount() const {
     return static_cast<std::uint32_t>(pinnedBases_.size());
 }
 
+std::vector<std::uint32_t>
+ProceduralMaterialActivation::pinnedBasesForGeneration(
+    std::uint64_t generation) const {
+    std::vector<std::uint32_t> out;
+    if (generation == 0) return out;
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& [base, owner] : pinnedBases_) {
+        if (owner == generation) out.push_back(base);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 int ProceduralMaterialActivation::slotForBase(std::uint32_t base) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto it = baseToSlot_.find(base);
