@@ -1,0 +1,2088 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Renderer, World and Vulkan Coordination for Disk-Backed Chunk Residency\\
+\large Phase 5 Architecture Audit and Implementation Specification}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Renderer, World and Vulkan Coordination for Disk-Backed Chunk Residency: Phase 5 Architecture Audit and Implementation Specification},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.26\textwidth}Y}
+\toprule
+Document type & Design-only architecture audit and implementation specification \\
+Scope & Phase 5 coordination between CPU octree chunk residency,
+  \code{ChunkResidencyManager}/gate, \code{LocalScene}/\code{World},
+  asynchronous raymarch-table construction, \code{OctreeRaymarchRenderer}
+  GPU revisions and frame slots, other CPU consumers, \code{SceneServer} and
+  Vulkan/deferred-destruction ordering \\
+Implementation & \textbf{None.} No C++ source, header, shader, test, build script,
+  asset or runtime setting was modified by this task \\
+Build / GPU / runtime verification & \textbf{None performed for this report.}
+  No implementation, GPU run, Maximum-quality capture or runtime validation
+  result is claimed. Current-code statements below are static source
+  inspection only; historical metrics in earlier reports are not re-verified
+  here \\
+Architecture references & \fpath{docs/reports/disk_backed_chunk_residency.tex},
+  \fpath{docs/reports/persistence_aware_chunk_residency_implementation.tex},
+  \fpath{docs/reports/allocator_slab_reclamation_implementation.tex},
+  \fpath{docs/specs/disk_backed_chunk_residency.md} \\
+Deliverable of this task & This report only, plus index entries in
+  \fpath{docs/reports/README.md} and \fpath{docs/README.md} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Design-only confirmation.} This report audits the current
+source tree and specifies the Phase 5 work. It does not implement the
+production \code{ChunkExternalConsumerGate}, does not enable runtime paging,
+does not change any format or allocator, and does not report a test, build or
+runtime result. The final section contains a complete copy-paste implementation
+prompt for TASK 05B.
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+Phases 1--4 already provide an exact, disk-backed chunk store and pager, a
+persistence-aware residency ledger, transactional CPU detach/attach, stable slab
+reclamation and Task 27 memory accounting. The verified Phase 4 boundary is
+deliberately incomplete: production page-out is refused because no production
+\code{ChunkExternalConsumerGate} exists, and no production caller acquires the
+Phase 4 pin/lease/reader guards. The renderer still has no coordination path
+for removing or restoring a CPU chunk in the live raymarch table.
+
+The audit found the following implementation-relevant facts (all are
+current-source observations, not runtime measurements):
+
+\begin{itemize}
+\item \textbf{The existing gate contract is synchronous.}
+  \code{ChunkResidencyManager::pageOut} reserves
+  \code{ChunkResidencyState::Unloading}/\code{pendingDetach}, calls
+  \code{ChunkExternalConsumerGate::acknowledgeQuiescent} once without manager
+  or tree locks, and immediately aborts back to \code{Resident} on a false
+  result. It cannot express ``prepare now, become ready on a later frame''
+  without turning every retry into an aborted attempt and losing the
+  reservation. A non-blocking prepare/poll/cancel protocol is required; the
+  manager can remain Vulkan-free and existing synchronous CPU test gates can
+  be retained through compatibility defaults or a thin adapter.
+\item \textbf{GPU raymarch revisions contain copied node data.}
+  \code{LocalScene::buildRaymarchLayerSlice} copies the stored node fields into
+  \code{OctreeRaymarchNode}/\code{OctreeRaymarchRoot} records while holding a
+  shared \code{treeMutex} slice lock; no CPU node pointer escapes the slice.
+  \code{OctreeRaymarchRenderer} uploads those bytes into device-local buffers.
+  Therefore an already-published GPU revision does not reference live CPU
+  nodes and does not have to be destroyed before a CPU chunk can detach.
+  The real hazards are CPU async traversal/publication (the table builder and
+  other live-tree consumers) and stale work published after detach/attach.
+\item \textbf{Existing async raymarch publication has no chunk-content epoch.}
+  \code{MyApp::refreshRaymarchTable} accepts a completed build only through
+  \code{raymarchBuildGeneration_} and \code{!useRemote}; the layer signatures
+  include layer identity and the octree pointer, not chunk residency
+  generation or content revision. A build started before page-out can
+  therefore finish after detach and be published over the newer scene unless a
+  content epoch is added at build start and checked at completion and
+  publication.
+\item \textbf{Frame-slot GPU revision retirement already has a precise rule.}
+  \code{OctreeRaymarchRenderer} shares immutable \code{SharedRevision}
+  buffers through per-slot \code{slotRevision_} and a \code{users} count.
+  \code{MyApp::update} calls \code{upload} after the current frame-slot fence
+  wait; \code{bindSlotRevision} then rewrites that slot's descriptors. The old
+  revision is released only after its last slot has been rebound (or after an
+  idle-safe cleanup), which is the safe destruction point. Page-out must not
+  add a device wait; it must publish a new immutable revision and let this
+  protocol retire the old one.
+\item \textbf{Pointer-keyed maps are the dominant stale-state hazard.}
+  \code{NodeID} is \code{uintptr_t}; \code{UniqueChangeCollector},
+  \code{LocalScene::emittedVersion_}, \code{SceneRenderer} chunk/pending maps,
+  debug overlay maps, \code{ChunkManager}, vegetation/lava maps and
+  \code{SceneServer}'s \code{ChunkIdRegistry} all use node addresses or
+  pointer-derived IDs. Phase 3's stable-slab allocator can reuse indices and
+  Phase 4's attach allocates fresh nodes; old addresses and node versions must
+  not be treated as identity across page-out/page-in.
+\item \textbf{\code{SceneServer} cannot safely serve a paged scene yet.}
+  \code{ChunkIdRegistry} maps session IDs to live \code{OctreeNode*} pointers;
+  its live delete/upsert feed is driven by the normal change handlers, while
+  \code{ChunkOctreeAttachment::detachLocked} bypasses those handlers. A
+  page-out would leave stale registry entries and pointer reuse could alias a
+  new node to an old wire ID. The safe Phase 5 policy is to refuse paging
+  (both directions) while a \code{SceneServer} serves the local scene, without
+  changing the remote protocol or \code{RemoteScene}.
+\item \textbf{\code{ChunkManager}/\code{IndirectRenderer} should not be
+  rewritten.} The supported local Solid/Water terrain path bypasses
+  \code{SceneRenderer::processNodeLayer}'s topology/mesh path before
+  \code{ChunkManager} is touched; local terrain is consumed by the raymarch
+  table. \code{ChunkManager} remains the pointer-keyed async mesh state machine
+  and \code{IndirectRenderer} remains the GPU slot/packed-pool owner. Phase 5
+  should leave both untouched for exact residency chunks and explicitly
+  document the invariant.
+\item \textbf{Several non-renderer consumers need explicit coordination.}
+  \code{SurfaceMappingManager} background jobs query live octrees through
+  \code{SurfaceMappingSdf} (per-query shared locks) and are revision-checked;
+  \code{SurfaceWaterController} and \code{DropletController} retain derived
+  region tables; \code{BlenderExport} walks a whole layer under a shared lock;
+  \code{BrushUndoHistory} restores a whole-tree snapshot; and
+  \code{LocalScene::save} currently walks octrees without a per-tree lock.
+  These are classified in Section~\ref{sec:consumers}, with concrete gate
+  actions rather than an assumption that the tree lock alone is sufficient.
+\end{itemize}
+
+The proposed Phase 5 design is deliberately small:
+
+\begin{enumerate}
+\item Replace the one-shot gate call with a manager-owned pending
+  page-out request whose gate provider can answer \code{Ready},
+  \code{Pending} or \code{Refused} without blocking. The manager reserves
+  \code{Unloading} once, polls on bounded maintenance, revalidates and
+  detaches transactionally when ready, and cancels cleanly on reset,
+  unregister or shutdown.
+\item Add a content epoch/generation token shared by the raymarch builder
+  and the gate provider. Any invalidation bumps it; completions and
+  publications compare it. Detach and page-in invalidate the raymarch table,
+  the mapping revision, derived water/droplet state as applicable, and
+  pointer-keyed renderer caches. Stale CPU builds are discarded and retried.
+\item Own a CPU-only composite gate provider at the application composition
+  root (\code{MyApp}), bound to the active local scene's residency manager
+  and \code{SceneRenderer}; the manager stays Vulkan-free and the renderer
+  remains the sole Vulkan resource owner.
+\item Refuse page-out/page-in on served scenes, refuse or invalidate derived
+  consumers that cannot tolerate stale tables, and keep the existing
+  frame-slot revision and deferred-destruction paths for all GPU lifetime.
+\end{enumerate}
+
+All Phase 5 APIs, state names, epoch fields, test rows and runtime checks below
+marked \textbf{Proposed} are design specifications, not implemented behaviour.
+No latency, memory saving, frame-rate or correctness result is claimed here.
+
+\section{Verified current state and ownership}
+\label{sec:state}
+
+\subsection{Residency, scene and renderer ownership}
+
+The inspected source defines the following ownership and boundaries.
+
+\begin{longtable}{L{0.24\textwidth}L{0.30\textwidth}L{0.46\textwidth}}
+\toprule
+Owner / boundary & Verified source symbols & Current responsibility \\
+\midrule
+CPU exact chunk storage and pager &
+\fpath{src/geometry/octree/residency/}
+(\code{ChunkStore}, \code{ChunkPager}, \code{ChunkSnapshot},
+\code{ChunkCodec}, \code{ChunkResidencyManager}) &
+Stable integer \code{ChunkKey}, exact detached snapshots, bounded save/load
+workers, transactional attach/detach (\code{ChunkOctreeAttachment}) and
+Task 27 accounting. No Vulkan/GL types. \\
+\midrule
+Residency manager &
+\code{ChunkResidencyManager} &
+Per-key orthogonal residency/durability/revision/access/representation ledger.
+\code{pageOut} refuses unless all Phase 4 checks and a synchronous gate
+acknowledgement pass. Holds a non-owning \code{ChunkExternalConsumerGate*}
+and non-owning \code{ChunkLifecycleListener*} list. \\
+\midrule
+Scene/tree owner &
+\code{LocalScene} (\code{LocalScene.hpp/.cpp}) inside
+\code{World::scene_}; \code{World::activeScene()} can point at
+\code{RemoteScene} for rendering &
+\code{LocalScene} owns layers, octrees, scene pools, optionally an
+\code{std::unique_ptr<ChunkResidencyManager>}, \code{emittedVersion_} and
+scene-local late forest binding. It provides
+\code{enableChunkResidency}, \code{registerChunkInLayer},
+\code{pollChunkResidency} and \code{shutdownChunkResidency}. \\
+\midrule
+Rendered world / mesh state &
+\code{World} owns \code{LocalScene} and \code{ChunkManager};
+\code{World::chunkResidency()} delegates to the local scene &
+\code{World} remains Vulkan-free. \code{ChunkManager} tracks a pointer-derived
+\code{ChunkId} state machine (\code{Clean}, \code{Queued},
+\code{BuildingCPU}, \code{UploadingGPU}, \code{ReadyToSwap}); it is a mesh
+pipeline tracker, not a durability/residency store. \\
+\midrule
+Renderer and GPU owner &
+\code{SceneRenderer} owns \code{OctreeRaymarchRenderer},
+\code{IndirectRenderer}, \code{UploadManager}/\code{TerrainStreamer} and all
+other renderers; \code{SceneViewRenderer} owns a second per-pane
+\code{OctreeRaymarchRenderer} &
+Vulkan objects, descriptor sets, frame-slot buffers, raymarch immutable
+revisions and GPU upload/retirement. \code{VulkanApp} owns device resources,
+frame fences and \code{deferDestroyUntilFence}/\code{deferDestroyUntilAllPending}. \\
+\midrule
+Application composition root &
+\code{MyApp} (\fpath{src/app/MyApp.hpp,.cpp}) &
+Owns \code{sceneManager_}, the active \code{World*}, \code{sceneRenderer},
+raymarch build/sample futures, \code{SurfaceMappingManager},
+\code{SurfaceWaterController}, \code{DropletController},
+\code{BrushHistory}, \code{BlenderExportController} and optional
+\code{SceneServer}. It is the natural owner of a composite consumer gate
+provider and main-thread invalidation pump. \\
+\midrule
+Remote serving /
+streaming &
+\code{SceneServer}, \code{ChunkIdRegistry} in \fpath{src/server/};
+\code{RemoteScene} in \fpath{src/world/scenes/RemoteScene.cpp} &
+\code{SceneServer} serves a \code{LocalScene}'s snapshot/live updates;
+\code{ChunkIdRegistry} maps monotonic session IDs to live
+\code{OctreeNode*} pointers. \code{RemoteScene} has no local octrees and
+creates never-freed stub nodes; it is a rendering client, not a local
+residency store. \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners=2pt,align=center,font=\small,
+              minimum width=3.4cm,minimum height=0.9cm},
+  cpu/.style={box,fill=blue!6},
+  gpu/.style={box,fill=orange!10},
+  remote/.style={box,fill=green!7},
+  arr/.style={-{Latex[length=2mm]},thick},
+  note/.style={font=\scriptsize,align=center}
+]
+\node[cpu] (app) {MyApp\\composition root};
+\node[cpu,below left=1.1cm and 1.5cm of app] (world) {\code{World}\\owns \code{LocalScene} + \code{ChunkManager}};
+\node[cpu,below right=1.1cm and 1.5cm of app] (renderer) {\code{SceneRenderer}\\owns renderers / uploads};
+\node[cpu,below=1.1cm of world] (local) {\code{LocalScene}\\layers + octrees + \code{ChunkResidencyManager}};
+\node[cpu,below left=0.8cm and -1.4cm of local] (owner) {\code{ChunkResidencyManager}\\
+ledger + \code{ChunkPager} + gate/listener};
+\node[cpu,below right=0.8cm and -1.4cm of local] (layers) {\code{Layer} / \code{Octree}\\live CPU nodes + allocator};
+\node[gpu,below=1.1cm of renderer] (octree) {\code{OctreeRaymarchRenderer}\\
+immutable \code{SharedRevision} + frame slots};
+\node[gpu,below=0.8cm of octree] (othergpu) {\code{IndirectRenderer} /
+\code{UploadManager} / \code{VulkanApp}\\
+slots, staging, fences, deferred destruction};
+\node[remote,below right=1.0cm and -3.8cm of app] (server) {\code{SceneServer} / \code{ChunkIdRegistry}\\pointer-keyed wire IDs};
+\node[remote,left=1.4cm of local] (remote) {\code{RemoteScene}\\stub nodes, no local octree};
+\draw[arr] (app) -- (world);
+\draw[arr] (app) -- (renderer);
+\draw[arr] (app) -- node[right,note] {scratch/sample/\\invalidation jobs} (renderer);
+\draw[arr] (world) -- (local);
+\draw[arr] (local) -- (owner);
+\draw[arr] (local) -- (layers);
+\draw[arr] (owner) -- node[above,note] {CPU snapshots\\no Vulkan} (layers);
+\draw[arr] (renderer) -- (octree);
+\draw[arr] (octree) -- (othergpu);
+\draw[arr] (local) -- node[above,note] {gate queries /\\invalidation} (renderer);
+\draw[arr] (app) -- (server);
+\draw[arr] (world) -- (remote);
+\end{tikzpicture}
+\caption{Verified ownership and proposed coordination edges. Solid boxes are
+current source owners; the dashed conceptual separation between CPU and GPU is
+shown by colour. The gate queries and invalidation edges are proposed Phase 5
+wiring, not existing code.}
+\label{fig:ownership}
+\end{figure}
+
+\subsection{Current renderer applicability: what actually consumes chunks}
+
+The source inspection found the following exact paths:
+
+\begin{itemize}
+\item \textbf{Local Solid/Water terrain is raymarched from the octree.}
+  \code{LocalScene::buildRaymarchLayerSlice} (in
+  \fpath{src/world/scenes/LocalScene.cpp}) accepts eligible Solid and Water
+  layers, takes \code{std::shared_lock<std::shared_mutex> treeLock(tree->treeMutex)},
+  performs a breadth-first walk of surface nodes and copies SDF corners,
+  cube bounds, brush/material fields and child layout into
+  \code{OctreeRaymarchNode} records; it also emits one
+  \code{OctreeRaymarchRoot} per surface layer. \code{OctreeRaymarchTable}
+  contains plain vectors of those records and host-only provenance fields; it
+  has no \code{OctreeNode*}, \code{ChildBlock*} or allocator index.
+  \code{OctreeRaymarchRenderer::upload} copies the table into device-local
+  buffers.
+\item \textbf{The local terrain mesh path is bypassed.}
+  \code{SceneRenderer::processNodeLayer}
+  (\fpath{src/render/scene/SceneRenderer.cpp}) begins with the verified
+  condition
+  \code{earlyLayer && earlyLayer->renderer() != LayerRendererType::Video};
+  for any non-Video layer it logs once that SDF raymarch owns terrain, calls
+  \code{collectDebugForChunk} only, and returns. This means local Solid and
+  Water layers never call \code{Scene::buildChunkTopology},
+  \code{SceneRenderer::buildChunkResident}, \code{IndirectRenderer} span
+  reservation or \code{World::chunkManager()}. The comment in that function
+  says remote scenes keep the raster path, but the actual predicate has no
+  scene-type check; only Video fails the early return. The separate
+  \code{SceneRenderer::indirectForLayer} returns null for
+  \code{LayerRendererType::Water} and \code{Video}, and returns the solid
+  \code{IndirectRenderer} for Solid; in the supported local Solid/Water path
+  the early return already prevents reaching it.
+\item \textbf{Exact residency registration rejects global and Video layers.}
+  \code{LocalScene::registerChunkInLayer} rejects \code{layer.isGlobal()} and
+  \code{layer.renderer() == LayerRendererType::Video}, requires an octree and
+  forwards to \code{ChunkResidencyManager::registerChunk}. It does not reject
+  local landmark/tree Solid layers, but those also take the non-Video
+  raymarch/debug branch above. Global forest layers are included in
+  \code{LocalScene}'s raymarch table eligibility (the layer list is filtered
+  by renderer and octree, not by global flag), but they are excluded from
+  residency registration.
+\item \textbf{Video and remote paths are not Phase 5 residency targets.}
+  \code{RemoteScene} provides Solid/Water layers backed by address-stable stub
+  \code{OctreeNode}s, not octrees; \code{LocalScene::buildRaymarchTable} and
+  the residency manager are local only, and \code{MyApp::refreshRaymarchTable}
+  returns early for remote mode. \code{SceneServer} serves a local scene over
+  the pointer-keyed \code{ChunkIdRegistry}; it is not a local rendering
+  consumer. No changes to \code{RemoteScene} or the wire protocol belong in
+  Phase 5.
+\item \textbf{\code{ChunkManager} and \code{IndirectRenderer} remain
+  renderer/world mesh infrastructure.} \code{ChunkManager::ChunkEntry} stores a
+  pointer-derived \code{ChunkId}, mesh build state, versions and an
+  \code{IndirectRenderer} slot index. \code{IndirectRenderer} owns stable draw
+  slots, packed vertex/index pools and staged metadata writes; its slotted
+  removal path documents that immediate packed-span reuse assumes the transfer
+  completed or accepted a transient window. None of this is used by the
+  supported local raymarch terrain path. Phase 5 must not turn
+  \code{ChunkManager} into a second CPU residency ledger or rewrite
+  \code{IndirectRenderer} for chunks that never enter it.
+\end{itemize}
+
+\subsection{Current production residency boundary}
+
+The source contains no production registration of a non-null
+\code{ChunkExternalConsumerGate}. \code{ChunkResidencyManager::setExternalConsumerGate}
+is provided, but no production callsite sets it; the only gate implementations
+found are in \fpath{tests/persistence_aware_chunk_residency_test.cpp}
+(\code{TestGate}, \code{ProbeGate}, \code{EditingGate}). Likewise,
+\code{tryAcquirePin}, \code{tryAcquireLease} and
+\code{tryAcquireReaderGuard} are called only from
+\fpath{src/geometry/octree/residency/ChunkResidencyPin.cpp},
+\code{ChunkResidencyLease.cpp} and the test suite; no renderer/scene/application
+consumer currently takes a Phase 4 guard. \code{LocalScene::enableChunkResidency}
+is opt-in and default-off; \code{LocalScene::pollChunkResidency} exists but is
+not called from \code{MyApp::update} or \code{postSubmit}. Production page-out
+therefore remains safely refused with
+\code{ExternalConsumerGateMissing}, and runtime paging is not active.
+
+\section{Existing page-out handshake and gate contract}
+\label{sec:pageout}
+
+\subsection{Verified call sequence of \code{ChunkResidencyManager::pageOut}}
+
+The current \code{pageOut} path in
+\fpath{src/geometry/octree/residency/ChunkResidencyManager.cpp} is:
+
+\begin{enumerate}
+\item Copy the tree shared pointer, chunk bounds and expected generation under
+  the manager metadata lock; if no tree is present, record
+  \code{TreeUnavailable}.
+\item Acquire \code{tree->treeMutex} shared and call
+  \code{ChunkOctreeAttachment::probe} to reject root/skeleton chunks with
+  \code{RootOrSkeleton}. Release the shared tree lock.
+\item Under the metadata lock, verify expected generation, reject
+  \code{Unloading}, \code{Loading}, non-\code{Resident},
+  \code{TreeUnavailable}, pins, active users, reader guards, saving/loading
+  in-flight work, non-exact representation, missing file/revision and dirty
+  revisions. It reads the persisted file header with
+  \code{store_->readChunkHeader} while holding the metadata lock (synchronous
+  file metadata/header I/O) to verify the durable file still exists, matches
+  \code{persistedRevision} and is exact octree. A null gate records
+  \code{ExternalConsumerGateMissing}.
+\item Under the same metadata lock it atomically sets
+  \code{record.residency = Unloading} and \code{record.pendingDetach = true},
+  captures \code{expectedGeneration} and
+  \code{expectedTreeGeneration = tree->structureGeneration()}, increments
+  \code{pageOutAttempts_}, calls
+  \code{regionResidency().beginPageOut(regionId)}, updates the region, and
+  releases the metadata lock. This reservation prevents new pins, leases and
+  reader guards from entering (\code{tryAcquire*} rejects
+  \code{Unloading}/pendingDetach).
+\item Outside manager metadata and tree locks, it obtains the gate pointer
+  under metadata, then calls
+  \code{gate->acknowledgeQuiescent(key, expectedGeneration, &gateReason)}.
+  Exceptions are caught and treated as non-quiescent.
+\item If the gate returns false, an internal \code{abortPageOut} lambda
+  restores \code{Resident}, clears \code{pendingDetach}, calls
+  \code{abortPageOut} on the Task 27 region, updates the region, records
+  \code{ExternalConsumerNotQuiescent}, emits
+  \code{ChunkLifecycleEvent::Kind::PageOutAborted}, and returns failure.
+\item If true, it revalidates under metadata: generation must still match,
+  residency must still be \code{Unloading}, and ledger dirty/current vs
+  persisted revision and pin/user/reader counts must still pass. This catches
+  edits and a successful new guard acquisition in the interval around the
+  gate call (new guards are actually blocked by \code{Unloading}; the check is
+  defensive for other state paths). If revalidation fails it restores
+  \code{Resident}/clears \code{pendingDetach}/aborts the region and returns
+  failure, but this branch does not emit \code{PageOutAborted}.
+\item It takes \code{tree->treeMutex} exclusively, measures wait time, checks
+  that \code{tree->structureGeneration()} still equals the captured value,
+  calls \code{ChunkOctreeAttachment::detachLocked}, then calls
+  \code{tree->reclaimEmptySlabs()}. While still holding the exclusive tree
+  lock it acquires the metadata lock (the declared lock order is tree lock
+  $\rightarrow$ metadata lock), verifies generation/residency, sets
+  \code{PagedOut}, clears \code{pendingDetach}, records removed logical bytes
+  and actual allocator/payload release, increments \code{generation},
+  completes the Task 27 page-out, publishes region state and removes the
+  \code{Unloading}/pendingDetach protection \textbf{only after} the detach
+  and slab reclamation completed. The final \code{PageOutCompleted} event is
+  populated under the tree lock and published after the tree lock is released.
+\item On detach failure it maps typed errors to refusal reasons
+  (\code{RootOrSkeleton}, \code{StaleGeneration}, \code{InternalError}, or
+  \code{ParentAnchorMissing} default), calls \code{abortPageOut} to restore
+  \code{Resident}, emits \code{PageOutAborted}, and returns the error. If
+  detach succeeded but the finalize lookup did not set \code{finalized}, it
+  returns \code{StaleGeneration} without emitting an abort event (the tree was
+  already detached; this is a defensive exceptional-state path).
+\end{enumerate}
+
+\subsection{Lifecycle events, retries, reset and shutdown gaps}
+
+\textbf{Verified event behaviour.} \code{ChunkLifecycleEvent::Kind} declares
+\code{PageOutRequested}, \code{PageOutCompleted} and \code{PageOutAborted},
+but source search shows:
+\begin{itemize}
+\item \code{PageOutRequested} is never assigned or published anywhere in
+  \code{ChunkResidencyManager.cpp};
+\item \code{PageOutAborted} is published only from the local
+  \code{abortPageOut} helper (gate refusal, post-gate revalidation failure,
+  detach failure), not consistently on every failure path;
+\item \code{PageOutCompleted} is published after the tree lock is released;
+\item no lifecycle event exists for a pending prepared state, and
+  \code{PageOutAborted} carries no typed refusal reason field (only
+  message text).
+\end{itemize}
+
+\textbf{Repeated maintenance.} \code{ChunkResidencyManager::maintenance}
+filters candidate records and calls the same synchronous \code{pageOut(key)}.
+Because a failed gate restores \code{Resident}, a later maintenance call may
+retry, but each attempt increments \code{pageOutAttempts_}, counts a refusal,
+emits an abort, and re-runs the synchronous header read. A gate that needs
+more than one frame cannot keep a reservation or report pending progress; it
+must either return false repeatedly (losing state and thrashing retries) or
+block inside its callback (unacceptable for frame/GPU quiescence). This is the
+core reason the synchronous contract is insufficient for Phase 5.
+
+\textbf{Reset, unregister and shutdown.} \code{ChunkResidencyManager::onTreeReset}
+cancels pending pager load tickets, sets \code{Unloading} or \code{Loading}
+records to \code{Failed}, increments generation, marks dirty, increments
+structure generation logic through the tree, clears logical bytes and
+publishes \code{PageInFailed} events; it does not notify an external gate to
+cancel an outstanding page-out request. \code{unregisterTreeInternal} skips
+records with \code{pendingAttach} but erases entries with
+\code{pendingDetach}/\code{Unloading} directly and clears tree callbacks.
+\code{unregisterChunk} refuses only if \code{pendingDetach} or
+\code{pendingAttach} is set; \code{shutdown()} sets
+\code{callbackToken_->alive = false}, stops the pager, erases entries/regions,
+clears tree callbacks and releases the residency owner, but does not call a
+gate cancellation hook. These gaps matter once a request can span frames.
+
+\subsection{Why synchronous boolean acknowledgement is insufficient}
+
+A GPU/frame quiescence provider cannot safely do any of the following in a
+synchronous callback without violating the frame contract: wait for a future
+tree/table build to finish; wait for a frame fence; call
+\code{vkDeviceWaitIdle}; drain an upload queue; wait for a main-thread
+invalidation pass to run; or wait for a server snapshot provider to leave.
+Conversely, returning false and aborting to \code{Resident} on the first call
+is not a usable asynchronous protocol: the provider has no way to keep a
+prepared ticket, the manager emits repeated abort churn, new readers can enter
+between retries, and the provider cannot distinguish a refusal from temporary
+work. The manager already reserves \code{Unloading} before calling the gate,
+but discards that reservation when the gate is not immediately true.
+
+\paragraph{Proposed protocol decision.}
+Replace the single boolean call with a non-blocking, manager-owned request
+state machine:
+\begin{itemize}
+\item \code{ChunkExternalConsumerGate} gains
+  \code{beginPageOut(const ChunkQuiescenceRequest\&, uint64\_t* ticket,
+  std::string* reason)}, \code{pollPageOut(uint64\_t ticket, const
+  ChunkQuiescenceRequest\&, std::string* reason)} and
+  \code{cancelPageOut(uint64\_t ticket, const ChunkQuiescenceRequest\&)},
+  returning \code{Ready}, \code{Pending} or \code{Refused}; a small
+  \code{onPageOutCommitted} hook is optional for post-detach bookkeeping.
+\item To preserve the existing CPU test gate, these methods have default
+  implementations that call the legacy
+  \code{acknowledgeQuiescent(key, generation, reason)} once and translate
+  true to \code{Ready} and false to \code{Refused}. Existing
+  \code{TestGate}/\code{ProbeGate}/\code{EditingGate} classes continue to work
+  without Vulkan or threads; production providers override the async methods.
+  The report also permits a named \code{SynchronousGateAdapter} if Phase 5B
+  prefers a separate interface, but the default-method approach minimizes
+  test churn and keeps the existing boundary intact.
+\item The manager owns the pending request record and reservation; the gate
+  owns only its provider ticket and state. Manager lock rules and
+  Vulkan-free status remain unchanged. Gate calls remain outside manager
+  metadata and \code{treeMutex}, and the gate must not block.
+\item \code{processCompletions} or a new bounded
+  \code{processPageOutRequests} called from maintenance polls pending
+  requests, performs the existing revalidation and transactional detach only
+  on \code{Ready}, and emits \code{PageOutRequested}, \code{PageOutAborted}
+  and \code{PageOutCompleted} consistently. No synchronous GPU/disk wait is
+  added to the gate path.
+\end{itemize}
+
+\section{CPU and GPU lifetime analysis}
+\label{sec:lifetime}
+
+\subsection{Async raymarch-table construction and publication}
+
+\textbf{Verified build paths.} \code{LocalScene::buildRaymarchTable}
+(\fpath{src/world/scenes/LocalScene.cpp}) calls
+\code{buildRaymarchTablePass(out, maxNodes, 0, false, overflow,
+eligibleLayers)}; if the global cap prunes any layer it clears and retries
+with an equal per-layer budget. \code{buildRaymarchTablePass} snapshots
+reference-counted eligible layer pointers, builds one \code{LayerSliceUnit}
+per layer (parallel batches on \code{LocalScene::threadPool}, capped by
+\code{VULKAN_TABLE_BUILD_UNITS}), and calls
+\code{buildRaymarchLayerSlice}. That slice takes the tree's shared
+\code{treeMutex} for the full BFS, copies node state to
+\code{OctreeRaymarchNode} records, computes a conservative surface AABB per
+root, and records host-only active brush masks/lists. A build target with a
+global-cap overflow is marked \code{incrementalSafe = false}; a plain
+unpruned pass leaves it true. \code{LocalScene::buildRaymarchTableIncremental}
+takes an existing published table, verifies the rendered layer signature,
+rejects a missing layer root, builds one layer's new slice into a scratch
+vector away from the table, splices it at the layer's contiguous range, adjusts
+absolute child bases for shifted nodes and adjusts later root \code{nodeIndex}
+values, with a full-rebuild fallback on any precondition/cap failure and an
+optional verification rebuild under \code{VULKAN_RAYMARCH_VERIFY}.
+
+\textbf{Verified async host.} \code{MyApp::refreshRaymarchTable}
+(\fpath{src/app/MyApp.cpp}) consumes a completed future before starting a new
+one. It accepts a result only when
+\code{result.generation == raymarchBuildGeneration_ && !useRemote}; on acceptance
+it swaps the worker's \code{raymarchBuildTable_} with \code{raymarchTable_},
+assigns \code{raymarchTable_.version = ++raymarchTableVersion_}, resets the
+shared immutable view, calls
+\code{OctreeRaymarchRenderer::upload(getCurrentFrame(), raymarchTable_)}, and
+starts stage-2 vegetation sampling from an immutable shared copy
+(\code{std::make_shared<const OctreeRaymarchTable>(raymarchBuildTable_)})
+tagged with the published table version. A build uses
+\code{std::async(std::launch::async)} and captures \code{[this, \&scene,
+maxNodes, generation, dirty, previousSamples]}; the incremental branch
+copies \code{raymarchTable_} to \code{raymarchBuildTable_} and splices into the
+copy, while the full branch writes \code{raymarchBuildTable_}. One build
+future is allowed at a time; reset/tab-switch/close paths call
+\code{waitForRaymarchBuild()} before clearing or destroying the scene.
+
+\textbf{Verified stale-publication gap.} \code{MyApp::refreshRaymarchTable}
+checks only the host build generation and remote flag. It does not compare a
+chunk-content epoch, any residency generation, or any tree structure
+generation of the source snapshot. \code{raymarchLayerSignature()} (MyApp) and
+\code{LocalScene::raymarchLayerListSignature} hash layer count/id/enabled/
+renderer/octree pointer (plus MyApp's \code{sceneForestRevision}); they do not
+encode a page-out/page-in or chunk generation. A build started before a page-out
+can therefore finish after the CPU subtree is detached and be accepted as the
+latest revision. The GPU table would still be safe memory-wise (it holds
+copies), but it would publish stale geometry that re-includes or omits the wrong
+chunk state.
+
+\textbf{Proposed content epoch.} Add a monotonic CPU content epoch per
+rendered local scene, owned by the gate/coordination bridge and read by MyApp:
+\begin{itemize}
+\item MyApp captures \code{contentEpoch} when launching a build and stores it
+  in \code{RaymarchBuildResult}; \code{refreshRaymarchTable} accepts the result
+  only if \code{result.generation == raymarchBuildGeneration_},
+  \code{result.contentEpoch == currentContentEpoch}, and \code{!useRemote}.
+  On mismatch it discards the result, keeps the previous GPU revision (no
+  publication), marks the raymarch table dirty and schedules a fresh build
+  after the existing debounce.
+\item The gate provider bumps the epoch at page-out preparation (invalidating
+  any build already in flight), at page-out completion, and at page-in
+  completion (with a cheap page-in start bump optional). It also marks the
+  affected layer/world dirty. Bumping at preparation and completion closes the
+  interval where a build starts between prepare and detach; bumping at
+  page-in completion rejects a build that traversed while the chunk was absent.
+\item As a defensive second check, the builder can capture each tree's
+  \code{structureGeneration()} before and after each slice and mark the result
+  non-publishable if it changed; the scene epoch check is authoritative because
+  it also catches a detached subtree being absent in only some layer slices.
+\end{itemize}
+
+\textbf{Why a CPU chunk build is safe while it runs.} Both the full and
+incremental builders copy node fields while holding a shared tree lock in
+\code{buildRaymarchLayerSlice}; a page-out's exclusive \code{treeMutex} waits
+for that slice. No node pointer survives the slice or is stored in the table,
+and a completed table only contains copied arrays. The safety requirement is
+therefore not to wait for GPU work, but to (a) serialize raw node access with
+the tree lock and (b) prevent stale detached results from being published via
+the epoch/generation check. A builder that resumes after page-out sees the new
+tree state under the shared lock; its result is rejected by the epoch check if
+it spans the detach.
+
+\textbf{Page-out and page-in table behaviour (Proposed).} A lifecycle
+invalidation listener owned by the application records the affected
+\code{Layer::Id} from the chunk key (and the chunk bounds) without traversing
+the tree. On \code{PageOutCompleted}, it marks that layer's raymarch slice
+dirty (or marks a full world rebuild if the layer is absent from the published
+table), bumps the content epoch and schedules a new table revision. On
+\code{PageInCompleted} it does the same after the fresh subtree is attached.
+The existing `markRaymarchWholeLayerDirty` path is suitable because the layer
+list is unchanged; it rebuilds that layer's contiguous slice or falls back to
+a full rebuild if incremental preconditions fail. The resulting new table
+revision excludes all detached chunk records on page-out and includes the
+freshly copied restored records on page-in. A full rebuild is a valid
+conservative fallback and is what Phase 5B should use if incremental splice
+preconditions are not met; no renderer API rewrite is needed. Dedicated
+verification should compare the new table hash/contents against a fresh
+build with no chunk present/restored.
+
+\subsection{Immutable GPU revisions, frame slots and exact retirement point}
+
+\textbf{Verified revision model.} In
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp},
+\code{OctreeRaymarchRenderer} keeps:
+\begin{itemize}
+\item \code{std::vector<SharedRevision> revisions_}, where each entry holds
+  device-local \code{node} and \code{root} \code{Buffer}s, host-side
+  \code{rootBounds}, \code{version}, node/root counts, \code{users},
+  \code{derived}, and derive bookkeeping; no CPU node pointers exist in a
+  revision;
+\item per-frame \code{std::array<int, RAYMARCH_FRAMES> slotRevision_}
+  (\code{RAYMARCH_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT = 3}) and
+  \code{slotUploadSerial_};
+\item \code{Textures/descriptor sets} \code{sets_[fi]}; set 2 binding 0/1 is
+  rewritten to the chosen revision buffers by \code{bindSlotRevision}, with
+  binding 2 for the separate compressed table;
+\item per-revision bus buffers destroyed in \code{destroyRevisionBuffers}
+  (immediate \code{app_->destroyBuffer} calls in the renderer), called when a
+  slot releases its last user or when cleanup runs;
+\item \code{publishRevision} creates a fresh device-local node/root buffer pair
+  (partial upload via persistent host staging or full host upload), records
+  its version/counts, and \code{upload} binds it into one slot; identical
+  version/bytes reuse or re-key the revision.
+\end{itemize}
+
+\textbf{Verified ordering and safe point.} \code{VulkanApp::drawFrame}
+(\fpath{src/render/gpu/core/VulkanApp.cpp}) waits for the previous in-flight
+fence of \code{currentFrame} before acquiring the swapchain image, then calls
+the derived \code{update(deltaTime)}; \code{MyApp::update}
+(\fpath{src/app/MyApp.hpp}) calls \code{SceneRenderer::octreeRaymarchRenderer->upload(frameIndex,
+raymarchTable_)} there, before the frame command buffer is recorded. Therefore
+\code{bindSlotRevision(fi, revision)} rewrites descriptors for a slot whose
+prior submission has already signaled (the fence wait happened before
+\code{update}). The slot's old revision user count is decremented; if it
+reaches zero, \code{destroyRevisionBuffers} is called. Other slots still
+displaying that revision retain positive \code{users}, so buffers are not
+destroyed while any slot may use them. The exact safe destruction point is:
+\begin{quote}
+the descriptor update of the last frame slot still referencing the old
+revision, after that slot's previous submission fence has signaled (or an
+idle-safe cleanup after all pending work/frame fences has completed).
+\end{quote}
+\code{OctreeRaymarchRenderer::cleanup} destroys all revisions and staging
+buffers; \code{MyApp::clean()}/\code{VulkanApp::cleanup} and
+\code{SceneViewRenderer::cleanup} call it only after the frame fences or
+device idle, as verified in source. The renderer does \textbf{not} register
+its revision buffers through \code{VulkanApp::deferDestroyUntilFence}; it
+relies on the per-slot fence/descriptor protocol. Deferred destruction is
+still used by the renderer for persistent upload staging/ring release and
+other renderers' resources, and must remain renderer-owned.
+
+\textbf{Verified synchronous transfer detail.} \code{publishRevision} calls
+\code{VulkanApp::runSingleTimeCommandsOnTransfer}, which delegates to
+\code{runSingleTimeCommands} and waits on the submission fence before
+returning (it is not \code{vkDeviceWaitIdle}; the queue/submit mutex is held
+only around submission, while the fence wait is polled). This is existing
+upload behaviour and is a CPU-side wait during a publish. Phase 5 must not add
+similar waits in the page-out gate or per-frame maintenance; the new table
+publish continues to use the renderer's existing upload path. A future async
+upload optimisation is outside this phase.
+
+\textbf{Consumers of a slot revision.} The main `OctreeRaymarchRenderer`
+binds set 2 to the slot's revision for its trace/telemetry/shading passes and
+records \code{recordDerive} once per revision. The secondary auxiliary pass
+\code{VolumetricSunlightRenderer::recordPass}
+(\fpath{src/render/passes/volumetric/VolumetricSunlightRenderer.cpp}) calls
+\code{octree.octreeDescriptorSet(frameIndex)} and
+\code{octree.buildAuxiliaryPushConstants(frameIndex, ...)}; it reads the same
+slot revision through set 2 in the same frame/submission. \code{recordDerive}
+records a compute dispatch for an un-derived revision and a compute-write
+$\rightarrow$ fragment-read barrier; the per-revision \code{derived} flag and
+\code{slotUploadSerial_}/\code{derivedSerial} guard partial-upload copy-source
+liveness. A table revision must therefore remain immutable until all slots and
+auxiliary work using it have passed their fences; the existing users count
+does this.
+
+\textbf{Secondary scene-view panes.} \code{SceneViewRenderer} owns its own
+\code{OctreeRaymarchRenderer}. The active scene shares the immutable
+\code{raymarchTableView_} created from \code{raymarchTable_} when the version
+changes; \code{MyApp::updateSceneViewRenderers} passes the shared table to
+each pane's \code{setTable}; \code{SceneViewRenderer::uploadTable(frameIndex)}
+calls the pane renderer's \code{upload} in \code{prepareSceneViewFrame}
+before recording. Inactive tabs without a ready table perform a synchronous
+\code{Scene::buildRaymarchTable} on the main/update thread once. Thus:
+\begin{itemize}
+\item an active-scene page-out invalidation flows to panes only when
+  \code{updateSceneViewRenderers} sees the new active table version; until
+  then panes keep their previous immutable GPU revision, which is safe memory
+  because it is GPU-owned copy data;
+\item each pane has its own \code{users}/frame-slot retirement; the main
+  scene renderer's \code{users} does not protect a pane's buffers or vice
+  versa;
+\item an inactive pane's one-shot build has no current residency gate
+  association; Phase 5 must only enable residency on the active coordinated
+  local scene, or run pane builds through the same epoch check. This is
+  called out in risks.
+\end{itemize}
+
+\textbf{GPU lifetime rule for Phase 5.} CPU detach does not need to wait for
+GPU revision destruction. The provider stops or rejects CPU live-tree
+traversals/publication, then lets the manager detach; page-out completion
+marks a new CPU table revision dirty; the renderer uploads that revision on
+the next normal slot update; the old revision's last slot releases it through
+the existing fence/descriptor protocol. No page-out path calls a GPU wait,
+\code{vkDeviceWaitIdle}, or renderer cleanup. GPU buffer creation and
+destruction remain inside \code{OctreeRaymarchRenderer}/renderer-owned code.
+
+\section{Pointer, allocator-index and node-version reuse analysis}
+\label{sec:pointer}
+
+\subsection{Verified identity users}
+
+\begin{longtable}{L{0.24\textwidth}L{0.34\textwidth}L{0.42\textwidth}}
+\toprule
+Map / key & Verified type and writer & Reuse hazard \\
+\midrule
+\code{UniqueChangeCollector::updates} &
+\code{std::unordered_map<NodeID, std::pair<OctreeNodeData, bool>>}, keyed by
+\code{reinterpret_cast<NodeID>(data.node)}; \code{OctreeNodeData} contains raw
+\code{OctreeNode*} and cube; add/delete replace entries by address rather than
+comparing versions &
+A pending add/delete captured before detach can dispatch after a fresh node
+occupies the address; it can dereference a freed/reused pointer or suppress or
+misapply an update. Collectors are fed by \code{Octree::apply}'s handlers and
+replayed by MyApp on worker/main threads. \\
+\midrule
+\code{LocalScene::emittedVersion_} &
+\code{std::unordered_map<uintptr_t, uint32_t>} guarded by
+\code{emittedMutex_}; \code{buildChunkTopology} checks/skips matching raw
+address, \code{commitChunkTopology} records raw address/version,
+\code{noteDeletedNode} erases, \code{resetAllLayers} clears &
+A new node at the same address with an equal or lower version can be
+incorrectly treated as already GPU-built. Page-out/page-in bypasses
+\code{noteDeletedNode}; cached entry can alias/deduplicate incorrectly. \\
+\midrule
+\code{SceneRenderer} per-layer state &
+\code{layerChunks} (\code{NodeID} $\rightarrow$ \code{Model3DVersion}),
+\code{layerPendingDeletes} (\code{NodeID} $\rightarrow$ slot),
+\code{pendingMeshQueue} (\code{NodeID} $\rightarrow$ \code{PendingMeshData}
+including a copied \code{OctreeNodeData} raw pointer), \code{ChunkManager}
+maps keyed by pointer-derived \code{ChunkId} &
+An old pending mesh/delete entry can be matched to a fresh occupant or
+publish stale geometry/delete the new slot. Local raymarch-only layers should
+have no entries here, but the maps are still live for generic/Video paths and
+must be invalidated if they ever contain the affected layer. \\
+\midrule
+Debug overlays &
+\code{DebugCubeRenderer::chunkBBoxCubes} and
+\code{DebugSDFRenderer::nodeDebugSDFCubes} keyed by \code{NodeID};
+\code{SceneDebugOverlayController::recollect} snapshots
+\code{OctreeNodeData} from \code{reemitLayer} then calls
+\code{collectDebugForChunk} after releasing the tree lock; \code{requestSDFCubes}
+and \code{requestBoundingBoxes} reacquire the tree lock but receive the
+possibly stale \code{data.node} &
+Stale debug records survive page-out and can be shown or overwrite a fresh
+occupant; a recollect window with a released lock can pass a freed pointer if
+another thread detaches. Clear/mark debug state invalid and serialize with
+residency changes. \\
+\midrule
+Vegetation / lava /
+\code{SdfRenderer} &
+\code{VegetationRenderer} chunk instance maps are keyed by
+\code{NodeID}; \code{SceneRenderer::publishPendingMeshes} calls
+\code{generateForGpuChunk(app, nid, ...)} and
+\code{SdfRenderer::ingestLavaAnchors(reinterpret_cast<uintptr_t>(nid), ...)};
+\code{LocalScene} table samples use immutable copies and are version-checked &
+For supported raymarch-only terrain these GPU mesh publish paths are not
+reached; lava anchors are only ingested from pending mesh publication. If a
+raster layer were later made residency-eligible, stale NodeID-keyed GPU
+instance spans could alias new nodes and must be flushed/retired through
+renderer ownership first. \\
+\midrule
+\code{ChunkOctreeAttachment} / allocator &
+Detached subtree nodes/blocks are deallocated; Phase 3 stable-slab
+allocator/table rejects stale indices and reuses index ranges/slabs; attach
+allocates fresh nodes/blocks with new indices; node \code{version} is restored
+from snapshot and is not a residency generation &
+Old \code{uintptr_t}/\code{NodeID} and old 32-bit allocator indices are not
+stable identities across page-out/page-in. A cached external index can point
+at a new occupant once its slab slot is reused; page-in's restored old node
+versions must not make old GPU dedup maps look current. \\
+\midrule
+\code{SceneServer::ids_} (\code{ChunkIdRegistry}) &
+\code{nodeToId_} (\code{OctreeNode*} $\rightarrow$ \code{uint64_t}) and
+\code{idToNode_} (reverse), monotonic session IDs; remove only on delete
+handler; snapshot walks shared-lock the tree and call getOrAssign &
+Detach/attach bypass update/delete handlers and can reuse an address; old
+wire ID can resolve to a new node, or delete/upsert transitions are missed.
+This is why served paging is refused in Phase 5. \\
+\bottomrule
+\end{longtable}
+
+Additional verified consumers with raw node access but no long-lived pointer
+map:
+\begin{itemize}
+\item \code{SceneRenderer::collectDebugForChunk}
+(\fpath{src/render/scene/SceneRenderer.cpp}) invokes
+\code{scene.requestSDFCubes}/requestBoundingBoxes with \code{nodeData.node}
+and uses \code{nodeData.node->getChunkLod()} inside callbacks; it is called
+from \code{processNodeLayer} on worker threads after a change event. For local
+raymarch terrain this is the only renderer work in that path.
+\item \code{LocalScene::buildChunkTopology} checks
+\code{data.node == nullptr}, acquires the tree shared lock, then calls
+\code{buildGpuTopologyInput(*tree, data.node, ...)}; the `data.node`
+pointer is raw and comes from a collector/event. It copies into
+\code{OctreeGpuNode} before returning. It is not reached for non-Video local
+terrain because of the early return above, but its raw pointer handoff is a
+general hazard if residency expands to raster layers.
+\item \code{NunchukPublisher} (\fpath{src/ui/input/NunchukPublisher.cpp})
+calls \code{octree->intersect(ray, hitPos)} (which takes a shared
+\code{treeMutex} internally in \code{Octree::intersect}) and then calls
+\code{octree->getSdfAt(...)} six times. \code{Octree::getSdfAt} and
+\code{getSdfAndGradient} do not take the mutex themselves. That multi-call
+sequence is not protected by a lock or guard in the inspected source and must
+be fixed or serialized by the gate before residency can be enabled with this
+input path.
+\item \code{SceneDebugOverlayController::recollect} comments claim no node can
+be freed while walks run because all mutations occur on the main thread, but
+page-out/residency would make that assumption part of the contract: gate
+maintenance must be serialized with this path and must invalidate its copied
+descriptors if a detach intervenes.
+\end{itemize}
+
+\subsection{Exact proposed detach and attach sequences}
+
+The design must not rely on old pointer addresses or restored node versions.
+The safe rule is: \textbf{purge/reject pointer-keyed state while the nodes are
+still live and before they can be reused, and let the new table revision carry
+fresh node copies}.
+
+\paragraph{Pre-detach (gate provider, main thread, chunk still Resident and
+\code{Unloading} reserved).}
+\begin{enumerate}
+\item Ensure no layer dispatch worker is active for the target layer and no
+  new renderer invalidation job can start for this key. The gate returns
+  \code{Pending} if an in-flight dispatch/build consumer must drain; it never
+  blocks waiting.
+\item Increment the scene content epoch (invalidating any pre-existing
+  raymarch build result) and record a pending invalidation for the key's layer
+  and cube bounds. Mark the raymarch invalidation queued (do not traverse now).
+\item Purge/drop all pointer-keyed state that could outlive the nodes:
+  \begin{itemize}
+  \item remove collector entries whose stored \code{OctreeNodeData.cube}
+    lies inside the target chunk cube, without dereferencing \code{node};
+    clear the layer's collector only if the target chunk's parent/skeleton
+    events cannot be isolated (safe conservative option);
+  \item clear \code{LocalScene::emittedVersion_} for the affected layer (or
+    whole map via \code{invalidateTessellationCache});
+  \item clear all debug overlay chunk maps (\code{DebugCubeRenderer::clearCubes},
+    \code{DebugSDFRenderer::clearCubes}) and mark debug recollect needed; clear
+    per-layer \code{SceneRenderer} chunk/pending-delete maps and remove
+    pending mesh entries for the layer (none should exist for supported local
+    raymarch terrain; do it defensively by layer id, never dereferencing
+    \code{OctreeNodeData.node});
+  \item invalidate \code{SurfaceMappingManager} via its revision mechanism and
+    call \code{SurfaceWaterController::notifyTerrainChanged}; for any active
+    unsupported derived table that cannot be invalidated (see droplets),
+    return \code{Refused} instead of preparing;
+  \item mark the scene's raymarch dirty flag for the future post-detach
+    rebuild; GPU table revisions are immutable copies and need no purge here.
+  \end{itemize}
+\item Return \code{Ready} only when the above is complete and all in-flight
+  live-tree CPU consumers required by this provider are quiescent or their
+  stale results are barred by epoch checks. Manager then revalidates ledger
+  state, acquires tree exclusive, rechecks \code{structureGeneration}, and
+  calls \code{ChunkOctreeAttachment::detachLocked}. If a mutation raced between
+  \code{Ready} and the exclusive lock, the structure-generation/dirty check
+  aborts and returns the chunk to \code{Resident}; the conservative purges
+  above only cause extra rebuild work, never stale acceptance.
+\end{enumerate}
+
+\paragraph{Post-detach (manager lock rules unchanged).} The manager sets
+\code{PagedOut}, increments per-chunk \code{generation}, emits
+\code{PageOutCompleted} with key/revision/generation after releasing the tree
+lock, and calls the gate's optional commit hook. The provider queues one
+main-thread invalidation:
+\begin{itemize}
+\item increment content epoch again, so a build that began between prepare and
+  detach is rejected;
+\item mark the affected layer/world raymarch dirty; the next async build copies
+  the post-detach tree and the new table revision omits the chunk;
+\item invalidate mapping revision and derived water tables; mark debug
+  overlays for clear/recollect; no renderer pointer map is repopulated from the
+  detached nodes;
+\item clear/preserve diagnostics for the ticket and release provider-side
+  temporary state.
+\end{itemize}
+No GPU resource is destroyed here; old GPU revisions remain alive until their
+existing slot users reach zero after fence-waited rebinding.
+
+\paragraph{Page-in / attach.}
+\code{ChunkResidencyManager::processCompletions} validates the snapshot,
+takes the exclusive tree lock, calls
+\code{ChunkOctreeAttachment::attachLocked} (fresh nodes/blocks, parent link
+published last, exact fields/versions restored, rollback on failure), and
+publishes \code{PageInCompleted} after metadata update. Proposed provider
+handling:
+\begin{enumerate}
+\item At \code{PageInRequested} (or immediately before attach completion),
+  bump the content epoch and clear the same pointer-keyed layer/debug/
+  collector maps for the target chunk cube. This ensures no old address entry
+  can alias a newly allocated node; because the old-generation state was
+  already purged at page-out, it is defensive for crash/reset cases.
+\item On \code{PageInCompleted}, bump the content epoch again, mark the layer/
+  world raymarch dirty for a fresh build, invalidate mapping and water/droplet
+  derived state, clear layer debug maps and queue debug recollect when
+  enabled. Do not synthesize GPU mesh update/delete events for raymarch-only
+  layers; the raymarch table revision is the authoritative reintegration.
+\item Fresh nodes have new pointers/indices and restored node versions from
+  the snapshot. No old \code{NodeID}, \code{emittedVersion_} entry or
+  allocator index is trusted; new table records are copied from the attached
+  tree after \code{PageInCompleted}.
+\end{enumerate}
+
+\section{Other CPU consumers and reader protection}
+\label{sec:consumers}
+
+The current source protects many tree walks with \code{treeMutex}, but that
+serializes memory access only during the walk. A tree lock does not prevent a
+detached result from being published later over a newer scene, nor does it
+protect pointer-keyed post-walk maps. The table below classifies every relevant
+consumer found by source inspection. \textbf{None of the production consumers
+currently takes a \code{ChunkResidencyPin}, \code{ChunkResidencyLease} or
+reader guard}; the guard API is currently exercised by the Phase 4 CPU tests
+only.
+
+\begin{longtable}{L{0.19\textwidth}L{0.22\textwidth}L{0.22\textwidth}L{0.37\textwidth}}
+\toprule
+Consumer (source symbol) & Lock / guard actually used & Result lifetime &
+Required Phase 5 coordination \\
+\midrule
+Raymarch full/incremental builder: \code{LocalScene::buildRaymarchTable},
+\code{buildRaymarchTablePass}, \code{buildRaymarchLayerSlice},
+\code{buildRaymarchTableIncremental} &
+Per-slice \code{std::shared_lock<std::shared_mutex>(tree->treeMutex)}; no
+residency pin/lease; runs on \code{LocalScene::threadPool} and MyApp async
+future &
+Copies into \code{OctreeRaymarchNode}/\code{OctreeRaymarchRoot}; no pointer
+escapes. Result can outlive traversal and is published later by MyApp &
+\textbf{Must register.} Gate returns \code{Pending} while a build/result
+with an older content epoch is in flight or unresumed; epoch is bumped at
+prepare/complete; MyApp rejects stale result and retries; dirty layer on
+page-out/page-in. \\
+\midrule
+Stage-2 vegetation sampler: \code{MyApp::startRaymarchSamples},
+\code{pollRaymarchSamples}, \code{VegetationSampler} &
+Reads immutable \code{PendingRaymarchSamples.table} copy; no live octree
+lock; no guard &
+Can outlive live tree, but publication accepts only
+\code{result.generation == raymarchTable_.version}; stale table samples are
+dropped &
+No live-tree gate block needed. Epoch/version must continue to reject old
+table generations; page-out/page-in table rebuild causes new sample set.
+Ensure pending samples are discarded on reset/tab close (already waited/
+reset in MyApp reset paths). \\
+\midrule
+Surface mapping preprocessing:
+\code{SurfaceMappingManager::notifySceneRevision}, \code{update};
+\code{SurfaceMappingSdf::value/valueAndGradient} &
+\code{std::async} background future; \code{SurfaceMappingSdf} stores
+\code{shared_ptr<Octree>} and takes a shared \code{treeMutex} per query; no
+guard &
+Can outlive the current tree content through the future; result checks
+\code{generation} and \code{revision} in \code{update}; \code{sdfSnapshot}
+holds tree shared-owners, not node pointers &
+\textbf{Must register as invalidation consumer.} Bump mapping revision and
+mark full/dirty invalidation via the gate/main-thread invalidation on
+page-out/page-in; stale future result is already discarded by revision
+mismatch; no GPU wait needed. \\
+\midrule
+Surface-water region table:
+\code{SurfaceWaterController::rebuildRegion};
+\code{Scene::buildSdfRegionTable} in \code{LocalScene} &
+Synchronous main-thread call; \code{buildSdfRegionTable} holds
+\code{shared_lock(treeMutex)} for whole recursive traversal; no guard &
+Produces copied \code{OctreeGpuNode} vector then uploads a GPU region table
+that is retained until next \code{terrainDirty_} rebuild &
+\textbf{Register/invalidate.} Gate calls
+\code{SurfaceWaterController::notifyTerrainChanged()} at prepare and
+post-detach/completion; next \code{prepare} rebuilds from the post-detach
+tree. No stale publication because rebuild is synchronous under tree lock
+and only runs on main thread. \\
+\midrule
+Droplet collision region:
+\code{DropletController::ensure}, \code{MyApp::ensureDroplets};
+\code{Scene::buildSdfRegionTable} &
+Synchronous main-thread call; \code{shared_lock(treeMutex)} during traversal;
+no guard &
+Builds copied \code{OctreeGpuNode} region uploaded into
+\code{ParticlePhysicsSim}; no dirty/rebuild API currently exists after
+\code{ready()} (destroy only on scene reset) &
+\textbf{Must be handled explicitly.} Minimal safe Phase 5 policy: gate
+returns \code{Refused} while \code{DropletController::ready()} is true and
+the chunk overlaps the stored region (expose region bounds/ready query).
+Optional future: add invalidation that drops/schedules rebuild before
+detach; do not let a stale collision table be used silently. \\
+\midrule
+GPU chunk topology: \code{LocalScene::buildChunkTopology},
+\code{buildGpuTopologyInput}, \code{SceneRenderer::buildChunkResident},
+\code{commitChunkTopology} &
+\code{data.node} raw pointer from change event; takes shared
+\code{treeMutex} for flattening; \code{emittedVersion_} checked under
+\code{emittedMutex_}; no residency guard &
+Copies into \code{OctreeGpuNode} for the GPU compute pass; worker/callback
+captures \code{nodeCopy} raw pointer for version/chunkLod checks; not reached
+for non-Video local terrain due to early return in
+\code{SceneRenderer::processNodeLayer} &
+Not on supported raymarch-only residency path; leave \code{ChunkManager}/
+\code{ChunkTopology} untouched. If raster layers become eligible later,
+register them and retire their pending topology/GPU work before detach;
+clear \code{emittedVersion_}/maps as in Section~\ref{sec:pointer}. \\
+\midrule
+Debug SDF/bbox overlays:
+\code{SceneRenderer::collectDebugForChunk}, \code{LocalScene::requestSDFCubes},
+\code{requestBoundingBoxes}, \code{DebugCubeRenderer},
+\code{DebugSDFRenderer}, \code{SceneDebugOverlayController::recollect} &
+\code{request*} take shared \code{treeMutex} during walk; callbacks run under
+lock; retained maps are keyed \code{NodeID}; \code{recollect} copies
+\code{OctreeNodeData} then releases lock before calling
+\code{collectDebugForChunk}; no guard &
+Overlay cube lists are copied values but keyed by raw node address and can
+persist across detach; recollect uses raw node pointers after a lock gap &
+Registered/invalidation consumer. Gate pre-detach clears all debug chunk maps
+and requires no active collection; after page-out/page-in recollects from
+fresh tree under gate/main-thread serialization. Fix \code{recollect}'s lock
+gap or make it gate-quiescent. \\
+\midrule
+Change collection/dispatch:
+\code{UniqueChangeCollector}, \code{MyApp::dispatchLayerEvents},
+\code{startTessellationThreads}, detached repopulate thread,
+\code{dispatchAllEvents} &
+Collector mutex; handlers called during \code{Octree::apply} traversal under
+tree lock; dispatch replays \code{OctreeNodeData} after lock on worker/main
+threads; no guard &
+Collector entries raw-point to nodes and can outlive tree mutation/detach;
+worker invokes renderer lambdas using pointer/NodeID &
+\textbf{Must register/quiesce.} Gate requires no active dispatch for layer;
+drops entries inside target cube (or clears collector) before detach; no new
+dispatch while \code{Unloading}; listener invalidation queues rebuild after
+completion. \\
+\midrule
+Blender export: \code{BlenderExportController} background thread,
+\code{exportSceneToBlender} &
+Takes \code{shared_lock(treeMutex)} per layer for whole chunk collection and
+tessellation; no residency guard &
+Builds copied vertex/grass data for the whole export; long-lived background
+thread can hold shared lock for seconds/minutes &
+Register/refuse or pending. Gate returns \code{Pending} (or explicit
+refusal) while an export is active; do not block the frame waiting for an
+exclusive tree lock behind a long export. Export must not publish into live
+rendering state. \\
+\midrule
+Brush undo snapshot/history:
+\code{BrushUndoHistory::ensureBase}; \code{MyApp::undoBrushLayer} &
+\code{ensureBase} takes shared \code{treeMutex} around whole-tree
+\code{OctreeFile}; undo takes exclusive \code{treeMutex} around
+\code{tree->reset()} + \code{OctreeFile} restore; no residency guard &
+Base snapshot contains whole-tree bytes including chunks; restore replaces
+all live nodes; page-out removes a chunk from live tree but snapshot can
+resurrect it later; undo also calls \texttt{tree->reset()} while manager may
+be active &
+Must coordinate. Phase 5B should suspend/shut down or reset residency
+before any whole-tree restore and clear/refuse undo history for paged
+layers (or reject page-out when a stale base exists). Manager must cancel
+pending page-out requests on reset; do not let restore resurrect a chunk
+whose ledger says PagedOut. \\
+\midrule
+Scene save/load and SDF compression:
+\code{LocalScene::save}, \code{LocalScene::load}, \code{SceneManager::startLoad},
+\code{SdfCompressionEngine::compress} &
+\code{loadScene}/\code{load}/\code{resetAllLayers} call
+\code{shutdownChunkResidency}; \code{save} takes only \code{layersMutex_}
+while copying layer names/trees and does \textbf{not} hold per-tree
+\code{treeMutex} while \code{OctreeFile::writeToStream} and compression walk;
+no guard &
+Load replaces/rebuilds layers after manager shutdown; save copies whole-tree
+bundle and can coexist with page-out detach in current code; a saved bundle
+would omit paged-out chunks or race \\
+\textbf{Must guard.} Treat whole-scene save/export as a quiescence consumer:
+refuse page-out while save is active and make save hold shared tree locks per
+layer (or snapshot under locks) with consistent residency policy. Loading
+already shuts residency down; keep that ordering. Do not change file format. \\
+\midrule
+Infinite terrain listener:
+\code{InfiniteTerrainListener::isTerrainLoadedAt}, \code{applyPending} &
+\code{Octree::intersect} takes shared \code{treeMutex} internally;
+\code{apply} takes exclusive \code{treeMutex}; no residency guard &
+Queries are transient; \code{apply} mutates root/subtrees via ordinary
+change handlers and mutation hook, not a detached snapshot &
+Not a delayed publisher. Mutations are serialized by tree lock and
+structure-generation revalidation; page-out pending/dirty checks must abort
+if an infinite-terrain apply changed the tree or revision. No extra gate
+wait required; avoid scheduling page-out concurrently with expensive apply. \\
+\midrule
+Nunchuk aim query: \code{NunchukPublisher} &
+\code{intersect} locks internally; subsequent six \code{getSdfAt} calls do
+not take a lock (verified \code{Octree::getSdfAt}); no guard &
+Transient query used to update brush direction; raw tree pointer held across
+calls without a lock &
+External reader hazard. Phase 5B must wrap the sequence in a shared
+\code{treeMutex} and reader guard/lease, or gate must serialize input with
+detach; do not leave unlocked \code{getSdfAt} calls against a paging tree. \\
+\midrule
+Scene statistics/UI: \code{SceneStatistics::collect}, octree explorer,
+widgets &
+\code{SceneStatistics::collect} takes shared \code{treeMutex} for each
+octree count walk; UI queries may read fields transiently &
+Snapshot counters; no delayed publication; harmless if observed immediately
+before/after detach (counts change) &
+Tree lock sufficient for memory safety. No gate registration required;
+diagnostics should show resident/paged counts from manager ledger. \\
+\midrule
+SceneServer snapshot/mesh:
+\code{SceneServer} providers, \code{chunksnap::collectAll/collectMeta},
+\code{chunkmesh::buildChunkMesh} &
+Providers use \code{ProviderGuard}; tree snapshot walks take shared
+\code{treeMutex}; \code{ChunkIdRegistry} maps pointers under its mutex; no
+residency guard &
+Server frames can span snapshot + pointer lookup and live updates; registry
+identity is pointer/session based; paged pointer reuse breaks protocol
+identity &
+\textbf{Policy decision in Section~\ref{sec:server}: refuse paging while
+served.} No transport/RemoteScene changes in Phase 5. \\
+\midrule
+Remote client \code{RemoteScene} &
+Receiver thread mutates \code{RemoteScene} stub records under
+\code{stubsMutex_}; no local octree/residency manager &
+Stub addresses never freed until disconnect; no local paging &
+Out of scope; leave untouched. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Reader-protection rule for Phase 5.}
+Any live-tree consumer that can run concurrently with maintenance must either
+(a) keep a shared \code{treeMutex} for the complete sequence touching nodes
+(not just one query), or (b) hold a \code{ChunkResidencyReaderGuard}
+(\code{ChunkResidencyLease(manager, key, true)}) for its scoped live-node
+access, in addition to the tree lock for mutation safety. Async whole-tree
+consumers that may outlive traversal or can be discarded/rebuilt (raymarch
+builder, mapping future, export) must register with the gate/epoch protocol;
+a guard alone would either block page-out repeatedly or fail to stop a stale
+result from publishing if released too early. The production gate must not
+rely on the current absent guard usage.
+
+\section{SceneServer and remote boundary safety}
+\label{sec:server}
+
+\textbf{Verified current design.}
+\code{SceneServer} (\fpath{src/server/SceneServer.hpp/.cpp}) binds to a
+\code{LocalScene\&}; \code{ChunkIdRegistry} maps wire IDs to live
+\code{OctreeNode*} addresses using two mutex-guarded hash maps. Snapshot
+providers call \code{chunksnap::collectAll} and \code{collectMeta}, which take
+each tree's shared \code{treeMutex} only while walking; per-chunk mesh
+requests resolve an ID through \code{ChunkIdRegistry::lookup} and verify the
+pointer with \code{verify} after a structural tree walk. Live updates are fed
+by \code{MyApp::dispatchLayerEvents}, which sends \code{pushUpsert} and
+\code{pushDelete} to \code{SceneServer} from the same deduped collector replay
+used by local renderers. \code{SceneServer::resetStream} pauses providers,
+clears IDs/queued updates and resumes on an in-place content reset; it is
+called by \code{MyApp::resetSceneState} when the same local scene is rebuilt.
+
+\textbf{Why paging cannot operate on a served scene.}
+The detach/attach transactional helpers mutate the octree directly under the
+exclusive tree lock and do not invoke \code{Octree::apply} update/delete
+handlers, so a page-out does not call \code{SceneServer::pushDelete} and a
+page-in does not mint a fresh upsert. A client's wire ID could continue to map
+to a freed or recycled address; \code{ChunkIdRegistry} only erases on
+\code{remove(ptr)}, not on allocator reuse. Snapshot providers could also race
+with a live detach and return a partial tree, and a new attach could appear
+without a corresponding stream transition. The wire protocol's stable identity
+is session-scoped monotonic ID, not durable \code{ChunkKey}; the existing
+registry cannot represent a temporary absence and re-attachment with a fresh
+wire identity without an explicit protocol lifecycle.
+
+\textbf{Proposed decision: defer paging on served scenes.}
+Phase 5 shall choose the first listed option: no page-out and no page-in while
+a \code{SceneServer} is serving the local scene. Concretely:
+\begin{itemize}
+\item The composite gate returns \code{Refused} with a new typed refusal
+  reason (proposed \code{ChunkPageOutRefusalReason::SceneServedByServer}) when
+  the host's active \code{sceneServer} is running and
+  \code{serves(localScene)}. The host also refuses \code{requestPageIn} and
+  does not run residency maintenance while served, so a PagedOut chunk is not
+  silently attached without a protocol update.
+\item If a scene with residency enabled already has any non-Resident/PagedOut
+  chunks and the user enables the scene server, start-up must either fail with
+  a diagnostic, first restore/suspend residency to a fully resident state, or
+  keep serving disabled; no server snapshot with missing chunks is allowed.
+  This is host policy in Phase 5B; no changes to \code{SceneServer},
+  \code{ChunkIdRegistry}, \code{RemoteScene} or the wire protocol are made.
+\item Standalone \code{bin/server} does not enable a residency manager, so it
+  is unaffected. If a future headless host enables one, it must use the same
+  served-scene gate/refusal policy.
+\item The local renderer remains safe because page-out is refused; if an
+  explicit future phase adds served paging, it must implement delete/upsert
+  transitions with fresh wire IDs after provider quiescence and registry
+  removal, which is explicitly deferred work.
+\end{itemize}
+
+\section{Proposed Phase 5 architecture and contracts}
+\label{sec:proposal}
+
+\subsection{Manager-side non-blocking page-out state machine}
+
+The manager remains Vulkan-free and retains its existing ledger, pager,
+task-27 accounting and transactional attachment helpers. Proposed additions:
+
+\begin{lstlisting}
+// Proposed CPU-only gate protocol (defaults preserve synchronous CPU gates)
+enum class ChunkQuiescenceStatus : uint8_t { Ready, Pending, Refused };
+
+struct ChunkQuiescenceRequest {
+    uint64_t requestId = 0;
+    ChunkKey key;
+    uint64_t generation = 0;      // residency generation at reservation
+    uint64_t treeGeneration = 0;  // Octree::structureGeneration captured
+};
+
+class ChunkExternalConsumerGate {
+public:
+    virtual ~ChunkExternalConsumerGate() = default;
+
+    // Legacy synchronous test/CPU gate; default async methods delegate here.
+    virtual bool acknowledgeQuiescent(const ChunkKey&, uint64_t,
+                                      std::string* reason) = 0;
+
+    virtual ChunkQuiescenceStatus beginPageOut(
+        const ChunkQuiescenceRequest& request, uint64_t* outTicket,
+        std::string* reason) {
+        const bool ok = acknowledgeQuiescent(request.key, request.generation,
+                                             reason);
+        if (outTicket) *outTicket = 0;
+        return ok ? ChunkQuiescenceStatus::Ready
+                  : ChunkQuiescenceStatus::Refused;
+    }
+    virtual ChunkQuiescenceStatus pollPageOut(
+        uint64_t, const ChunkQuiescenceRequest&, std::string*) {
+        return ChunkQuiescenceStatus::Ready;
+    }
+    virtual void cancelPageOut(uint64_t, const ChunkQuiescenceRequest&) {}
+    virtual void onPageOutCommitted(uint64_t, const ChunkQuiescenceRequest&) {}
+};
+\end{lstlisting}
+
+\textbf{Proposed manager API.} Add a pending request table (keyed by request
+ID and key) and bounded processing:
+\begin{itemize}
+\item \code{requestPageOut(key, ChunkPriority priority?, outRequestId)}:
+  performs the same eligibility checks as current \code{pageOut}, reserves
+  \code{Unloading}/\code{pendingDetach}, records expected
+  generation/treeGeneration, emits \code{PageOutRequested} once, and calls
+  \code{gate->beginPageOut}. If gate returns \code{Ready}, request enters
+  \code{ReadyToDetach}; \code{Pending} stays \code{Preparing} with ticket and
+  last reason; \code{Refused}/throw aborts immediately (restore Resident,
+  region abort, emit \code{PageOutAborted}, increment typed reason). It never
+  blocks.
+\item \code{processPageOutRequests(maxCount)} (called from
+  \code{maintenance} and/or explicit main-thread pump):
+  polls gate \code{pollPageOut} for pending tickets outside all manager/tree
+  locks; handles \code{Pending} (retain reservation, update diagnostics),
+  \code{Refused} (abort helper), and \code{Ready} (revalidate ledger
+  state/generation/pins/readers/revisions exactly as current code, then take
+  exclusive tree lock, recheck \code{treeGeneration}, detach via
+  \code{detachLocked}, reclaim slabs, finalize \code{PagedOut}/generation/
+  region, emit \code{PageOutCompleted}, invoke gate commit outside locks).
+  Any failure aborts consistently with typed reason and event.
+\item \code{cancelPageOutRequest(requestId)} / \code{cancelAllPageOut}(reason):
+  remove pending request, call gate \code{cancelPageOut} outside locks,
+  restore \code{Resident} if the chunk is still \code{Resident/Unloading}
+  and generation matches (or let reset transition it to \code{Failed}),
+  emit \code{PageOutAborted} with typed reason.
+\item Keep \code{pageOut(key, outReason)} as a compatibility convenience:
+  request and process one step. For legacy synchronous gates it completes
+  immediately with the same result/events as Phase 4; for a production gate
+  returning \code{Pending} it returns a typed deferred result (proposed new
+  non-persisted \code{ChunkErrorCode::Deferred} or an explicit
+  \code{ChunkPageOutStepResult}) while keeping the request pending. Existing
+  Phase 4 tests using immediate \code{TestGate} remain semantically valid.
+\end{itemize}
+
+\textbf{Proposed pending record diagnostics.} Extend
+\code{ChunkResidencyRecord} (diagnostic copy only) with
+\code{pendingPageOutRequestId}, \code{pendingPageOutPhase},
+\code{pendingPageOutReason}; add
+\code{ChunkResidencyDiagnostics.pendingPageOutRequests},
+\code{oldestPendingPageOutTicks}, and
+\code{pageOutPendingAbortedByReset/Shutdown}. Extend
+\code{ChunkPageOutRefusalReason} append-only with
+\code{SceneServedByServer}, optional \code{GatePendingCancelled}, and
+\code{ExternalConsumerUnavailable}; existing enum values/order remain stable
+for existing diagnostics/tests. \code{ChunkLifecycleEvent} should carry the
+typed refusal reason (or structured error) for aborted events and always emit
+\code{PageOutRequested} at reservation. Do not put raw pointers or Vulkan
+types in these structures.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  st/.style={draw,rounded corners=2pt,align=center,font=\small,
+             minimum width=2.4cm,minimum height=0.7cm},
+  arr/.style={-{Latex[length=2mm]},thick},
+  lbl/.style={font=\scriptsize,align=center,fill=white,inner sep=1pt}
+]
+\node[st] (res) {Resident};
+\node[st,right=3.0cm of res] (prep) {Unloading\\Preparing};
+\node[st,right=3.0cm of prep] (ready) {Unloading\\ReadyToDetach};
+\node[st,right=3.0cm of ready] (out) {PagedOut};
+\node[st,below=1.2cm of prep] (abort) {Resident\\(aborted)};
+\node[st,below=1.2cm of out] (load) {Loading};
+\node[st,below=1.2cm of load] (failed) {Failed};
+\draw[arr] (res) -- node[lbl,above]{requestPageOut\\eligibility OK\\+ emit PageOutRequested} (prep);
+\draw[arr] (prep) to[out=25,in=155] node[lbl,above]{poll: Pending\\retain reservation} (prep);
+\draw[arr] (prep) -- node[lbl,above]{gate Ready\\+ revalidate} (ready);
+\draw[arr] (ready) -- node[lbl,above]{detach+slabs\\gen++} (out);
+\draw[arr] (prep) -- node[lbl,left]{gate Refused/throw\\or revalidation fail} (abort);
+\draw[arr] (ready) -- node[lbl,right]{detach fail/stale} (abort);
+\draw[arr] (out) -- node[lbl,right]{requestPageIn\\load attaches} (load);
+\draw[arr] (load) -- node[lbl,below]{PageInCompleted\\gen++} (res);
+\draw[arr] (load) -- node[lbl,right]{permanent failure} (failed);
+\draw[arr, dashed] (prep) -- node[lbl,left]{cancel/reset/shutdown\\gate cancel} (abort);
+\draw[arr, dashed] (ready) to[bend right=55] node[lbl,below]{cancel/reset/shutdown} (abort);
+\end{tikzpicture}
+\caption{Proposed manager state transitions for asynchronous page-out/page-in.
+The manager owns \code{Unloading} and the pending request; the gate provider
+receives a ticket and returns non-blocking statuses. Existing Phase 4 CPU
+gate returns \code{Ready}/\code{Refused} synchronously through defaults.}
+\label{fig:state}
+\end{figure}
+
+\subsection{Production gate provider ownership and binding}
+
+\textbf{Ownership decision.} The production provider should be a CPU-only
+composite class owned by \code{MyApp}, for example
+\code{RendererChunkQuiescenceGate}, deriving from
+\code{ChunkExternalConsumerGate} and \code{ChunkLifecycleListener}. It holds
+non-owning pointers/references to the active local scene, its
+\code{ChunkResidencyManager}, \code{SceneRenderer} (for renderer invalidation
+and pending-consumer queries) and the app controllers/futures it coordinates.
+It creates/destroys no Vulkan objects and calls no \code{vk*} function; the
+renderer remains the sole GPU resource owner. It is constructed with the
+application root and has no dependency on renderer-private internals beyond
+small CPU-friendly queries/actions exposed as methods or callbacks.
+
+\textbf{Binding and lifetime.}
+\begin{itemize}
+\item When residency is explicitly enabled for a local scene (no automatic
+  enable/default-on in Phase 5), \code{MyApp} binds the gate:
+  \code{manager->setExternalConsumerGate(gate.get())};
+  \code{manager->addListener(gate.get())}; records the owned scene/manager and
+  initializes invalidation state. Binding happens only on the active local
+  rendered scene with \code{SceneRenderer} bound to that world; a remote or
+  inactive scene is rejected or left ungated.
+\item Before \code{SceneRenderer} cleanup, before \code{LocalScene} reset/tab
+  switch/load replacement and before \code{World}/tab destruction,
+  \code{MyApp::unbindChunkResidency()} cancels pending requests through the
+  manager (calling gate cancel outside locks), calls
+  \code{manager->setExternalConsumerGate(nullptr)}, removes the listener, and
+  drops all provider references to that scene/manager. This must occur before
+  \code{LocalScene::shutdownChunkResidency()} destroys the manager and before
+  \code{SceneRenderer} is deleted. The gate is owned by \code{MyApp} and
+  outlives all tab worlds; explicit reset in \code{MyApp::clean()} keeps
+  destruction order deterministic.
+\item \code{LocalScene::shutdownChunkResidency()} and
+  \code{ChunkResidencyManager::shutdown()} also cancel pending requests and
+  call gate cancellation if a gate is still set, so an unexpected teardown
+  cannot leave provider tickets alive. The manager never calls the gate
+  while holding manager metadata or tree locks.
+\item If a tab switch makes a different local scene active, unbind the old
+  gate (abort pending requests) before rebinding the new active scene. Tab
+  close/reset clears renderer invalidation state before the new tab publishes
+  its first table.
+\end{itemize}
+
+\textbf{Gate responsibilities and return policy.} On
+\code{beginPageOut}/\code{pollPageOut}, the provider:
+\begin{enumerate}
+\item refuses (\code{Refused}) when the scene is served by a running
+  \code{SceneServer}, when the chunk's layer is not the coordinated rendered
+  local scene, when an unsupported derived consumer (active droplet region)
+  overlaps, or when the target is not in the current rendered layer list;
+\item returns \code{Pending} when a required CPU consumer has not reached a
+  safe boundary: an in-flight raymarch future/result captured before the
+  current epoch, active layer dispatch worker, active whole-scene save/export,
+  or pending lifecycle invalidation not yet consumed by the main thread;
+\item performs or ensures the pre-detach invalidation (epoch bump, pointer map
+  purge, debug clear, collector prune, mapping/water invalidation, mark
+  raymarch dirty after detach) before returning \code{Ready}. It never starts
+  a traversal, waits on a fence, calls \code{vkDeviceWaitIdle}, creates or
+  destroys GPU objects, or performs synchronous disk I/O in the gate callback;
+\item records typed refusal/pending reasons and diagnostics for the manager
+  and exposes a small snapshot (pending ticket, key, generation, reason, age)
+  for logs/UI/tests. Gate methods may be called from maintenance; if called
+  off the render thread, they only mutate mutex-protected provider state and
+  enqueue invalidation, never touch renderer objects unsafely.
+\end{enumerate}
+
+\subsection{CPU quiescence versus GPU revision retirement}
+
+The architecture deliberately separates two milestones:
+\begin{itemize}
+\item \textbf{CPU quiescence (before detach)}: no unsynchronized live-tree
+  access, no queued pointer-keyed event that can dereference the target nodes
+  after free, and no in-flight CPU build/result that can publish an old epoch
+  after detach. The gate reaches \code{Ready} here. GPU revisions need not be
+  destroyed, fenced, or waited on for this milestone because the published
+  table contains only copied CPU data and GPU-owned buffers.
+\item \textbf{GPU retirement (normal renderer timeline)}: after detach, the
+  provider marks a new CPU table revision dirty. The next debounced async build
+  copies the post-detach tree; MyApp publishes the new version at the normal
+  update point; each frame slot rebinds at its own fence-safe
+  \code{upload}/\code{bindSlotRevision}; the old immutable revision is
+  destroyed when its last slot user count reaches zero (or idle cleanup).
+  GPU buffers are never touched by the manager or gate.
+\end{itemize}
+Therefore no \code{vkDeviceWaitIdle}, \code{vkWaitForFences} loop, queue idle,
+or renderer cleanup is added to page-out. The only existing synchronous GPU
+transfer wait remains the renderer's own \code{publishRevision} transfer
+behavior; Phase 5 does not add to it. If a future consumer ever creates GPU
+work that references CPU node memory directly (none of the current raymarch
+path does), it must register explicitly and be retired in its owner before
+CPU detach.
+
+\subsection{Frame-slot and resource retirement details}
+
+\begin{itemize}
+\item \code{OctreeRaymarchRenderer} remains owner of node/root buffer pools,
+  persistent host upload staging, compressed revisions, hit-record targets,
+  visibility targets, dynamic-SDF buffers and pipelines. Page-out/page-in
+  does not allocate or destroy any of these except through the existing new
+  table revision upload path when a chunk is added/removed.
+\item \code{OctreeRaymarchRenderer::upload} refusal cases (over-budget roots/
+  nodes/device range, failed publish version) retain the slot's previous
+  revision; the provider should log the refused/invalid table and keep the
+  last valid revision rather than detaching GPU resources. A rejected
+  over-budget new table after page-out may delay removal; the next build/retry
+  must not lose the dirty state. This is a failure path to test.
+\item \code{SceneViewRenderer} panes own independent renderer revisions. They
+  consume the shared immutable CPU view of the active table; stale panes can
+  display the prior GPU copy until their `setTable`/`uploadTable` cycle, with
+  no CPU node references. Inactive panes with one-shot synchronous builds must
+  be excluded from residency or routed through the same epoch check (proposed:
+  gate refuses binding on inactive/uncoordinated scenes).
+\item \code{IndirectRenderer} packed spans and \code{ChunkManager} slots are
+  not used by supported local terrain. If a future supported path uses them,
+  removal must follow \code{IndirectRenderer}'s staged metadata and fence-safe
+  retirement; Phase 5B should not modify them without a failing test/diagnostic
+  that proves the path is actually active. The existing immediate packed-span
+  release caveat in \code{removeMeshSlotted} is documented but out of scope
+  for current raymarch-only chunks.
+\item \code{VulkanApp::deferDestroyUntilFence} /
+  \code{deferDestroyUntilAllPending} remain the mechanism for transient
+  staging/upload buffers and other renderer resources. Octree revision buffers
+  continue to use the renderer's immutable users/frame-slot protocol; neither
+  path calls \code{vkDeviceWaitIdle} during page-out.
+\end{itemize}
+
+\subsection{Stale CPU build rejection and page-in publication contract}
+
+Add to the raymarch job metadata (CPU-only, not uploaded):
+\begin{lstlisting}
+struct RaymarchBuildRequestState {
+    uint64_t contentEpoch = 0;      // captured before launch
+    uint64_t hostGeneration = 0;    // existing raymarchBuildGeneration_
+    Layer::Id dirtyLayer = -1;
+    bool fullRebuild = true;
+};
+\end{lstlisting}
+At launch, MyApp snapshots the provider's current epoch; at completion it
+requires all of: future ready, \code{hostGeneration} equal to current,
+\code{contentEpoch} equal to current, \code{!useRemote}, and the result
+actually contains a valid table (or an intentional empty result). On mismatch
+it discards the table without calling \code{upload}, sets dirty/request-retry
+state and does not increment the published table version. The existing
+stage-2 sample check \code{result.generation == raymarchTable_.version}
+remains necessary and must be retained. The mapping worker already checks both
+its generation and revision in \code{SurfaceMappingManager::update}; the gate
+must bump its revision through the existing main-thread notification path.
+
+\textbf{Page-in lifecycle.} \code{ChunkResidencyManager::requestPageIn}
+coalesces loading, and \code{processCompletions} validates snapshot
+key/bounds/kind/revision/topology, calls
+\code{ChunkOctreeAttachment::attachLocked} under exclusive \code{treeMutex},
+updates ledger/region and publishes \code{PageInCompleted}. Proposed
+post-attach provider handling:
+\begin{itemize}
+\item increment content epoch (at request start and completion); queue a
+  main-thread invalidation for the key's layer; mark layer/world raymarch
+  dirty; clear debug maps and schedule recollect; invalidate mapping/water and
+  droplets according to policy;
+\item do not emit synthetic \code{Octree::apply} handlers for attached nodes;
+  table rebuild is the authoritative visual integration;
+\item if page-in fails/cancels, leave the persisted file and retryable state
+  as Phase 4 defines; no renderer table change is required unless an earlier
+  request-start epoch bump already discarded an old build, in which case the
+  dirty flag causes a harmless rebuild of the current resident state.
+\end{itemize}
+
+\subsection{Failure, retry, cancellation and shutdown contract}
+
+\begin{itemize}
+\item \textbf{Gate refusal:} abort request immediately, restore
+  \code{Resident} (if still reserved for this generation), emit
+  \code{PageOutAborted} with typed reason, increment refusal diagnostics,
+  release gate ticket. A later maintenance may retry; no state is lost beyond
+  the retry cost.
+\item \textbf{Gate pending:} retain \code{Unloading}/\code{pendingDetach}
+  and provider ticket. Maintenance polls at a bounded count; diagnostics
+  expose age/reason. No automatic timeout destroys state; an explicit host
+  timeout/cancel is optional and configurable with a refusal reason. Existing
+  pins/leases remain blocked while pending, as required.
+\item \textbf{Gate throw or manager revalidation failure:} same as refusal;
+  never dereference an exception; record message and typed reason.
+\item \textbf{Detach failure after Ready:} transactional
+  \code{detachLocked} leaves the live tree unchanged; manager aborts request,
+  restores Resident, notifies gate cancel and clears pending invalidation.
+  If tree allocation/validation failed internally, Phase 4 rollback semantics
+  apply; event and diagnostics are published.
+\item \textbf{Cancel/reset:} \code{onTreeReset} aborts all pending page-out
+  requests with gate cancel, marks affected registered chunks \code{Failed}
+  (current reset policy) and emits accurate abort/reset events; no request is
+  left with \code{Unloading}. \code{unregisterTree} aborts pending requests
+  for that tree before erasing entries. \code{cancelPageOutRequest} restores
+  Resident for a normal explicit cancel; reset/unregister may transition to
+  Failed/removed with explicit event reason.
+\item \textbf{Shutdown:} \code{LocalScene::shutdownChunkResidency} /
+  \code{ChunkResidencyManager::shutdown} cancel pending requests without
+  reviving state that is being destroyed, call gate cancellation if still
+  bound, stop/join pager workers, detach callbacks/listeners, and clear
+  entries/regions. Gate provider destroys no Vulkan objects. MyApp teardown
+  order: unbind/cancel residency; stop frame/worker consumers; wait existing
+  raymarch future/sample (and join renderer pools); \code{SceneRenderer}
+  cleanup (frame-fence/device-idle safe); then destroy worlds/tabs. Existing
+  order must be extended only by the unbind/cancel step and preservation of
+  current renderer cleanup ordering.
+\item \textbf{Page-in failures:} preserve Phase 4 retry/rollback semantics;
+  provider invalidations arising from request-start epoch bump are harmless
+  rebuilds and never resurrect absent nodes.
+\end{itemize}
+
+\section{Testing and Maximum-quality runtime validation plan}
+\label{sec:tests}
+
+\textbf{No test, build, or runtime result in this section was executed by
+TASK 05A.} Every row below is a proposed acceptance criterion for TASK 05B.
+All CPU tests should run in normal and sanitizer builds where practical; the
+runtime scenario must explicitly use \code{VULKAN_GRAPHICS_QUALITY=maximum}
+and record its logs/captures under \code{logs/renderer-world-chunk-residency/}
+or the Phase 5B task folder.
+
+\subsection{CPU test matrix}
+
+\begin{longtable}{L{0.24\textwidth}L{0.34\textwidth}L{0.42\textwidth}}
+\toprule
+Area & Proposed test setup & Required assertions \\
+\midrule
+Gate approve / refuse / retry / cancel &
+Fake async gate returning sequences \code{Pending}, \code{Ready},
+\code{Refused}; immediate legacy CPU gate; throw-on-call gate &
+Page-out reservation persists across Polls; no abort until explicit refusal;
+Ready performs detach; Refused restores Resident; retry after refusal works;
+cancel/reset/shutdown release ticket and leave no Unloading/pendingDetach;
+events include PageOutRequested/Aborted/Completed appropriately. \\
+\midrule
+Reader entry during unloading &
+Gate callback or async poll attempts \code{ChunkResidencyPin},
+\code{ChunkResidencyLease}, \code{tryAcquireReaderGuard} while request is
+Pending/Ready &
+All acquisitions fail once Unloading reserved; existing reader/pin/active user
+refuses before gate; releasing and retrying works. \\
+\midrule
+In-flight table build when page-out begins &
+CPU fake/prepared \code{Octree} + controlled async build future (or a test
+consumer interface that holds a traversing token) starts before
+\code{requestPageOut}; gate returns Pending until future reaches safe
+boundary; then completes &
+Page-out does not detach while build is pending; build completion with old
+epoch is rejected and cannot update published table; new build sees
+post-detach tree; no pointer/allocator sanitizer error. \\
+\midrule
+Stale build completing after detach generation &
+Launch build with epoch E; bump detach/generation to E+1; complete result;
+then verify publication acceptance predicate and retry path &
+Result is discarded even if host generation still matches; dirty flag remains;
+next build publishes revision omitting chunk; no table version increment for
+stale result. \\
+\midrule
+Detach + raymarch rebuild + frame-slot adoption &
+CPU table builder determinism test with a real/fake detached chunk; compare
+new table hashes/nodes and simulate \code{SharedRevision} ownership/version
+transition & New table contains no detached chunk nodes; nested rebuild has
+restored chunk nodes; old revision survives while another simulated slot has
+users; release after last slot; no GPU required for model-level test. \\
+\midrule
+Page-in fresh publication &
+Persisted exact chunk, paged-out manager, requestPageIn completion/attach via
+Phase 4 fixture; feed PageIn lifecycle to provider &
+Epoch bumps at request/completion; stale pre-attach build rejected; dirty
+rebuild scheduled; attached fresh pointers are visible in newly built table;
+old pointer maps do not suppress commit/build. \\
+\midrule
+Old frame slots retain prior GPU revision &
+Renderer unit harness (if available without full window) or instrumented
+model test of \code{SharedRevision} users/frame-slot state; inspect
+\code{slotRevision_} transitions &
+Old slot keeps revision users until its frame fence/update; modifying one
+slot does not destroy a revision used by another; last release only after
+fence contract; cleanup handles all users zero. \\
+\midrule
+Repeated page-out/page-in with address reuse &
+Allocate/deallocate controlled chunks with shared slabs so node addresses and
+allocator indices are reused; cycle many times with fresh attach and map
+purges &
+No stale NodeID-keyed collector/debug/emitted entry references new occupant;
+detached subtree indices/pointers never reused without new generation/epoch;
+new table uses fresh nodes; Task 27 bytes balance; no sanitizer UAF. \\
+\midrule
+Stale pointer maps and duplicate suppression &
+Seed collector with add/delete for chunk nodes, emittedVersion and debug maps;
+run prepare/detach and attach with reuse; inspect maps after purge &
+Collector entries inside chunk cube removed without dereferencing freed node;
+all debug maps cleared; emitted cache invalidated; duplicate update suppression
+does not treat new node as old; layer map clear/repopulation bounded. \\
+\midrule
+Scene reset/close with pending requests/GPU work &
+Pending async gate + future + frame-slot model; invoke reset, tab close and
+shutdown paths in order &
+Pending requests cancel and emit accurate events; no gate callback after
+manager death; futures/pools joined before tree/GPU destruction; renderer
+cleanup after frame fences/device idle; no leaks or callbacks to freed objects. \\
+\midrule
+SceneServer-served protection &
+Running \code{SceneServer} (\code{serves(localScene)}) with gate provider;
+request page-out and page-in/maintenance &
+Gate returns typed served refusal; page-out leaves Resident; no page-in while
+served; ChunkIdRegistry unchanged; stopping server then allows explicit
+request; standalone/RemoteScene remains unchanged. \\
+\midrule
+Non-renderer consumers &
+Source-level/unit tests for mapping epoch invalidation, surface-water dirty
+rebuild, droplet refusal overlap, Blender export pending/refusal, undo/save
+reset policy, unlocked Nunchuk query fixed &
+Each consumer rejects stale publication or refuses page-out as specified;
+no consumer reaches live freed nodes; save/undo cannot resurrect a PagedOut
+chunk under an active ledger. \\
+\midrule
+Existing CPU regressions & Phase 4 residency test suite; store/pager suite;
+allocator/payload/Task 27 tests; build warnings and docs build &
+All existing suites remain green; no Phase 1--4 file format/API regression;
+new tests cover all rows above; debug build zero new warnings in
+\code{logs/build.log}; \code{make docs} succeeds. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Maximum-quality runtime validation scenario (proposed)}
+
+\textbf{Preconditions.} A debug build (\code{make -j8 debug}, optional
+\code{VULKAN_GPU_ASSISTED=1}), Khronos validation/sync/best-practices enabled,
+and a deterministic local scene with residency explicitly enabled via a test
+hook/config (not default-on). Store/chunk files under a task-owned temporary
+directory; logs/captures under
+\code{logs/renderer-world-chunk-residency/}. Scene must include several
+sibling chunks sharing slabs, at least one viable non-root chunk whose exact
+snapshot is clean/persisted, and ideally a local terrain layer plus a
+secondary view/pane.
+
+\textbf{Procedure.}
+\begin{enumerate}
+\item Run with \code{VULKAN_GRAPHICS_QUALITY=maximum}; confirm startup logs
+  identify device/features/validation; load content, wait for the initial
+  raymarch table and Maximum-only features (SDF shadows, reflections,
+  refractions, diffuse GI, clouds, raymarched displacement/tessellation,
+  procedural material path) as applicable to the chosen scene.
+\item Capture baseline frame and record the published table revision/hash
+  (optional \code{VULKAN_RAYMARCH_VERIFY}=1/\code{VULKAN_OCTREE_PUBLISH_HASH}=1
+  diagnostic hooks), chunk ledger state, manager diagnostics and gate
+  diagnostics.
+\item Trigger an explicit, deterministic page-out of the selected clean chunk
+  through the host test/agent hook while a table build may be in flight.
+  Confirm logs show reservation, pending/ready transition and no frame-long
+  stall or validation callback into renderer from gate; assert the next
+  published table revision no longer contains the chunk and terrain is
+  contiguous (no hole/stale duplicate) in the captured frame.
+\item During page-out and after completion, verify no
+  \code{StructuralChange}/\code{VUID}/validation errors, no device loss, no
+  Vulkan object-in-use/deferred-destruction errors, and that old GPU revisions
+  remain alive until the natural frame-slot rebind releases them (inspect
+  renderer release logs/diagnostics; no forced idle in the page-out path).
+\item Trigger explicit page-in, wait for attach completion and a fresh table
+  publication; capture and compare restored terrain to baseline (no missing
+  chunk, no stale geometry, correct shading). Repeat page-out/page-in cycles
+  sufficient to exercise node/allocator address reuse and shared slabs.
+\item Exercise canceled/refused requests: start page-out with a pin/reader or
+  an active derived consumer; cancel a pending request; reset/tab-close while
+  a request is pending; enable a served \code{SceneServer} and confirm
+  typed refusal and unchanged wire registry; then disable server and verify
+  paging works again.
+\item Verify deferred-destruction/fence logs and memory accounting: no
+  premature GPU destroy, no leaked staging/ring callbacks, Task 27
+  authoritative/scratch counts return to expected state, no growth across
+  cycles. Check validation/device-lost messages and the absence of missing
+  terrain/stale chunks in every captured frame.
+\end{enumerate}
+
+\textbf{Pass/fail criteria.} No validation errors (including sync and
+best-practices errors), no device loss or hang, no use-after-free/ASan/UBSan
+report, no missing or stale terrain in Maximum captures, no Vulkan
+object-in-use or destroyed-resource callback, no table revision accepted from
+a stale epoch, and all CPU/regression suites green. Report exact commands,
+environment, logs and captures; do not claim a pass without executing the run.
+
+\section{Risks, trade-offs and explicitly deferred work}
+\label{sec:risks}
+
+\begin{itemize}
+\item \textbf{Table rebuild cost.} A page-out/page-in invalidates a layer's
+  raymarch slice and may force a full rebuild when incremental preconditions
+  fail. This is CPU work on a background worker and does not block the frame,
+  but it may temporarily retain old GPU content and consume CPU/GPU memory
+  bandwidth. The existing full build cost must be measured in Phase 5B on
+  realistic Maximum scenes; no cost estimate is claimed here. Smaller dirty
+  region incremental updates are not safe for chunk removal unless the layer
+  slice is proven complete; Phase 5B should start with whole-layer/full
+  invalidation correctness.
+\item \textbf{Conservative pointer-map purges.} Clearing whole-layer debug/
+  emitted maps or dropping collector entries on page-out may discard useful
+  cache and cause extra debug/re-tessellation work. This is acceptable for
+  Phase 5 safety; generations/tombstones can narrow it later. Never trade
+  pointer safety for cache retention.
+\item \textbf{Unsupported active derived consumers.} \code{DropletController}
+  currently has no invalidate/rebuild path; refusing overlapping page-outs
+  while active is intentionally conservative. Adding a rebuild/invalidation
+  protocol is deferred follow-up work, not a reason to touch droplet physics
+  in this phase.
+\item \textbf{Whole-tree operations.} \code{LocalScene::save} currently lacks
+  per-tree locks, \code{BrushUndoHistory} restores a whole-tree snapshot with
+  \code{tree->reset()}, and \code{SdfCompressionEngine} compresses whole
+  layers. Phase 5B must enforce save/export/undo coordination with residency;
+  changing legacy save formats or adding lazy-save semantics is out of scope.
+\item \textbf{SceneServer protocol.} Served-scene refusal avoids wire ID and
+  identity breakage but means remote serving disables paging for a scene.
+  A future delete/upsert protocol with durable chunk identities is explicitly
+  deferred; no remote transport or \code{RemoteScene} changes are included.
+\item \textbf{Existing renderer upload wait.} \code{OctreeRaymarchRenderer}
+  publishes a revision with a synchronous single-time transfer wait. Phase 5
+  must not add waits; making table upload asynchronous is an existing renderer
+  performance topic and is not bundled with residency coordination without
+  separate measurement.
+\item \textbf{SceneView panes and multiple tabs.} Only the active coordinated
+  local scene is gated in the minimal design. Inactive tabs that have their own
+  residency manager are suspended/uncoordinated and must not page; pane
+  one-shot builds need an explicit exclusion or epoch integration so they
+  cannot race an active detach. Multi-tab residency enablement is deferred.
+\item \textbf{Allocator fragmentation.} Stable-slab reclamation can release
+  only slabs that become empty; interleaved chunks may keep slabs mapped.
+  Phase 5 does not add chunk-owned arenas or live compaction. RSS savings
+  cannot be inferred from logical chunk bytes.
+\item \textbf{No automatic visibility streaming.} Hi-Z, visibility-driven
+  prefetch, view-dependent progressive terrain, automatic camera-distance
+  page-out heuristics and default-on runtime paging are excluded. Phase 5 is
+  explicit opt-in coordination and testability only.
+\item \textbf{Theoretical raster/ChunkManager path.} If future work makes
+  Video/raster chunks residency-eligible, its pointer-keyed
+  \code{ChunkManager}, \code{IndirectRenderer}, pending uploads and
+  vegetation/lava maps need a separate complete lifecycle design. No rewrite
+  is attempted now without evidence that the supported path requires it.
+\end{itemize}
+
+\section{Complete copy-paste implementation prompt for TASK 05B}
+
+\begin{lstlisting}[frame=single,breaklines=true,basicstyle=\ttfamily\scriptsize]
+# TASK 05B - IMPLEMENT PHASE 5 RENDERER/WORLD CHUNK RESIDENCY COORDINATION
+
+Repository: hdlopesrocha/vulkan-engine
+Target branch: master
+Architecture/specification: docs/reports/renderer_world_chunk_residency_coordination.tex
+(status: design only; read it fully before editing)
+
+## Objective
+Implement production-safe, non-blocking Phase 5 coordination between CPU chunk
+residency and all live consumers of the local scene renderer, without enabling
+automatic/default-on runtime paging, without changing the ChunkStore/legacy
+scene formats, and without rewriting ChunkManager or IndirectRenderer. The
+ChunkResidencyManager must remain Vulkan-free. Renderer/Vulkan objects remain
+renderer-owned. Preserve Phase 1-4 APIs/tests and Task 27 invariants.
+
+## Mandatory preconditions
+- Inspect git status; leave unrelated dirty/untracked work untouched.
+- Re-read AGENTS.md, docs/reports/renderer_world_chunk_residency_coordination.tex,
+  docs/specs/disk_backed_chunk_residency.md and the Phase 4 residency source.
+- Use shared build lock /tmp/opencode/vulkan-build-gpu.lock via flock -w 7200
+  around builds/make docs if needed; logs under logs/<task>/ (never root/bin).
+- Do not implement Hi-Z/visibility prefetch, progressive terrain, automatic
+  camera-driven eviction/page-in by default, ChunkStore format changes, legacy
+  migration, RemoteScene/SceneServer protocol changes, allocator compaction,
+  or a generic ChunkManager rewrite.
+
+## Required implementation stages
+1. Gate protocol and manager state machine (CPU-only)
+   - Extend ChunkExternalConsumerGate with non-blocking
+     beginPageOut/pollPageOut/cancelPageOut (+ optional commit hook), returning
+     Ready/Pending/Refused. Preserve synchronous CPU test gates through default
+     methods or a thin adapter delegating to acknowledgeQuiescent.
+   - Add manager-owned pending page-out request records and bounded
+     requestPageOut/processPageOutRequests/cancelPageOutRequest/
+     cancelAllPageOut processing. Reserve Unloading/pendingDetach once; poll
+     without blocking; revalidate ledger/generation/guards before exclusive
+     tree detach; reuse ChunkOctreeAttachment::detachLocked and
+     reclaimEmptySlabs; preserve Task 27 region transitions and rollback.
+   - Emit PageOutRequested at reservation and consistent PageOutAborted/
+     PageOutCompleted events with typed reasons. Handle gate throws, Refused,
+     Pending, revalidation failure, detach failure, reset, unregister and
+     shutdown cancellation. Keep legacy pageOut() immediate behavior for
+     synchronous gates (add a typed deferred result/code if useful for Pending).
+   - Extend diagnostics with pending request/phase/reason/age and append
+     append-only refusal reasons (at least SceneServedByServer; preserve old
+     enum values/counters).
+
+2. Application-level gate provider and lifecycle wiring
+   - Add a CPU-only composite ChunkExternalConsumerGate + ChunkLifecycleListener
+     owned by MyApp, bound to the active local scene's ChunkResidencyManager and
+     SceneRenderer when residency is explicitly enabled (no default-on).
+     Provider holds no Vulkan objects and calls no vk* functions.
+   - Bind/unbind ordering: unbind cancels pending requests through the manager,
+     clears gate/listener, drops app references before renderer cleanup,
+     LocalScene reset/load/tab switch/close and world destruction. Update
+     LocalScene::shutdownChunkResidency/manager shutdown to cancel pending
+     requests and gate tickets safely outside manager/tree locks.
+   - Refuse page-out/page-in and maintenance on a scene currently served by a
+     running SceneServer (typed SceneServedByServer or equivalent), without
+     modifying SceneServer/ChunkIdRegistry/RemoteScene protocol. Host must not
+     start serving a scene with nonresident/paged chunks unless first safely
+     resolved; keep standalone server and remote client unchanged.
+
+3. Content epoch, stale-build rejection and page-in rebuild
+   - Add a per-scene content epoch/invalidation revision owned by the
+     coordination bridge. Capture it when MyApp launches a raymarch build and
+     store it in RaymarchBuildResult; publish only when host generation AND
+     content epoch AND !useRemote match. On mismatch discard, keep old table,
+     mark dirty and retry. Defensive tree structureGeneration checks per slice
+     are allowed. Keep stage-2 sample version checks.
+   - Provider bumps epoch at page-out prepare and completion and at page-in
+     request/completion (or equivalent safe points), marks affected layer/world
+     raymarch dirty and queues a new immutable table revision. Verify page-out
+     excludes detached nodes and page-in includes freshly copied restored nodes;
+     use whole-layer incremental splice or full fallback, never stale table.
+   - Do not call upload/GPU waits from gate/maintenance callbacks. Table build
+     remains async; renderer publishes on normal frame-slot update path.
+
+4. Pointer/address and cache reuse safety
+   - Pre-detach in the provider: ensure no active layer dispatch/table consumer;
+     prune UniqueChangeCollector entries inside the target chunk cube without
+     dereferencing node pointers; invalidate LocalScene::emittedVersion_;
+     clear debug chunk maps and queue recollect; clear/invalidate per-layer
+     SceneRenderer chunk/pending-delete/pending-mesh state for the affected
+     layer defensively; invalidate SurfaceMappingManager and notify
+     SurfaceWaterController; refuse or invalidate active derived consumers
+     (e.g. droplets) according to the report.
+   - Attach/page-in: bump epoch, clear any stale pointer maps/collector entries
+     for the chunk/layer, mark raymarch rebuild; do not emit synthetic GPU mesh
+     update/delete events for raymarch-only terrain. Never rely on old
+     NodeID/allocator indices or restored node versions as generation.
+   - Fix audited unlocked sequences: NunchukPublisher intersect+getSdfAt must
+     hold a shared tree lock (and guard where scoped); SceneDebugOverlayController
+     recollect must not release a lock while retaining raw node pointers for a
+     later walk unless serialized by the gate. Ensure count/stat queries and
+     other listed consumers follow the consumer table.
+   - Coordinate whole-tree paths: LocalScene::save/SDF-compression must not walk
+     while page-out can detach (hold per-tree locks/serialize with gate);
+     BrushUndoHistory restore must suspend/reset residency before tree->reset()
+     and whole-tree restore so a stale base cannot resurrect a PagedOut chunk.
+     Keep legacy scene file format unchanged.
+
+5. Renderer ownership and GPU lifetime
+   - Keep OctreeRaymarchRenderer as sole owner of SharedRevision buffers,
+     staging, descriptors and pipelines. Do not add vkDeviceWaitIdle or new GPU
+     waits to page-out. Preserve existing slotRevision_/users/fence-waited
+     upload retirement; verify old locks/revisions remain valid until last user
+     releases after its frame fence, including SceneViewRenderer panes and
+     secondary auxiliary (volumetric/compressed/derive) consumers.
+   - Leave ChunkManager/IndirectRenderer unchanged unless a concrete failing
+     test proves a supported path uses them; document the invariant that exact
+     residency chunks use raymarch-only local layers. Keep deferred destruction
+     (VulkanApp::deferDestroyUntilFence/AllPending) renderer-owned.
+
+6. Diagnostics and failure behavior
+   - Expose pending requests, ticket state, refusal reasons and invalidation
+     epochs in manager/gate diagnostics/logs without per-frame spam. Ensure
+     refusal/retry/cancel/reset/shutdown paths leave no Unloading/pendingDetach
+     entries, no leaked gate tickets and no stale epoch accepted.
+
+## Tests and verification (required)
+- Add CPU tests covering: gate Ready/Refused/Pending/retry/cancel/throw;
+  reader/pin/active-user entry during Unloading; in-flight raymarch build then
+  page-out; stale build completing after newer detach generation; detach table
+  rebuild and page-in fresh publication; simulated/renderer-model old frame
+  slot revision retention until fence/user release; repeated page-out/page-in
+  with allocator/address reuse; stale pointer-map/duplicate suppression;
+  reset/tab-close/shutdown with pending requests; SceneServer-served refusal;
+  deferred destruction/fence model; saved/undo whole-tree coordination;
+  existing Phase 4/allocator/store/Task 27 CPU regressions.
+- Build with make -j8 debug; zero new compiler warnings in logs/build.log.
+- Run all affected CPU scripts including the Phase 4 residency suite and
+  regression suites. Run make docs.
+- Runtime validation MUST use VULKAN_GRAPHICS_QUALITY=maximum and the project
+  validation layers. Use an explicit opt-in deterministic hook/config to
+  perform page-out then page-in on a clean persisted non-root chunk in a
+  suitable local scene; capture baseline/page-out/page-in frames. Verify:
+  no validation/sync/best-practices errors or device loss; no missing/stale
+  terrain; table revision excludes then restores chunk; old frame revisions
+  survive until their slot fence release; no premature GPU destruction or
+  deferred callback leak; repeated address-reuse cycles clean; reset/close
+  pending path clean; served-scene refusal; Maximum-only features exercised
+  during verification. Save logs/captures under logs/<task>/ and report exact
+  commands and results honestly. Do not claim a run you did not perform.
+
+## Documentation and commit
+- Update affected folder README.md/API.md files, docs/specs/disk_backed_chunk_residency.md,
+  affected docs/handbook chapter(s)/decision notes/figures as required by
+  AGENTS.md, and any parent indexes; preserve this report as the design
+  reference. Verify make docs and report PDF build if report sources change.
+- Commit task-owned files through
+  MSG="scope: subject" make commit (env prefix; never bare git commit), with
+  multiple small logical commits; delete the exact completed prompt file only
+  after verified completion.
+\end{lstlisting}
+
+\appendix
+
+\section{Verified source inspection index}
+
+\begin{longtable}{L{0.34\textwidth}L{0.66\textwidth}}
+\toprule
+Inspected path & Symbols / facts used in this report \\
+\midrule
+\fpath{src/geometry/octree/residency/ChunkResidencyManager.hpp/.cpp} &
+\code{pageOut}, \code{maintenance}, \code{processCompletions},
+\code{requestPageIn}, \code{cancelLoadRequest}, \code{tryAcquirePin/Lease/
+ReaderGuard}, \code{setExternalConsumerGate}, \code{publishEvent},
+\code{onTreeReset}, \code{unregisterTreeInternal}, \code{shutdown},
+diagnostics and Task 27 region transitions. \\
+\fpath{src/geometry/octree/residency/ChunkExternalConsumerGate.hpp},
+\code{ChunkLifecycleEvent.hpp}, \code{ChunkLifecycleListener.hpp} &
+Synchronous \code{acknowledgeQuiescent}; lifecycle event kinds including
+unused \code{PageOutRequested}; listener invoked outside locks; no Vulkan
+types. \\
+\fpath{src/geometry/octree/residency/ChunkOctreeAttachment.hpp/.cpp} &
+\code{probe}, transactional \code{detachLocked} and \code{attachLocked},
+subtree cycle/shared-child validation, parent-link-last attach, fresh
+allocations, rollback, exact fields/versions restored. \\
+\fpath{src/geometry/octree/Octree.hpp/.cpp}, \code{OctreeAllocator.hpp},
+\code{Allocator.hpp/.tpp}, \code{OctreeNode.hpp} &
+\code{treeMutex}, mutation/reset callbacks, \code{structureGeneration},
+\code{apply} write lock + changed cubes + post-unlock callback,
+\code{reset} behavior, \code{reclaimEmptySlabs}, no-lock public
+\code{getSdfAt}; Phase 3 stable-slab index reuse noted from referenced Phase 3
+report/source. \\
+\fpath{src/world/scenes/LocalScene.hpp/.cpp} &
+Residency enable/register/poll/shutdown; \code{emittedVersion_};
+\code{buildRaymarchTable*} and \code{buildRaymarchLayerSlice} copy/locks;
+\code{requestSDFCubes}/\code{requestBoundingBoxes}; \code{reemitLayer};
+reset/load/remove/stop pools shutdown ordering; scene forest revision. \\
+\fpath{src/world/scenes/Scene.cpp/.hpp}, \code{Layer.hpp/.cpp} &
+Scene interface, layer list/lookup, renderer selection, no residency layer
+interface; \code{LocalScene} overrides. \\
+\fpath{src/render/scene/SceneRenderer.hpp/.cpp},
+\code{SceneRenderer} per-layer state, \code{ChunkManager.hpp} &
+\code{processNodeLayer} early non-Video raymarch/debug return;
+\code{processPendingMeshes}/\code{publishPendingMeshes}; pointer-keyed maps;
+\code{pendingMeshQueue}; \code{ChunkManager} states/API and pointer-derived
+IDs; \code{IndirectRenderer} ownership/removal caveat. \\
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp} &
+\code{SharedRevision}, \code{slotRevision_}, \code{RAYMARCH_FRAMES},
+\code{users}, \code{upload}, \code{publishRevision}, \code{bindSlotRevision},
+\code{releaseSlotRevision}, \code{destroyRevisionBuffers},
+\code{recordDerive}, \code{uploadCompressed}, cleanup/staging. \\
+\fpath{src/render/passes/indirect/IndirectRenderer.hpp/.cpp} &
+Stable draw slots, packed allocation, \code{reserveGpuMeshSpan},
+\code{publishGpuMeshSpan}, \code{releaseGpuMeshSpan},
+\code{removeMeshSlotted} immediate-span caveat. \\
+\fpath{src/render/gpu/core/VulkanApp.hpp/.cpp} &
+\code{MAX_FRAMES_IN_FLIGHT=3}, \code{drawFrame} slot fence wait before
+\code{update}, \code{runSingleTimeCommandsOnTransfer} synchronous fence wait,
+\code{deferDestroyUntilFence}/\code{deferDestroyUntilAllPending},
+\code{processPendingCommandBuffers}, \code{cleanup} ordering and
+\code{deviceWaitIdle}. \\
+\fpath{src/app/MyApp.hpp/.cpp} &
+\code{raymarchLayerSignature}, \code{refreshRaymarchTable}, async build/sample
+futures, \code{raymarchTableView_}, \code{update},
+\code{updateSceneViewRenderers}, \code{resetSceneState}, handler creation,
+\code{dispatchLayerEvents}, \code{undoBrushLayer}, \code{ensureDroplets},
+\code{loadRemoteScene}, \code{SceneServer} start/stop, \code{clean} order. \\
+\fpath{src/app/controllers/SurfaceWaterController.hpp/.cpp},
+\code{DropletController.hpp/.cpp}, \code{BlenderExportController.hpp/.cpp} &
+Derived SDF region tables, \code{notifyTerrainChanged}, droplet region/ready,
+background Blender export lifecycle and locks. \\
+\fpath{src/render/mapping/SurfaceMappingManager.hpp/.cpp},
+\fpath{src/geometry/mapping/SurfaceMappingSdf.hpp/.cpp} &
+Background mapping future, revision/generation acceptance, \code{sdfSnapshot}
+tree shared-owners, per-query shared tree lock. \\
+\fpath{src/server/SceneServer.hpp/.cpp}, \code{ChunkIdRegistry.hpp/.cpp},
+\code{ChunkSnapshot.cpp}, \code{ChunkMesh.cpp} &
+Pointer-keyed monotonic wire IDs, snapshot tree locks, live
+upsert/delete feed, provider guard, resetStream, served-scene protocol
+limits. \\
+\fpath{src/world/scenes/RemoteScene.hpp/.cpp} &
+Stub nodes never freed until disconnect, no local octrees, remote receiver
+thread; unchanged boundary. \\
+\fpath{src/world/scenes/export/BlenderExport.cpp},
+\fpath{src/world/scenes/SceneStatistics.cpp},
+\fpath{src/app/controllers/BrushUndoHistory.cpp},
+\fpath{src/ui/input/NunchukPublisher.cpp} &
+Long shared-lock export, shared-lock stats, whole-tree undo base/restore,
+unlocked multi-call octree query after locked intersect. \\
+\bottomrule
+\end{longtable}
+
+\end{document}
