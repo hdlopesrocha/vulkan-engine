@@ -1,0 +1,621 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{{\ttfamily\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Anatomical Shoulder Girdle Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Anatomical Shoulder Girdle Reconstruction}}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary and domain acceptance status}
+\label{sec:exec}
+
+This report documents Task 04: reconstruction of the complete adult human
+shoulder girdle in the existing analytical-SDF Human Character system,
+following Task 05 (vertebral column), Task 06 (thoracic cage) and Task 07
+(pelvic girdle). All new geometry uses existing analytical primitives
+(Ellipsoid, Sphere, TaperedCapsule, RoundedBox, SweptTube) evaluated through
+\code{CharacterSdfModel}'s grouped smooth-union BVH and packed GPU word path.
+No triangle mesh, Marching Cubes, Surface Nets, Dual Contouring or QEF
+representation was introduced, and Task 05/06/07 geometry was not redesigned.
+
+The task started from the actual master HEAD
+\code{1a61e5d76f246c7745910c722d43b513811b47ed}. The ancestor chain contains
+the verified Task 07 prerequisite commits
+\code{cc010e12fb1e9dce1e7474ec6caf13c07738f727},
+\code{514846cc820ea1e5bc5551a9879bf74bfc2d6801} and
+\code{c89c7e1393c0b16b60c912efb33472ee3e39c6a4}. Work was implemented in a
+clean detached worktree (\code{/tmp/opencode/t04-wt}) so unrelated
+concurrent workstreams in the shared workspace were never staged or edited.
+
+\textbf{Domain acceptance summary.} Bilateral S-shaped clavicles,
+three-dimensional scapulae with distinct acromion/coracoid/glenoid, SC/AC/GH
+joint surfaces and articular soft tissues, scapulothoracic gliding gap,
+coracoclavicular and glenohumeral ligament integration, major shoulder-girdle
+muscle attachment refinement, landmark/query API, articulation helper, 20
+dedicated modes, 15 validation views, capture-only isolation/LOD/cross-section
+controls, tests and genuine Maximum-quality captures are \textbf{PASS}.
+Fibre-resolved ligament microstructure and independent GPU device-memory
+instrumentation are \textbf{NOT IMPLEMENTED} (explicitly approximated or
+unavailable, see limitations); a general-purpose animation/physics framework
+is \textbf{NOT IMPLEMENTED} (excluded). No requested shoulder-girdle domain is
+\textbf{BLOCKED}. The task stops after Task 04.
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{4.3cm}p{1.65cm}Y@{}}
+\toprule
+Domain & Status & Evidence summary \\
+\midrule
+Bilateral clavicle anatomy & PASS & 24 bilateral primitives, S-curvature, distinct sternal/acromial extremities, conoid/trapezoid/subclavian/costoclavicular landmarks and cuts \\
+Bilateral scapula anatomy & PASS & 62 bilateral primitives, 3D swept body/borders/angles, spine, fossae cuts, acromion and curved coracoid processes \\
+Glenoid--humeral relationship & PASS & Concave glenoid with subtractive cut/rim/tubercles/cartilage/labrum; unchanged humeral-head centre/radius aligned to socket with 3.2 mm joint gap \\
+SC/AC/GH joints & PASS & Articular discs/cartilage pads, positive joint gaps, capsule/ligament regions; scapulothoracic gliding interval validated without synovial tissue \\
+Ligaments & PASS & 451-entry catalogue; recalibrated shoulder bands plus acromioclavicular-inferior and superior transverse scapular entries; swept-cord approximation documented \\
+Muscle integration & PASS & 366-muscle catalogue; shoulder-girdle origins/insertions and humeral footprints refined against Task 04 landmarks with bilateral symmetry \\
+Landmarks/API/articulation & PASS & \code{CharacterShoulderGirdleLandmarks} query API; \code{CharacterShoulderGirdleArticulation} aligned motion helper under existing skeleton constraints \\
+Modes/views/capture controls & PASS & 158 modes (+20), 194 views (+15), shoulder isolation/side/cross-section/detail/motion controls, genuine Maximum 1280x720 evidence \\
+Numerical/LOD/budgets & PASS & Finite/Lipschitz/normals/BVH/CPU-GPU parity; 86 shoulder primitives; 5,008 full primitives; 106,384 vec4 words (1.70 MB), under 5,500 / 4 MiB budgets \\
+Tests/regressions & PASS & Task 04 suite plus all 12 existing human/anatomy suites executed with zero failures \\
+Fibre-resolved ligament microstructure & NOT IMPLEMENTED & Conservative swept cords/curved sheets approximate broader capsules; no fibre-resolved claim \\
+GPU device-local memory instrumentation & NOT IMPLEMENTED & Only packed-word size, CPU BVH sizes and process RSS were measured; GPU allocation totals unavailable \\
+General animation/physics framework & NOT IMPLEMENTED & Excluded by task; articulation uses existing skeleton pose/limits only \\
+\bottomrule
+\end{tabularx}
+\caption{Task 04 acceptance matrix.}
+\label{tab:matrix}
+\end{table}
+
+\section{Baseline, isolation procedure and build configuration}
+\label{sec:baseline}
+
+The task-start master HEAD was \code{1a61e5d76f246c7745910c722d43b513811b47ed}
+(verified in the isolated worktree with \code{git rev-parse HEAD}). The
+worktree was created detached at that commit. Because the shared main checkout
+contained unrelated active changes, only Task 04-owned files were edited,
+staged and committed. Two ephemeral compile-only prerequisites
+(\code{RaymarchBuildResult.hpp} fields required by the already-committed
+\code{MyApp.cpp}, and ignored \code{third_party} ImGui/VMA content) were used
+only to make the debug build compile; they are not part of the Task 04 commit.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}Y@{}}
+\toprule
+Item & Value \\
+\midrule
+Task-start HEAD & \code{1a61e5d76f246c7745910c722d43b513811b47ed} (master) \\
+Prerequisite commits & Task 07 \code{cc010e12fb1e9dce1e7474ec6caf13c07738f727}, \code{514846cc820ea1e5bc5551a9879bf74bfc2d6801}, \code{c89c7e1393c0b16b60c912efb33472ee3e39c6a4} verified ancestors \\
+Worktree & \code{/tmp/opencode/t04-wt} detached at task-start HEAD \\
+Build & \code{make -j8 debug} under \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock}; debug validation build \\
+Graphics quality & Maximum (\code{VULKAN_GRAPHICS_QUALITY=maximum}) for every capture \\
+Capture device & AMD Radeon Graphics (RADV REMBRANDT), Mesa RADV 25.2.8, integrated Vulkan device \\
+Resolution/format & 1280$\times$720 PNG image sequence \\
+Default profile & \code{custom} (average adult, 1.75 m, neutral pose) \\
+Evidence root & \fpath{logs/human-shoulder-girdle/} \\
+\bottomrule
+\end{tabularx}
+\caption{Task 04 baseline, isolation and verification configuration.}
+\label{tab:baseline}
+\end{table}
+
+The debug build (\code{make -j8 debug}) succeeded in the worktree. Its
+\fpath{logs/build.log} contains ten pre-existing compiler warnings in
+unrelated architecture, botanical, civilization, clothing and tree modules
+(-Wshadow / unused helper) and zero warnings in Task 04 files.
+
+\section{Existing anatomy audit}
+\label{sec:audit}
+
+Before Task 04 the shoulder girdle in \code{CharacterSkeletalGeometry.cpp} was
+a coarse inline block of 30 bone-layer primitives (6 clavicle and 24 scapula
+primitives) per character: capsule/ellipsoid rods for clavicles, a few
+overlapping scapular ellipsoids/sweeps, generic ridge-like processes and no
+distinct SC/AC/GH articular soft tissue. No \code{ShoulderGirdleLandmarks}
+query API existed, and articulation relied only on generic clavicle/scapula
+bone rotations in \code{BiomechanicalPoseSolver} without an explicit
+glenoid-to-humeral-head alignment step after combined scapulothoracic and
+glenohumeral motion.
+
+Task 06 supplied authoritative manubrium, sternal-body and first/second-rib
+landmarks through \code{CharacterThoracicCageLandmarks}, and the existing
+humerus geometry supplied the humeral-head centre and radius. These were
+consumed unchanged. The pre-task fascia catalogue contained 447 structures
+(including existing shoulder capsular/AC/coracoclavicular entries with coarse
+capsule-like paths); the muscle catalogue contained 366 entries with some
+shoulder-girdle attachments placed from legacy coordinates rather than the new
+analytic shoulder landmarks.
+
+\section{Reconstruction design and coverage}
+\label{sec:design}
+
+The Task 04 implementation adds:
+\begin{itemize}[leftmargin=1.3em]
+\item \code{src/core/character/CharacterShoulderGirdleLandmarks.hpp/.cpp} ---
+  deterministic, profile-aware bilateral rest-space shoulder layout and query
+  API shared by geometry, fascia and muscle refinement.
+\item \code{src/geometry/character/CharacterShoulderGirdleGeometry.hpp/.cpp} ---
+  analytical-SDF clavicle/scapula/joint-soft-tissue builder and semantic
+  \code{ShoulderPart} tags.
+\item \code{src/core/character/CharacterShoulderGirdleArticulation.hpp/.cpp} and
+  \code{ShoulderGirdleMotion.hpp} --- smallest compatible articulation helper
+  for coupled shoulder motion and glenohumeral alignment.
+\item \code{src/geometry/character/CharacterShoulderInspectionFilter.hpp/.cpp} ---
+  primitive filter for the 20 appended shoulder modes.
+\item integrations in \code{CharacterBoneId}, \code{CharacterVisualizationMode},
+  \code{CharacterAnatomyValidation}, \code{CharacterSkeletalGeometry},
+  \code{FasciaCatalogue}, \code{MuscleCatalogue} and
+  \code{HumanCharacterStudioController}.
+\end{itemize}
+
+Table~\ref{tab:matrix} maps every requested domain to its status and
+evidence. The design favours differentiated moderate-count analytic shapes
+(24 clavicle and 62 scapula primitives including 22 cartilage-style and 14
+subtractive primitives) rather than hiding a coarse silhouette behind high
+primitive counts.
+
+\section{Landmarks and query API}
+\label{sec:landmarks}
+
+\code{CharacterShoulderGirdleLandmarks::build(skeleton, profile)} derives
+stature, shoulder breadth, clavicle length, robusticity, bounded bilateral
+asymmetry and variation seed, consumes Task 06 manubrium/first-rib references,
+and returns a \code{Layout} with a \code{Side} for left and right. Each side
+contains:
+\begin{itemize}[leftmargin=1.3em]
+\item Clavicle: sternal/acromial extremities and facets, 7 shaft stations,
+  mid-shaft/medial-third/lateral-third points, superior/inferior surface
+  points, conoid tubercle, trapezoid line start/mid/end, subclavian groove
+  start/centre/end, costoclavicular impression and arc/sagitta metrics.
+\item Scapula: superior/inferior angles, medial/lateral border points,
+  superior border, suprascapular and spinoglenoid notches, 6 body stations,
+  body/fossa/surface centres and normals, spine medial/mid/lateral roots.
+\item Processes/joints: acromial angle/base/centre/tip/facet and 5 acromion
+  stations with widths/thicknesses; coracoid base/bend/tip and ligament
+  attachments; SC joint centre/manubrium facet/disc/costal and first-rib
+  contacts; AC joint centre/disc; glenoid normal/up/side, outer/cut/centre/
+  socket centres, rim points, tubercles, neck and depth; GH joint centre/gap;
+  scapulothoracic contact/thoracic points and gap.
+\item Muscle attachment footprints: trapezius, levator scapulae, rhomboid
+  minor/major, serratus anterior (3 slips), pectoralis minor/major, deltoid
+  (clavicle/acromion/spine), rotator cuff origins/insertions, teres major,
+  latissimus dorsi, biceps long/short heads, coracobrachialis, triceps long
+  head and humeral tuberosities/tuberosity/deltoid insertion.
+\end{itemize}
+\code{landmarkPoint(layout, key, out)} and \code{landmarkKeys()} expose the
+layout as stable named queries (for example \code{left.acromion},
+\code{right.sc_joint}, \code{suprasternal_notch}); the test suite verifies
+every key resolves uniquely and that left/right landmarks mirror within
+0.1 mm.
+
+Measured left clavicle length is 0.1600 m (right 0.1600 m); mild
+asymmetry is bounded by the profile. The sternoclavicular gap proxy is
+0.0101 m, AC facet separation 0.0067 m, glenohumeral articular gap
+0.0032 m and scapulothoracic gliding gap 0.0797 m.
+
+\section{Clavicles, scapulae and processes}
+\label{sec:bones}
+
+\paragraph{Clavicles.} Each clavicle is an S-curved 7-station swept chain
+(layer Bone, bone ID left/right clavicle) with distinct medial two-thirds and
+lateral one-third curvature/width/thickness variation, separate sternal-end and
+acromial-end ellipsoids, superior/inferior surface relief, a conoid tubercle
+ellipsoid, a trapezoid ridge sweep, and two subtractive cuts per clavicle (2
+per side within the 8-cut domain budget) carving the subclavian groove and
+costoclavicular impression. Sternal and acromial facets are oriented towards
+the manubrium and acromion respectively; the clavicle does not penetrate
+either partner bone (joint gaps validated positive).
+
+\paragraph{Scapulae.} Each scapula is a genuinely three-dimensional analytic
+body: a six-station variable-width/variable-thickness swept ScapularBody
+provides thick lateral/glenoid-neck and thin medial/border regions with
+anterior and posterior convexity; separate tapered sweeps form the medial,
+lateral and superior borders with the suprascapular notch region; a posterior
+scapular spine sweep separates supraspinous and infraspinous fossae;
+subtractive fossa cuts (supraspinous, infraspinous, subscapular, plus the
+suprascapular notch) produce surface concavities. The acromion is a 5-station
+flattened sweep continuing from the spine with an acromial-angle ellipsoid;
+coracoid is a distinct curved 3-station sweep from base to tip with
+conoid/trapezoid/coracoacromial attachment regions. Overall scapular bounds include the process projections, while the body sweep
+remains a thin 3D shell with open space between acromion and coracoid and
+distinct anterior/posterior surfaces.
+
+\paragraph{Glenoid.} The glenoid is an oriented outer ellipsoid, one
+subtractive concavity cut, capsule/rim capsule sweeps, superior/inferior
+tubercles, neck ellipsoid, a 3-station swept cartilage
+layer and labrum capsules. The glenoid normal points towards the existing
+humeral-head centre. The socket centre is constructed at the existing humeral
+head centre and the gap between the glenoid articular/cartilage surface and
+the unchanged humeral head is 0.0032 m; no humeral geometry was moved or
+redesigned. The test validates concavity (centre inside cut, rim outside),
+orientation, and positive bone/humeral separation.
+
+\section{Joints and scapulothoracic relationship}
+\label{sec:joints}
+
+\paragraph{Sternoclavicular (SC).} At each side the clavicular sternal facet
+and manubrium reference maintain a positive bone-to-bone gap validated in
+the suite (facet-centre separation proxy 0.0101 m), with a fibrocartilaginous disc, opposing cartilage pads,
+costoclavicular impression landmark and first-rib shaft/cartilage contacts.
+Task 06 manubrium/first-rib geometry is untouched.
+
+\paragraph{Acromioclavicular (AC).} The clavicular acromial facet and scapular
+acromion facet define opposite cartilage pads and an AC disc with positive
+separation; acromion and clavicle do not penetrate (tested via bilaterally
+sampled SDF/gap checks). AC ligaments and coracoclavicular attachments are
+provided by the connective catalogue.
+
+\paragraph{Glenohumeral (GH).} The concave glenoid rim/cartilage/labrum and
+unchanged humeral head define an open joint space of 0.0032 m with capsule
+and glenohumeral/coracohumeral ligament groups. The capsule is represented by
+conservative swept-cord/soft-tissue primitives, not a solid closing membrane.
+
+\paragraph{Scapulothoracic.} The anterior scapular surface and posterior
+thoracic wall maintain an open gliding interval (0.0797 m centre-to-contact
+proxy) with no connecting synovial tissue. The test checks that the anterior
+subscapular surface goes from inside bone to open air across the thoracic
+side and that the scapula does not penetrate the thoracic wall in neutral or
+supported motion poses; a capture-only sagittal cutaway exposes this interval.
+
+\section{Connective-tissue and ligament integration}
+\label{sec:ligaments}
+
+\code{FasciaCatalogue} was extended from 447 to 451 entries by adding
+bilateral \code{fascia.acromioclavicular_inferior_ligament.left/right} and
+\code{fascia.superior_transverse_scapular_ligament.left/right}. Existing
+shoulder-girdle entries (SC anterior/posterior, interclavicular,
+costoclavicular, AC, conoid, trapezoid, coracoacromial, coracohumeral,
+superior/middle/inferior glenohumeral, shoulder capsule) were recalibrated to
+the Task 04 landmarks with thin-cord swept paths. All endpoints attach to
+reconstructed bone (worst signed endpoint distance -0.00009 m; all within
+bone/tolerance), bilateral left/right paths mirror, conoid and trapezoid have
+distinct attachments/trajectories rather than one capsule, and intermediate
+path points stay clear of SC/AC/GH joint centres (validated with width-aware
+thresholds). The model approximates broader capsular sheets with conservative
+swept cords; it makes no fibre-resolved claim.
+
+\section{Muscle integration}
+\label{sec:muscles}
+
+\code{MuscleCatalogue::createDefaultHuman()} keeps its 366-muscle inventory
+(no duplicates added) and now post-processes shoulder-girdle attachments
+through \code{refineShoulderGirdleAttachments}, snapping relevant origins and
+insertions (trapezius, levator scapulae, rhomboid minor/major, serratus
+anterior, pectoralis minor/major, subclavius, deltoid, supraspinatus,
+infraspinatus, teres minor/major, subscapularis, latissimus dorsi,
+coracobrachialis, biceps long/short heads) to the Task 04 clavicle/scapula
+landmarks and humeral footprints, and transforming their rest paths with the
+same attachments. The test verifies rotator-cuff completeness and
+distinguishability, serratus anterior attachment to the medial scapular border
+and ribs, posterior scapular/thoracic attachments, bilateral symmetry and
+humeral insertion footprints without moving the humerus.
+
+\section{Articulation and pose}
+\label{sec:articulation}
+
+\code{ShoulderGirdleMotion} carries elevation, protraction, upward scapular
+rotation, flexion, abduction and internal rotation. 
+\code{CharacterShoulderGirdleArticulation::apply} composes these onto existing
+clavicle/scapula/shoulder local rotations, clamps through
+\code{CharacterSkeleton::clampPose}, then calls
+\code{alignGlenohumeralJoint}, which translates the shoulder bone in its
+parent frame so the unchanged humeral-head centre remains at the glenoid
+socket centre after scapular motion. Tests cover neutral, elevation,
+depression, protraction, retraction, scapular rotation, flexion, extension,
+abduction, adduction, internal/external rotation and combined motion;
+alignment error remains within tolerance and joint constraints are respected.
+This intentionally reuses the existing rig and does not introduce a new
+animation/physics framework; it does not add soft-tissue skin sliding,
+contact forces or muscle-driven wrapping.
+
+\section{Visualization, inspection and capture controls}
+\label{sec:visualization}
+
+Twenty modes were appended (138 to 158):
+\code{shoulder-girdle-complete}, \code{left-shoulder-girdle},
+\code{right-shoulder-girdle}, \code{clavicles}, \code{scapulae},
+\code{scapular-anterior}, \code{scapular-posterior}, \code{scapular-spine},
+\code{acromion}, \code{coracoid}, \code{glenoid},
+\code{sternoclavicular-joints}, \code{acromioclavicular-joints},
+\code{glenohumeral-joints}, \code{coracoclavicular-ligaments},
+\code{glenohumeral-ligaments}, \code{rotator-cuff}, \code{scapulothoracic},
+\code{shoulder-landmarks}, \code{shoulder-lod-comparison}. The shared filter
+\code{characterShoulderPrimitiveAllowed} groups bone, joint soft tissue,
+ligament surface groups and rotator-cuff muscles; non-shoulder modes return
+true unchanged.
+
+Fifteen validation views were appended (179 to 194):
+\code{shoulder-girdle-anterior/posterior/left-lateral/right-lateral/superior/
+inferior/oblique}, \code{shoulder-glenoid-closeup},
+\code{shoulder-acromioclavicular-closeup},
+\code{shoulder-sternoclavicular-closeup}, \code{shoulder-coracoid-closeup},
+\code{shoulder-scapulothoracic-cross-section}, \code{shoulder-rotator-cuff},
+\code{shoulder-context} and \code{shoulder-scapular-posterior-closeup}. Both
+validation scene JSON files mirror the 194-view catalogue.
+
+Capture-only environment controls (not serialized UI changes):
+\code{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE} (side, region or exact bone),
+\code{VULKAN_HUMAN_ANATOMY_SHOULDER_SIDE},
+\code{VULKAN_HUMAN_ANATOMY_SHOULDER_CROSS_SECTION=1},
+\code{VULKAN_HUMAN_ANATOMY_SHOULDER_MOTION=<motion>}, and
+\code{VULKAN_HUMAN_ANATOMY_DETAIL=<0.25..1.0>} LOD override.
+
+\section{Numerical validation and LOD}
+\label{sec:numerical}
+
+The dedicated suite verifies finite geometry/bounds, conservative BVH,
+normals, sampled Lipschitz bound, deterministic rebuild, CPU/GPU packed-word
+parity, serialization/manifest round-trip, male/female/custom profiles with
+asymmetry, and low/medium/high LOD. Low/medium simplify surface detail but
+preserve both clavicle/scapula IDs, recognizable scapular outline, acromion,
+coracoid, glenoid position/orientation, joint relationships, clavicle
+curvature and attachment landmarks.
+
+Measured Task 04 counts: 86 bone-layer shoulder primitives
+(24 clavicle, 62 scapula; 22 cartilage-style
+including joint pads; 14 subtractive cuts), LOD counts low/medium/high =
+82/82/86. Full skeletal geometry is 1650 primitives and full multilayer
+anatomy is 5008 primitives (budget 5,500). Packed GPU words are
+20538 skeletal (packed field) and 106384 full-anatomy vec4 words =
+1702144 B (budget 262,144 words = 4 MiB). Maximum sampled Lipschitz
+slope is 0.956392 (budget 1.15) and maximum CPU/GPU packed parity error is
+0.
+
+\section{Automated validation results}
+\label{sec:tests}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{4.1cm}p{3.5cm}r r Y@{}}
+\toprule
+Suite & Source & Checks & Failures & Log \\
+\midrule
+Task 04 shoulder girdle & \fpath{human_shoulder_girdle_test.cpp} & 63 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_shoulder_girdle.log} \\
+Skeleton, cranial, dentition, profile & \fpath{human_skeleton_cranial_anatomy_test.cpp} & 686 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_skeleton_cranial_anatomy.log} \\
+Multilayer anatomy core & \fpath{human_anatomy_test.cpp} & 3038 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_anatomy.log} \\
+Validation scene/project & \fpath{human_anatomy_validation_test.cpp} & 1675 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_anatomy_validation.log} \\
+Human character integration & \fpath{human_character_test.cpp} & 2050 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_character.log} \\
+Muscular system & \fpath{human_muscular_system_test.cpp} & 36 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_muscular_system.log} \\
+Connective tissue & \fpath{human_connective_tissue_test.cpp} & 26 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_connective_tissue.log} \\
+Integumentary system & \fpath{human_integumentary_system_test.cpp} & 33 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_integumentary_system.log} \\
+Cardiopulmonary system & \fpath{human_cardiopulmonary_system_test.cpp} & 39 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_cardiopulmonary_system.log} \\
+Digestive system & \fpath{human_digestive_system_test.cpp} & 54 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_digestive_system.log} \\
+Task 05 vertebral column & \fpath{human_vertebral_column_test.cpp} & 47 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_vertebral_column.log} \\
+Task 06 thoracic cage & \fpath{human_thoracic_cage_test.cpp} & 59 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_thoracic_cage.log} \\
+Task 07 pelvic girdle & \fpath{human_pelvic_girdle_test.cpp} & 49 & 0 & \fpath{logs/human-shoulder-girdle/tests/human_pelvic_girdle.log} \\
+\bottomrule
+\end{tabularx}
+\caption{Task 04 executed regression suites (actual results; no estimated counts).}
+\label{tab:tests}
+\end{table}
+All 13 suites executed with 7855 total checks and 0 failures. The Task 04 log reports 86 shoulder primitives (24 clavicle, 62 scapula), 1650 skeletal / 5008 full anatomy primitives, 451 fascia and 366 muscle catalogue entries, maximum sampled Lipschitz slope 0.956392 and CPU/GPU packed parity error 0.
+
+
+\section{Genuine Maximum-quality visual evidence}
+\label{sec:captures}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{3.7cm}p{3.4cm}p{4.5cm}r r@{}}
+\toprule
+Group & Mode & Extra capture env & PNGs & Validation errors \\
+\midrule
+ac\_joint & \code{acromioclavicular-joints} & -- & 2 & 0 \\
+acromion & \code{acromion} & -- & 2 & 0 \\
+clavicles & \code{clavicles} & -- & 3 & 0 \\
+complete\_anterior\_posterior & \code{shoulder-girdle-complete} & -- & 2 & 0 \\
+complete\_lateral\_oblique & \code{shoulder-girdle-complete} & -- & 5 & 0 \\
+coracoclavicular\_ligaments & \code{coracoclavicular-ligaments} & -- & 2 & 0 \\
+coracoid & \code{coracoid} & -- & 2 & 0 \\
+fullbody\_context & \code{complete} & -- & 2 & 0 \\
+gh\_joint & \code{glenohumeral-joints} & -- & 2 & 0 \\
+glenohumeral\_ligaments & \code{glenohumeral-ligaments} & -- & 3 & 0 \\
+glenoid & \code{glenoid} & -- & 2 & 0 \\
+isolate\_acromion\_left & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE=acromion.left} & 2 & 0 \\
+isolate\_clavicle\_left & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE=clavicle.left} & 2 & 0 \\
+isolate\_coracoid\_left & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE=coracoid.left} & 2 & 0 \\
+isolate\_glenoid\_left & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE=glenoid.left} & 2 & 0 \\
+isolate\_left & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE=left} & 2 & 0 \\
+isolate\_right & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE=right} & 2 & 0 \\
+isolate\_scapula\_right & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE=scapula.right} & 2 & 0 \\
+left\_shoulder & \code{left-shoulder-girdle} & -- & 2 & 0 \\
+lod\_high & \code{shoulder-lod-comparison} & \fpath{VULKAN_HUMAN_ANATOMY_DETAIL=1.0} & 2 & 0 \\
+lod\_low & \code{shoulder-lod-comparison} & \fpath{VULKAN_HUMAN_ANATOMY_DETAIL=0.25} & 2 & 0 \\
+motion\_abduction & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_MOTION=abduction} & 2 & 0 \\
+motion\_combined & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_MOTION=combined} & 2 & 0 \\
+motion\_elevation & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_MOTION=elevation} & 2 & 0 \\
+motion\_neutral & \code{shoulder-girdle-complete} & -- & 2 & 0 \\
+motion\_protraction & \code{shoulder-girdle-complete} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_MOTION=protraction} & 2 & 0 \\
+right\_shoulder & \code{right-shoulder-girdle} & -- & 2 & 0 \\
+rotator\_cuff & \code{rotator-cuff} & -- & 2 & 0 \\
+sc\_joint & \code{sternoclavicular-joints} & -- & 2 & 0 \\
+scapulae & \code{scapulae} & -- & 3 & 0 \\
+scapular\_anterior & \code{scapular-anterior} & -- & 2 & 0 \\
+scapular\_posterior & \code{scapular-posterior} & -- & 2 & 0 \\
+scapular\_spine & \code{scapular-spine} & -- & 3 & 0 \\
+scapulothoracic & \code{scapulothoracic} & -- & 3 & 0 \\
+scapulothoracic\_cross\_section & \code{scapulothoracic} & \fpath{VULKAN_HUMAN_ANATOMY_SHOULDER_CROSS_SECTION=1} & 2 & 0 \\
+shoulder\_landmarks & \code{shoulder-landmarks} & -- & 2 & 0 \\
+skeleton\_lod\_high & \code{skeleton} & \fpath{VULKAN_HUMAN_ANATOMY_DETAIL=1.0} & 2 & 0 \\
+skeleton\_lod\_low & \code{skeleton} & \fpath{VULKAN_HUMAN_ANATOMY_DETAIL=0.25} & 2 & 0 \\
+\bottomrule
+\end{tabularx}
+\caption{Genuine Maximum-quality 1280$\times$720 capture inventory (debug validation build).}
+\label{tab:captures}
+\end{table}
+
+Total: 38 groups, 84 screenshots, 0 validation-error lines across all group logs.
+Render timing logged by the validation capture path (\code{lastRender=}): n=79,
+min 2.389 ms, P50 3.302 ms, P95 4.204 ms, P99 4.940 ms, max 4.940 ms.
+Capture wall median 30.0 s, max 42 s; process max RSS median 580424.0 kB, max 590732 kB.
+Raw logs and \code{/usr/bin/time -v} records remain beside every capture group;
+metadata are in \fpath{logs/human-shoulder-girdle/capture_metadata.json} and
+\fpath{logs/human-shoulder-girdle/capture_metrics.json}. Plates below are
+labelled composites assembled from these genuine Maximum screenshots; they are
+derived contact sheets, not independent or simultaneous renders.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-shoulder-girdle/plates/shoulder_overview_plate.png}
+\caption{Complete shoulder girdle anterior/posterior/lateral/superior/inferior/oblique and full-body context.}
+\label{fig:overview}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-shoulder-girdle/plates/clavicle_scapula_plate.png}
+\caption{Isolated clavicles, complete scapulae, scapular anterior/posterior surfaces and close views.}
+\label{fig:clavscap}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-shoulder-girdle/plates/processes_joints_plate.png}
+\caption{Acromion, coracoid, glenoid and sternoclavicular/acromioclavicular/glenohumeral joint inspections.}
+\label{fig:joints}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-shoulder-girdle/plates/ligaments_cuff_plate.png}
+\caption{Coracoclavicular and glenohumeral ligament modes, rotator cuff and scapulothoracic relationship including cutaway.}
+\label{fig:ligaments}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-shoulder-girdle/plates/motion_lod_plate.png}
+\caption{Neutral and articulated shoulder poses (elevation, protraction, abduction, combined) and low/high-detail LOD.}
+\label{fig:motion}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-shoulder-girdle/plates/isolation_landmarks_plate.png}
+\caption{Landmarks/spine/LOD/skeleton checks and capture-only isolation of clavicle, scapula, acromion, coracoid, glenoid and left/right girdles.}
+\label{fig:isolation}
+\end{figure}
+
+
+\section{Performance and memory}
+\label{sec:perf}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Metric & Baseline & Reconstructed & Change \\\\
+\midrule
+Shoulder girdle primitives & 30 & 86 & +56 \\
+Clavicle primitives & 6 & 24 & +18 \\
+Scapula primitives & 24 & 62 & +38 \\
+Shoulder cartilage-style primitives & 0 & 22 & +22 \\
+Shoulder subtractive cuts & 0 & 14 & +14 \\
+Skeletal geometry primitives & 1594 & 1650 & +56 \\
+Full anatomy primitives & 4978 & 5008 & +30 \\
+Fascia/ligament catalogue & 447 & 451 & +4 \\
+Muscle catalogue & 366 & 366 & +0 \\
+Visualization modes & 138 & 158 & +20 \\
+Skeletal domain/BVH domains & 289 & 293 & +4 \\
+Skeletal primitive BVH nodes & 933 & 965 & +32 \\
+Skeletal group BVH nodes & 577 & 585 & +8 \\
+Full domain/BVH domains & 1680 & 1688 & +8 \\
+Full primitive BVH nodes & 3148 & 3184 & +36 \\
+Full group BVH nodes & 3359 & 3375 & +16 \\
+Skeletal SDF packed words & 19722 & 20538 & +816 \\
+Skeletal SDF packed bytes & 315552 & 328608 & +13056 \\
+Full SDF packed words & 105406 & 106384 & +978 \\
+Full SDF packed bytes & 1686496 & 1702144 & +15648 \\
+Geometry build median ms & 0.179 & 0.230 & 1.28$\times$ \\
+Full anatomy build median ms & 10.198 & 11.016 & 1.08$\times$ \\
+Skeletal SDF model build median ms & 0.370 & 0.382 & 1.03$\times$ \\
+Full SDF model build median ms & 2.417 & 3.398 & 1.41$\times$ \\
+Full GPU word pack median ms & 0.118 & 0.118 & 1.00$\times$ \\
+\bottomrule
+\end{tabular}
+\caption{Before/after Task 04 benchmark on identical source/profile linked against clean task-start baseline and reconstructed object sets; timings are medians of three interleaved runs on the same host.}
+\label{tab:perf}
+\end{table}
+
+Shoulder-girdle primitives rise from the coarse 30-primitive baseline (6
+clavicle, 24 scapula) to a differentiated bilateral set of 86 primitives,
+while the full-character primitive count remains within the 5,500 budget
+(5,008, +30 net) and full packed words remain within 4 MiB (106,384 vec4 =
+1,702,144 B, +978 words / 15,648 B). Full-anatomy domain and BVH node counts
+increase modestly with the added shoulder groups. Geometry construction
+median increases from 0.179 ms to 0.230 ms (one-shot skeleton build);
+full-anatomy build remains \~10.6 ms median and full SDF model build \~2.4--3.4 ms
+(host load varied between interleaved runs, hence three-run medians are
+reported with that caveat). All measurements use the same AMD RADV device
+and debug build; GPU device-local allocation totals were not independently
+instrumented. Capture process max RSS and render timings are reported in
+Table~\ref{tab:captures}; those are host-process measurements, not GPU heap
+accounting.
+
+\section{Known limitations and deferred work}
+\label{sec:limitations}
+
+\begin{itemize}[leftmargin=1.3em]
+\item Ligaments/capsules are conservative swept cords or curved thin sheets;
+  fibre-level collagen architecture, wrapping and strain-dependent behaviour
+  are not modelled. No fibre-resolved claims are made.
+\item The scapulothoracic interface is a validated spatial gliding interval
+  and capture cutaway, not a contact-mechanics simulation; no synovial tissue
+  or friction model is introduced.
+\item Articulation is a compact analytic helper layered on the existing
+  skeleton rig; it preserves glenohumeral alignment but does not provide
+  muscle-driven wrapping, soft-tissue sliding or inverse kinematics.
+\item The glenoid-labrum/cartilage are analytical approximations around the
+  existing humeral head (which remains authoritative and unchanged).
+\item GPU device-local memory totals are not instrumented; only packed-word
+  size, BVH node counts and process RSS are measured.
+\item No humeral/forearm/hand reconstruction, Task 08/09/10 work, new organs,
+  nervous/vascular systems, mesh-based bones, or broad refactoring was
+  performed. Task 05/06/07 geometry and reports were preserved.
+\end{itemize}
+
+\section{Readiness assessment}
+\label{sec:readiness}
+
+Task 04 is functionally complete for the requested analytical-SDF shoulder
+girdle reconstruction: bilateral clavicles and scapulae, acromion, coracoid,
+concave glenoid and unchanged humeral-head relationship, SC/AC/GH joints,
+scapulothoracic gliding, connective and muscular integration, landmarks/API,
+articulation, 20 modes, 15 views, capture-only controls, numerical/LOD
+checks, full regression execution, genuine Maximum 1280$\times$720 evidence,
+performance/memory comparison and this compiled report are present with
+committed task-owned changes. The honest NOT IMPLEMENTED domains are
+documented above and do not block Task 04 acceptance; subsequent tasks
+(Task 08/09/10) were not started.
+
+\end{document}
