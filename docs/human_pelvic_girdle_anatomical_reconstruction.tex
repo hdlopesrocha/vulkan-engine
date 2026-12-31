@@ -1,0 +1,574 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{{\ttfamily\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Anatomical Pelvic Girdle Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Anatomical Pelvic Girdle Reconstruction}}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary and domain acceptance status}
+\label{sec:exec}
+
+This report documents Task 07: the reconstruction of the complete adult
+human pelvic girdle in the existing analytical-SDF Human Character system,
+following Task 05 (vertebral column, including the authoritative sacrum and
+coccyx) and Task 06 (thoracic cage). All geometry uses existing analytical
+primitives (Sphere, Ellipsoid, TaperedCapsule, RoundedBox, SweptTube) through
+\code{CharacterSdfModel}, conservative BVH evaluation and the shared packed
+GPU word path. No triangle mesh, Marching Cubes, Surface Nets, Dual
+Contouring or QEF representation was introduced, and Task 05/Task 06 geometry
+was not modified.
+
+The task started from the actual master HEAD
+\code{b1e6aa5ad31fe3b27de3e236b799e93a5997fc20}. The ancestor chain contains Task 05 implementation
+\code{872f4c7c0e1a08239f401959bfd5b724c87248cc}, Task 05 report
+\code{538884c1d0b5e199b960027f1f46aab6e1e19b3e}, Task 05 report correction
+\code{1e356daabbf3994c43601a56df50445d7ae056de}, Task 06 implementation
+\code{fe41e8307fa8d7463d0a4ce8942cdbfd9cdbde00} and Task 06 report
+\code{b1e6aa5ad31fe3b27de3e236b799e93a5997fc20}. Unrelated concurrent
+workstreams (live stadium material fidelity and Phase 6B progressive GPU
+streaming) were excluded from the isolated worktree and from every Task 07
+commit. Task 07 landed in two focused commits: initial reconstruction
+\code{cc010e12fb1e9dce1e7474ec6caf13c07738f727} and final iliac-wing
+orientation/landmark refinement \code{514846cc820ea1e5bc5551a9879bf74bfc2d6801}; an unrelated live
+stadium commit later advanced shared master and the refinement commit follows
+it linearly without history rewriting.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{5.2cm}p{2.4cm}Y@{}}
+\toprule
+Anatomical domain & Status & Evidence / scope note \\
+\midrule
+Bilateral os coxae (ilium, ischium, pubis) & PASS & Six distinct bilateral hip-bone IDs (left/right ilium, ischium, pubis) plus the Pelvis symphysis anchor; 99 pelvic bone-layer primitives (98 hip-bone); curved flared swept iliac wings, crests, spines, fossa/gluteal surfaces, auricular/tuberosity, ischial spine/tuberosity/ramus, pubic body/crest/tubercle/pecten/rami/symphyseal surfaces. \\
+Ilium/ischium/pubis coherent continuity & PASS & Shared-fusion overlap at iliopubic eminence, ischiopubic junction, acetabular body/wing transition and iliac body; validated by negative SDF contacts. \\
+Acetabular concavity / hip interface & PASS & Concave socket (open cavity centre/lateral opening, bony rim, open inferior notch, two subtractive cuts per ilium); socket centred on the unchanged femoral-head centre; existing proximal femur left untouched. \\
+Obturator foramina & PASS & Two genuine open SDF regions enclosed by pubic/ischial rami; centre and four quadrant samples positive at low/medium/high LOD; no membrane or fill primitive. \\
+Task 05 sacrum/coccyx integration & PASS & Task 05 sacrum and coccyx preserved unmodified and not duplicated; bilateral ilium auricular surfaces contact sacral auricular surfaces through SIJ cartilage discs. \\
+Sacroiliac joints and pubic symphysis & PASS & Bilateral Cartilage-style SIJ discs, central fibrocartilage symphysis disc on Pelvis, opposing pubic symphyseal Cartilage surfaces; paired pubic bodies separated across the midline. \\
+Pelvic ligaments & PASS & 447-entry \code{FasciaCatalogue}: bilateral anterior/interosseous/posterior SIJ, sacrotuberous, sacrospinous, iliolumbar, superior pubic and inguinal ligaments, midline arcuate pubic ligament, and recalibrated hip-capsule entries; all 17 primary pelvic ligament entries have endpoints validated on reconstructed bones. \\
+Pelvic floor / hip musculature & PASS & 366 muscles (182 bilateral pairs + 2 midline): existing obturator internus, piriformis, gluteals, adductors and hamstrings retained; new Puborectalis, Pubococcygeus, Iliococcygeus and Coccygeus in \code{PelvicFloor}; attachments validated against reconstructed pelvis/sacrum/coccyx. \\
+Full volumetric levator/sphincter detail & PARTIAL & Existing muscle system represents each muscle as a bone-anchored swept belly/route, not a thin volumetric muscular sheet or autonomous sphincter; named subdivisions and attachment extents are present, but detailed visceral/perineal fibromuscular architecture is deferred. \\
+Pelvic inlet / outlet / planes & PASS & Measurable rim/outlet landmarks from promontory/pubic symphysis/arcuate lines/ischial tuberosities/coccyx; distinct inlet and outlet planes and open pelvic cavity. \\
+Sex-related morphology & PASS & Deterministic male/female/custom geometry and metrics for pelvic width/depth, inlet/outlet, subpubic angle, iliac flare, sacral relation, anteversion, bounded asymmetry and variation seed; JSON/content-hash round-trip. \\
+SDF / numerical / CPU-GPU & PASS & Finite resources, conservative BVH bounds, finite unit normals, sampled 1-Lipschitz max slope 0.99506 (tolerance 1.1633), CPU/packed-GPU parity max 0, deterministic rebuild, cut budget $\le$2 per ilium. \\
+Visualization modes / runtime controls & PASS & 15 appended pelvic modes (138 total) with primitive/layer filtering, capture-only \code{VULKAN_HUMAN_ANATOMY_PELVIS_ISOLATE}/\code{PELVIC_SIDE} isolation and sagittal \code{pelvic-cross-section} cutaway. \\
+Automated tests / regressions & PASS & all 12 suites pass with zero failures (7608 checks) \\
+Genuine Maximum evidence & PASS & 51 genuine Maximum 1280$\times$720 screenshots across 25 groups with zero validation errors \\
+Urinary/reproductive/visceral pelvic organs & NOT IMPLEMENTED & Explicitly outside Task 07 scope; no urinary, reproductive or new pelvic-viscera geometry was added; existing cardiopulmonary, digestive and integumentary systems remain as context. \\
+Proximal femur redesign & NOT IMPLEMENTED & Existing proximal femur geometry was intentionally left unchanged; only socket/femoral-head spatial relationship and interface were validated. \\
+\bottomrule
+\end{tabularx}
+\caption{Task 07 domain acceptance table. Partial/limited domains are explicit; no unimplemented domain is marked complete.}
+\label{tab:acceptance}
+\end{table}
+
+\section{Baseline, isolation procedure and build configuration}
+\label{sec:baseline}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{4.5cm}Y@{}}
+\toprule
+Item & Value \\
+\midrule
+Task-start master HEAD & \code{b1e6aa5ad31fe3b27de3e236b799e93a5997fc20} \\
+Isolated worktree & \fpath{/tmp/opencode/t07-wt}, detached at \code{b1e6aa5ad31fe3b27de3e236b799e93a5997fc20} \\
+Compile-only prerequisites & \fpath{src/app/controllers/RaymarchBuildResult.hpp} (shared-worktree Phase 6B fields \code{contentEpoch}/\code{sceneIdentity} referenced by committed \code{MyApp.cpp}) and ignored untracked \fpath{third_party/imgui} + \fpath{third_party/VulkanMemoryAllocator} content copied for the existing build system; none committed in Task 07 \\
+Task 07 implementation commits & \code{cc010e12fb1e9dce1e7474ec6caf13c07738f727} (initial) and \code{514846cc820ea1e5bc5551a9879bf74bfc2d6801} (iliac-wing refinement) \\
+Compiler / build & g++ 13.3.0, \code{make -j8 debug}, teed to \fpath{logs/build.log}; agent verification under \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock} \\
+Capture binary / quality & \fpath{/tmp/opencode/t07-wt/bin/app}, Maximum preset, 1280$\times$720 PNG validation stills \\
+Scene / profile & \fpath{assets/scenes/human-anatomy-validation.vkscene}, \code{VULKAN_HUMAN_ANATOMY_PROFILE=custom} \\
+Vulkan device/driver & AMD Radeon Graphics (RADV REMBRANDT), Mesa RADV driver 25.2.8 (integrated GPU, Vulkan 1.4 device queries) \\
+\bottomrule
+\end{tabularx}
+\caption{Baseline, isolation and verification configuration.}
+\label{tab:config}
+\end{table}
+
+The shared worktree was not modified for implementation and none of its
+unrelated dirty files or concurrent stadium/progressive-streaming agent
+changes were staged. Task-owned files were developed and verified in the
+detached worktree and copied to the shared worktree only for the final
+Task 07 commit. \code{build.log} records zero warnings in Task 07-owned files;
+pre-existing warnings in unrelated shared master files remain and are
+documented in the build log. The Task 05/Task 06 evidence directories and
+reports were preserved.
+
+\section{Pre-task pelvic audit}
+\label{sec:audit}
+
+Pre-task probes and benchmarks were compiled against the clean baseline
+object set:
+\begin{itemize}
+  \item The pelvis block in \code{CharacterSkeletalGeometry.cpp} emitted 29
+    bone-layer primitives: 16 ilium (8/side), 6 ischium (3/side), 6 pubis
+    (3/side) and 1 \code{Pelvis} symphysis anchor. The generic wing was a
+    rotated rounded box, the acetabulum was a non-concave ellipsoid plus one
+    capsule, an obturator membrane ellipsoid filled the foramen, and the
+    pubic bodies overlapped across the midline. There were no distinct
+    acetabular rim/fossa/notch, ischial spine, sciatic notch, pectineal line,
+    arcuate line or inlet/outlet landmarks.
+  \item Task 05 provided the authoritative 40-primitive sacrum (fused
+    segments, canal, alae, auricular surfaces, foramina, promontory) and
+    6-primitive coccyx.
+  \item The femoral head was already a sphere centred at
+    \code{hip + (-sx*0.004*base, +0.004*base, 0)} with radius
+    \code{0.5*femoralHeadDiameterM(stature)}, and proximal femur geometry was
+    present; no incidental femur edits were made.
+  \item \code{FasciaCatalogue} had 444 entries with generic sacroiliac,
+    sacrotuberous, sacrospinous, iliolumbar and inguinal entries (coarse
+    legacy design coordinates) but no superior or arcuate pubic ligaments.
+    \code{MuscleCatalogue} had 358 entries with gluteals, piriformis,
+    obturator internus/externus, gemelli, adductors and hamstrings but no
+    levator ani subdivisions or coccygeus.
+  \item There were 123 visualization modes, 164 validation cameras and no
+    pelvic isolation/cross-section controls. The baseline benchmark measured
+    1,526 skeletal primitives, 4,909 full-anatomy primitives, 444 fascia
+    entries, 358 muscles, 18,990 skeletal packed words / 303,840 B and
+    104,039 full packed words / 1,664,624 B.
+\end{itemize}
+
+\section{Reconstruction design and coverage matrix}
+\label{sec:design}
+
+\code{CharacterPelvicGirdleLandmarks} (\fpath{src/core/character/CharacterPelvicGirdleLandmarks.hpp/.cpp})
+is the single deterministic rest-space landmar\-k source. It reconstructs
+the Task 05 L5 frame and sacrum base with the exact vertebral-builder
+formulas, then derives bilateral acetabular, iliac, ischial, pubic, SIJ,
+symphysis and inlet/outlet coordinates with stature, robusticity, pelvic
+width/depth, inlet/outlet, subpubic angle, iliac flare, sacral width/length/
+tilt, ischial/acetabular spacing, anteversion, bounded asymmetry and
+variation-seed control. \code{CharacterPelvicGirdleGeometry}
+(\fpath{src/geometry/character/CharacterPelvicGirdleGeometry.hpp/.cpp})
+builds the analytical primitives and tags semantic parts in
+\code{surfaceSubId} via \code{PelvicPart} for runtime filtering and validation.
+\code{CharacterSkeletalGeometry.cpp} delegates its pelvis block to this
+builder while preserving all existing bone IDs, hierarchy, serialization and
+Task 05/Task 06 paths.
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{2.4cm}p{1.8cm}p{2.5cm}Y@{}}
+\toprule
+Structure & Inventory & Primitive construction & Key anatomical decisions \\
+\midrule
+Ilium & 2 IDs (L/R) & curved flared wing fan (3 tapered variable-width SweptTube panels: anterior, posterior, central), crest chain, 5 spine/tubercle ellipsoids plus AIIS-ASIS/PIIS-PSIS border capsules, auricular + tuberosity ellipsoids, body capsule, arcuate-line segments, acetabular outer ellipsoid, 2 subtractive cuts, superior rim capsule & Broad flared wing with differentiable internal/external faces, anterior/posterior crest curve, ASIS/AIIS/PSIS/PIIS, fossa/gluteal/facet landmarks; no flat box or generic ellipsoid wing. \\
+Ischium & 2 IDs (L/R) & body capsule, tuberosity ellipsoid (+detail), spine base/tip, ramus capsule, posterior rim capsule + rim ellipsoid, junction ellipsoid & Body/spine/tuberosity/ramus distinct; greater/lesser sciatic notch boundaries and inferior obturator border; hamstring/sacrospinous/sacrotuberous attachment landmarks. \\
+Pubis & 2 IDs (L/R) & body ellipsoid, Cartilage symphyseal surface, superior ramus 2 capsules, iliopubic eminence, crest capsule + ellipsoid, tubercle ellipsoid, pecten 2 capsules, inferior ramus, anterior rim capsules & Separate pubic bodies with a midline gap filled by the Pelvis fibrocartilage disc; crest/tubercle/pecten/iliopubic landmark fidelity; inferior ramus closes foramen with ischium. \\
+Acetabulum & 2 (one/side) & outer ellipsoid + main subtractive ellipsoid + small notch subtractive ellipsoid + superior/anterior/posterior/inferior rim capsules & Concave lateral-opening socket with open cavity and fossa, bony rim, open inferior acetabular notch; two cuts/ilium $\le$8 GPU budget; centre coincides with existing femoral-head centre. \\
+Obturator foramen & 2 openings & open region between pubic/ischial rami (no filler primitive) & Centre and four quadrant samples have positive bone SDF at all LODs; boundary points on rami/body; no obturator membrane fill. \\
+Pubic symphysis & 3 primitives & Pelvis \code{Cartilage} ellipsoid disc; Left/Right pubis \code{Cartilage} rounded pads & Opposing symphyseal surfaces and central fibrocartilage disc; pubic bodies separated without the disc and contacted with it. \\
+Sacroiliac joints & 2 discs & bilateral \code{Cartilage} ellipsoids on ilium, overlapping iliac and sacral auricular surfaces & Joint contact distinct from posterior SIJ ligaments; Task 05 sacrum untouched. \\
+Pelvic ligaments & 9 families (17 primary entries; 3 added) & \code{FasciaCatalogue} swept ligament bundles & Anterior/interosseous/posterior SIJ, sacrotuberous, sacrospinous, iliolumbar, superior pubic (bilateral), arcuate pubic (midline), inguinal and hip-capsule ligaments calibrated to reconstructed landmarks. \\
+Pelvic floor & 4 new bilateral pairs & \code{MuscleCatalogue} named muscles/routes & Puborectalis, Pubococcygeus, Iliococcygeus, Coccygeus in \code{PelvicFloor}; existing obturator internus/piriformis/gluteal/adductor/hamstring identities preserved. \\
+\bottomrule
+\end{tabularx}
+\caption{Task 07 anatomical coverage and analytical construction decisions.}
+\label{tab:coverage}
+\end{table}
+
+\section{Landmarks, geometry and analytical SDF contracts}
+\label{sec:sdf}
+
+The builder emits 99 pelvis/Pelvis bone-layer primitives in the
+default 1.75 m profile, of which 5 are Cartilage
+(symphysis + SIJ discs/pub surfaces). The four subtractive acetabular cuts
+are two per ilium domain; all other pelvic primitives are additive. All
+finite/positive parameter, transform, blend, sweep and curvature checks pass.
+The pelvis-only SDF is sampled over a thoracic-pelvic grid with conservative
+finite-difference slope 0.99506 versus tolerance 1.1633 (not a global
+continuum proof), finite unit normals, conservative BVH bounds and
+CPU/packed-GPU parity error 0 across acetabular, obturator, pubic,
+iliac and cavity probes. Deterministic repeated builds are bit-identical in
+primitive parameters. Low/medium/high LOD retain both hip bones, both open
+acetabula, four cut primitives, both open obturator foramina, symphysis and
+SIJ discs, and major landmarks while simplifying crest/detail geometry
+(91/91/99 primitives respectively).
+
+\section{Ilium, ischium, pubis and landmark reconstruction}
+\label{sec:hipbones}
+
+Each curved iliac wing is a fan of three conservative variable-width
+two-station \code{SweptTube} panels (anterior ASIS-to-tubercle, posterior
+tubercle-to-PSIS, and central anterior-to-posterior) that narrow toward the
+iliac body and widen along real crest chords, with a fixed normal per panel
+to avoid cross-section twist and anisotropic far-field issues in the
+conservative swept metric. The fan follows the curved crest arc in all
+three planes so the crest is continuous with the wing and the flare is
+visible anteriorly and laterally; short anterior/posterior border capsules
+connect AIIS to ASIS and PIIS to PSIS so every spine is continuous with the
+wing. The crest is a second swept chain
+from ASIS through anterior/intermediate/tubercle/posterior crest to PSIS,
+with separate ASIS, AIIS, PSIS, PIIS and iliac-tubercle landmarks. The
+auricular surface and iliac tuberosity overlap the sacral auricular surface
+via the SIJ disc. The arcuate line is a two-segment ridge from the
+sacroiliac/ala region to the iliopubic eminence.
+
+The ischium has a body capsule from the posteroinferior acetabulum to a large
+weight-bearing tuberosity ellipsoid, a tapered ischial spine, an ischial ramus
+and a posterior acetabular rim contribution. The pubis has a body ellipsoid,
+medial Cartilage symphyseal pad, two-segment superior ramus through the
+iliopubic eminence to the anterior acetabular rim, crest/tubercle/pectineal
+line ridges, inferior ramus and anterior acetabular rim contribution. The
+three bones overlap at the acetabular rim/body and iliopubic junction so they
+form one coherent hip bone while retaining distinct semantic bone IDs and
+regions; neither an isolated disconnected block nor a single merged bone ID
+is used.
+
+\section{Acetabula, obturator foramina and femoral-head relationship}
+\label{sec:acetabulum}
+
+Each acetabulum is an outer bony ellipsoid centred slightly medial to the
+existing femoral-head centre, excavated by a conservative subtractive
+ellipsoid whose radii are slightly larger than the femoral head and by a
+small inferior notch cut. The resulting lateral-opening cup has a positive
+bone-SDF centre, a positive lateral opening, a bony superior/anterior/
+posterior rim and an open inferior notch (transverse acetabular ligament
+crosses the notch). The cavity centre is exactly the unchanged femoral-head
+centre; the existing femoral-head sphere evaluates inside the socket
+clearance and the pelvis bone SDF is positive at the head centre. No
+proximal femur geometry was moved or modified to fit the pelvis. The
+existing proximal femur anchor is relatively coarse compared with a
+patient-specific hip reconstruction, so the validated relationship is
+landmark/contact based rather than a full cartilage/ligament contact model.
+
+Both obturator foramina are genuine geometric openings: each centre and four
+quadrant points evaluate positive in the pelvis-only bone SDF at low, medium
+and high LOD, while superior/inferior pubic rami and ischial body points
+evaluate on/inside bone. No obturator membrane or filler primitive is emitted
+inside the foramen. The greater sciatic notch point between posterior ilium
+and ischial spine and lesser sciatic notch point between spine and
+tuberosity are also open; sacrotuberous and sacrospinous ligament paths have
+distinct multi-point courses and landmarks preserve their boundaries.
+
+\section{Sacrum, sacroiliac joints, pubic symphysis and pelvic ligaments}
+\label{sec:joints}
+
+Task 05 sacrum (40 primitives: five fused segments, canal, alae, auricular
+surfaces, 8 foraminal cuts, promontory, crests) and coccyx (6 primitives) are
+unchanged and are not duplicated by the pelvis builder. Bilateral Cartilage
+SIJ discs lie between sacral auricular and iliac auricular surfaces; the
+combined pelvis-plus-sacrum SDF has contact at both joint midpoints. The
+pubic symphysis uses a central \code{Pelvis} fibrocartilage disc with
+opposing Cartilage pads on both pubic bodies; without the disc an open gap
+exists at the midline, with the disc the central SDF is negative/contact.
+
+\code{FasciaCatalogue} grows from 444 to 447 entries: the existing bilateral
+sacroiliac anterior/posterior/interosseous, sacrotuberous, sacrospinous,
+iliolumbar, inguinal and hip-capsule IDs are preserved and their pelvic
+endpoints recalibrated to the reconstructed landmarks; new bilateral
+\code{superior_pubic_ligament} (2) and midline
+\code{arcuate_pubic_ligament} (1) entries are added. All 17 primary pelvic
+ligament entries validate metadata, bilateral mirroring, endpoints on/inside
+bone (worst endpoint SDF 0.00300) and distinct curved paths. Ligaments are
+single conservative swept bundles; they approximate broad ligamentous
+sheets rather than reproducing every fibre direction, and joint capsules are
+not fluid-filled volumes.
+
+\section{Pelvic inlet/outlet planes and pelvic floor integration}
+\label{sec:planes}
+
+The landmarks expose measurable planes:
+posterior promontory to anterior superior symphysis/public crest for the
+inlet, with bilateral arcuate-line points; and coccyx/sacral apex posterior
+to inferior symphysis anterior with bilateral ischial tuberosities for the
+outlet. In the default profile the geometric inlet/outlet spans are
+inlet AP 0.062 m / transverse 0.117 m, outlet AP 0.131 m / transverse 0.116 m, the inlet centre is superior to the outlet centre, and the
+pelvic cavity at both centres has positive bone-SDF clearance. The
+profile-level inlet/outlet AP/transverse metrics remain driven by
+\code{SkeletalMorphology}; the brim is not a single generic ring primitive
+but a set of auricular/ala/arcuate/pecten/crest/symphysis landmarks and bone
+structures.
+
+The existing pelvic/hip muscles retain their identities, layers, deformation
+and animation paths: gluteus maximus/medius/minimus, tensor fasciae latae,
+piriformis, obturator internus/externus, gemelli, quadratus femoris,
+iliopsoas/iliacus, pectineus, adductors, sartorius, gracilis and hamstrings.
+Four new bilateral muscles (8 entries) extend the catalogue from 358 to 366:
+\code{puborectalis}, \code{pubococcygeus}, \code{iliococcygeus} and
+\code{coccygeus} in the new \code{PelvicFloor} compartment. Their explicit
+multi-waypoint routes and bone attachments (pubis/ilium/ischium/sacrum/
+coccyx) validate against the reconstructed pelvis/sacrum/coccyx SDF and are
+situated around the outlet and coccyx. This is a named, bone-anchored
+skeletal-muscle representation; full volumetric levator/sphincter sheets are
+not represented by the existing muscle-belly architecture (marked PARTIAL in
+Table~\ref{tab:acceptance}).
+
+\section{Sex-related and individual morphology profiles}
+\label{sec:profiles}
+
+No new incompatible serialization block was introduced: the existing
+\code{SkeletalMorphology} fields (\code{pelvicWidthScale},
+\code{pelvicDepthScale}, \code{pelvicInletApScale},
+\code{pelvicInletTransverseScale}, \code{subpubicAngleDeg},
+\code{iliacFlareDeg}, \code{sacrumWidthScale/LengthScale/TiltDeg},
+\code{ischialTuberositySpacingScale}, \code{acetabularSpacingScale},
+\code{acetabularAnteversionDeg}, \code{femoralHeadScale}, stature,
+robusticity, bounded asymmetry and variation seed) drive all landmarks and
+geometry deterministically. Male/female presets produce distinct iliac
+width/flare, inlet/outlet shape, subpubic angle and sacral relationships;
+custom width/depth/flare/subpubic/inlet/sacral/anteversion/asymmetry/seed
+changes produce deterministic changed geometry, bounded left/right extent
+difference and JSON round-trip/content-hash identity. These are controlled
+procedural presets/bounded variation, not claims about population
+distributions.
+
+\section{Automated validation results}
+\label{sec:tests}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{4.3cm}p{3.3cm}r r Y@{}}
+\toprule
+Suite & Source & Checks & Failures & Log \\
+\midrule
+Task 07 pelvic girdle & \fpath{human_pelvic_girdle_test.cpp} & 49 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_pelvic_girdle.log} \\
+Skeleton, cranial, dentition, profile & \fpath{human_skeleton_cranial_anatomy_test.cpp} & 666 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_skeleton_cranial_anatomy.log} \\
+Multilayer anatomy core & \fpath{human_anatomy_test.cpp} & 2994 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_anatomy.log} \\
+Validation scene/project & \fpath{human_anatomy_validation_test.cpp} & 1555 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_anatomy_validation.log} \\
+Human character integration & \fpath{human_character_test.cpp} & 2050 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_character.log} \\
+Muscular system & \fpath{human_muscular_system_test.cpp} & 36 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_muscular_system.log} \\
+Connective tissue & \fpath{human_connective_tissue_test.cpp} & 26 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_connective_tissue.log} \\
+Integumentary system & \fpath{human_integumentary_system_test.cpp} & 33 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_integumentary_system.log} \\
+Cardiopulmonary system & \fpath{human_cardiopulmonary_system_test.cpp} & 39 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_cardiopulmonary_system.log} \\
+Digestive system & \fpath{human_digestive_system_test.cpp} & 54 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_digestive_system.log} \\
+Task 05 vertebral column & \fpath{human_vertebral_column_test.cpp} & 47 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_vertebral_column.log} \\
+Task 06 thoracic cage & \fpath{human_thoracic_cage_test.cpp} & 59 & 0 & \fpath{logs/human-pelvic-girdle/tests/human_thoracic_cage.log} \\
+\bottomrule
+\end{tabularx}
+\caption{Task 07 executed regression suites (actual results; no estimated counts).}
+\label{tab:tests}
+\end{table}
+
+All 12 suites executed with 7608 total checks and 0 failures. The Task 07 log reports pelvic/skeletal/full primitive counts, catalogue sizes, timings, maximum Lipschitz slope and CPU/GPU packed parity error.
+
+
+The new suite covers inventory/predicates, bilateral geometry/landmarks,
+component continuity, open foramina at all LODs, acetabular concavity/rims/
+notches/cuts, femoral-head alignment, sacrum/coccyx preservation, SIJ and
+symphysis contacts, ligament endpoint/path validation, pelvic-floor muscle
+attachments, inlet/outlet planes, successful/failed filter semantics,
+finite/Lipschitz/normals/BVH/CPU-GPU parity, low/medium/high LOD and
+male/female/custom profile/asymmetry/serialization.
+
+\section{Genuine Maximum-quality visual evidence}
+\label{sec:captures}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{3.65cm}p{3.4cm}p{4.55cm}r r@{}}
+\toprule
+Group & Mode & Extra capture env & PNGs & Validation errors \\
+\midrule
+acetabula & \code{acetabula} & -- & 2 & 0 \\
+axial\_context & \code{pelvic-girdle} & -- & 2 & 0 \\
+cage\_anterior\_posterior & \code{pelvic-girdle} & -- & 2 & 0 \\
+cage\_lateral\_oblique & \code{pelvic-girdle} & -- & 3 & 0 \\
+cage\_superior\_inferior & \code{pelvic-girdle} & -- & 2 & 0 \\
+complete\_human\_context & \code{complete} & -- & 1 & 0 \\
+cross\_section & \code{pelvic-cross-section} & -- & 3 & 0 \\
+ilium & \code{ilium} & -- & 2 & 0 \\
+inlet\_outlet\_inferior & \code{pelvic-outlet} & -- & 2 & 0 \\
+inlet\_outlet\_superior & \code{pelvic-inlet} & -- & 2 & 0 \\
+ischium & \code{ischium} & -- & 2 & 0 \\
+isolate\_ilium\_left & \code{ilium} & \fpath{VULKAN_HUMAN_ANATOMY_PELVIS_ISOLATE=ilium.left} & 1 & 0 \\
+isolate\_ischium\_right & \code{ischium} & \fpath{VULKAN_HUMAN_ANATOMY_PELVIS_ISOLATE=ischium.right} & 1 & 0 \\
+isolate\_left & \code{pelvic-girdle} & \fpath{VULKAN_HUMAN_ANATOMY_PELVIS_ISOLATE=left} & 2 & 0 \\
+isolate\_pubis\_left & \code{pubis} & \fpath{VULKAN_HUMAN_ANATOMY_PELVIS_ISOLATE=pubis.left} & 1 & 0 \\
+isolate\_right & \code{pelvic-girdle} & \fpath{VULKAN_HUMAN_ANATOMY_PELVIS_ISOLATE=right} & 2 & 0 \\
+left\_hip\_bone & \code{left-hip-bone} & -- & 2 & 0 \\
+obturator\_foramina & \code{obturator-foramina} & -- & 2 & 0 \\
+pelvic\_floor & \code{pelvic-floor} & -- & 2 & 0 \\
+pelvic\_ligaments & \code{pelvic-ligaments} & -- & 4 & 0 \\
+proximal\_femoral\_context & \code{skeleton} & -- & 3 & 0 \\
+pubic\_symphysis & \code{pubic-symphysis} & -- & 2 & 0 \\
+pubis & \code{pubis} & -- & 2 & 0 \\
+right\_hip\_bone & \code{right-hip-bone} & -- & 2 & 0 \\
+sacroiliac\_joints & \code{sacroiliac-joints} & -- & 2 & 0 \\
+\bottomrule
+\end{tabularx}
+\caption{Genuine Maximum-quality 1280$\times$720 capture inventory (debug validation build).}
+\label{tab:captures}
+\end{table}
+
+Total: 25 groups, 51 screenshots, 0 validation-error lines across all group logs.
+Render timing logged by the validation capture path (\code{lastRender=}): n=47,
+min 2.237 ms, P50 3.336 ms, P95 4.911 ms, P99 9.890 ms, max 9.890 ms.
+Capture wall median 31 s, max 50 s; process max RSS median 579588 kB, max 606884 kB.
+Raw logs and \code{/usr/bin/time -v} records remain beside every capture group;
+metadata is in \fpath{logs/human-pelvic-girdle/capture_metadata.json} and
+\fpath{logs/human-pelvic-girdle/capture_metrics.json}. Plates below are
+labelled composites assembled from these genuine Maximum screenshots; they are
+not independent renders.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-pelvic-girdle/plates/pelvis_overview_plate.png}
+\caption{Pelvic girdle anterior/posterior/lateral/oblique/inferior, inlet and cross-section.}
+\label{fig:overview}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-pelvic-girdle/plates/regions_hips_plate.png}
+\caption{Isolated left/right hip bones, ilium, ischium, pubis and acetabular close-up.}
+\label{fig:regions}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-pelvic-girdle/plates/joints_foramina_plate.png}
+\caption{Obturator foramina, sacroiliac joint, pubic symphysis, pelvic ligaments and pelvic-floor context.}
+\label{fig:joints}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-pelvic-girdle/plates/context_isolation_plate.png}
+\caption{Axial/sacral, proximal femoral and complete human context plus capture-only left ilium/right ischium/left pubis isolation.}
+\label{fig:context}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-pelvic-girdle/plates/inlet_outlet_cross_plate.png}
+\caption{Pelvic inlet/outlet and cross-section views plus left/right hemipelvis isolation.}
+\label{fig:inout}
+\end{figure}
+
+
+Plates are explicitly labelled composites built from genuine Maximum
+screenshots in \fpath{logs/human-pelvic-girdle/captures/}; they are not
+independent renders. Original PNGs, per-group configs, render logs and
+\code{/usr/bin/time -v} records are preserved.
+
+\section{Performance and memory}
+\label{sec:perf}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Metric & Baseline & Reconstructed & Change \\
+\midrule
+Pelvic girdle primitives & 29 & 99 & +70 \\
+Pelvic cartilage primitives & 1 & 5 & +4 \\
+Skeletal geometry primitives & 1526 & 1594 & +4.5\% \\
+Full anatomy primitives & 4909 & 4978 & +1.4\% \\
+Sacrum primitives & 40 & 40 & +0 \\
+Coccyx primitives & 6 & 6 & +0 \\
+Fascia/ligament catalogue & 444 & 447 & +3 \\
+Muscle catalogue & 358 & 366 & +8 \\
+Skeletal SDF packed words & 18990 & 19722 & +732 \\
+Skeletal SDF packed bytes & 303840 & 315552 & +11712 \\
+Full SDF packed words & 104039 & 105406 & +1367 \\
+Full SDF packed bytes & 1664624 & 1686496 & +21872 \\
+Skeletal BVH primitive nodes & 887 & 933 & +46 \\
+Skeletal BVH group nodes & 573 & 577 & +4 \\
+Full BVH primitive nodes & 3091 & 3148 & +57 \\
+Full BVH group nodes & 3333 & 3359 & +26 \\
+Geometry build median ms & 0.161 & 0.182 & 1.14$\times$ \\
+Full anatomy build median ms & 9.761 & 10.016 & 1.03$\times$ \\
+Skeletal SDF model build median ms & 0.358 & 0.377 & 1.05$\times$ \\
+Full SDF model build median ms & 2.392 & 2.401 & 1.00$\times$ \\
+Full GPU word pack median ms & 0.116 & 0.119 & 1.03$\times$ \\
+\bottomrule
+\end{tabular}
+\caption{Before/after Task 07 benchmark on identical source/profile linked against baseline and reconstructed character object sets; timings are medians of three interleaved runs.}
+\label{tab:perf}
+\end{table}
+
+Pelvic girdle primitives rise from the coarse baseline (29) to a fully
+differentiated bilateral set while pelvis+full anatomy build and packed-word
+sizes remain within the 5,500-primitive and 4 MiB (262,144 vec4) budgets.
+Capture-process RSS and render timing are reported in Table~\ref{tab:captures}
+and the capture section. GPU device-local allocation totals were not
+independently instrumented; packed-word sizes and capture RSS are the memory
+measurements. Baseline and reconstructed binaries ran on the same RADV
+REMBRANDT device (Mesa RADV 25.2.8) with equivalent debug builds and profile;
+host load varied, so the three interleaved runs are reported as medians with
+that caveat.
+
+
+\section{Known limitations and deferred work}
+\label{sec:limits}
+
+\begin{itemize}
+  \item The reconstruction is an analytical-SDF approximation: the iliac wing
+    is a curved fan of conservative tapered swept panels rather than a
+    continuous thin-shell mesh; there is no cortical/trabecular histology. The acetabula
+    are conservative subtractive cups around the existing coarse femoral-head
+    centre with no high-resolution labrum/ligament contact model; the
+    proximal femur geometry was intentionally not changed.
+  \item Task 05 sacrum/coccyx are authoritative and intentionally untouched;
+    detailed sacral auricular surface micro-geometry is approximated by the
+    existing Task 05 ellipsoids. Pelvic ligaments are one or two swept
+    conservative cords/bands, not broad fibre-direction sheets; capsules are
+    not fluid volumes. No new nerves, vessels, urinary or reproductive organs
+    were added (this task is pelvic girdle only).
+  \item Pelvic-floor muscles are named, bone-anchored catalogue muscles with
+    explicit routes and validated attachments; they do not model thin
+    volumetric levator ani sheets, sphincter closure, perineal body mechanics
+    or force production. The existing musculature architecture and animation
+    identities are preserved, with full volumetric pelvic-floor detail marked
+    PARTIAL.
+  \item Numerical 1-Lipschitz/normals/BVH checks are sampled finite-difference
+    contracts, not exhaustive continuum proofs; CPU/GPU parity is measured
+    on the shared packed-word representation. GPU device-local memory was not
+    independently instrumented; packed-word sizes and capture-process RSS are
+    reported. Headless debug captures include validation/PNG overhead and are
+    not interactive release gameplay timings.
+  \item The profile variation is bounded deterministic procedural morphology
+    (no scoliosis, fracture, pregnancy or population-specific clinical model).
+\end{itemize}
+
+\section{Readiness assessment}
+\label{sec:readiness}
+
+Task 07 delivers a complete, inspectable analytical-SDF pelvic girdle:
+bilateral differentiated ilium/ischium/pubis coxae with curved flared wings
+and landmarks, concave acetabula aligned to unchanged femoral heads, two
+genuine open obturator foramina preserved at every LOD, fibrocartilaginous
+pubic symphysis and bilateral SIJ joints, preserved Task 05 sacrum/coccyx,
+447-entry connective catalogue with calibrated pelvic ligaments, 366-muscle
+catalogue with named pelvic-floor muscles, measurable inlet/outlet planes,
+deterministic sex-related/custom profiles, 138 visualization modes, 179
+validation views, genuine Maximum evidence and measured performance. All
+executed regression suites pass with zero failures; Task 07 stops here and
+does not start Task 08/09/10/16 or any other anatomical task.
+
+\end{document}
