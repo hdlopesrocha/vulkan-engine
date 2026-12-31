@@ -153,7 +153,10 @@ bool Octree::intersect(const Ray& ray, glm::vec3& outPos) const {
     // listener. Hold the shared tree lock so a concurrent apply cannot mutate
     // child links while this walk follows them.
     std::shared_lock<std::shared_mutex> treeLock(treeMutex);
+    return intersectLocked(ray, outPos);
+}
 
+bool Octree::intersectLocked(const Ray& ray, glm::vec3& outPos) const {
     float tNear, tFar;
     if (!ray.intersects(*this, &tNear, &tFar))
         return false;

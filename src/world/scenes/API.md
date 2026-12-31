@@ -203,3 +203,10 @@ preserves deterministic bit packing. `packedYZW()` returns
 `(dust | dirt<<8 | moisture<<16 | rain<<24, sun | oxidation<<8 | scratches<<16 | wear<<24,
 intensity | variation<<8 | enabled<<16)` stored in
 `UniformObject::surfaceRuntime.y/z/w`.
+
+### LocalScene Phase 5 helpers
+- `uint64_t chunkContentEpoch() const`, `uint64_t bumpChunkContentEpoch()` — monotonic CPU epoch checked by raymarch publication.
+- `void invalidateChunkPointerCaches()` — clears `emittedVersion_` across layers before detach/reuse.
+- `void beginWholeTreeOperation()`, `void endWholeTreeOperation()`, `bool wholeTreeOperationActive() const` — whole-tree save/export guard queried by the gate.
+- `void withLayerTreeReadLock(Layer&, const std::function<void()>& fn)` — one coherent shared `treeMutex` scope; nested `requestSDFCubes`/`requestBoundingBoxes`/`reemitLayer` reuse it.
+- `save()` now holds shared tree locks for all serialized layers plus a whole-tree operation guard across serialization/SDF compression; format unchanged.

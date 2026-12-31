@@ -5,6 +5,7 @@
 
 #include "src/geometry/octree/residency/ChunkError.hpp"
 #include "src/geometry/octree/residency/ChunkKey.hpp"
+#include "src/geometry/octree/residency/ChunkPageOutRefusalReason.hpp"
 
 // CPU-side lifecycle notification for future renderer/GPU coordination (Phase
 // 5). No renderer/Vulkan type is referenced here.
@@ -30,6 +31,8 @@ struct ChunkLifecycleEvent {
     std::uint64_t persistedRevision = 0;
     std::uint64_t generation = 0;
     ChunkError error;
+    ChunkPageOutRefusalReason refusalReason =
+        ChunkPageOutRefusalReason::None;
     std::string message;
 };
 

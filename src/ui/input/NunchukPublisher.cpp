@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <shared_mutex>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -702,7 +703,10 @@ void NunchukPublisher::applyControls(CommandManager* commandManager, const Camer
                 Ray ray(cam.getPosition(), V_world);
 
                 glm::vec3 hitPos;
-                if (octree->intersect(ray, hitPos)) {
+                // One coherent read scope for ray intersection and all six
+                // gradient samples; treeMutex also serializes page-out detach.
+                std::shared_lock<std::shared_mutex> treeLock(octree->treeMutex);
+                if (octree->intersectLocked(ray, hitPos)) {
                     be->translate = hitPos + be->snapTranslation;
                     // Surface-aligned secondary-SDF orientation: central
                     // differences of the trilinear field at the aim hit.

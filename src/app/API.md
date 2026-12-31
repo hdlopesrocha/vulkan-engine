@@ -299,3 +299,9 @@ the active builder's `wildlifeWorld()` via
   `kDynamicSdfMaxBodies`).
 - `syncOpenWorldTerrainWidget()` calls
   `OpenWorldTerrainWidget::setInsectEcologyWorld()`.
+
+### MyApp Phase 5 residency coordination
+- `RendererChunkQuiescenceGate`: CPU-only `ChunkExternalConsumerGate` + `ChunkLifecycleListener` with callback-driven policy; no Vulkan ownership/calls. Refuses served scenes/unsupported layers/active derived overlap, returns Pending for whole-tree ops, dispatch, table future or unconsumed invalidation, prepares pre-detach invalidation, forwards commit/lifecycle events, diagnoses tickets.
+- `MyApp::bindChunkResidency(LocalScene&)`, `unbindChunkResidency()`, `pumpChunkResidency()`, `consumeChunkResidencyInvalidations()`; binds only the active coordinated local scene and unbinds before reset/switch/cleanup. `SceneServer` startup is refused when any chunk is non-resident and served scenes block residency transitions.
+- `RaymarchBuildResult` adds `contentEpoch` and `sceneIdentity`; `isRaymarchResultCurrent()` checks host generation, content epoch, source scene and active non-remote state. Stale builds are discarded and schedule full dirty retry.
+- `VULKAN_RESIDENCY_TEST` opt-in hook (`VULKAN_RESIDENCY_TEST_DIR`) initializes a temp store, saves/registers non-root chunks, validates in-flight page-out, baseline/paged-out/page-in captures, pointer-reuse cycles, cancellation, server-startup refusal and served refusal.

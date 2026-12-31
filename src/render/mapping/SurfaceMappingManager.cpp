@@ -562,6 +562,22 @@ void SurfaceMappingManager::notifySceneRevision(
     updatePending(impl_->chartCache.revision, impl_->chartPending);
 }
 
+void SurfaceMappingManager::invalidateSceneContent(
+    const std::vector<std::shared_ptr<Octree>>& solidOctrees) {
+    ++impl_->generation;
+    ++impl_->currentRevision;
+    impl_->sdfSnapshot.clear();
+    for (const auto& tree : solidOctrees)
+        impl_->sdfSnapshot.addOctree(tree);
+    impl_->seedPending.full = true;
+    impl_->seedPending.hasDirty = false;
+    impl_->chartPending.full = true;
+    impl_->chartPending.hasDirty = false;
+    impl_->publishPending = true;
+    impl_->activeRequestValid = false;
+    impl_->updateStatsFromCaches();
+}
+
 void SurfaceMappingManager::update(VulkanApp* app, const glm::vec3& cameraPos) {
     if (!app || !impl_->settings) return;
     impl_->lastCamera = cameraPos;

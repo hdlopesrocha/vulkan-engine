@@ -27,6 +27,8 @@
 #include <thread>
 #include <cstring>
 #include <shared_mutex>
+#include <optional>
+#include <functional>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -40,6 +42,11 @@
 #include <filesystem>
 
 namespace {
+// Set while this thread holds a shared Octree::treeMutex through
+// LocalScene::withLayerTreeReadLock; lets nested debug/reemit walks reuse the
+// same coherent read scope instead of recursively taking a shared lock.
+thread_local const Octree* gThreadLockedTree = nullptr;
+
 struct SceneBundleHeader {
     char magic[8];
     uint32_t version;
@@ -754,6 +761,7 @@ void LocalScene::shutdownChunkResidency() {
     if (!chunkResidency_) return;
     chunkResidency_->shutdown();
     chunkResidency_.reset();
+    bumpChunkContentEpoch();
 }
 
 ChunkResult LocalScene::enableChunkResidency(
@@ -977,10 +985,12 @@ bool LocalScene::removeLayer(Layer& layer) {
     if (removedTree && chunkResidency_) {
         chunkResidency_->unregisterTree(*removedTree);
     }
+    bumpChunkContentEpoch();
     return true;
 }
 
 void LocalScene::resetAllLayers() {
+    bumpChunkContentEpoch();
     // Stop pager workers and clear callbacks before resetting trees.
     shutdownChunkResidency();
     // A running scene forest would stamp into the octrees this reset clears.
@@ -1564,7 +1574,9 @@ void LocalScene::requestSDFCubes(Layer& layer, OctreeNodeData &data, const SdfCu
     // Walk starts AT the chunk node (not the whole tree): only this chunk's
     // subtree is visited, so the whole-tree inSubtree filter is no longer needed.
     {
-        std::shared_lock<std::shared_mutex> lock(tree->treeMutex);
+        std::optional<std::shared_lock<std::shared_mutex>> lock;
+        if (gThreadLockedTree != tree.get())
+            lock.emplace(tree->treeMutex);
         IteratorHandler handler;
         ThreadPool& pool = (poolOverride != nullptr) ? *poolOverride : tree->threadPool;
         handler.iterateMultiThreaded(*tree, data, pool,
@@ -1604,7 +1616,9 @@ void LocalScene::requestBoundingBoxes(Layer& layer, OctreeNodeData &data, const 
     // Walk starts AT the chunk node (not the whole tree): only this chunk's
     // subtree is visited, so the whole-tree inSubtree filter is no longer needed.
     {
-        std::shared_lock<std::shared_mutex> lock(tree->treeMutex);
+        std::optional<std::shared_lock<std::shared_mutex>> lock;
+        if (gThreadLockedTree != tree.get())
+            lock.emplace(tree->treeMutex);
         IteratorHandler handler;
         ThreadPool& pool = (poolOverride != nullptr) ? *poolOverride : tree->threadPool;
         handler.iterateMultiThreaded(*tree, data, pool,
@@ -1666,6 +1680,7 @@ glm::vec3 LocalScene::lodRootMin(const Layer& layer) const {
 }
 
 void LocalScene::loadScene(SceneContentBuilder& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) {
+    bumpChunkContentEpoch();
     shutdownChunkResidency();
     std::cout << "LocalScene::loadScene() layers=" << layerCount() << std::endl;
     // A forest build from a previous load must not stamp into octrees this load
@@ -1920,6 +1935,14 @@ void LocalScene::verifySceneRootBudget() const {
 }
 
 void LocalScene::save(const std::string& filePath, const Settings* settings) {
+    struct WholeTreeGuard {
+        LocalScene* scene = nullptr;
+        explicit WholeTreeGuard(LocalScene* s) : scene(s) {
+            scene->beginWholeTreeOperation();
+            scene->bumpChunkContentEpoch();
+        }
+        ~WholeTreeGuard() { scene->endWholeTreeOperation(); }
+    } wholeTreeGuard(this);
     std::filesystem::path outPath(filePath);
     if (outPath.has_parent_path()) {
         std::filesystem::create_directories(outPath.parent_path());
@@ -1943,6 +1966,7 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
     std::vector<uint8_t> renderers;
     std::vector<uint8_t> enabled;
     std::vector<Octree*> trees;
+    std::vector<std::shared_ptr<Octree>> treeOwners;
     std::vector<Layer::Id> savedLayerIds;
     {
         std::lock_guard<std::mutex> lock(layersMutex_);
@@ -1955,9 +1979,19 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
             // a layer that had one as enabled so a reloaded file shows its real
             // SDF instead of an invisible disabled layer.
             enabled.push_back((l->impostor() || l->enabled()) ? 1u : 0u);
+            treeOwners.push_back(l->octreeRef());
             trees.push_back(l->octree());
         }
         layerCount = static_cast<uint32_t>(names.size());
+    }
+    // Hold every saved tree's shared lock for the complete serialization and
+    // optional SDF compression walk. The gate provider also observes
+    // wholeTreeOperationActive() and keeps page-out pending for this duration,
+    // so no subtree can detach between layers or between snapshots/compression.
+    std::vector<std::shared_lock<std::shared_mutex>> treeLocks;
+    treeLocks.reserve(trees.size());
+    for (Octree* tree : trees) {
+        if (tree != nullptr) treeLocks.emplace_back(tree->treeMutex);
     }
     raw.write(reinterpret_cast<const char*>(&layerCount), sizeof(layerCount));
     for (uint32_t i = 0; i < layerCount; ++i) {
@@ -2076,6 +2110,7 @@ void LocalScene::save(const std::string& filePath, const Settings* settings) {
 }
 
 void LocalScene::load(const std::string& filePath, Settings* settings) {
+    bumpChunkContentEpoch();
     // A bundle load replaces the scene layers; stop residency pager workers
     // and clear callbacks before old octrees/layers are replaced.
     shutdownChunkResidency();
@@ -2482,9 +2517,32 @@ void LocalScene::reemitLayer(Layer& layer, const Octree::OctreeNodeDataHandler& 
     if (!tree || !tree->root || !tree->allocator) return;
     Octree::OctreeNodeDataHandler noop;
     {
-        std::shared_lock<std::shared_mutex> treeLock(tree->treeMutex);
+        std::optional<std::shared_lock<std::shared_mutex>> treeLock;
+        if (gThreadLockedTree != tree.get())
+            treeLock.emplace(tree->treeMutex);
         notifyChunkNodes(tree->root, *tree, 0, *tree->allocator, updateHandler, noop);
     }
+}
+
+void LocalScene::withLayerTreeReadLock(Layer& layer,
+                                       const std::function<void()>& fn) {
+    if (!fn) return;
+    std::shared_ptr<Octree> tree = layer.octreeRef();
+    if (!tree) return;
+    const Octree* previous = gThreadLockedTree;
+    if (previous == tree.get()) {
+        fn();
+        return;
+    }
+    std::shared_lock<std::shared_mutex> treeLock(tree->treeMutex);
+    gThreadLockedTree = tree.get();
+    try {
+        fn();
+    } catch (...) {
+        gThreadLockedTree = previous;
+        throw;
+    }
+    gThreadLockedTree = previous;
 }
 
 void LocalScene::invalidateTessellationCache(Layer& layer) {
@@ -2494,6 +2552,11 @@ void LocalScene::invalidateTessellationCache(Layer& layer) {
     // must re-tessellate even though octree versions are unchanged. The map
     // is keyed by node address only, so clear it wholesale; the next dispatch
     // of the re-enabled layer rebuilds exactly its own entries.
+    std::lock_guard<std::mutex> lock(emittedMutex_);
+    emittedVersion_.clear();
+}
+
+void LocalScene::invalidateTessellationCacheForAllLayers() {
     std::lock_guard<std::mutex> lock(emittedMutex_);
     emittedVersion_.clear();
 }

@@ -246,3 +246,5 @@ builds insect bodies; wildlife and insect bodies are combined under the shared
 2048-record dynamic-SDF override. `syncOpenWorldTerrainWidget()` publishes the
 active builder's `insectEcologyWorld()`. See
 `docs/specs/insect-ecology-pollination-soil-networks.md`.
+
+Phase 5: `RendererChunkQuiescenceGate` (`controllers/RendererChunkQuiescenceGate.*`) is a CPU-only production gate/listener owned by `MyApp`. `MyApp::bindChunkResidency`/`unbindChunkResidency`/`pumpChunkResidency` connect it to an explicitly enabled active `LocalScene`; raymarch results carry content epoch + scene identity and stale results are discarded/retried; page-out/page-in invalidate pointer caches, mapping/water/compressed state and schedule full rebuilds. `VULKAN_RESIDENCY_TEST=1` is the explicit headless Maximum-quality runtime probe; default builds remain non-paging.

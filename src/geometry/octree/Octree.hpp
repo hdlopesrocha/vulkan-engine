@@ -139,6 +139,9 @@ class Octree: public BoundingCube {
         OctreeNodeDataHandler &deleteHandler
     );
     bool intersect(const Ray& ray, glm::vec3& outPos) const;
+    // Same walk under a caller-held shared treeMutex; lets a multi-call query
+    // (intersect + getSdfAt gradient samples) stay one coherent read scope.
+    bool intersectLocked(const Ray& ray, glm::vec3& outPos) const;
     float getSdfAt(const glm::vec3 &pos) const;
     // Value + unnormalized trilinear gradient from the same node cell used by
     // getSdfAt(). Returns false outside the root cube, on missing nodes or

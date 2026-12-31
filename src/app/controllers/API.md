@@ -116,3 +116,7 @@ states); `MiniaudioMicrophoneCapture` implements `SpeechMicrophoneCapture`
 `AnimationStudioController` speech additions: `generateSpeechClip`,
 `regenerateSpeechClip`, `previewSpeechClip`, `stopSpeechPreview`,
 `bakeSpeechClipToActiveSequence`, `speechClipCount`, `speechClip`.
+
+### `RendererChunkQuiescenceGate` (`RendererChunkQuiescenceGate.hpp/.cpp`)
+- `struct Callbacks`: `sceneServedByServer`, `isSupportedAndCoordinated`, `hasInFlightOlderEpochTableBuild`, `hasActiveLayerDispatch`, `hasWholeTreeOperation`, `hasUnsupportedDerivedConsumer`, `hasUnconsumedInvalidation`, `preparePreDetachInvalidation`, `onPageOutCommitted`, `onLifecycleEvent`.
+- Implements `ChunkExternalConsumerGate` (`beginPageOut/pollPageOut/cancelPageOut/onPageOutCommitted/residencyTransitionsBlocked`, legacy `acknowledgeQuiescent` returns false) and `ChunkLifecycleListener`; `diagnostics()` returns ticket/call counters; `hasPendingTickets()` reports outstanding tickets. Refuses served/unsupported/derived consumers, Pending while consumers quiesce, calls prepare invalidation once, and forwards lifecycle events.

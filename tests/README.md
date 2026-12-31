@@ -165,3 +165,5 @@ sources plus GLM.
 | File / runner | Coverage |
 |---|---|
 | `tests/stadium_procedural_materials_test.cpp` (runner `scripts/test_stadium_procedural_materials.sh`) | **1,490 checks, 0 failures.** Stadium profile document (`assets/materials/stadium.vkprocedural`), 54 slots 113--166, deterministic reset/pack of the 288-byte `ProceduralTextureParamsGpu`, active-base mapping across the nine `.vkmodel` programs, `StadiumWeatherControls` JSON/packing, spot directional encoding/inner-outer cone/PCF-free softness bounds, dielectric/Schlick Fresnel and energy-bounded roughness-aware `reflectionMix`, and scene material property expectations for glass/acrylic/metal/LED slots. Logs under `logs/stadium-procedural-materials/`. |
+
+Phase 5: `persistence_aware_chunk_residency_test` extends async gate/manager state-machine coverage (345 checks); `renderer_world_chunk_residency_test` covers production gate policy/defaults (22 checks). `scripts/test_renderer_world_chunk_residency.sh` runs the latter with optional sanitizers.

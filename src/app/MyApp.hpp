@@ -172,6 +172,7 @@
 #include "src/app/controllers/BrushPreviewController.hpp"
 #include "src/app/controllers/BrushSdfFactory.hpp"
 #include "src/app/controllers/BrushUndoHistory.hpp"
+#include "src/app/controllers/RendererChunkQuiescenceGate.hpp"
 #include "src/app/controllers/SceneMaterialOverrides.hpp"
 #include "src/app/controllers/AnimationStudioController.hpp"
 #include "src/app/controllers/BrickTextRuntime.hpp"
@@ -476,6 +477,36 @@ public:
     std::future<RaymarchSamplesResult> raymarchSamplesFuture_;
     std::unique_ptr<PendingRaymarchSamples> raymarchPendingSamples_;
     uint64_t raymarchBuildGeneration_ = 0;
+    uint64_t raymarchBuildContentEpoch_ = 0;
+    const Scene* raymarchBuildScene_ = nullptr;
+    // Phase 5 production gate provider and host coordination state.
+    std::unique_ptr<app::RendererChunkQuiescenceGate> chunkResidencyGate_;
+    LocalScene* coordinatedResidencyScene_ = nullptr;
+    ChunkResidencyManager* coordinatedResidencyManager_ = nullptr;
+    std::atomic<std::uint32_t> layerDispatchInFlight_{0};
+    std::atomic<bool> residencyInvalidationPending_{false};
+    std::mutex residencyInvalidationMutex_;
+    struct PendingChunkInvalidation {
+        ChunkKey key;
+        glm::vec3 cubeMin{0.0f};
+        float cubeLength = 0.0f;
+        bool hasBounds = false;
+        bool clearCollector = true;
+    };
+    std::vector<PendingChunkInvalidation> residencyPendingInvalidations_;
+    bool residencyGateBindingLogged_ = false;
+    // Explicit opt-in runtime validation probe (VULKAN_RESIDENCY_TEST).
+    bool runtimeResidencyProbeEnabled_ = false;
+    int runtimeResidencyPhase_ = 0;
+    int runtimeResidencyCycles_ = 0;
+    std::uint64_t runtimeResidencyRequestId_ = 0;
+    std::uint64_t runtimeResidencyTableVersion_ = 0;
+    std::vector<ChunkKey> runtimeResidencyKeys_;
+    std::string runtimeResidencyDir_;
+    std::future<void> runtimeResidencyCaptureFuture_;
+    bool runtimeResidencyCaptureOk_ = false;
+    void pumpChunkResidencyRuntimeValidation();
+    bool startRuntimeResidencyCapture(const std::string& name);
     // Immutable published sample set: the worker captures this snapshot and
     // returns a merged set; publish only swaps the shared_ptr.
     std::shared_ptr<const std::vector<VegetationBucket>> raymarchSamples_;
@@ -1119,6 +1150,7 @@ public:
     ThreadPool asyncThreadPool{1}; // single worker for per-frame back-face pass
 
     ~MyApp() {
+        unbindChunkResidency();
         // The table worker captures Scene&; it must finish before the scene is
         // destroyed. Cooperative cancel: the exporter checks this between
         // chunks/layers, so closing the app cannot hang on a full-scene export.
@@ -4432,6 +4464,24 @@ public:
     void action();
     // Shared scene state reset (join thread, wait GPU, clear meshes/octrees/handlers)
     void resetSceneState(bool clearOctreeContent = true);
+
+    // ── Phase 5 renderer/world chunk residency coordination ──────────────
+    // Bind/unbind the production CPU-only gate provider to an explicitly
+    // enabled LocalScene residency manager. Bind only while that scene is the
+    // active local rendered scene; unbind before renderer/scene teardown.
+    bool bindChunkResidency(LocalScene& scene);
+    void unbindChunkResidency();
+    // Explicit main-thread pump (called only when a local residency manager is
+    // active): consumes queued invalidations, binds if needed, and runs
+    // bounded residency maintenance unless SceneServer blocks transitions.
+    void pumpChunkResidency();
+    void consumeChunkResidencyInvalidations();
+    uint64_t currentSceneContentEpoch() const;
+    bool isRaymarchResultCurrent(const RaymarchBuildResult& result,
+                                 const Scene* sourceScene) const;
+    void invalidateForChunkResidencyEvent(const ChunkKey& key,
+                                          bool clearCollector,
+                                          bool skipEpochBump = false);
     // Replay the deduplicated scene change events into the renderer handlers
     // (replaces UniqueOctreeChangeHandler::handleEvents).
     void dispatchLayerEvents(Layer::Id layer);
@@ -4852,6 +4902,15 @@ public:
         }
 
 
+        // Phase 5: explicit opt-in residency pump. Only runs when the active
+        // LocalScene already owns an explicitly enabled manager; consumes
+        // queued invalidations and performs bounded maintenance before the
+        // raymarch table refresh below. Served scenes remain a no-op inside.
+        if (!isLoading && world && !useRemote &&
+            sceneContentReady() && !sceneContentLoading()) {
+            pumpChunkResidency();
+        }
+
         // Drain the pending mesh queue populated by the background scene-loading
         // thread.  GPU uploads happen here on the main thread so newly generated
         // chunks become visible progressively without blocking the render loop.
@@ -4869,6 +4928,10 @@ public:
             sceneRenderer->processPendingMeshes(this, pendingBatch);
         }
 
+        if (!isLoading && world && !useRemote &&
+            sceneContentReady() && !sceneContentLoading()) {
+            pumpChunkResidencyRuntimeValidation();
+        }
         // Octree SDF raymarch: rebuild the node table on a debounce and keep
         // every frame slot's revision current. Uploading here is safe: the
         // frame-slot fence for getCurrentFrame() was waited before update().
@@ -8519,6 +8582,8 @@ public:
     }
 
     void clean() override {
+    // Phase 5: cancel provider tickets/unbind before renderer or scene teardown.
+    unbindChunkResidency();
     // Stop animation preview/render workers and restore live state before the
     // renderer/scene resources are torn down.
     if (animationStudio_) animationStudio_->shutdown(false);
@@ -8676,6 +8741,7 @@ public:
     }
 
     void stopBackgroundThreads() override {
+        unbindChunkResidency();
         if (animationStudio_) animationStudio_->shutdown(true);
         // Device-lost teardown path: join/stop CPU threads only, never touch
         // Vulkan (any vkDestroy* on objects still tracked in use would trip a

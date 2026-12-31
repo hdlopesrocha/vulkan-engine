@@ -63,19 +63,24 @@ void SceneDebugOverlayController::recollect(World& world, SceneRenderer& rendere
         }
         if (live.empty()) continue;
 
-        // reemitLayer invokes the handler under the octree's shared lock, so
-        // only copy the descriptors here; the debug walks run afterwards and
-        // take that lock themselves.
-        std::vector<OctreeNodeData> nodes;
-        scene.reemitLayer(*layerPtr,
-                          [&nodes](const OctreeNodeData& nd) { nodes.push_back(nd); });
-        for (OctreeNodeData& nd : nodes) {
-            if (!nd.node) continue;
-            const NodeID nid = reinterpret_cast<NodeID>(nd.node);
-            if (live.find(nid) == live.end()) continue;
-            renderer.collectDebugForChunk(scene, layer, nid, nd,
-                                          &renderer.layerGenPool(layer));
-        }
+        // Keep one coherent shared tree read scope across reemit, lookup and
+        // the debug walks. withLayerTreeReadLock makes nested requestSDFCubes/
+        // requestBoundingBoxes/reemitLayer calls reuse this same lock, so a
+        // raw OctreeNode* copied here can never outlive a page-out/reuse.
+        LocalScene* localScene = dynamic_cast<LocalScene*>(&scene);
+        if (localScene == nullptr) continue;
+        localScene->withLayerTreeReadLock(*layerPtr, [&]() {
+            localScene->reemitLayer(
+                *layerPtr, [&](const OctreeNodeData& constData) {
+                    if (!constData.node) return;
+                    OctreeNodeData nd = constData;
+                    const NodeID nid =
+                        reinterpret_cast<NodeID>(nd.node);
+                    if (live.find(nid) == live.end()) return;
+                    renderer.collectDebugForChunk(
+                        scene, layer, nid, nd, &renderer.layerGenPool(layer));
+                });
+        });
     }
 }
 

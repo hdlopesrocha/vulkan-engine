@@ -221,6 +221,10 @@ public:
     IndirectRenderer* indirectForLayer(Layer::Id layer);
     // Back-compat: total solid (opaque) count across Solid-mapped layers.
     size_t getRegisteredModelCount() const;
+    // Phase 5 pointer-reuse safety: drop CPU-side per-layer pointer-keyed
+    // caches and pending mesh descriptors for a layer before chunk detach.
+    // Does not touch GPU objects; local raymarch-only layers have no slots.
+    void invalidateChunkPointerState(Layer::Id layer);
     // Streaming progress: active mesh count across the solid, water and video
     // indirect pools (one per published chunk entry). Main thread only.
     size_t getStreamedMeshCount();

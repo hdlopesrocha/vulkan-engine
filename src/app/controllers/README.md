@@ -138,3 +138,5 @@ bucket/SDF placement path (environmental density still multiplies it when
 present). `PendingRaymarchSamples::ecologicalSnapshot` carries the active
 scene snapshot through `MyApp::startRaymarchSamples`; null preserves prior
 placement.
+
+Phase 5: `RendererChunkQuiescenceGate.hpp/.cpp` is the CPU-only production `ChunkExternalConsumerGate` + `ChunkLifecycleListener` (callback-driven policy; no Vulkan resources). See `docs/reports/renderer_world_chunk_residency_implementation.tex`.

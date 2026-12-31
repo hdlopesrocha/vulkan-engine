@@ -166,3 +166,5 @@ mirrors 14–18 with exact byte ranges (`vkGetDescriptorEXT` forbids
 `VK_WHOLE_SIZE`), mirrors bindings 49/50 with their fixed views/samplers and
 skips a write when the corresponding source is missing;
 while the bind path is inactive it is a no-op.
+
+Phase 5 pointer-safety: `SceneRenderer::invalidateChunkPointerState(layer)` clears CPU per-layer chunk/pending-delete maps and drops pending mesh entries for a layer before detach; GPU span/indirect ownership and `ChunkManager` semantics are unchanged. `SceneDebugOverlayController::recollect` keeps one shared tree lock across reemit and debug walks.

@@ -35,6 +35,14 @@ struct ChunkResidencyDiagnostics {
 
     std::uint64_t pageOutAttempts = 0;
     std::uint64_t pageOutSuccesses = 0;
+    std::uint64_t pendingPageOutRequests = 0;
+    std::uint64_t pendingPageOutPreparing = 0;
+    std::uint64_t pendingPageOutReadyToDetach = 0;
+    std::uint64_t pendingPageOutAborts = 0;
+    std::uint64_t pendingPageOutResetCancellations = 0;
+    std::uint64_t pendingPageOutShutdownCancellations = 0;
+    std::uint64_t pendingPageOutUnregisterCancellations = 0;
+    std::uint64_t pendingPageOutGatePolls = 0;
     std::array<std::uint64_t, kChunkPageOutRefusalReasonCount>
         pageOutRefusalsByReason{};
 

@@ -98,3 +98,5 @@ compression selection and optional compressed layer documents; the primary
 raymarch traversal remains the existing 96-byte node path (GPU compressed
 representation/packer and GLSL evaluation library are compiled and
 experimental; see the report limitations).
+
+Phase 5: `Octree::intersectLocked()` lets a caller-held shared lock cover an intersection plus subsequent SDF queries; `UniqueChangeCollector::discardCube()` drops pending raw-node events by copied cube bounds without dereferencing nodes.

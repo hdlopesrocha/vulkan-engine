@@ -1575,6 +1575,358 @@ void testPayloadTargetedReclamation(const std::string& dir) {
                 kCount, elapsedMs);
 }
 
+
+class AsyncGate : public ChunkExternalConsumerGate {
+public:
+    enum class BeginMode { Ready, Pending, Refused, Throw };
+    enum class PollMode { Ready, Pending, Refused, Throw };
+
+    bool acknowledgeQuiescent(const ChunkKey&, std::uint64_t,
+                              std::string*) override {
+        return false;
+    }
+    ChunkQuiescenceStatus beginPageOut(
+        const ChunkQuiescenceRequest& request, std::uint64_t* outTicket,
+        std::string* reason,
+        ChunkPageOutRefusalReason* outRefusal) override {
+        ++beginCalls;
+        lastRequest = request;
+        if (outTicket != nullptr) *outTicket = ticket;
+        if (mode == BeginMode::Throw) throw std::runtime_error("begin throws");
+        if (mode == BeginMode::Refused) {
+            if (reason != nullptr) *reason = "async gate refused";
+            if (outRefusal != nullptr)
+                *outRefusal = ChunkPageOutRefusalReason::
+                    ExternalConsumerNotQuiescent;
+            return ChunkQuiescenceStatus::Refused;
+        }
+        if (mode == BeginMode::Pending) {
+            if (reason != nullptr) *reason = "async gate pending";
+            return ChunkQuiescenceStatus::Pending;
+        }
+        if (reason != nullptr) *reason = "async gate ready";
+        return ChunkQuiescenceStatus::Ready;
+    }
+    ChunkQuiescenceStatus pollPageOut(
+        std::uint64_t ticketIn, const ChunkQuiescenceRequest& request,
+        std::string* reason,
+        ChunkPageOutRefusalReason* outRefusal) override {
+        ++pollCalls;
+        lastPolledTicket = ticketIn;
+        lastPolledRequest = request;
+        if (pollMode == PollMode::Throw) throw std::runtime_error("poll throws");
+        if (pollMode == PollMode::Refused) {
+            if (reason != nullptr) *reason = "async gate later refused";
+            if (outRefusal != nullptr)
+                *outRefusal = ChunkPageOutRefusalReason::
+                    ExternalConsumerNotQuiescent;
+            return ChunkQuiescenceStatus::Refused;
+        }
+        if (pollMode == PollMode::Pending) {
+            if (reason != nullptr) *reason = "async gate still pending";
+            return ChunkQuiescenceStatus::Pending;
+        }
+        if (reason != nullptr) *reason = "async gate ready later";
+        return ChunkQuiescenceStatus::Ready;
+    }
+    void cancelPageOut(std::uint64_t ticketIn,
+                       const ChunkQuiescenceRequest& request) override {
+        ++cancelCalls;
+        lastCancelledTicket = ticketIn;
+        lastCancelledKey = request.key;
+    }
+    void onPageOutCommitted(
+        std::uint64_t ticketIn,
+        const ChunkQuiescenceRequest& request) override {
+        ++commitCalls;
+        lastCommittedRequest = request;
+        lastCommittedTicket = ticketIn;
+    }
+    void setPollMode(PollMode next) { pollMode = next; }
+
+    BeginMode mode = BeginMode::Ready;
+    PollMode pollMode = PollMode::Ready;
+    std::uint64_t ticket = 77;
+    std::uint64_t lastPolledTicket = 0;
+    std::uint64_t lastCancelledTicket = 0;
+    std::uint64_t lastCommittedTicket = 0;
+    ChunkQuiescenceRequest lastRequest;
+    ChunkQuiescenceRequest lastPolledRequest;
+    ChunkQuiescenceRequest lastCommittedRequest;
+    ChunkKey lastCancelledKey;
+    int beginCalls = 0;
+    int pollCalls = 0;
+    int cancelCalls = 0;
+    int commitCalls = 0;
+};
+
+void prepareCleanPersisted(Fixture& f) {
+    buildTwoChunks(f);
+    check(f.manager->registerChunk(f.key0, f.tree).success &&
+              f.manager->registerChunk(f.key1, f.tree).success &&
+              f.manager->requestSave(f.key0).success &&
+              f.waitFor([&] {
+                  ChunkResidencyRecord r;
+                  return f.manager->record(f.key0, r) &&
+                         r.durability == ChunkDurabilityState::CleanPersisted;
+              }),
+          "prepare clean persisted chunk for async page-out");
+}
+
+void testAsyncGatePendingReadyAndEvents(const std::string& dir) {
+    Fixture f(dir + "/async-ready");
+    prepareCleanPersisted(f);
+    AsyncGate gate;
+    gate.mode = AsyncGate::BeginMode::Pending;
+    gate.setPollMode(AsyncGate::PollMode::Pending);
+    f.manager->setExternalConsumerGate(&gate);
+    std::uint64_t requestId = 0;
+    check(f.manager->requestPageOut(f.key0, &requestId).success &&
+              requestId != 0u && gate.beginCalls == 1,
+          "async request reserves and calls beginPageOut once");
+    check(gate.lastRequest.key == f.key0 &&
+              gate.lastRequest.generation == 1u &&
+              gate.lastRequest.treeGeneration > 0u,
+          "request descriptor carries key/residency/tree generations");
+    ChunkResidencyRecord r;
+    ChunkResidencyDiagnostics diag = f.manager->diagnostics();
+    check(f.manager->record(f.key0, r) &&
+              r.residency == ChunkResidencyState::Unloading &&
+              r.pendingDetach && r.pendingPageOutRequestId == requestId &&
+              r.pendingPageOutPhase == ChunkPageOutPhase::Preparing &&
+              r.pendingGateTicket == gate.ticket &&
+              diag.pendingPageOutRequests == 1u &&
+              diag.pendingPageOutPreparing == 1u,
+          "pending request retains Unloading/Preparing and diagnostics");
+    check(f.listener.count(ChunkLifecycleEvent::Kind::PageOutRequested) == 1u,
+          "PageOutRequested emitted exactly once on reservation");
+    MemoryRegionResidency::RegionRecord region;
+    check(f.controller.regionResidency().find(
+              ChunkResidencyManager::regionIdForKey(f.key0), region) &&
+              region.pagingOut,
+          "Task 27 region marks pagingOut while pending");
+    ChunkResidencyPin blockedPin(*f.manager, f.key0);
+    ChunkResidencyLease blockedLease(*f.manager, f.key0);
+    ChunkResidencyLease blockedReader(*f.manager, f.key0, true);
+    check(!blockedPin.valid() && !blockedLease.valid() &&
+              !blockedReader.valid(),
+          "pending Unloading blocks new pins/leases/readers");
+
+    check(f.manager->processPageOutRequests(4).success &&
+              gate.pollCalls >= 1 && f.manager->record(f.key0, r) &&
+              r.residency == ChunkResidencyState::Unloading &&
+              r.pendingPageOutPhase == ChunkPageOutPhase::Preparing,
+          "bounded poll keeps pending reservation");
+
+    gate.setPollMode(AsyncGate::PollMode::Ready);
+    check(f.manager->processPageOutRequests(4).success,
+          "poll accepts gate readiness");
+    check(f.manager->record(f.key0, r) &&
+              r.residency == ChunkResidencyState::PagedOut &&
+              !r.pendingDetach && r.pendingPageOutRequestId == 0u &&
+              r.generation >= 2u && !blockedPin.valid(),
+          "Ready performs transactional detach and clears pending");
+    check(gate.commitCalls == 1 && gate.lastCommittedTicket == gate.ticket &&
+              gate.lastCommittedRequest.requestId == requestId,
+          "gate commit hook invoked once with ticket/request");
+    check(f.listener.count(ChunkLifecycleEvent::Kind::PageOutRequested) == 1u &&
+              f.listener.count(ChunkLifecycleEvent::Kind::PageOutCompleted) ==
+                  1u &&
+              f.listener.count(ChunkLifecycleEvent::Kind::PageOutAborted) ==
+                  0u,
+          "exactly one requested and completed terminal event");
+    diag = f.manager->diagnostics();
+    check(diag.pendingPageOutRequests == 0u &&
+              diag.pendingPageOutGatePolls >= 1u,
+          "diagnostics clear pending after completion");
+    f.manager->setExternalConsumerGate(nullptr);
+}
+
+void testAsyncGateRefusedThrowCancelAndReset(const std::string& dir) {
+    {
+        Fixture f(dir + "/async-refused");
+        prepareCleanPersisted(f);
+        AsyncGate gate;
+        gate.mode = AsyncGate::BeginMode::Pending;
+        gate.setPollMode(AsyncGate::PollMode::Refused);
+        f.manager->setExternalConsumerGate(&gate);
+        std::uint64_t id = 0;
+        check(f.manager->requestPageOut(f.key0, &id).success,
+              "pending request accepted before later refusal");
+        check(f.manager->processPageOutRequests(2).success,
+              "refused poll processed without throwing");
+        ChunkResidencyRecord r;
+        check(f.manager->record(f.key0, r) &&
+                  r.residency == ChunkResidencyState::Resident &&
+                  r.lastPageOutRefusal ==
+                      ChunkPageOutRefusalReason::ExternalConsumerNotQuiescent &&
+                  f.listener.count(ChunkLifecycleEvent::Kind::PageOutAborted) ==
+                      1u,
+              "pending then refused restores Resident with typed reason/event");
+        check(gate.cancelCalls == 1,
+              "refused pending request cancels provider ticket");
+        MemoryRegionResidency::RegionRecord region;
+        check(f.controller.regionResidency().find(
+                  ChunkResidencyManager::regionIdForKey(f.key0), region) &&
+                  !region.pagingOut &&
+                  region.state == MemoryRegionResidency::RegionState::Resident,
+              "Task 27 region aborts pagingOut on refusal");
+        f.manager->setExternalConsumerGate(nullptr);
+    }
+    {
+        Fixture f(dir + "/async-throw");
+        prepareCleanPersisted(f);
+        AsyncGate gate;
+        gate.mode = AsyncGate::BeginMode::Throw;
+        f.manager->setExternalConsumerGate(&gate);
+        ChunkPageOutRefusalReason reason = ChunkPageOutRefusalReason::None;
+        check(!f.manager->pageOut(f.key0, &reason).success &&
+                  reason ==
+                      ChunkPageOutRefusalReason::ExternalConsumerUnavailable,
+              "gate exception maps to typed consumer-unavailable refusal");
+        ChunkResidencyRecord r;
+        check(f.manager->record(f.key0, r) &&
+                  r.residency == ChunkResidencyState::Resident,
+              "gate exception leaves authoritative chunk resident");
+        f.manager->setExternalConsumerGate(nullptr);
+    }
+    {
+        Fixture f(dir + "/async-cancel");
+        prepareCleanPersisted(f);
+        AsyncGate gate;
+        gate.mode = AsyncGate::BeginMode::Pending;
+        gate.setPollMode(AsyncGate::PollMode::Pending);
+        f.manager->setExternalConsumerGate(&gate);
+        std::uint64_t id = 0;
+        check(f.manager->requestPageOut(f.key0, &id).success,
+              "pending request for explicit cancellation");
+        check(f.manager->cancelPageOutRequest(id).success &&
+                  gate.cancelCalls == 1 &&
+                  gate.lastCancelledTicket == gate.ticket,
+              "cancel invokes provider cancellation outside locks");
+        ChunkResidencyRecord r;
+        check(f.manager->record(f.key0, r) &&
+                  r.residency == ChunkResidencyState::Resident &&
+                  !r.pendingDetach && r.pendingPageOutRequestId == 0u &&
+                  r.lastPageOutRefusal ==
+                      ChunkPageOutRefusalReason::PageOutCancelled &&
+                  f.listener.count(ChunkLifecycleEvent::Kind::PageOutAborted) ==
+                      1u,
+              "cancel restores Resident with PageOutCancelled terminal event");
+        check(!f.manager->cancelPageOutRequest(id).success,
+              "second cancellation returns unknown request failure");
+        f.manager->setExternalConsumerGate(nullptr);
+    }
+    {
+        Fixture f(dir + "/async-reset");
+        prepareCleanPersisted(f);
+        AsyncGate gate;
+        gate.mode = AsyncGate::BeginMode::Pending;
+        gate.setPollMode(AsyncGate::PollMode::Pending);
+        f.manager->setExternalConsumerGate(&gate);
+        std::uint64_t id = 0;
+        check(f.manager->requestPageOut(f.key0, &id).success,
+              "pending request before tree reset");
+        f.tree->reset();
+        ChunkResidencyRecord r;
+        ChunkResidencyDiagnostics diag = f.manager->diagnostics();
+        check(gate.cancelCalls == 1 && f.manager->record(f.key0, r) &&
+                  r.residency == ChunkResidencyState::Failed &&
+                  !r.pendingDetach && diag.pendingPageOutRequests == 0u &&
+                  diag.pendingPageOutResetCancellations == 1u,
+              "tree reset cancels provider ticket and clears pending state");
+        f.manager->setExternalConsumerGate(nullptr);
+    }
+    {
+        Fixture f(dir + "/async-unregister");
+        prepareCleanPersisted(f);
+        AsyncGate gate;
+        gate.mode = AsyncGate::BeginMode::Pending;
+        gate.setPollMode(AsyncGate::PollMode::Pending);
+        f.manager->setExternalConsumerGate(&gate);
+        std::uint64_t id = 0;
+        check(f.manager->requestPageOut(f.key0, &id).success &&
+                  f.manager->unregisterChunk(f.key0).success &&
+                  gate.cancelCalls == 1,
+              "unregister while pending cancels ticket and removes chunk");
+        ChunkResidencyRecord r;
+        check(!f.manager->record(f.key0, r),
+              "unregistered chunk no longer has pending record");
+        f.manager->setExternalConsumerGate(nullptr);
+    }
+    {
+        Fixture f(dir + "/async-shutdown");
+        prepareCleanPersisted(f);
+        AsyncGate gate;
+        gate.mode = AsyncGate::BeginMode::Pending;
+        gate.setPollMode(AsyncGate::PollMode::Pending);
+        f.manager->setExternalConsumerGate(&gate);
+        std::uint64_t id = 0;
+        check(f.manager->requestPageOut(f.key0, &id).success,
+              "pending request before shutdown");
+        f.manager->shutdown();
+        check(gate.cancelCalls == 1 && f.manager->records().empty(),
+              "shutdown cancels provider ticket and clears records");
+        f.manager->setExternalConsumerGate(nullptr);
+    }
+}
+
+void testAsyncGateTreeMutationAndHeaderFailure(const std::string& dir) {
+    {
+        Fixture f(dir + "/async-mutation");
+        prepareCleanPersisted(f);
+        AsyncGate gate;
+        gate.mode = AsyncGate::BeginMode::Pending;
+        gate.setPollMode(AsyncGate::PollMode::Pending);
+        f.manager->setExternalConsumerGate(&gate);
+        std::uint64_t id = 0;
+        check(f.manager->requestPageOut(f.key0, &id).success,
+              "pending request before tree mutation");
+        applyBox(*f.tree, glm::vec3(6.0f, 6.0f, 6.0f), 2.0f, 0.5f, 3);
+        gate.setPollMode(AsyncGate::PollMode::Ready);
+        (void)f.manager->processPageOutRequests(2);
+        ChunkResidencyRecord r;
+        check(f.manager->record(f.key0, r) &&
+                  r.residency == ChunkResidencyState::Resident &&
+                  (r.lastPageOutRefusal == ChunkPageOutRefusalReason::Dirty ||
+                   r.lastPageOutRefusal ==
+                       ChunkPageOutRefusalReason::StaleGeneration),
+              "mutation while waiting prevents stale completion");
+        f.manager->setExternalConsumerGate(nullptr);
+    }
+    {
+        Fixture f(dir + "/async-header");
+        prepareCleanPersisted(f);
+        AsyncGate gate;
+        gate.mode = AsyncGate::BeginMode::Pending;
+        f.manager->setExternalConsumerGate(&gate);
+        std::remove(f.store->chunkPath(f.key0).c_str());
+        ChunkPageOutRefusalReason reason = ChunkPageOutRefusalReason::None;
+        check(!f.manager->pageOut(f.key0, &reason).success &&
+                  reason == ChunkPageOutRefusalReason::NotPersisted &&
+                  gate.beginCalls == 0,
+              "missing header refuses before provider work");
+        ChunkResidencyRecord r;
+        check(f.manager->record(f.key0, r) &&
+                  r.residency == ChunkResidencyState::Resident &&
+                  !r.pendingDetach && gate.cancelCalls == 0,
+              "header failure restores Resident with no provider ticket");
+        f.manager->setExternalConsumerGate(nullptr);
+    }
+    {
+        Fixture f(dir + "/async-served");
+        prepareCleanPersisted(f);
+        AsyncGate gate;
+        gate.mode = AsyncGate::BeginMode::Refused;
+        f.manager->setExternalConsumerGate(&gate);
+        ChunkPageOutRefusalReason reason = ChunkPageOutRefusalReason::None;
+        check(!f.manager->pageOut(f.key0, &reason).success &&
+                  reason == ChunkPageOutRefusalReason::ExternalConsumerNotQuiescent,
+              "immediate async refusal restores Resident");
+        f.manager->setExternalConsumerGate(nullptr);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1595,6 +1947,9 @@ int main() {
     testNewReaderRejectedDuringUnloading("part15");
     testEditRaceWithPageOut("part16");
     testPayloadTargetedReclamation("part17");
+    testAsyncGatePendingReadyAndEvents("part18");
+    testAsyncGateRefusedThrowCancelAndReset("part19");
+    testAsyncGateTreeMutationAndHeaderFailure("part20");
     std::printf("persistence_aware_chunk_residency_test: %d checks, %d failures\n",
                 checks, failures);
     return failures == 0 ? 0 : 1;

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <unordered_map>
 #include <mutex>
 #include <utility>
@@ -59,6 +60,35 @@ public:
     void clear() {
         std::lock_guard<std::mutex> guard(mtx);
         updates.clear();
+    }
+
+    // Phase 5 pointer-reuse safety: drop pending events whose stored cube lies
+    // inside the target chunk cube. Uses only copied cube metadata and never
+    // dereferences the raw OctreeNode* pointer, so it is safe just before the
+    // manager detaches and recycles the nodes. Returns the dropped count.
+    std::size_t discardCube(const glm::vec3& min, float length) {
+        if (!(length > 0.0f)) return 0u;
+        const float eps = 1e-5f * std::max(1.0f, length);
+        std::lock_guard<std::mutex> guard(mtx);
+        std::size_t removed = 0;
+        for (auto it = updates.begin(); it != updates.end();) {
+            const BoundingCube& cube = it->second.first.cube;
+            const glm::vec3 cmin = cube.getMin();
+            const float clen = cube.getLengthX();
+            const bool inside =
+                cmin.x >= min.x - eps && cmin.y >= min.y - eps &&
+                cmin.z >= min.z - eps &&
+                cmin.x + clen <= min.x + length + eps &&
+                cmin.y + clen <= min.y + length + eps &&
+                cmin.z + clen <= min.z + length + eps;
+            if (inside) {
+                it = updates.erase(it);
+                ++removed;
+            } else {
+                ++it;
+            }
+        }
+        return removed;
     }
 
     // Number of queued per-node events (adds + deletes, deduplicated). Used by

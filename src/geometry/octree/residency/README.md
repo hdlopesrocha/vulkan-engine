@@ -1,7 +1,7 @@
 # `src/geometry/octree/residency/`
 
 Vulkan-free CPU native chunk storage, bounded parallel pager (Phases 1--2) and
-persistence-aware chunk residency lifecycle/Task 27 integration (Phase 4). The
+persistence-aware chunk residency lifecycle/Task 27 integration (Phase 4 + Phase 5 coordination hooks). The
 module owns stable chunk identity, a versioned independent-chunk directory
 store, fixed-header container validation, canonical `OCTREE_GZIP` and verbatim
 `SDFCMP01_NATIVE` codecs, detached immutable `ChunkSnapshot` values, real
@@ -80,9 +80,10 @@ lifecycle):
 
 Deliberately **not** implemented here (later phases):
 
-- Phase 5 renderer/Vulkan/GPU resource coordination, `ChunkManager`/
-  `ChunkState` lifecycle, raymarch-table publication/invalidation or automatic
-  runtime paging; production production `ChunkExternalConsumerGate` provider;
+- Phase 5 production gate provider and host/renderer coordination live in
+  `src/app/controllers/RendererChunkQuiescenceGate.*` and `MyApp`; automatic
+  camera-driven/default-on runtime paging remains excluded. `ChunkManager`/
+  `ChunkState` rewrite is not part of this system.
 - `ChunkStore` format changes, legacy `SCNBNNDL1` V1--V9 changes or automatic
   recompression of `SDFCMP01` documents;
 - live-slab compaction or chunk-owned arenas (Option B).
@@ -116,7 +117,8 @@ Deliberately **not** implemented here (later phases):
 | `ChunkResidencyState.hpp` / `ChunkDurabilityState.hpp` / `ChunkRepresentationKind.hpp` | Orthogonal per-chunk residency, durability and representation enums with name helpers. |
 | `ChunkPageOutRefusalReason.hpp` | Typed refusal reason enum + names for page-out diagnostics counters. |
 | `ChunkLifecycleEvent.hpp` / `ChunkLifecycleListener.hpp` | CPU-side lifecycle notification POD and optional non-owning listener interface for future Phase 5 consumers. |
-| `ChunkExternalConsumerGate.hpp` | Explicit external-consumer quiescence acknowledgement boundary (no production provider in Phase 4). |
+| `ChunkExternalConsumerGate.hpp` | Explicit external-consumer quiescence boundary with Phase 5 non-blocking `beginPageOut`/`pollPageOut`/`cancelPageOut`/`onPageOutCommitted` methods; defaults delegate to the Phase 4 synchronous `acknowledgeQuiescent` for CPU tests. |
+| `ChunkQuiescenceStatus.hpp`, `ChunkQuiescenceRequest.hpp`, `ChunkPageOutPhase.hpp` | CPU-only gate status, stable request descriptor and pending phase diagnostics. |
 | `ChunkResidencyConfig.hpp` | Opt-in manager/store/pager/pressure/distance configuration. |
 | `ChunkResidencyRecord.hpp` | Copyable diagnostic snapshot of one chunk's full residency/durability/revision/access/representation state. |
 | `ChunkResidencyDiagnostics.hpp` | Aggregate residency, queue, refusal-by-reason, byte, scratch, pressure and lock-timing diagnostics. |
@@ -244,3 +246,19 @@ for the dated Phases 1--2 measurement report, exact test/benchmark results and
 limitations. Phase 3 allocator slab reclamation is documented separately in
 [`docs/reports/allocator_slab_reclamation_implementation.tex`](../../../../docs/reports/allocator_slab_reclamation_implementation.tex)
 and [`docs/specs/disk_backed_chunk_residency.md`](../../../../docs/specs/disk_backed_chunk_residency.md).
+
+## Phase 5 coordination additions
+
+`ChunkResidencyManager` now owns bounded asynchronous page-out requests:
+`requestPageOut`, `processPageOutRequests`, `cancelPageOutRequest`,
+`cancelAllPageOut` and the retained synchronous `pageOut` convenience.
+Reservations move `Resident -> Unloading/Preparing -> Unloading/ReadyToDetach
+-> PagedOut`; `Pending` keeps the reservation and blocks new pins/leases/reader
+guards. Header validation runs outside manager metadata locks. Gate calls and
+listeners run outside metadata/tree locks. `PageOutRequested` is emitted once
+per reservation and every terminal outcome emits `PageOutCompleted` or
+`PageOutAborted` with a typed refusal reason. Diagnostics expose pending
+request counts/phases/ages, gate polls and reset/shutdown/unregister
+cancellations. `ChunkExternalConsumerGate` adds a default-false
+`residencyTransitionsBlocked` policy hook for served scenes; all gate methods
+remain Vulkan-free. See `docs/reports/renderer_world_chunk_residency_implementation.tex`.

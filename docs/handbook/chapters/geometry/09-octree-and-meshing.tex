@@ -1178,3 +1178,4 @@ LowRank 8.77$\times$, Lorenzo 5.70$\times$, Wavelet pruned 3.40$\times$ vs
 through incremental basis accumulation; 312 CPU checks, soft adjacent-level N/N+1 LOD blending) and remaining
 limitations are in \fpath{docs/advanced_sdf_compression.tex} and
 \fpath{docs/specs/sdf_compression.md}.
+\paragraph{Phase 5 residency coordination.} Renderer/world coordination adds a non-blocking CPU gate protocol, pending page-out requests, served-scene refusal, scene-content epochs that reject stale asynchronous raymarch builds, and conservative pointer-cache invalidation while preserving the immutable GPU revision/frame-slot lifetime. Automatic visibility-driven paging remains deferred; see \fpath{docs/reports/renderer_world_chunk_residency_implementation.tex}.

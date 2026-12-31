@@ -23,6 +23,9 @@ enum class ChunkPageOutRefusalReason : std::uint8_t {
     StaleGeneration,
     TreeUnavailable,
     InternalError,
+    SceneServedByServer,
+    PageOutCancelled,
+    ExternalConsumerUnavailable,
     Count
 };
 
@@ -59,6 +62,12 @@ inline constexpr const char* chunkPageOutRefusalReasonName(
         case ChunkPageOutRefusalReason::TreeUnavailable:
             return "TreeUnavailable";
         case ChunkPageOutRefusalReason::InternalError: return "InternalError";
+        case ChunkPageOutRefusalReason::SceneServedByServer:
+            return "SceneServedByServer";
+        case ChunkPageOutRefusalReason::PageOutCancelled:
+            return "PageOutCancelled";
+        case ChunkPageOutRefusalReason::ExternalConsumerUnavailable:
+            return "ExternalConsumerUnavailable";
         case ChunkPageOutRefusalReason::Count: break;
     }
     return "Unknown";

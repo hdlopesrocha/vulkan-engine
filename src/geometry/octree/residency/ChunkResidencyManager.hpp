@@ -15,7 +15,9 @@
 #include "src/core/math/geometry/BoundingCube.hpp"
 #include "src/geometry/octree/residency/ChunkLifecycleEvent.hpp"
 #include "src/geometry/octree/residency/ChunkLifecycleListener.hpp"
+#include "src/geometry/octree/residency/ChunkPageOutPhase.hpp"
 #include "src/geometry/octree/residency/ChunkPager.hpp"
+#include "src/geometry/octree/residency/ChunkQuiescenceRequest.hpp"
 #include "src/geometry/octree/residency/ChunkResidencyConfig.hpp"
 #include "src/geometry/octree/residency/ChunkResidencyDiagnostics.hpp"
 #include "src/geometry/octree/residency/ChunkResidencyRecord.hpp"
@@ -93,10 +95,32 @@ public:
     bool tryAcquireLease(const ChunkKey& key, ChunkResidencyLease& out);
     bool tryAcquireReaderGuard(const ChunkKey& key, ChunkResidencyLease& out);
 
-    // Explicit synchronous page-out (transactional detach). Refused unless all
-    // eligibility checks and the external-consumer gate approve.
+    // Explicit synchronous page-out convenience for immediate gates: starts a
+    // request and processes it once. A gate returning Pending leaves the
+    // request reserved and returns ChunkErrorCode::Deferred; callers that need
+    // asynchronous progress use requestPageOut/processPageOutRequests.
     ChunkResult pageOut(const ChunkKey& key,
                         ChunkPageOutRefusalReason* outReason = nullptr);
+
+    // Phase 5 non-blocking page-out lifecycle. requestPageOut reserves
+    // Unloading/Preparing, emits PageOutRequested once, validates the persisted
+    // header outside manager locks and calls gate->beginPageOut without
+    // blocking. processPageOutRequests polls pending tickets and performs
+    // bounded revalidation + transactional detach when Ready. Cancellation
+    // invokes the provider outside locks and restores Resident when the chunk
+    // still belongs to the same generation.
+    ChunkResult requestPageOut(const ChunkKey& key,
+                               std::uint64_t* outRequestId = nullptr);
+    ChunkResult processPageOutRequests(std::size_t maxCount = 16);
+    ChunkResult cancelPageOutRequest(
+        std::uint64_t requestId,
+        ChunkPageOutRefusalReason reason =
+            ChunkPageOutRefusalReason::PageOutCancelled,
+        const char* message = "page-out cancelled");
+    ChunkResult cancelAllPageOut(
+        ChunkPageOutRefusalReason reason =
+            ChunkPageOutRefusalReason::PageOutCancelled,
+        const char* message = "all page-out requests cancelled");
 
     ChunkResult processCompletions(
         std::size_t maxCount = static_cast<std::size_t>(-1));
@@ -128,6 +152,25 @@ private:
     struct LoadTicketInfo {
         ChunkKey key;
     };
+    struct PendingPageOut {
+        std::uint64_t requestId = 0;
+        ChunkKey key;
+        std::shared_ptr<Octree> tree;
+        glm::vec3 cubeMin{0.0f};
+        float cubeLength = 0.0f;
+        std::uint64_t expectedGeneration = 0;
+        std::uint64_t expectedTreeGeneration = 0;
+        std::uint64_t gateTicket = 0;
+        ChunkPageOutPhase phase = ChunkPageOutPhase::Preparing;
+        std::uint64_t createdTick = 0;
+        std::uint64_t lastPollTick = 0;
+        ChunkPageOutRefusalReason lastReason =
+            ChunkPageOutRefusalReason::None;
+        std::string lastMessage;
+        bool gateStarted = false;
+        bool detachInProgress = false;
+        bool maintenanceRequested = false;
+    };
     struct CallbackToken {
         std::atomic<bool> alive{true};
     };
@@ -143,6 +186,9 @@ private:
     std::unordered_map<MemoryRegionId, ChunkKey> regionKeys_;
     std::unordered_map<const Octree*, std::uint32_t> treeChunkCounts_;
     std::unordered_map<std::uint64_t, LoadTicketInfo> loadTickets_;
+    std::unordered_map<std::uint64_t, PendingPageOut> pendingPageOuts_;
+    std::unordered_map<ChunkKey, std::uint64_t, ChunkKey::Hash>
+        pendingPageOutByKey_;
     std::shared_ptr<CallbackToken> callbackToken_;
     std::uint64_t nextManagerTicket_ = 1;
     std::uint64_t tick_ = 0;
@@ -152,6 +198,11 @@ private:
     std::uint64_t revisionMismatches_ = 0;
     std::uint64_t pageOutAttempts_ = 0;
     std::uint64_t pageOutSuccesses_ = 0;
+    std::uint64_t pendingPageOutAborts_ = 0;
+    std::uint64_t pendingPageOutResetCancellations_ = 0;
+    std::uint64_t pendingPageOutShutdownCancellations_ = 0;
+    std::uint64_t pendingPageOutUnregisterCancellations_ = 0;
+    std::uint64_t pendingPageOutGatePolls_ = 0;
     std::array<std::atomic<std::uint64_t>,
                static_cast<std::size_t>(ChunkPageOutRefusalReason::Count)>
         pageOutRefusals_{};
@@ -192,4 +243,17 @@ private:
     bool refusal(ChunkPageOutRefusalReason reason, const ChunkKey& key,
                  ChunkPageOutRefusalReason* outReason, const char* message);
     void unregisterTreeInternal(const Octree* tree, bool notify);
+    void fillPendingRecordLocked(Entry& entry) const;
+    bool validatePersistedHeaderOutsideLocks(
+        const ChunkKey& key, std::uint64_t expectedRevision,
+        ChunkPageOutRefusalReason* outReason, std::string* outMessage) const;
+    void abortPendingPageOut(std::uint64_t requestId,
+                             ChunkPageOutRefusalReason reason,
+                             const std::string& message);
+    ChunkResult attemptDetachPending(std::uint64_t requestId);
+    void cancelPendingForTreeBeforeRemoval(
+        const Octree* tree, ChunkPageOutRefusalReason reason,
+        std::uint64_t* outCount = nullptr);
+    bool transitionsBlocked(std::string* reason,
+                            ChunkPageOutRefusalReason* outRefusal = nullptr) const;
 };

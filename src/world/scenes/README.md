@@ -139,3 +139,5 @@ gate). `MyApp::preRenderPass()` loads the active document's block, defaults to
 subtle operational-venue values, and passes the packed words to the procedural
 scene-context appearance path; existing GPU layouts and
 `ProceduralTextureParamsGpu` stay untouched.
+
+Phase 5 additions to `LocalScene`: monotonic CPU `chunkContentEpoch()`/`bumpChunkContentEpoch()`, `invalidateChunkPointerCaches()`, whole-tree operation read guard, coherent shared-lock saves, and `withLayerTreeReadLock()` for nested debug/reemit walks. Chunk residency coordination is explicit opt-in and remains Vulkan-free at this layer.

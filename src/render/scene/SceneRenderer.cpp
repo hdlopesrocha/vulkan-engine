@@ -348,6 +348,26 @@ void SceneRenderer::removeAllLayerMeshes(Layer::Id layer) {
     }
 }
 
+void SceneRenderer::invalidateChunkPointerState(Layer::Id layer) {
+    if (layer >= 0) {
+        std::lock_guard<std::mutex> lock(layerStatesMutex_);
+        if (static_cast<size_t>(layer) < layerStates_.size() &&
+            layerStates_[static_cast<size_t>(layer)]) {
+            auto& st = layerStates_[static_cast<size_t>(layer)];
+            std::lock_guard<std::recursive_mutex> guard(*st->mutex);
+            st->chunks.clear();
+            st->pendingDeletes.clear();
+        }
+    }
+    std::lock_guard<std::mutex> lock(pendingMeshMutex);
+    for (auto it = pendingMeshQueue.begin(); it != pendingMeshQueue.end();) {
+        if (it->second.layer == layer)
+            it = pendingMeshQueue.erase(it);
+        else
+            ++it;
+    }
+}
+
 void SceneRenderer::removeAllMeshes() {
     if (solidRenderer) solidRenderer->getIndirectRenderer().removeAllMeshes();
     chunkMeshProfiles_.clear();

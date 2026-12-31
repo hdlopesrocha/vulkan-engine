@@ -1,0 +1,198 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{booktabs,tabularx,array,longtable}
+\usepackage{enumitem,xcolor,listings,url,seqsplit}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,backgroundcolor=\color{gray!7}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\title{Vulkan Engine --- Renderer, World and Vulkan Chunk Residency Coordination\\
+\large Phase 5 Implementation, CPU Acceptance and Maximum-Quality Validation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdftitle={Vulkan Engine - Renderer, World and Vulkan Chunk Residency Coordination: Phase 5 Implementation Report},pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.25\textwidth}Y}
+\toprule
+Document type & Phased implementation, test and runtime validation report\\
+Scope & Phase 5 explicit opt-in renderer/world/Vulkan coordination for exact disk-backed chunk residency\\
+Design reference & \fpath{docs/reports/renderer_world_chunk_residency_coordination.tex}\\
+Build & \code{make -j8 debug} succeeded with zero compiler warnings in \fpath{logs/build.log}\\
+CPU tests & Phase 4 residency suite 345 checks/0 failures (normal and ASan/UBSan); new gate suite 22 checks/0 failures (normal and ASan/UBSan); allocator 3050, store/pager 537, Task 27 85 and octree paint 18 checks all green\\
+Maximum runtime & \code{VULKAN_GRAPHICS_QUALITY=maximum} headless Vulkan debug run with validation layers: exit 0, validation-clean; baseline, paged-out and page-in captures plus cancellation, server-startup refusal and served-refusal checks passed\\
+Logs/captures & \fpath{logs/renderer-world-chunk-residency/} and \fpath{logs/reports/renderer-world-chunk-residency/}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\noindent This report records the implementation actually performed and the tests/runtime run actually executed. It does not add automatic paging, visibility prefetch, scene-format changes, or a \code{ChunkManager}/\code{IndirectRenderer} rewrite.
+
+\section{Implemented architecture and ownership}
+\begin{itemize}
+\item \textbf{CPU-only gate protocol} (\fpath{src/geometry/octree/residency/}):
+  \code{ChunkQuiescenceStatus} (\code{Ready/Pending/Refused}),
+  \code{ChunkQuiescenceRequest} (request id, stable key, residency generation,
+  octree structure generation), \code{ChunkPageOutPhase}
+  (\code{None/Preparing/ReadyToDetach}). \code{ChunkExternalConsumerGate}
+  adds \code{beginPageOut}, \code{pollPageOut}, \code{cancelPageOut},
+  \code{onPageOutCommitted} and \code{residencyTransitionsBlocked}; the
+  async defaults delegate to the existing synchronous
+  \code{acknowledgeQuiescent}, so immediate CPU test gates remain compatible.
+\item \textbf{Manager pending-request lifecycle}: \code{ChunkResidencyManager}
+  adds bounded \code{requestPageOut}, \code{processPageOutRequests},
+  \code{cancelPageOutRequest}, \code{cancelAllPageOut}; the existing
+  \code{pageOut} remains a compatibility step and returns
+  \code{ChunkErrorCode::Deferred} while a request is pending. State transitions
+  are \code{Resident -> Unloading/Preparing -> Unloading/ReadyToDetach ->
+  PagedOut}. Pending retains the \code{Unloading} reservation so new pins,
+  leases and reader guards fail. Gate callbacks run without metadata or
+  \code{Octree::treeMutex} locks; header validation and revalidation happen
+  outside metadata locks; only the existing transactional
+  \code{detachLocked}+slab reclamation path is used. \code{PageOutRequested}
+  is emitted once and terminal outcomes emit \code{PageOutCompleted} or
+  \code{PageOutAborted} with typed reasons.
+\item \textbf{Append-only diagnostics}: refusal reasons add
+  \code{SceneServedByServer}, \code{PageOutCancelled},
+  \code{ExternalConsumerUnavailable}. Records/diagnostics expose pending
+  request id/phase/ticket/age/reason, pending counts and poll/abort/reset/
+  shutdown/unregister cancellation counters. \code{ChunkLifecycleEvent} carries
+  the typed refusal reason.
+\item \textbf{Production provider and host lifecycle}: CPU-only
+  \code{app::RendererChunkQuiescenceGate}
+  (\fpath{src/app/controllers/RendererChunkQuiescenceGate.hpp/.cpp}) implements
+  both gate and listener, owns no Vulkan objects and calls no \code{vk*}
+  function. \code{MyApp} owns it and adds \code{bindChunkResidency},
+  \code{unbindChunkResidency}, \code{pumpChunkResidency} and queued
+  invalidation consumption. Binding requires an explicitly enabled manager on
+  the active local rendered scene; unbinding cancels manager requests and
+  provider tickets, removes the listener, clears the gate pointer and drops
+  references before reset/load/tab switch/cleanup. The manager shutdown path
+  also cancels provider tickets when still registered.
+\item \textbf{SceneServer restriction}: the gate refuses page-out with
+  \code{SceneServedByServer}; the manager blocks page-in, maintenance and
+  completion transitions through \code{residencyTransitionsBlocked}; host
+  \code{startSceneServerIfEnabled} refuses to start when any registered chunk
+  is non-resident. No SceneServer transport, ChunkIdRegistry identity or
+  RemoteScene change was made.
+\item \textbf{Content epoch and stale-build rejection}: \code{LocalScene}
+  owns an atomic monotonic \code{chunkContentEpoch}. \code{RaymarchBuildResult}
+  carries captured epoch and source scene identity; \code{MyApp} accepts only
+  matching host generation, epoch and active source scene. Stale results are
+  discarded without publication or version increment, preserve the currently
+  published immutable table and leave the full-rebuild dirty flag set for
+  retry. Pane builds also capture/check the epoch; active panes consume the
+  versioned shared immutable table.
+\item \textbf{Pointer reuse and consumer protection}: page-out preparation
+  bumps the epoch and invalidates collector entries inside the chunk cube
+  (\code{UniqueChangeCollector::discardCube}, no node dereference),
+  \code{LocalScene::emittedVersion_}, per-layer renderer pointer maps/pending
+  mesh state, debug cube/SDF maps, lava anchors, mapping revision and
+  surface-water terrain revision, and schedules a full correctness-first
+  table rebuild. Page-in repeats cache invalidation and forces fresh table
+  publication. Nunchuk's intersection plus six gradient queries use one shared
+  \code{treeMutex} scope via \code{Octree::intersectLocked}.
+  \code{SceneDebugOverlayController::recollect} holds one coherent shared lock
+  across reemit and walks. \code{LocalScene::save} holds shared locks for all
+  saved trees and a whole-tree guard (format unchanged). Brush undo cancels
+  and shuts down residency before whole-tree restore so a stale snapshot
+  cannot resurrect a PagedOut chunk. Active droplet overlap refuses page-out.
+  Infinite terrain keeps its tree-lock serialization; statistics/UI readers
+  retain shared-lock reads. \code{SurfaceMappingManager::invalidateSceneContent}
+  bumps generation/revision and forces full invalidation without waiting on
+  its future.
+\item \textbf{GPU lifetime preserved}: \code{OctreeRaymarchRenderer} remains
+  sole owner of \code{SharedRevision} buffers, \code{slotRevision_}, users,
+  descriptor updates, upload staging and frame-fence retirement. Page-out adds
+  no \code{vkDeviceWaitIdle} or queue/fence wait; old immutable revisions die
+  only after the last frame slot's fence-safe rebind. No \code{ChunkManager}
+  or \code{IndirectRenderer} code was changed.
+\end{itemize}
+
+\section{CPU acceptance and regression results (executed)}
+All logs are under \fpath{logs/renderer-world-chunk-residency/}.
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.37\textwidth}L{0.17\textwidth}Y}
+\toprule
+Suite & Result & Coverage \\
+\midrule
+\code{test_persistence_aware_chunk_residency.sh} & 345 / 0 fail & Phase 1--4 regression plus async gate Pending/Ready/Refused/throw/cancel/reset/unregister/shutdown, typed events/reasons, reader blocking, Task 27 begin/abort/complete, tree mutation race, missing-header path before provider work. Normal and \code{ASAN+UBSAN} both green.\\
+\code{test_renderer_world_chunk_residency.sh} & 22 / 0 fail & Legacy sync defaults, served/unsupported/derived refusals, whole-tree/dispatch/table-future/unconsumed-invalidation Pending, idempotent prepare, commit/cancel tickets, lifecycle forwarding, diagnostics. Normal and sanitizer green.\\
+\code{test_allocator_slab_reclamation.sh} & 3050 / 0 fail & Stable-slab/payload/Task 27 accounting regression.\\
+\code{test_disk_backed_chunk_residency.sh} & 537 / 0 fail & Store/pager/coercion/cancellation/stale-load regression.\\
+\code{test_memory_budget.sh} & 85 / 0 fail & Task 27 authoritative/transient accounting regression.\\
+\code{test_octree_paint.sh} & 18 / 0 fail & Paint/refinement regression.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Log files: \code{test_residency.log}, \code{test_residency_san.log},
+\code{test_provider.log}, \code{test_provider_san.log},
+\code{test_allocator.log}, \code{test_store.log}, \code{test_memory.log},
+\code{test_paint.log}. \code{make -j8 debug} linked successfully and
+\fpath{logs/build.log} contains no warning lines.
+
+\section{Maximum-quality runtime validation (executed)}
+Executed with the shared lock, debug validation layers and synchronization
+validation on AMD Radeon Graphics (RADV REMBRANDT), Vulkan 1.4, in a headless
+run from \fpath{bin/}:
+\begin{lstlisting}
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock -c \
+  'cd bin && VULKAN_GRAPHICS_QUALITY=maximum VULKAN_RESIDENCY_TEST=1 \
+   VULKAN_RESIDENCY_TEST_DIR=/home/hdlrocha/vulkan-engine/logs/renderer-world-chunk-residency/runtime \
+   VULKAN_SCENE=../assets/scenes/test.vkscene VULKAN_HIDE_UI=1 \
+   VULKAN_HIDE_WINDOW=1 VULKAN_REMOTE=off ./app --local --headless'
+\end{lstlisting}
+The explicit opt-in probe created a fixed-cell store for the 1024-unit test
+scene (512-unit chunks), registered four non-root exact chunks, saved them to
+clean durable revisions, captured baseline, paged out while a full table build
+was in flight, waited through Pending/Ready epoch transition, captured the
+paged-out frame, restored the chunk (page-in), captured the restored frame and
+repeated three total page-out/page-in cycles. It then exercised cancellation
+(restored Resident), server-startup refusal with a non-resident chunk, and
+served-scene refusal with \code{SceneServedByServer}, before closing cleanly.
+\begin{itemize}
+\item Result: \code{EXIT=0}; \code{PASS cycles=3 finalTableRevision=9};
+  baseline revision 1 (1738 nodes), paged-out revision 3 (1521 nodes),
+  page-in revision 4 (1738 nodes). Subsequent cycles toggled revisions
+  5--9 with matching node counts.
+\item Captures: \fpath{logs/renderer-world-chunk-residency/runtime/baseline.png}
+  (607735 B), \code{paged_out.png} (598644 B), \code{page_in.png}
+  (599491 B), all 1280x720.
+\item Log: \fpath{logs/renderer-world-chunk-residency/runtime.log}.
+  It contains the gate bind/unbind lines, in-flight request, publish/release
+  revisions, cancellation, server-startup refusal, served-refusal reason, PASS
+  and clean shutdown; no validation error, VUID, device-loss or hang line.
+\item Runtime observation (not an isolated benchmark): Maximum-mode test-scene
+  frames logged around 420--440 ms; a full table publish includes the existing
+  renderer single-time transfer wait (about 432--441 ms in the page-out/in
+  transitions). This latency is pre-existing renderer upload behaviour; no new
+  wait was added to the gate or page-out path.
+\end{itemize}
+
+\section{Limitations and deferred work}
+\begin{itemize}
+\item Residency remains explicit opt-in; no automatic camera-distance or
+  visibility-driven page-out/page-in is enabled.
+\item Invalidations use correctness-first full table rebuilds (including
+  page-out/page-in and pointer-cache purge); narrowing to incremental layer
+  splice is deferred until byte-identical removal is separately proven.
+\item Active droplet collision regions conservatively refuse overlapping
+  page-out; adding safe droplet invalidation/rebuild is future work.
+\item Whole-tree brush undo shuts down residency before restore; automatic
+  residency re-enable after undo is not added. Whole-scene save holds shared
+  layer locks and blocks paging but does not implement lazy save of paged chunks.
+\item Served-scene protection defers all residency transitions while
+  SceneServer runs; a wire protocol with durable chunk identities for served
+  paging is deferred. No Serve/RemoteScene protocol change.
+\item Full-world scans/cache clears are conservative; no allocator compaction,
+  chunk-owned arenas, generic ChunkManager rewrite or IndirectRenderer redesign.
+\end{itemize}
+\end{document}

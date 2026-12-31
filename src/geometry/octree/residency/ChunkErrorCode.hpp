@@ -53,7 +53,8 @@ enum class ChunkErrorCode : std::uint32_t {
     PublicationGuardRejected,
     InvalidState,
     UnsupportedOperation,
-    InternalError
+    InternalError,
+    Deferred
 };
 
 inline constexpr const char* chunkErrorCodeName(ChunkErrorCode code) {
@@ -105,6 +106,7 @@ inline constexpr const char* chunkErrorCodeName(ChunkErrorCode code) {
         case ChunkErrorCode::InvalidState: return "InvalidState";
         case ChunkErrorCode::UnsupportedOperation: return "UnsupportedOperation";
         case ChunkErrorCode::InternalError: return "InternalError";
+        case ChunkErrorCode::Deferred: return "Deferred";
     }
     return "UnknownError";
 }

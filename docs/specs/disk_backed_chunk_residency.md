@@ -1,13 +1,13 @@
 # Disk-backed chunk storage and bounded pager specification (Phases 1–2)
 
-Status: **Phases 1--4 implemented**: CPU storage/pager core (Phases 1--2),
-Phase 3 Option A allocator stable-slab reclamation, and Phase 4
-persistence-aware chunk residency/Task 27 integration (`ChunkResidencyManager`,
-transactional page-out/page-in, mutation revisions, access guards,
-external-consumer gate, pressure policy and optional default-off LocalScene
-ownership). Phase 5 renderer/Vulkan/GPU coordination and automatic runtime
-paging remain deferred; no production GPU quiescence provider exists yet, so
-production page-out is refused until Phase 5. Existing legacy scene formats,
+Status: **Phases 1--5 implemented**: CPU storage/pager core (Phases 1--2),
+Phase 3 Option A allocator stable-slab reclamation, Phase 4
+persistence-aware chunk residency/Task 27 integration, and Phase 5
+renderer/world/Vulkan coordination (non-blocking gate protocol, application-
+owned `RendererChunkQuiescenceGate`, content-epoch stale-build rejection,
+pointer-cache invalidation, served-scene refusal and explicit opt-in runtime
+validation hook). Automatic/default-on camera-driven paging, visibility
+prefetch and progressive generation remain deferred. Existing legacy scene formats,
 `SCNBNNDL1`, `OctreeNodeSerialized`, `SDFCMP01` and live index semantics are
 unchanged.
 
@@ -414,3 +414,29 @@ speculative page-ins and resumes deferred loads when pressure allows.
   fragmentation, worker scaling, failure/retry, rollback, payload reclamation
   and separate RSS under `logs/persistence-aware-chunk-residency/`); see
   `docs/reports/persistence_aware_chunk_residency_implementation.tex`.
+
+## Phase 5 renderer/world coordination (implemented)
+
+- `ChunkExternalConsumerGate` supports `Ready/Pending/Refused` via
+  `beginPageOut`/`pollPageOut`/`cancelPageOut`/`onPageOutCommitted`, preserving
+  synchronous `acknowledgeQuiescent` defaults for CPU tests. `ChunkResidencyManager`
+  owns bounded pending requests (`requestPageOut`, `processPageOutRequests`,
+  `cancelPageOutRequest`, `cancelAllPageOut`) and bounded maintenance polling;
+  `Unloading` persists across Pending and blocks new pins/leases/reader guards.
+- `MyApp` owns CPU-only `RendererChunkQuiescenceGate`, binds/unbinds it to the
+  active coordinated `LocalScene` manager, refuses served-scene transitions
+  (`SceneServedByServer`), rejects server startup with non-resident chunks, and
+  validates the active raymarch build against a monotonic scene content epoch
+  plus source-scene identity. Stale results are discarded without publication or
+  cache clearing; a fresh full build is queued.
+- Page-out/page-in lifecycle invalidations bump the epoch, invalidate
+  raymarch/mapping/surface-water/compressed caches, clear debug records,
+  per-layer pointer maps and `emittedVersion_`, and prune collector entries by
+  copied cube bounds without dereferencing node pointers. Nunchuk queries and
+  debug recollection keep one coherent shared tree lock; save holds shared
+  layer locks and blocks page-out; whole-tree undo restores without residency
+  and cancels pending requests. Active droplet overlap refuses page-out.
+- Runtime validation is opt-in via `VULKAN_RESIDENCY_TEST=1` (with
+  `VULKAN_GRAPHICS_QUALITY=maximum`, debug validation layers, and
+  `VULKAN_RESIDENCY_TEST_DIR` for store/captures); normal builds never enable
+  residency or automatic paging.

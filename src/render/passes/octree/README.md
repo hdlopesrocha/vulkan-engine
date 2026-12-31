@@ -449,3 +449,5 @@ cascade matrices, EVSM moments or PCF taps.
   missing-LOD regions.
 
 `VULKAN_WATER_DISTANCE_CAPS=1` sets the `kFlagsWaterDistanceCaps` push bit; without it the water shading body runs the pre-T2 secondary lobes.
+
+Phase 5 residency coordination preserves the existing `SharedRevision`/`slotRevision_`/`users`/frame-fence lifetime: page-out publishes a fresh immutable table revision via the normal update/upload path, old revisions release only after each slot updates after its fence wait, and no `vkDeviceWaitIdle` or new wait is added to page-out.

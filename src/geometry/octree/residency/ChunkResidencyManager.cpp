@@ -126,6 +126,13 @@ ChunkResult ChunkResidencyManager::init() {
 void ChunkResidencyManager::shutdown() {
     std::vector<std::shared_ptr<Octree>> trees;
     std::vector<MemoryRegionId> regions;
+    struct CancelInfo {
+        std::uint64_t ticket = 0;
+        ChunkQuiescenceRequest request;
+        bool started = false;
+    };
+    std::vector<CancelInfo> cancellations;
+    ChunkExternalConsumerGate* gate = nullptr;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (shuttingDown_) return;
@@ -142,6 +149,31 @@ void ChunkResidencyManager::shutdown() {
             if (entry.regionRegistered)
                 regions.push_back(regionIdForKey(entry.record.key));
         }
+        gate = gate_;
+        cancellations.reserve(pendingPageOuts_.size());
+        for (const auto& [id, pending] : pendingPageOuts_) {
+            (void)id;
+            CancelInfo info;
+            info.ticket = pending.gateTicket;
+            info.started = pending.gateStarted;
+            info.request.requestId = pending.requestId;
+            info.request.key = pending.key;
+            info.request.generation = pending.expectedGeneration;
+            info.request.treeGeneration = pending.expectedTreeGeneration;
+            cancellations.push_back(info);
+            ++pendingPageOutShutdownCancellations_;
+        }
+        pendingPageOuts_.clear();
+        pendingPageOutByKey_.clear();
+    }
+    if (gate != nullptr) {
+        for (const CancelInfo& info : cancellations) {
+            if (!info.started) continue;
+            try {
+                gate->cancelPageOut(info.ticket, info.request);
+            } catch (...) {
+            }
+        }
     }
     if (pager_ != nullptr) pager_->stop();
     {
@@ -154,6 +186,8 @@ void ChunkResidencyManager::shutdown() {
         regionKeys_.clear();
         loadTickets_.clear();
         treeChunkCounts_.clear();
+        pendingPageOuts_.clear();
+        pendingPageOutByKey_.clear();
         initialized_ = false;
     }
     for (const auto& tree : trees) {
@@ -514,6 +548,11 @@ ChunkResult ChunkResidencyManager::registerChunk(
 void ChunkResidencyManager::unregisterTreeInternal(const Octree* tree,
                                                   bool notify) {
     if (tree == nullptr) return;
+    std::uint64_t cancellations = 0;
+    cancelPendingForTreeBeforeRemoval(tree,
+                                      ChunkPageOutRefusalReason::PageOutCancelled,
+                                      &cancellations);
+    pendingPageOutUnregisterCancellations_ += cancellations;
     std::vector<ChunkLifecycleEvent> events;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -560,6 +599,18 @@ void ChunkResidencyManager::unregisterTreeInternal(const Octree* tree,
 }
 
 ChunkResult ChunkResidencyManager::unregisterChunk(const ChunkKey& key) {
+    std::uint64_t pendingId = 0;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto pit = pendingPageOutByKey_.find(key);
+        if (pit != pendingPageOutByKey_.end()) pendingId = pit->second;
+    }
+    if (pendingId != 0u) {
+        (void)cancelPageOutRequest(
+            pendingId, ChunkPageOutRefusalReason::PageOutCancelled,
+            "chunk unregistered while page-out pending");
+        ++pendingPageOutUnregisterCancellations_;
+    }
     std::vector<ChunkLifecycleEvent> events;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -679,6 +730,11 @@ void ChunkResidencyManager::onTreeMutation(
 }
 
 void ChunkResidencyManager::onTreeReset(const Octree& tree) {
+    std::uint64_t cancellations = 0;
+    cancelPendingForTreeBeforeRemoval(&tree,
+                                      ChunkPageOutRefusalReason::PageOutCancelled,
+                                      &cancellations);
+    pendingPageOutResetCancellations_ += cancellations;
     std::vector<ChunkLifecycleEvent> events;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -818,6 +874,18 @@ ChunkResult ChunkResidencyManager::requestSave(const ChunkKey& key,
 
 ChunkResult ChunkResidencyManager::requestPageIn(
     const ChunkKey& key, ChunkPriority priority, std::uint64_t* outTicket) {
+    {
+        std::string blockedReason;
+        ChunkPageOutRefusalReason blockedReasonCode =
+            ChunkPageOutRefusalReason::None;
+        if (transitionsBlocked(&blockedReason, &blockedReasonCode)) {
+            return ChunkResult::fail(
+                ChunkErrorCode::UnsupportedOperation,
+                blockedReason.empty() ? "residency transitions are blocked"
+                                      : blockedReason,
+                key);
+        }
+    }
     ChunkLifecycleEvent event;
     std::string failMessage;
     {
@@ -1111,114 +1179,228 @@ ChunkResult ChunkResidencyManager::syncLedger(const ChunkKey& key) {
     return ChunkResult::ok();
 }
 
-ChunkResult ChunkResidencyManager::pageOut(
-    const ChunkKey& key, ChunkPageOutRefusalReason* outReason) {
-    if (outReason != nullptr) *outReason = ChunkPageOutRefusalReason::None;
+void ChunkResidencyManager::fillPendingRecordLocked(Entry& entry) const {
+    auto pit = pendingPageOuts_.find(entry.record.pendingPageOutRequestId);
+    if (pit == pendingPageOuts_.end()) {
+        entry.record.pendingPageOutRequestId = 0;
+        entry.record.pendingPageOutPhase = ChunkPageOutPhase::None;
+        entry.record.pendingGateTicket = 0;
+        entry.record.pendingPageOutAgeTicks = 0;
+        entry.record.pendingGateReason.clear();
+        return;
+    }
+    const PendingPageOut& pending = pit->second;
+    entry.record.pendingPageOutRequestId = pending.requestId;
+    entry.record.pendingPageOutPhase = pending.phase;
+    entry.record.pendingGateTicket = pending.gateTicket;
+    entry.record.pendingPageOutAgeTicks =
+        tick_ >= pending.createdTick ? tick_ - pending.createdTick : 0u;
+    entry.record.pendingGateReason = pending.lastMessage;
+}
+
+bool ChunkResidencyManager::validatePersistedHeaderOutsideLocks(
+    const ChunkKey& key, std::uint64_t expectedRevision,
+    ChunkPageOutRefusalReason* outReason, std::string* outMessage) const {
+    if (!store_) {
+        if (outReason) *outReason = ChunkPageOutRefusalReason::NotPersisted;
+        if (outMessage) *outMessage = "residency manager has no chunk store";
+        return false;
+    }
+    ChunkFileHeader header;
+    ChunkResult headerResult = store_->readChunkHeader(key, header);
+    if (!headerResult.success) {
+        if (outReason) *outReason = ChunkPageOutRefusalReason::NotPersisted;
+        if (outMessage)
+            *outMessage = "persisted chunk file is missing or unreadable";
+        return false;
+    }
+    if (header.spec().chunkRevision != expectedRevision) {
+        if (outReason)
+            *outReason = ChunkPageOutRefusalReason::PersistedRevisionMismatch;
+        if (outMessage)
+            *outMessage = "persisted file revision differs from ledger";
+        return false;
+    }
+    if (header.spec().payloadKind != ChunkPayloadKind::OctreeGzip) {
+        if (outReason)
+            *outReason = ChunkPageOutRefusalReason::RepresentationNotExact;
+        if (outMessage)
+            *outMessage = "persisted file representation is not exact octree";
+        return false;
+    }
+    return true;
+}
+
+void ChunkResidencyManager::abortPendingPageOut(
+    std::uint64_t requestId, ChunkPageOutRefusalReason reason,
+    const std::string& message) {
+    PendingPageOut pendingCopy;
+    ChunkQuiescenceRequest request;
+    ChunkExternalConsumerGate* gate = nullptr;
+    bool hadPending = false;
+    bool restored = false;
+    ChunkLifecycleEvent event;
+    bool haveEvent = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = pendingPageOuts_.find(requestId);
+        if (it == pendingPageOuts_.end()) return;
+        if (it->second.detachInProgress) return;
+        pendingCopy = it->second;
+        hadPending = true;
+        pendingPageOuts_.erase(it);
+        pendingPageOutByKey_.erase(pendingCopy.key);
+        auto entryIt = entries_.find(pendingCopy.key);
+        if (entryIt != entries_.end()) {
+            Entry& entry = entryIt->second;
+            ChunkResidencyRecord& record = entry.record;
+            if (record.generation == pendingCopy.expectedGeneration &&
+                record.residency == ChunkResidencyState::Unloading &&
+                record.pendingPageOutRequestId == requestId) {
+                record.residency = ChunkResidencyState::Resident;
+                record.pendingDetach = false;
+                if (entry.regionRegistered && controller_ != nullptr &&
+                    config_.registerRegionsWithMemoryController) {
+                    (void)controller_->regionResidency().abortPageOut(
+                        regionIdForKey(pendingCopy.key));
+                }
+                restored = true;
+                ++pendingPageOutAborts_;
+            }
+            record.pendingPageOutRequestId = 0;
+            record.pendingPageOutPhase = ChunkPageOutPhase::None;
+            record.pendingGateTicket = 0;
+            record.pendingPageOutAgeTicks = 0;
+            record.pendingGateReason.clear();
+            record.lastPageOutRefusal = reason;
+            record.lastMessage = message;
+            if (restored) {
+                refreshRegionLocked(entry);
+                event.kind = ChunkLifecycleEvent::Kind::PageOutAborted;
+                event.key = pendingCopy.key;
+                event.revision = record.currentRevision;
+                event.persistedRevision = record.persistedRevision;
+                event.generation = record.generation;
+                event.refusalReason = reason;
+                event.message = message;
+                event.error = ChunkError::failure(
+                    reason == ChunkPageOutRefusalReason::PageOutCancelled
+                        ? ChunkErrorCode::Cancelled
+                        : ChunkErrorCode::InvalidState,
+                    message, pendingCopy.key, record.currentRevision);
+                haveEvent = true;
+            }
+        }
+        gate = gate_;
+    }
+    (void)hadPending;
+    request.requestId = pendingCopy.requestId;
+    request.key = pendingCopy.key;
+    request.generation = pendingCopy.expectedGeneration;
+    request.treeGeneration = pendingCopy.expectedTreeGeneration;
+    if (pendingCopy.gateStarted && gate != nullptr) {
+        try {
+            gate->cancelPageOut(pendingCopy.gateTicket, request);
+        } catch (...) {
+        }
+    }
+    refusal(reason, pendingCopy.key, nullptr, message.c_str());
+    if (haveEvent) publishEvent(event);
+}
+
+ChunkResult ChunkResidencyManager::requestPageOut(
+    const ChunkKey& key, std::uint64_t* outRequestId) {
+    if (outRequestId != nullptr) *outRequestId = 0;
     std::shared_ptr<Octree> tree;
     glm::vec3 cubeMin{0.0f};
     float cubeLength = 0.0f;
     std::uint64_t expectedGeneration = 0;
-    std::uint64_t expectedTreeGeneration = 0;
+    std::uint64_t requestId = 0;
+    ChunkLifecycleEvent requestedEvent;
+    ChunkSnapshot ignoredSnapshot;
+    (void)ignoredSnapshot;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        auto it = entries_.find(key);
-        if (it == entries_.end()) {
-            refusal(ChunkPageOutRefusalReason::NotRegistered, key, outReason,
-                    "chunk is not registered");
-            return ChunkResult::fail(ChunkErrorCode::UnknownSource,
-                                     "chunk key is not registered", key);
-        }
-        Entry& entry = it->second;
-        tree = entry.record.tree;
-        cubeMin = entry.record.cubeMin;
-        cubeLength = entry.record.cubeLength;
-        expectedGeneration = entry.record.generation;
-    }
-    if (!tree) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        refusal(ChunkPageOutRefusalReason::TreeUnavailable, key, outReason,
-                "chunk has no tree");
-        return ChunkResult::fail(ChunkErrorCode::InvalidState,
-                                 "chunk has no tree", key);
-    }
-    // Root/skeleton pre-check without holding the metadata mutex.
-    {
-        ChunkOctreeAttachment::Measure measure;
-        bool exists = false;
-        bool isRoot = false;
-        std::shared_lock<std::shared_mutex> treeLock(tree->treeMutex);
-        ChunkResult probe = ChunkOctreeAttachment::probe(
-            *tree, key, cubeMin, cubeLength, exists, isRoot, measure);
-        if (probe.success && isRoot) {
-            std::lock_guard<std::mutex> lock(mutex_);
-            refusal(ChunkPageOutRefusalReason::RootOrSkeleton, key, outReason,
-                    "root/skeleton chunk cannot be detached");
-            return ChunkResult::fail(ChunkErrorCode::UnsupportedOperation,
-                                     "root/skeleton chunk cannot be detached",
+        if (shuttingDown_) {
+            return ChunkResult::fail(ChunkErrorCode::PagerStopped,
+                                     "chunk residency manager is shut down",
                                      key);
         }
-    }
-
-    // Atomic transition reservation under metadata lock.
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
         auto it = entries_.find(key);
         if (it == entries_.end()) {
-            refusal(ChunkPageOutRefusalReason::NotRegistered, key, outReason,
+            refusal(ChunkPageOutRefusalReason::NotRegistered, key, nullptr,
                     "chunk is not registered");
             return ChunkResult::fail(ChunkErrorCode::UnknownSource,
                                      "chunk key is not registered", key);
         }
         Entry& entry = it->second;
         ChunkResidencyRecord& record = entry.record;
-        if (record.generation != expectedGeneration) {
-            refusal(ChunkPageOutRefusalReason::StaleGeneration, key, outReason,
-                    "chunk generation changed");
+        auto recordRefusal = [&](ChunkPageOutRefusalReason r,
+                                 const ChunkKey&,
+                                 ChunkPageOutRefusalReason*,
+                                 const char* msg) {
+            record.lastPageOutRefusal = r;
+            record.lastMessage = msg != nullptr ? msg : "";
+            refusal(r, key, nullptr, msg);
+        };
+        if (pendingPageOutByKey_.find(key) != pendingPageOutByKey_.end()) {
+            recordRefusal(ChunkPageOutRefusalReason::Unloading, key, nullptr,
+                    "chunk already has a pending page-out request");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
-                                     "chunk generation changed", key);
+                                     "chunk already has a pending page-out request",
+                                     key);
         }
         if (record.residency == ChunkResidencyState::Unloading) {
-            refusal(ChunkPageOutRefusalReason::Unloading, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::Unloading, key, nullptr,
                     "chunk is already unloading");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                      "chunk is already unloading", key);
         }
         if (record.residency == ChunkResidencyState::Loading) {
-            refusal(ChunkPageOutRefusalReason::LoadingInFlight, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::LoadingInFlight, key, nullptr,
                     "chunk is loading");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                      "chunk is loading", key);
         }
         if (record.residency != ChunkResidencyState::Resident) {
-            refusal(ChunkPageOutRefusalReason::NotResident, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::NotResident, key, nullptr,
                     "chunk is not resident");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                      "chunk is not resident", key);
         }
         if (pager_ == nullptr) {
-            refusal(ChunkPageOutRefusalReason::TreeUnavailable, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::TreeUnavailable, key, nullptr,
                     "no pager");
             return ChunkResult::fail(ChunkErrorCode::UnsupportedOperation,
                                      "chunk residency manager has no pager",
                                      key);
         }
+        tree = record.tree;
+        if (!tree) {
+            recordRefusal(ChunkPageOutRefusalReason::TreeUnavailable, key, nullptr,
+                    "chunk has no tree");
+            return ChunkResult::fail(ChunkErrorCode::InvalidState,
+                                     "chunk has no tree", key);
+        }
+        cubeMin = record.cubeMin;
+        cubeLength = record.cubeLength;
         ChunkLedgerState ledger;
         if (pager_->queryLedger(key, ledger).success)
             updateLedgerLocked(entry, ledger);
         if (record.pinCount != 0u) {
-            refusal(ChunkPageOutRefusalReason::Pinned, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::Pinned, key, nullptr,
                     "chunk is pinned");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                      "chunk is pinned", key);
         }
         if (record.activeUsers != 0u) {
-            refusal(ChunkPageOutRefusalReason::ActiveUsers, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::ActiveUsers, key, nullptr,
                     "chunk has active users");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                      "chunk has active users", key);
         }
         if (record.readerCount != 0u) {
-            refusal(ChunkPageOutRefusalReason::ReaderGuard, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::ReaderGuard, key, nullptr,
                     "chunk has reader guards");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                      "chunk has reader guards", key);
@@ -1226,103 +1408,83 @@ ChunkResult ChunkResidencyManager::pageOut(
         if (record.saveInFlight ||
             ledger.saveState == ChunkSaveState::Saving ||
             ledger.saveState == ChunkSaveState::Queued) {
-            refusal(ChunkPageOutRefusalReason::SavingInFlight, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::SavingInFlight, key, nullptr,
                     "chunk save is in flight");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                      "chunk save is in flight", key);
         }
+        bool keyHasLoadTicket = false;
+        for (const auto& [ticketId, info] : loadTickets_) {
+            (void)ticketId;
+            if (info.key == key) {
+                keyHasLoadTicket = true;
+                break;
+            }
+        }
         if (record.loadInFlight ||
             ledger.loadState == ChunkLoadState::Loading ||
-            ledger.loadState == ChunkLoadState::Queued ||
-            !loadTickets_.empty()) {
-            bool keyHasTicket = false;
-            for (const auto& [ticketId, info] : loadTickets_) {
-                (void)ticketId;
-                if (info.key == key) {
-                    keyHasTicket = true;
-                    break;
-                }
-            }
-            if (record.loadInFlight ||
-                ledger.loadState == ChunkLoadState::Loading ||
-                ledger.loadState == ChunkLoadState::Queued || keyHasTicket) {
-                refusal(ChunkPageOutRefusalReason::LoadingInFlight, key,
-                        outReason, "chunk load is in flight");
-                return ChunkResult::fail(ChunkErrorCode::InvalidState,
-                                         "chunk load is in flight", key);
-            }
+            ledger.loadState == ChunkLoadState::Queued || keyHasLoadTicket) {
+            recordRefusal(ChunkPageOutRefusalReason::LoadingInFlight, key, nullptr,
+                    "chunk load is in flight");
+            return ChunkResult::fail(ChunkErrorCode::InvalidState,
+                                     "chunk load is in flight", key);
         }
         if (record.representation != ChunkRepresentationKind::ExactOctree ||
             !record.persistedLosslessExact) {
-            refusal(ChunkPageOutRefusalReason::RepresentationNotExact, key,
-                    outReason, "persisted representation is not exact octree");
-            return ChunkResult::fail(ChunkErrorCode::UnsupportedOperation,
-                                     "persisted representation is not exact octree",
-                                     key);
+            recordRefusal(ChunkPageOutRefusalReason::RepresentationNotExact, key,
+                    nullptr, "persisted representation is not exact octree");
+            return ChunkResult::fail(
+                ChunkErrorCode::UnsupportedOperation,
+                "persisted representation is not exact octree", key);
         }
         if (!record.hasPersistedFile || !ledger.hasPersistedFile ||
             record.persistedRevision == 0u) {
-            refusal(ChunkPageOutRefusalReason::NotPersisted, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::NotPersisted, key, nullptr,
                     "chunk has no durable persisted file");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                      "chunk has no durable persisted file",
                                      key);
         }
         if (record.dirty || ledger.dirty) {
-            refusal(ChunkPageOutRefusalReason::Dirty, key, outReason,
+            recordRefusal(ChunkPageOutRefusalReason::Dirty, key, nullptr,
                     "chunk has unsaved changes");
             return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                      "chunk has unsaved changes", key);
         }
         if (record.persistedRevision != record.currentRevision ||
             ledger.persistedRevision != ledger.currentRevision) {
-            refusal(ChunkPageOutRefusalReason::PersistedRevisionMismatch, key,
-                    outReason, "persisted revision does not match live revision");
-            return ChunkResult::fail(ChunkErrorCode::InvalidState,
-                                     "persisted revision does not match live revision",
-                                     key);
+            recordRefusal(ChunkPageOutRefusalReason::PersistedRevisionMismatch, key,
+                    nullptr,
+                    "persisted revision does not match live revision");
+            return ChunkResult::fail(
+                ChunkErrorCode::InvalidState,
+                "persisted revision does not match live revision", key);
         }
-        // Validate that the durable file still exists and matches the ledger
-        // metadata before detaching the only resident copy.
-        {
-            ChunkFileHeader header;
-            ChunkResult headerResult = store_->readChunkHeader(key, header);
-            if (!headerResult.success) {
-                refusal(ChunkPageOutRefusalReason::NotPersisted, key, outReason,
-                        "persisted chunk file is missing or unreadable");
-                return ChunkResult::fail(
-                    ChunkErrorCode::InvalidState,
-                    "persisted chunk file is missing or unreadable", key);
-            }
-            if (header.spec().chunkRevision != record.persistedRevision) {
-                refusal(ChunkPageOutRefusalReason::PersistedRevisionMismatch,
-                        key, outReason,
-                        "persisted file revision differs from ledger");
-                return ChunkResult::fail(
-                    ChunkErrorCode::InvalidState,
-                    "persisted file revision differs from ledger", key);
-            }
-            if (!exactOctreeKind(header.spec().payloadKind)) {
-                refusal(ChunkPageOutRefusalReason::RepresentationNotExact, key,
-                        outReason,
-                        "persisted file representation is not exact octree");
-                return ChunkResult::fail(
-                    ChunkErrorCode::UnsupportedOperation,
-                    "persisted file representation is not exact octree", key);
-            }
-        }
-        if (gate_ == nullptr) {
-            refusal(ChunkPageOutRefusalReason::ExternalConsumerGateMissing, key,
-                    outReason, "no external-consumer quiescence gate registered");
-            return ChunkResult::fail(ChunkErrorCode::UnsupportedOperation,
-                                     "no external-consumer quiescence gate registered",
-                                     key);
-        }
+        requestId = nextManagerTicket_++;
+        expectedGeneration = record.generation;
+        const std::uint64_t treeGeneration = tree->structureGeneration();
         record.residency = ChunkResidencyState::Unloading;
         record.pendingDetach = true;
-        expectedGeneration = record.generation;
-        expectedTreeGeneration =
-            record.tree ? record.tree->structureGeneration() : 0u;
+        record.pendingPageOutRequestId = requestId;
+        record.pendingPageOutPhase = ChunkPageOutPhase::Preparing;
+        record.pendingGateTicket = 0;
+        record.pendingPageOutAgeTicks = 0;
+        record.pendingGateReason.clear();
+        record.lastPageOutRefusal = ChunkPageOutRefusalReason::None;
+        record.lastMessage.clear();
+        PendingPageOut pending;
+        pending.requestId = requestId;
+        pending.key = key;
+        pending.tree = tree;
+        pending.cubeMin = cubeMin;
+        pending.cubeLength = cubeLength;
+        pending.expectedGeneration = expectedGeneration;
+        pending.expectedTreeGeneration = treeGeneration;
+        pending.phase = ChunkPageOutPhase::Preparing;
+        pending.createdTick = ++tick_;
+        pending.lastPollTick = pending.createdTick;
+        pendingPageOuts_.emplace(requestId, pending);
+        pendingPageOutByKey_[key] = requestId;
         ++pageOutAttempts_;
         if (entry.regionRegistered && controller_ != nullptr &&
             config_.registerRegionsWithMemoryController) {
@@ -1330,138 +1492,373 @@ ChunkResult ChunkResidencyManager::pageOut(
                 regionIdForKey(key));
         }
         refreshRegionLocked(entry);
-        tree = record.tree;
-        cubeMin = record.cubeMin;
-        cubeLength = record.cubeLength;
+        requestedEvent.kind = ChunkLifecycleEvent::Kind::PageOutRequested;
+        requestedEvent.key = key;
+        requestedEvent.revision = record.currentRevision;
+        requestedEvent.persistedRevision = record.persistedRevision;
+        requestedEvent.generation = expectedGeneration;
     }
+    if (outRequestId != nullptr) *outRequestId = requestId;
+    publishEvent(requestedEvent);
 
-    auto abortPageOut = [&](ChunkPageOutRefusalReason reason,
-                            const char* message) {
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            auto it = entries_.find(key);
-            if (it != entries_.end() &&
-                it->second.record.generation == expectedGeneration) {
-                Entry& entry = it->second;
-                entry.record.residency = ChunkResidencyState::Resident;
-                entry.record.pendingDetach = false;
-                if (entry.regionRegistered && controller_ != nullptr &&
-                    config_.registerRegionsWithMemoryController) {
-                    (void)controller_->regionResidency().abortPageOut(
-                        regionIdForKey(key));
-                }
-                refreshRegionLocked(entry);
-            }
-        }
-        refusal(reason, key, outReason, message);
-        ChunkLifecycleEvent event;
-        event.kind = ChunkLifecycleEvent::Kind::PageOutAborted;
-        event.key = key;
-        event.generation = expectedGeneration;
-        event.message = message != nullptr ? message : "";
-        publishEvent(event);
-    };
-
-    ChunkExternalConsumerGate* gate = nullptr;
+    // Persisted header validation is intentionally outside manager metadata
+    // lock and before provider work, so a missing/corrupt file never invokes
+    // the renderer gate and no metadata lock is held across file I/O.
+    std::uint64_t expectedPersistedRevision = 0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        gate = gate_;
+        auto pit = pendingPageOuts_.find(requestId);
+        auto eit = entries_.find(key);
+        if (pit == pendingPageOuts_.end() || eit == entries_.end())
+            return ChunkResult::fail(ChunkErrorCode::Cancelled,
+                                     "page-out request was cancelled", key);
+        expectedPersistedRevision = eit->second.record.persistedRevision;
     }
-    if (gate == nullptr) {
-        abortPageOut(ChunkPageOutRefusalReason::ExternalConsumerGateMissing,
-                     "no external-consumer quiescence gate registered");
-        if (outReason != nullptr)
-            *outReason = ChunkPageOutRefusalReason::ExternalConsumerGateMissing;
-        return ChunkResult::fail(ChunkErrorCode::UnsupportedOperation,
-                                 "no external-consumer quiescence gate registered",
+    ChunkPageOutRefusalReason headerReason = ChunkPageOutRefusalReason::None;
+    std::string headerMessage;
+    if (!validatePersistedHeaderOutsideLocks(key, expectedPersistedRevision,
+                                             &headerReason,
+                                             &headerMessage)) {
+        abortPendingPageOut(requestId, headerReason, headerMessage);
+        return ChunkResult::fail(ChunkErrorCode::InvalidState, headerMessage,
                                  key);
     }
-    std::string gateReason;
-    bool quiescent = false;
-    try {
-        quiescent = gate->acknowledgeQuiescent(key, expectedGeneration,
-                                               &gateReason);
-    } catch (...) {
-        quiescent = false;
-        gateReason = "external-consumer gate threw";
+
+    ChunkExternalConsumerGate* gate = nullptr;
+    ChunkQuiescenceRequest request;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto pit = pendingPageOuts_.find(requestId);
+        if (pit == pendingPageOuts_.end()) {
+            return ChunkResult::fail(ChunkErrorCode::Cancelled,
+                                     "page-out request was cancelled", key);
+        }
+        gate = gate_;
+        request.requestId = requestId;
+        request.key = key;
+        request.generation = pit->second.expectedGeneration;
+        request.treeGeneration = pit->second.expectedTreeGeneration;
+        if (gate == nullptr) {
+            // Drop reservation outside lock through abortPendingPageOut; it
+            // sees gateStarted=false and skips provider cancellation.
+        }
     }
-    if (!quiescent) {
-        abortPageOut(ChunkPageOutRefusalReason::ExternalConsumerNotQuiescent,
-                     gateReason.empty() ? "external consumers not quiescent"
-                                        : gateReason.c_str());
-        if (outReason != nullptr)
-            *outReason = ChunkPageOutRefusalReason::ExternalConsumerNotQuiescent;
+    if (gate == nullptr) {
+        abortPendingPageOut(requestId,
+                            ChunkPageOutRefusalReason::ExternalConsumerGateMissing,
+                            "no external-consumer quiescence gate registered");
         return ChunkResult::fail(
-            ChunkErrorCode::InvalidState,
-            gateReason.empty() ? "external consumers not quiescent"
-                               : gateReason,
-            key);
+            ChunkErrorCode::UnsupportedOperation,
+            "no external-consumer quiescence gate registered", key);
     }
 
-    // Revalidate mutable ledger state after the external gate round-trip.
+    ChunkQuiescenceStatus status = ChunkQuiescenceStatus::Refused;
+    std::uint64_t ticket = requestId;
+    std::string gateMessage;
+    ChunkPageOutRefusalReason gateRefusal = ChunkPageOutRefusalReason::None;
+    bool gateThrew = false;
+    try {
+        status = gate->beginPageOut(request, &ticket, &gateMessage,
+                                    &gateRefusal);
+    } catch (...) {
+        gateThrew = true;
+        status = ChunkQuiescenceStatus::Refused;
+        gateMessage = "external-consumer gate threw during beginPageOut";
+        gateRefusal = ChunkPageOutRefusalReason::ExternalConsumerUnavailable;
+    }
+    if (gateThrew) {
+        // Mark ticket started so abortPendingPageOut calls cancel if needed.
+    }
+    bool requestVanished = false;
     {
-        bool stillEligible = true;
-        ChunkPageOutRefusalReason revalidateReason =
-            ChunkPageOutRefusalReason::None;
         std::lock_guard<std::mutex> lock(mutex_);
+        auto pit = pendingPageOuts_.find(requestId);
+        if (pit == pendingPageOuts_.end()) {
+            requestVanished = true;
+        } else {
+            pit->second.gateStarted = true;
+            pit->second.gateTicket = ticket;
+            pit->second.lastPollTick = tick_;
+            pit->second.lastMessage = gateMessage;
+            if (status == ChunkQuiescenceStatus::Pending) {
+                pit->second.phase = ChunkPageOutPhase::Preparing;
+                pit->second.lastReason =
+                    ChunkPageOutRefusalReason::ExternalConsumerNotQuiescent;
+            } else if (status == ChunkQuiescenceStatus::Ready) {
+                pit->second.phase = ChunkPageOutPhase::ReadyToDetach;
+                pit->second.lastReason = ChunkPageOutRefusalReason::None;
+            } else {
+                pit->second.lastReason =
+                    gateRefusal != ChunkPageOutRefusalReason::None
+                        ? gateRefusal
+                        : ChunkPageOutRefusalReason::
+                              ExternalConsumerNotQuiescent;
+            }
+            auto eit = entries_.find(key);
+            if (eit != entries_.end()) {
+                ChunkResidencyRecord& record = eit->second.record;
+                record.pendingPageOutPhase = pit->second.phase;
+                record.pendingGateTicket = ticket;
+                record.pendingGateReason =
+                    status == ChunkQuiescenceStatus::Pending
+                        ? gateMessage
+                        : std::string();
+                if (status == ChunkQuiescenceStatus::Pending)
+                    record.lastPageOutRefusal =
+                        ChunkPageOutRefusalReason::ExternalConsumerNotQuiescent;
+                refreshRegionLocked(eit->second);
+            }
+        }
+    }
+    if (requestVanished) {
+        try {
+            gate->cancelPageOut(ticket, request);
+        } catch (...) {
+        }
+        return ChunkResult::fail(ChunkErrorCode::Cancelled,
+                                 "page-out request was cancelled", key);
+    }
+    if (status == ChunkQuiescenceStatus::Pending) {
+        return ChunkResult::ok();
+    }
+    if (status == ChunkQuiescenceStatus::Refused) {
+        if (gateRefusal == ChunkPageOutRefusalReason::None)
+            gateRefusal =
+                gateThrew
+                    ? ChunkPageOutRefusalReason::ExternalConsumerUnavailable
+                    : ChunkPageOutRefusalReason::ExternalConsumerNotQuiescent;
+        if (gateMessage.empty())
+            gateMessage = gateThrew
+                              ? "external-consumer gate threw"
+                              : "external consumers not quiescent";
+        abortPendingPageOut(requestId, gateRefusal, gateMessage);
+        return ChunkResult::fail(
+            gateRefusal == ChunkPageOutRefusalReason::ExternalConsumerUnavailable
+                ? ChunkErrorCode::InvalidState
+                : ChunkErrorCode::InvalidState,
+            gateMessage, key);
+    }
+    return ChunkResult::ok();
+}
+
+ChunkResult ChunkResidencyManager::attemptDetachPending(
+    std::uint64_t requestId) {
+    std::shared_ptr<Octree> tree;
+    glm::vec3 cubeMin{0.0f};
+    float cubeLength = 0.0f;
+    ChunkKey key;
+    std::uint64_t expectedGeneration = 0;
+    std::uint64_t expectedTreeGeneration = 0;
+    std::uint64_t expectedPersistedRevision = 0;
+    ChunkLifecycleEvent event;
+    bool eventReady = false;
+    bool failed = false;
+    ChunkPageOutRefusalReason failureReason = ChunkPageOutRefusalReason::None;
+    std::string failureMessage;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto pit = pendingPageOuts_.find(requestId);
+        if (pit == pendingPageOuts_.end()) return ChunkResult::ok();
+        PendingPageOut& pending = pit->second;
+        if (pending.phase != ChunkPageOutPhase::ReadyToDetach ||
+            pending.detachInProgress)
+            return ChunkResult::ok();
+        key = pending.key;
+        tree = pending.tree;
+        cubeMin = pending.cubeMin;
+        cubeLength = pending.cubeLength;
+        expectedGeneration = pending.expectedGeneration;
+        expectedTreeGeneration = pending.expectedTreeGeneration;
         auto it = entries_.find(key);
         if (it == entries_.end()) {
-            stillEligible = false;
-            revalidateReason = ChunkPageOutRefusalReason::NotRegistered;
-        } else if (it->second.record.generation != expectedGeneration ||
-                   it->second.record.residency !=
-                       ChunkResidencyState::Unloading) {
-            stillEligible = false;
-            revalidateReason = ChunkPageOutRefusalReason::StaleGeneration;
+            pending.detachInProgress = false;
+            failed = true;
+            failureReason = ChunkPageOutRefusalReason::NotRegistered;
+            failureMessage = "chunk is not registered";
         } else {
+            Entry& entry = it->second;
+            ChunkResidencyRecord& record = entry.record;
+            expectedPersistedRevision = record.persistedRevision;
             ChunkLedgerState ledger;
             if (pager_ != nullptr &&
-                pager_->queryLedger(key, ledger).success) {
-                updateLedgerLocked(it->second, ledger);
-                if (it->second.record.dirty || ledger.dirty) {
-                    stillEligible = false;
-                    revalidateReason = ChunkPageOutRefusalReason::Dirty;
-                } else if (it->second.record.currentRevision !=
-                               it->second.record.persistedRevision ||
-                           ledger.currentRevision !=
-                               ledger.persistedRevision) {
-                    stillEligible = false;
-                    revalidateReason =
-                        ChunkPageOutRefusalReason::PersistedRevisionMismatch;
-                }
-            }
-            if (it->second.record.pinCount != 0u) {
-                stillEligible = false;
-                revalidateReason = ChunkPageOutRefusalReason::Pinned;
-            } else if (it->second.record.activeUsers != 0u) {
-                stillEligible = false;
-                revalidateReason = ChunkPageOutRefusalReason::ActiveUsers;
-            } else if (it->second.record.readerCount != 0u) {
-                stillEligible = false;
-                revalidateReason = ChunkPageOutRefusalReason::ReaderGuard;
+                pager_->queryLedger(key, ledger).success)
+                updateLedgerLocked(entry, ledger);
+            if (record.generation != expectedGeneration ||
+                record.residency != ChunkResidencyState::Unloading ||
+                record.pendingPageOutRequestId != requestId) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason = ChunkPageOutRefusalReason::StaleGeneration;
+                failureMessage = "chunk generation changed before detach";
+            } else if (record.pinCount != 0u) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason = ChunkPageOutRefusalReason::Pinned;
+                failureMessage = "chunk is pinned";
+            } else if (record.activeUsers != 0u) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason = ChunkPageOutRefusalReason::ActiveUsers;
+                failureMessage = "chunk has active users";
+            } else if (record.readerCount != 0u) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason = ChunkPageOutRefusalReason::ReaderGuard;
+                failureMessage = "chunk has reader guards";
+            } else if (record.saveInFlight || ledger.saveState ==
+                                                     ChunkSaveState::Saving ||
+                       ledger.saveState == ChunkSaveState::Queued) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason = ChunkPageOutRefusalReason::SavingInFlight;
+                failureMessage = "chunk save is in flight";
+            } else if (record.loadInFlight ||
+                       ledger.loadState == ChunkLoadState::Loading ||
+                       ledger.loadState == ChunkLoadState::Queued) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason = ChunkPageOutRefusalReason::LoadingInFlight;
+                failureMessage = "chunk load is in flight";
+            } else if (record.dirty || ledger.dirty) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason = ChunkPageOutRefusalReason::Dirty;
+                failureMessage = "chunk has unsaved changes";
+            } else if (record.persistedRevision != record.currentRevision ||
+                       ledger.persistedRevision != ledger.currentRevision) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason =
+                    ChunkPageOutRefusalReason::PersistedRevisionMismatch;
+                failureMessage =
+                    "persisted revision does not match live revision";
+            } else if (record.representation !=
+                           ChunkRepresentationKind::ExactOctree ||
+                       !record.persistedLosslessExact) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason =
+                    ChunkPageOutRefusalReason::RepresentationNotExact;
+                failureMessage =
+                    "persisted representation is not exact octree";
+            } else if (!record.hasPersistedFile || !ledger.hasPersistedFile ||
+                       record.persistedRevision == 0u) {
+                pending.detachInProgress = false;
+                failed = true;
+                failureReason = ChunkPageOutRefusalReason::NotPersisted;
+                failureMessage = "chunk has no durable persisted file";
+            } else {
+                pending.detachInProgress = true;
             }
         }
-        if (!stillEligible) {
-            // Preserve original generation check when record still exists.
-            auto it2 = entries_.find(key);
-            if (it2 != entries_.end() &&
-                it2->second.record.generation == expectedGeneration &&
-                it2->second.record.residency == ChunkResidencyState::Unloading) {
-                it2->second.record.residency = ChunkResidencyState::Resident;
-                it2->second.record.pendingDetach = false;
-                if (it2->second.regionRegistered && controller_ != nullptr &&
-                    config_.registerRegionsWithMemoryController) {
-                    (void)controller_->regionResidency().abortPageOut(
-                        regionIdForKey(key));
-                }
-                refreshRegionLocked(it2->second);
-            }
-            refusal(revalidateReason, key, outReason,
-                    "chunk eligibility changed before detach");
-            return ChunkResult::fail(ChunkErrorCode::InvalidState,
-                                     "chunk eligibility changed before detach",
-                                     key);
+    }
+    if (failed) {
+        abortPendingPageOut(requestId, failureReason, failureMessage);
+        return ChunkResult::fail(ChunkErrorCode::InvalidState, failureMessage,
+                                 key);
+    }
+    if (!tree) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto pit = pendingPageOuts_.find(requestId);
+            if (pit != pendingPageOuts_.end())
+                pit->second.detachInProgress = false;
         }
+        abortPendingPageOut(requestId, ChunkPageOutRefusalReason::TreeUnavailable,
+                            "chunk has no tree");
+        return ChunkResult::fail(ChunkErrorCode::InvalidState,
+                                 "chunk has no tree", key);
+    }
+    // Header validation is repeated before detach, outside all locks.
+    ChunkPageOutRefusalReason headerReason = ChunkPageOutRefusalReason::None;
+    std::string headerMessage;
+    if (!validatePersistedHeaderOutsideLocks(key, expectedPersistedRevision,
+                                             &headerReason,
+                                             &headerMessage)) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto pit = pendingPageOuts_.find(requestId);
+            if (pit != pendingPageOuts_.end())
+                pit->second.detachInProgress = false;
+        }
+        abortPendingPageOut(requestId, headerReason, headerMessage);
+        return ChunkResult::fail(ChunkErrorCode::InvalidState, headerMessage,
+                                 key);
+    }
+    // Revalidate mutable ledger state after disk I/O, before acquiring tree lock.
+    {
+        bool eligible = true;
+        ChunkPageOutRefusalReason reason = ChunkPageOutRefusalReason::None;
+        std::string message;
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto pit = pendingPageOuts_.find(requestId);
+        if (pit == pendingPageOuts_.end()) return ChunkResult::ok();
+        auto it = entries_.find(key);
+        if (it == entries_.end()) {
+            eligible = false;
+            reason = ChunkPageOutRefusalReason::NotRegistered;
+            message = "chunk is not registered";
+        } else {
+            Entry& entry = it->second;
+            ChunkResidencyRecord& record = entry.record;
+            ChunkLedgerState ledger;
+            if (pager_ != nullptr &&
+                pager_->queryLedger(key, ledger).success)
+                updateLedgerLocked(entry, ledger);
+            if (record.generation != expectedGeneration ||
+                record.residency != ChunkResidencyState::Unloading ||
+                record.pendingPageOutRequestId != requestId) {
+                eligible = false;
+                reason = ChunkPageOutRefusalReason::StaleGeneration;
+                message = "chunk generation changed before detach";
+            } else if (record.pinCount != 0u) {
+                eligible = false;
+                reason = ChunkPageOutRefusalReason::Pinned;
+                message = "chunk is pinned";
+            } else if (record.activeUsers != 0u) {
+                eligible = false;
+                reason = ChunkPageOutRefusalReason::ActiveUsers;
+                message = "chunk has active users";
+            } else if (record.readerCount != 0u) {
+                eligible = false;
+                reason = ChunkPageOutRefusalReason::ReaderGuard;
+                message = "chunk has reader guards";
+            } else if (record.saveInFlight ||
+                       ledger.saveState == ChunkSaveState::Saving ||
+                       ledger.saveState == ChunkSaveState::Queued) {
+                eligible = false;
+                reason = ChunkPageOutRefusalReason::SavingInFlight;
+                message = "chunk save is in flight";
+            } else if (record.loadInFlight ||
+                       ledger.loadState == ChunkLoadState::Loading ||
+                       ledger.loadState == ChunkLoadState::Queued) {
+                eligible = false;
+                reason = ChunkPageOutRefusalReason::LoadingInFlight;
+                message = "chunk load is in flight";
+            } else if (record.dirty || ledger.dirty) {
+                eligible = false;
+                reason = ChunkPageOutRefusalReason::Dirty;
+                message = "chunk has unsaved changes";
+            } else if (record.persistedRevision != record.currentRevision ||
+                       ledger.persistedRevision != ledger.currentRevision) {
+                eligible = false;
+                reason =
+                    ChunkPageOutRefusalReason::PersistedRevisionMismatch;
+                message =
+                    "persisted revision does not match live revision";
+            }
+            if (!eligible) pit->second.detachInProgress = false;
+        }
+        if (!eligible) {
+            failureReason = reason;
+            failureMessage = message;
+            failed = true;
+        }
+    }
+    if (failed) {
+        abortPendingPageOut(requestId, failureReason, failureMessage);
+        return ChunkResult::fail(ChunkErrorCode::InvalidState, failureMessage,
+                                 key);
     }
 
     OctreeMemoryStats beforeStats;
@@ -1470,8 +1867,9 @@ ChunkResult ChunkResidencyManager::pageOut(
     ChunkResult detachResult;
     std::uint64_t detachWaitNs = 0;
     std::uint64_t detachHoldNs = 0;
-    ChunkLifecycleEvent event;
     bool finalized = false;
+    ChunkExternalConsumerGate* commitGate = nullptr;
+    std::uint64_t commitTicket = 0;
     const auto waitStart = std::chrono::steady_clock::now();
     {
         std::unique_lock<std::shared_mutex> treeLock(tree->treeMutex);
@@ -1492,9 +1890,6 @@ ChunkResult ChunkResidencyManager::pageOut(
         if (detachResult.success) {
             (void)tree->reclaimEmptySlabs();
             afterStats = tree->memoryStats();
-            // Finalize state while still holding treeMutex so no apply can
-            // interleave between detach and PagedOut publication; lock order
-            // treeMutex -> metadata is allowed (metadata never waits tree).
             const std::uint64_t releasedAllocator =
                 beforeStats.reservedBytes > afterStats.reservedBytes
                     ? beforeStats.reservedBytes - afterStats.reservedBytes
@@ -1508,11 +1903,18 @@ ChunkResult ChunkResidencyManager::pageOut(
             const std::uint64_t logicalRemoved = removed.logicalBytes;
             std::lock_guard<std::mutex> lock(mutex_);
             auto it = entries_.find(key);
-            if (it != entries_.end() &&
+            auto pit = pendingPageOuts_.find(requestId);
+            if (it != entries_.end() && pit != pendingPageOuts_.end() &&
                 it->second.record.generation == expectedGeneration &&
-                it->second.record.residency == ChunkResidencyState::Unloading) {
+                it->second.record.residency == ChunkResidencyState::Unloading &&
+                it->second.record.pendingPageOutRequestId == requestId) {
                 Entry& entry = it->second;
                 finalized = true;
+                const bool maintenanceRequested = pit->second.maintenanceRequested;
+                commitGate = gate_;
+                commitTicket = pit->second.gateTicket;
+                pendingPageOuts_.erase(pit);
+                pendingPageOutByKey_.erase(key);
                 entry.record.residency = ChunkResidencyState::PagedOut;
                 entry.record.pendingDetach = false;
                 entry.record.logicalResidentBytes = 0;
@@ -1524,6 +1926,12 @@ ChunkResult ChunkResidencyManager::pageOut(
                 entry.record.generation++;
                 entry.record.lastPageOutRefusal =
                     ChunkPageOutRefusalReason::None;
+                entry.record.lastMessage.clear();
+                entry.record.pendingPageOutRequestId = 0;
+                entry.record.pendingPageOutPhase = ChunkPageOutPhase::None;
+                entry.record.pendingGateTicket = 0;
+                entry.record.pendingPageOutAgeTicks = 0;
+                entry.record.pendingGateReason.clear();
                 if (entry.regionRegistered && controller_ != nullptr &&
                     config_.registerRegionsWithMemoryController) {
                     (void)controller_->regionResidency().completePageOut(
@@ -1535,11 +1943,13 @@ ChunkResult ChunkResidencyManager::pageOut(
                 totalPayloadBytesReleased_ += releasedPayload;
                 lastLogicalBytesRemoved_ = logicalRemoved;
                 ++pageOutSuccesses_;
+                if (maintenanceRequested) ++maintenancePageOuts_;
                 event.kind = ChunkLifecycleEvent::Kind::PageOutCompleted;
                 event.key = key;
                 event.revision = entry.record.currentRevision;
                 event.persistedRevision = entry.record.persistedRevision;
                 event.generation = entry.record.generation;
+                eventReady = true;
             }
         }
         const auto done = std::chrono::steady_clock::now();
@@ -1561,25 +1971,353 @@ ChunkResult ChunkResidencyManager::pageOut(
         else if (detachResult.error.code == ChunkErrorCode::InvalidTopology ||
                  detachResult.error.code == ChunkErrorCode::InternalError)
             reason = ChunkPageOutRefusalReason::InternalError;
-        abortPageOut(reason, detachResult.error.message.c_str());
-        if (outReason != nullptr) *outReason = reason;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto pit = pendingPageOuts_.find(requestId);
+            if (pit != pendingPageOuts_.end())
+                pit->second.detachInProgress = false;
+        }
+        abortPendingPageOut(requestId, reason, detachResult.error.message);
         return detachResult;
     }
     if (!finalized) {
-        refusal(ChunkPageOutRefusalReason::StaleGeneration, key, outReason,
+        refusal(ChunkPageOutRefusalReason::StaleGeneration, key, nullptr,
                 "chunk record changed during detach");
         return ChunkResult::fail(ChunkErrorCode::InvalidState,
                                  "chunk record changed during detach", key);
     }
-    if (outReason != nullptr) *outReason = ChunkPageOutRefusalReason::None;
-    publishEvent(event);
+    ChunkQuiescenceRequest request;
+    request.requestId = requestId;
+    request.key = key;
+    request.generation = expectedGeneration;
+    request.treeGeneration = expectedTreeGeneration;
+    if (commitGate != nullptr) {
+        try {
+            commitGate->onPageOutCommitted(commitTicket, request);
+        } catch (...) {
+        }
+    }
+    if (eventReady) publishEvent(event);
     return ChunkResult::ok();
+}
+
+ChunkResult ChunkResidencyManager::processPageOutRequests(std::size_t maxCount) {
+    if (!initialized() || pager_ == nullptr) {
+        return ChunkResult::fail(ChunkErrorCode::PagerStopped,
+                                 "chunk residency manager is not running");
+    }
+    {
+        std::string blockedReason;
+        if (transitionsBlocked(&blockedReason, nullptr)) {
+            return ChunkResult::fail(
+                ChunkErrorCode::UnsupportedOperation,
+                blockedReason.empty() ? "residency transitions are blocked"
+                                      : blockedReason);
+        }
+    }
+    if (maxCount == 0) return ChunkResult::ok();
+    std::vector<std::uint64_t> ids;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ids.reserve(pendingPageOuts_.size());
+        for (const auto& [id, pending] : pendingPageOuts_) {
+            (void)pending;
+            ids.push_back(id);
+            if (ids.size() >= maxCount) break;
+        }
+    }
+    ChunkResult last = ChunkResult::ok();
+    for (std::uint64_t requestId : ids) {
+        ChunkPageOutPhase phase = ChunkPageOutPhase::None;
+        ChunkQuiescenceRequest request;
+        std::uint64_t ticket = 0;
+        ChunkExternalConsumerGate* gate = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto pit = pendingPageOuts_.find(requestId);
+            if (pit == pendingPageOuts_.end()) continue;
+            phase = pit->second.phase;
+            if (phase == ChunkPageOutPhase::Preparing) {
+                request.requestId = requestId;
+                request.key = pit->second.key;
+                request.generation = pit->second.expectedGeneration;
+                request.treeGeneration = pit->second.expectedTreeGeneration;
+                ticket = pit->second.gateTicket;
+                gate = gate_;
+                ++pendingPageOutGatePolls_;
+                ++tick_;
+            }
+        }
+        if (phase == ChunkPageOutPhase::Preparing) {
+            if (gate == nullptr) {
+                abortPendingPageOut(
+                    requestId,
+                    ChunkPageOutRefusalReason::ExternalConsumerGateMissing,
+                    "external-consumer gate disappeared while pending");
+                continue;
+            }
+            ChunkQuiescenceStatus status = ChunkQuiescenceStatus::Refused;
+            std::string reasonText;
+            ChunkPageOutRefusalReason refusalReason =
+                ChunkPageOutRefusalReason::None;
+            try {
+                status = gate->pollPageOut(ticket, request, &reasonText,
+                                           &refusalReason);
+            } catch (...) {
+                status = ChunkQuiescenceStatus::Refused;
+                reasonText =
+                    "external-consumer gate threw during pollPageOut";
+                refusalReason =
+                    ChunkPageOutRefusalReason::ExternalConsumerUnavailable;
+            }
+            bool vanished = false;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto pit = pendingPageOuts_.find(requestId);
+                if (pit == pendingPageOuts_.end()) {
+                    vanished = true;
+                } else {
+                    pit->second.lastPollTick = tick_;
+                    pit->second.lastMessage = reasonText;
+                    if (status == ChunkQuiescenceStatus::Pending) {
+                        pit->second.phase = ChunkPageOutPhase::Preparing;
+                        pit->second.lastReason =
+                            ChunkPageOutRefusalReason::
+                                ExternalConsumerNotQuiescent;
+                    } else if (status == ChunkQuiescenceStatus::Ready) {
+                        pit->second.phase = ChunkPageOutPhase::ReadyToDetach;
+                        pit->second.lastReason =
+                            ChunkPageOutRefusalReason::None;
+                        pit->second.detachInProgress = false;
+                    } else {
+                        pit->second.lastReason =
+                            refusalReason !=
+                                    ChunkPageOutRefusalReason::None
+                                ? refusalReason
+                                : ChunkPageOutRefusalReason::
+                                      ExternalConsumerNotQuiescent;
+                    }
+                    auto eit = entries_.find(pit->second.key);
+                    if (eit != entries_.end()) {
+                        ChunkResidencyRecord& record = eit->second.record;
+                        record.pendingPageOutPhase = pit->second.phase;
+                        record.pendingGateReason =
+                            status == ChunkQuiescenceStatus::Pending
+                                ? reasonText
+                                : std::string();
+                        if (status == ChunkQuiescenceStatus::Pending)
+                            record.lastPageOutRefusal =
+                                ChunkPageOutRefusalReason::
+                                    ExternalConsumerNotQuiescent;
+                        refreshRegionLocked(eit->second);
+                    }
+                }
+            }
+            if (vanished) continue;
+            if (status == ChunkQuiescenceStatus::Pending) continue;
+            if (status == ChunkQuiescenceStatus::Refused) {
+                if (refusalReason == ChunkPageOutRefusalReason::None)
+                    refusalReason =
+                        ChunkPageOutRefusalReason::ExternalConsumerNotQuiescent;
+                if (reasonText.empty())
+                    reasonText = "external consumers not quiescent";
+                abortPendingPageOut(requestId, refusalReason, reasonText);
+                last = ChunkResult::fail(ChunkErrorCode::InvalidState,
+                                         reasonText, request.key);
+                continue;
+            }
+            ChunkResult detached = attemptDetachPending(requestId);
+            if (!detached.success) last = detached;
+            continue;
+        }
+        if (phase == ChunkPageOutPhase::ReadyToDetach) {
+            ChunkResult detached = attemptDetachPending(requestId);
+            if (!detached.success) last = detached;
+        }
+    }
+    (void)last;
+    return ChunkResult::ok();
+}
+
+ChunkResult ChunkResidencyManager::cancelPageOutRequest(
+    std::uint64_t requestId, ChunkPageOutRefusalReason reason,
+    const char* message) {
+    if (reason == ChunkPageOutRefusalReason::None)
+        reason = ChunkPageOutRefusalReason::PageOutCancelled;
+    std::string text = message != nullptr ? message : "page-out cancelled";
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto pit = pendingPageOuts_.find(requestId);
+        if (pit == pendingPageOuts_.end()) {
+            return ChunkResult::fail(ChunkErrorCode::InvalidArgument,
+                                     "unknown page-out request", ChunkKey{});
+        }
+        if (pit->second.detachInProgress) {
+            return ChunkResult::fail(
+                ChunkErrorCode::InvalidState,
+                "page-out request is already detaching", pit->second.key);
+        }
+    }
+    abortPendingPageOut(requestId, reason, text);
+    return ChunkResult::ok();
+}
+
+ChunkResult ChunkResidencyManager::cancelAllPageOut(
+    ChunkPageOutRefusalReason reason, const char* message) {
+    if (reason == ChunkPageOutRefusalReason::None)
+        reason = ChunkPageOutRefusalReason::PageOutCancelled;
+    std::vector<std::uint64_t> ids;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& [id, pending] : pendingPageOuts_) {
+            if (!pending.detachInProgress) ids.push_back(id);
+        }
+    }
+    for (std::uint64_t id : ids)
+        (void)cancelPageOutRequest(id, reason, message);
+    return ChunkResult::ok();
+}
+
+bool ChunkResidencyManager::transitionsBlocked(
+    std::string* reason, ChunkPageOutRefusalReason* outRefusal) const {
+    ChunkExternalConsumerGate* gate = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        gate = gate_;
+    }
+    if (gate == nullptr) return false;
+    try {
+        return gate->residencyTransitionsBlocked(reason, outRefusal);
+    } catch (...) {
+        if (reason != nullptr)
+            *reason = "external-consumer gate threw during transition policy";
+        if (outRefusal != nullptr)
+            *outRefusal = ChunkPageOutRefusalReason::ExternalConsumerUnavailable;
+        return true;
+    }
+}
+
+void ChunkResidencyManager::cancelPendingForTreeBeforeRemoval(
+    const Octree* tree, ChunkPageOutRefusalReason reason,
+    std::uint64_t* outCount) {
+    std::vector<std::uint64_t> ids;
+    if (tree == nullptr) return;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& [id, pending] : pendingPageOuts_) {
+            if (pending.tree.get() == tree && !pending.detachInProgress)
+                ids.push_back(id);
+        }
+    }
+    for (std::uint64_t id : ids) {
+        (void)cancelPageOutRequest(id, reason, "tree removed or reset");
+        if (reason == ChunkPageOutRefusalReason::PageOutCancelled &&
+            outCount != nullptr)
+            ++(*outCount);
+    }
+}
+
+ChunkResult ChunkResidencyManager::pageOut(
+    const ChunkKey& key, ChunkPageOutRefusalReason* outReason) {
+    if (outReason != nullptr) *outReason = ChunkPageOutRefusalReason::None;
+    std::uint64_t requestId = 0;
+    ChunkResult started = requestPageOut(key, &requestId);
+    if (!started.success) {
+        if (outReason != nullptr) {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto it = entries_.find(key);
+            if (it != entries_.end() &&
+                it->second.record.lastPageOutRefusal !=
+                    ChunkPageOutRefusalReason::None)
+                *outReason = it->second.record.lastPageOutRefusal;
+        }
+        return started;
+    }
+    ChunkPageOutRefusalReason beforeReason = ChunkPageOutRefusalReason::None;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = entries_.find(key);
+        if (it != entries_.end())
+            beforeReason = it->second.record.lastPageOutRefusal;
+    }
+    (void)beforeReason;
+    ChunkPageOutPhase phase = ChunkPageOutPhase::None;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto pit = pendingPageOuts_.find(requestId);
+        if (pit != pendingPageOuts_.end()) phase = pit->second.phase;
+    }
+    if (phase == ChunkPageOutPhase::Preparing) {
+        // Check whether the provider returned Pending (last reason non-None
+        // while request still exists) or Ready (will be processed).
+        bool pendingGate = false;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto pit = pendingPageOuts_.find(requestId);
+            if (pit != pendingPageOuts_.end() &&
+                pit->second.lastReason != ChunkPageOutRefusalReason::None)
+                pendingGate = true;
+        }
+        if (pendingGate) {
+            if (outReason != nullptr)
+                *outReason = ChunkPageOutRefusalReason::None;
+            return ChunkResult::fail(ChunkErrorCode::Deferred,
+                                     "page-out request is pending provider quiescence",
+                                     key);
+        }
+    }
+    ChunkResult processed = processPageOutRequests(1);
+    if (outReason != nullptr) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = entries_.find(key);
+        if (it != entries_.end()) {
+            if (it->second.record.residency == ChunkResidencyState::PagedOut)
+                *outReason = ChunkPageOutRefusalReason::None;
+            else if (it->second.record.lastPageOutRefusal !=
+                     ChunkPageOutRefusalReason::None)
+                *outReason = it->second.record.lastPageOutRefusal;
+        }
+    }
+    if (!processed.success) return processed;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = entries_.find(key);
+        if (it != entries_.end() &&
+            it->second.record.residency == ChunkResidencyState::PagedOut)
+            return ChunkResult::ok();
+        auto pit = pendingPageOuts_.find(requestId);
+        if (pit != pendingPageOuts_.end() &&
+            pit->second.phase == ChunkPageOutPhase::ReadyToDetach)
+            return ChunkResult::fail(ChunkErrorCode::Deferred,
+                                     "page-out request is ready but not detached",
+                                     key);
+    }
+    ChunkPageOutRefusalReason reason = ChunkPageOutRefusalReason::None;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = entries_.find(key);
+        if (it != entries_.end()) reason = it->second.record.lastPageOutRefusal;
+    }
+    if (reason == ChunkPageOutRefusalReason::None)
+        reason = ChunkPageOutRefusalReason::InternalError;
+    if (outReason != nullptr) *outReason = reason;
+    return ChunkResult::fail(ChunkErrorCode::InvalidState,
+                             "page-out did not complete", key);
 }
 
 ChunkResult ChunkResidencyManager::processCompletions(std::size_t maxCount) {
     if (!initialized() || pager_ == nullptr) {
         return ChunkResult::fail(ChunkErrorCode::PagerStopped,
                                  "chunk residency manager is not running");
+    }
+    {
+        std::string blockedReason;
+        if (transitionsBlocked(&blockedReason, nullptr)) {
+            return ChunkResult::fail(
+                ChunkErrorCode::UnsupportedOperation,
+                blockedReason.empty() ? "residency transitions are blocked"
+                                      : blockedReason);
+        }
     }
     std::vector<ChunkSaveCompletion> saves =
         pager_->pollSaveCompletions(maxCount);
@@ -1944,10 +2682,20 @@ ChunkResult ChunkResidencyManager::maintenance() {
         return ChunkResult::fail(ChunkErrorCode::PagerStopped,
                                  "chunk residency manager is not running");
     }
+    {
+        std::string blockedReason;
+        if (transitionsBlocked(&blockedReason, nullptr)) {
+            // Served-scene policy: explicit no-op maintenance must not attach
+            // or detach chunks or touch the pager while SceneServer serves the
+            // local scene.
+            return ChunkResult::ok();
+        }
+    }
     if (controller_ != nullptr && config_.enablePressurePolicy)
         controller_->updatePressure(false);
     ChunkResult result = processCompletions();
     if (!result.success) return result;
+    (void)processPageOutRequests(config_.maxChunksPagedOutPerMaintenance);
     ++maintenanceRuns_;
 
     MemoryPressureLevel level = MemoryPressureLevel::Normal;
@@ -2039,9 +2787,19 @@ ChunkResult ChunkResidencyManager::maintenance() {
         std::uint32_t pagedOut = 0;
         for (const Candidate& candidate : pageOutCandidates) {
             if (pagedOut >= config_.maxChunksPagedOutPerMaintenance) break;
-            if (pageOut(candidate.key).success) {
+            std::uint64_t requestId = 0;
+            if (!requestPageOut(candidate.key, &requestId).success) continue;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                auto pit = pendingPageOuts_.find(requestId);
+                if (pit != pendingPageOuts_.end())
+                    pit->second.maintenanceRequested = true;
+            }
+            (void)processPageOutRequests(1);
+            ChunkResidencyRecord rec;
+            if (record(candidate.key, rec) &&
+                rec.residency == ChunkResidencyState::PagedOut) {
                 ++pagedOut;
-                ++maintenancePageOuts_;
             }
         }
     }
@@ -2121,6 +2879,22 @@ ChunkResidencyDiagnostics ChunkResidencyManager::diagnostics() const {
     diag.revisionMismatches = revisionMismatches_;
     diag.pageOutAttempts = pageOutAttempts_;
     diag.pageOutSuccesses = pageOutSuccesses_;
+    diag.pendingPageOutRequests = pendingPageOuts_.size();
+    for (const auto& [id, pending] : pendingPageOuts_) {
+        (void)id;
+        if (pending.phase == ChunkPageOutPhase::Preparing)
+            ++diag.pendingPageOutPreparing;
+        else if (pending.phase == ChunkPageOutPhase::ReadyToDetach)
+            ++diag.pendingPageOutReadyToDetach;
+    }
+    diag.pendingPageOutAborts = pendingPageOutAborts_;
+    diag.pendingPageOutResetCancellations =
+        pendingPageOutResetCancellations_;
+    diag.pendingPageOutShutdownCancellations =
+        pendingPageOutShutdownCancellations_;
+    diag.pendingPageOutUnregisterCancellations =
+        pendingPageOutUnregisterCancellations_;
+    diag.pendingPageOutGatePolls = pendingPageOutGatePolls_;
     for (std::size_t i = 0; i < diag.pageOutRefusalsByReason.size(); ++i)
         diag.pageOutRefusalsByReason[i] =
             pageOutRefusals_[i].load(std::memory_order_relaxed);

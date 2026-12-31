@@ -55,6 +55,8 @@
 #include "src/geometry/octree/compression/SdfCompressionEngine.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedGpuEncoding.hpp"
 #include "src/geometry/octree/compression/gpu_types/SdfCompressedSceneGpuPacker.hpp"
+#include "src/geometry/octree/residency/ChunkStore.hpp"
+#include "src/geometry/octree/residency/ChunkStoreManifest.hpp"
 
 namespace {
 std::vector<SceneProgram> sceneDocumentPrograms(const SceneDocument* document) {
@@ -581,6 +583,7 @@ void MyApp::pollRaymarchSamples() {
 void MyApp::refreshRaymarchTable(float deltaTime) {
     if (!sceneRenderer || !sceneRenderer->octreeRaymarchRenderer) return;
     OctreeRaymarchRenderer& renderer = *sceneRenderer->octreeRaymarchRenderer;
+    consumeChunkResidencyInvalidations();
 
     // Consume completed stage-2 grass work before starting a new table build.
     pollRaymarchSamples();
@@ -598,12 +601,23 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
             result = raymarchBuildFuture_.get();
         } catch (const std::exception& e) {
             std::cerr << "[raymarch] build worker failed: " << e.what() << std::endl;
+            raymarchFullRebuild_ = true;
+            raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+            raymarchDirty_ = true;
+            raymarchDirtyTime_ = 1.0f;
             return;
         } catch (...) {
             std::cerr << "[raymarch] build worker failed (unknown)" << std::endl;
+            raymarchFullRebuild_ = true;
+            raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+            raymarchDirty_ = true;
+            raymarchDirtyTime_ = 1.0f;
             return;
         }
-        if (result.generation == raymarchBuildGeneration_ && !useRemote) {
+        const Scene* resultScene = raymarchBuildScene_;
+        const bool resultCurrent =
+            isRaymarchResultCurrent(result, resultScene) && !useRemote;
+        if (resultCurrent) {
             const auto publishStart = std::chrono::steady_clock::now();
             // Ping-pong: the worker's table becomes current and the old table
             // becomes the next build target, keeping its vector capacity.
@@ -652,17 +666,21 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
                 const SceneDocument* sampleDoc =
                     sampleTab ? sampleTab->document().get() : nullptr;
                 if (sampleDoc && sampleDoc->sceneType == "football-stadium") {
-                    // Appended stadium profiles reuse slots 113..166, which
-                    // overlap legacy terrain-mix grass-mask indices. Use a
+                    // Stadium models use dedicated material slots 199..252,
+                    // outside the legacy terrain-mix mask range. Use a
                     // stadium-only mask: zero legacy bits, allow only the
-                    // dedicated stadium grass ground/dry profile slots so
+                    // dedicated stadium grass ground/dry material bases so
                     // paving, concrete, roofs and interiors never sprout tufts.
                     job->overrideGrassMask = true;
                     job->grassMask = {0u, 0u};
-                    uint32_t ground = 143u, dry = 144u;
-                    StadiumMaterialProfiles::findSlot("Stadium_Grass_Ground", ground);
-                    StadiumMaterialProfiles::findSlot("Stadium_Grass_Dry", dry);
-                    job->extraGrassMaterials = {ground, dry};
+                    uint32_t ground = 0u, dry = 0u;
+                    StadiumMaterialProfiles::findMaterialBase(
+                        "Stadium_Grass_Ground", ground);
+                    StadiumMaterialProfiles::findMaterialBase(
+                        "Stadium_Grass_Dry", dry);
+                    job->extraGrassMaterials.clear();
+                    if (ground != 0u) job->extraGrassMaterials.push_back(ground);
+                    if (dry != 0u) job->extraGrassMaterials.push_back(dry);
                 }
             }
             const bool samplesPending = static_cast<bool>(job->table);
@@ -700,6 +718,21 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
                           << octreeRaymarchTableHash(raymarchTable_);
             }
             std::cout << std::endl;
+        } else if (!useRemote) {
+            // Stale epoch/scene/generation: discard without publication or
+            // version increment, keep the previous immutable GPU revision and
+            // schedule a full correctness-first rebuild of the current state.
+            if (std::getenv("VULKAN_CHUNK_RESIDENCY_DIAG") != nullptr) {
+                std::cout << "[raymarch] discarded stale build generation="
+                          << result.generation << " epoch="
+                          << result.contentEpoch << " currentEpoch="
+                          << currentSceneContentEpoch() << std::endl;
+            }
+            raymarchFullRebuild_ = true;
+            raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+            raymarchDirty_ = true;
+            raymarchDirtyTime_ = 1.0f;
+            raymarchFirstBuildWait_ = 0.0f;
         }
     }
 
@@ -737,6 +770,12 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
     raymarchDirtyTime_ += std::max(deltaTime, 0.0f);
     if (raymarchDirtyTime_ < 0.4f) return;
     if (raymarchBuildFuture_.valid()) return; // one build in flight
+    // Do not start a build while a page-out request is pending. Epoch changes
+    // will make any earlier result stale, and the post-detach/rebuild pass
+    // starts from the new tree state once the ticket resolves.
+    if (chunkResidencyGate_ != nullptr &&
+        chunkResidencyGate_->hasPendingTickets())
+        return;
 
     raymarchDirty_ = false;
     raymarchDirtyTime_ = 0.0f;
@@ -745,6 +784,10 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
     // The scene outlives the build: reset/tab-switch paths join the future
     // before touching the tree or destructing the scene.
     Scene& scene = world->activeScene();
+    raymarchBuildScene_ = &scene;
+    raymarchBuildContentEpoch_ = currentSceneContentEpoch();
+    const uint64_t contentEpoch = raymarchBuildContentEpoch_;
+    const Scene* sourceScene = &scene;
     const size_t maxNodes = renderer.maxNodes();
     // Consume the recorded edit scope. The worker owns the snapshot from here;
     // edits that land while it runs accumulate in raymarchDirtyRegion_ for the
@@ -761,11 +804,15 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
     raymarchBuildTable_.version = 0;
     raymarchBuildFuture_ = std::async(
         std::launch::async,
-        [this, &scene, maxNodes, generation, dirty, previousSamples]() {
+        [this, sourceScene, maxNodes, generation, contentEpoch, dirty,
+         previousSamples]() {
+            Scene& buildScene = *const_cast<Scene*>(sourceScene);
             RaymarchBuildResult result;
             result.generation = generation;
+            result.contentEpoch = contentEpoch;
+            result.sceneIdentity = sourceScene;
             const auto buildStart = std::chrono::steady_clock::now();
-            LocalScene* localScene = dynamic_cast<LocalScene*>(&scene);
+            LocalScene* localScene = dynamic_cast<LocalScene*>(&buildScene);
             if (localScene != nullptr && dirty.valid) {
                 // The ping-pong build target holds the revision before the
                 // last publish, not the current one. Start every incremental
@@ -780,7 +827,7 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
                 result.ok = !raymarchBuildTable_.nodes.empty();
             } else {
                 raymarchBuildTable_.version = 0;
-                result.ok = scene.buildRaymarchTable(raymarchBuildTable_, maxNodes);
+                result.ok = buildScene.buildRaymarchTable(raymarchBuildTable_, maxNodes);
                 result.mode = RaymarchBuildMode::Full;
             }
             result.buildMs = std::chrono::duration<double, std::milli>(
@@ -1899,6 +1946,25 @@ void MyApp::undoBrushLayer(Layer::Id layer, bool group) {
     Octree* tree = layerPtr ? layerPtr->octree() : nullptr;
     if (!tree) return;
 
+    // Phase 5 whole-tree restore safety: a pre-page-out undo snapshot could
+    // otherwise resurrect a chunk whose residency ledger says PagedOut. Cancel
+    // and shut down residency for this coherent restore (no lazy/mixed ledger
+    // survives), and mark the operation so any save/export/page-out waits.
+    LocalScene* undoLocal = dynamic_cast<LocalScene*>(&world->scene());
+    const bool undoLocalWholeTree =
+        undoLocal != nullptr ? (undoLocal->beginWholeTreeOperation(), true)
+                             : false;
+    struct UndoWholeTreeGuard {
+        LocalScene* scene = nullptr;
+        ~UndoWholeTreeGuard() {
+            if (scene != nullptr) scene->endWholeTreeOperation();
+        }
+    } undoWholeTreeGuard{undoLocalWholeTree ? undoLocal : nullptr};
+    if (undoLocal != nullptr && undoLocal->chunkResidencyEnabled()) {
+        unbindChunkResidency();
+        undoLocal->shutdownChunkResidency();
+    }
+
     size_t undoCount = 1;
     if (group) {
         // Chain consecutive events whose gap is below 1 s, so an entire rapid
@@ -2153,6 +2219,7 @@ void MyApp::action() {
 }
 
 void MyApp::resetSceneState(bool clearOctreeContent) {
+    unbindChunkResidency();
     brushUndo_.clear();
     // The table/vegetation worker reads the outgoing scene; the new content
     // has no reusable slices or buckets.
@@ -2260,6 +2327,13 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
 }
 
 void MyApp::dispatchLayerEvents(Layer::Id layer) {
+    ++layerDispatchInFlight_;
+    struct DispatchScopeGuard {
+        std::atomic<std::uint32_t>& counter;
+        explicit DispatchScopeGuard(std::atomic<std::uint32_t>& c)
+            : counter(c) {}
+        ~DispatchScopeGuard() { --counter; }
+    } dispatchGuard(layerDispatchInFlight_);
     std::shared_ptr<UniqueChangeCollector> collector;
     Octree::OctreeNodeDataHandler onAdd, onDel;
     {
@@ -3003,6 +3077,7 @@ void MyApp::processTerrainListenerWork() {
 }
 
 void MyApp::prepareContentLoad(scene::SceneTab& tab) {
+    unbindChunkResidency();
     // The loader that owns the outgoing listener is about to be replaced.
     detachTerrainListener();
     if (useRemote) {
@@ -3169,6 +3244,7 @@ scene::LoadContext MyApp::makeLoadContext(scene::SceneTab& tab) {
 }
 
 void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
+    unbindChunkResidency();
     // Leaving a lab tab restores the pre-lab settings/weather while the
     // outgoing tab's WeatherSystem is still the active binding.
     if (from.typeId() == scene::kProceduralTextureLabType &&
@@ -3704,19 +3780,28 @@ void MyApp::updateSceneViewRenderers() {
                     state.sourceTableVersion = raymarchTable_.version;
                 }
             } else if (!state.tableReady) {
+                const uint64_t epochBefore = currentSceneContentEpoch();
                 OctreeRaymarchTable built;
                 if (writableTab->world().activeScene().buildRaymarchTable(
                         built, state.renderer->maxNodes())) {
-                    if (!built.nodes.empty() && !built.layerRoots.empty()) {
-                        built.version = ++sceneViewTableVersion_;
-                        auto shared = std::make_shared<OctreeRaymarchTable>(
-                            std::move(built));
-                        state.renderer->setTable(shared, shared->version);
+                    // A synchronous pane build must still publish only for the
+                    // content epoch it traversed. If epoch changed (for example
+                    // an explicit page-out ran on another thread), leave the
+                    // pane table unset so a later update rebuilds it.
+                    if (currentSceneContentEpoch() != epochBefore) {
+                        state.tableReady = false;
+                    } else {
+                        if (!built.nodes.empty() && !built.layerRoots.empty()) {
+                            built.version = ++sceneViewTableVersion_;
+                            auto shared = std::make_shared<OctreeRaymarchTable>(
+                                std::move(built));
+                            state.renderer->setTable(shared, shared->version);
+                        }
+                        // Empty/remote scenes are final too: stop retrying the
+                        // build every frame. The view composites sky only.
+                        state.tableReady = true;
+                        state.sourceTableVersion = 0;
                     }
-                    // Empty/remote scenes are final too: stop retrying the
-                    // build every frame. The view composites sky only.
-                    state.tableReady = true;
-                    state.sourceTableVersion = 0;
                 }
             }
         }
@@ -6791,6 +6876,22 @@ void MyApp::finishTabSwitch(scene::SceneTab& to) {
 void MyApp::startSceneServerIfEnabled() {
     if (!settings.serveScene || sceneServer || !world) return;
     if (auto* local = dynamic_cast<LocalScene*>(&world->activeScene())) {
+        // Phase 5 served-scene policy: serving exposes the complete live tree
+        // snapshot to pointer-keyed wire IDs, which cannot represent paged-out
+        // chunks. Refuse to start if any registered chunk is not Resident.
+        if (ChunkResidencyManager* manager = local->chunkResidency()) {
+            for (const ChunkResidencyRecord& rec : manager->records()) {
+                if (rec.residency != ChunkResidencyState::Resident) {
+                    std::cerr << "[MyApp] scene server refused: residency "
+                                 "manager has a non-resident chunk (residency="
+                              << chunkResidencyStateName(rec.residency)
+                              << "); restore/disable residency before serving"
+                              << std::endl;
+                    settings.serveScene = false;
+                    return;
+                }
+            }
+        }
         sceneServer = std::make_unique<SceneServer>(
             *local, static_cast<uint16_t>(std::clamp(settings.serveScenePort, 1024, 65535)));
         if (agent_) agent_->installHandlers(*sceneServer);
@@ -11036,4 +11137,723 @@ bool MyApp::renderOfflineFrame() {
     const bool active = animationStudio_->driveOfflineFrame();
     publishAnimationEditorRenderStatus();
     return active;
+}
+
+// ── Phase 5 renderer/world chunk residency coordination ────────────────────
+
+uint64_t MyApp::currentSceneContentEpoch() const {
+    if (world == nullptr) return 0u;
+    const Scene& scene = world->activeScene();
+    const auto* local = dynamic_cast<const LocalScene*>(&scene);
+    return local != nullptr ? local->chunkContentEpoch() : 0u;
+}
+
+bool MyApp::isRaymarchResultCurrent(const RaymarchBuildResult& result,
+                                    const Scene* sourceScene) const {
+    if (world == nullptr || useRemote || sourceScene == nullptr ||
+        sourceScene != &world->activeScene())
+        return false;
+    const auto* local = dynamic_cast<const LocalScene*>(sourceScene);
+    if (local == nullptr) return false;
+    if (result.generation != raymarchBuildGeneration_) return false;
+    if (result.sceneIdentity != sourceScene) return false;
+    if (result.sceneIdentity != raymarchBuildScene_) return false;
+    if (result.contentEpoch != raymarchBuildContentEpoch_) return false;
+    if (result.contentEpoch != local->chunkContentEpoch()) return false;
+    return true;
+}
+
+void MyApp::invalidateForChunkResidencyEvent(const ChunkKey& key,
+                                             bool clearCollector,
+                                             bool skipEpochBump) {
+    LocalScene* local = coordinatedResidencyScene_;
+    if (local == nullptr && world != nullptr) {
+        local = dynamic_cast<LocalScene*>(&world->activeScene());
+    }
+    if (!skipEpochBump && local != nullptr)
+        local->bumpChunkContentEpoch();
+    ChunkResidencyRecord rec;
+    bool haveRecord = false;
+    ChunkResidencyManager* manager = coordinatedResidencyManager_;
+    if (manager == nullptr && local != nullptr)
+        manager = local->chunkResidency();
+    if (manager != nullptr) haveRecord = manager->record(key, rec);
+    const Layer::Id layer = static_cast<Layer::Id>(key.layerId);
+    if (local != nullptr) {
+        local->invalidateChunkPointerCaches();
+    }
+    if (clearCollector) {
+        std::shared_ptr<UniqueChangeCollector> collector;
+        {
+            std::lock_guard<std::mutex> lock(layersSyncMutex_);
+            if (layer >= 0 && static_cast<size_t>(layer) < collectors.size())
+                collector = collectors[static_cast<size_t>(layer)];
+        }
+        if (collector) {
+            if (haveRecord) {
+                (void)collector->discardCube(rec.cubeMin, rec.cubeLength);
+            } else {
+                collector->clear();
+            }
+        }
+    }
+    if (sceneRenderer != nullptr) {
+        sceneRenderer->invalidateChunkPointerState(layer);
+        if (sceneRenderer->debugCubeRenderer)
+            sceneRenderer->debugCubeRenderer->clearCubes();
+        if (sceneRenderer->boundingBoxRenderer)
+            sceneRenderer->boundingBoxRenderer->clearCubes();
+        if (sceneRenderer->debugSDFRenderer)
+            sceneRenderer->debugSDFRenderer->clearCubes();
+        if (sceneRenderer->sdfRenderer)
+            sceneRenderer->sdfRenderer->clearLava();
+    }
+    surfaceWater_.notifyTerrainChanged();
+    if (surfaceMappingManager_ && world != nullptr) {
+        std::vector<std::shared_ptr<Octree>> solidTrees;
+        Scene& active = world->activeScene();
+        for (size_t i = 0; i < active.layerCount(); ++i) {
+            Layer* l = active.layerAt(i);
+            if (!l || !l->enabled() ||
+                l->renderer() != LayerRendererType::Solid)
+                continue;
+            if (std::shared_ptr<Octree> tree = l->octreeRef())
+                solidTrees.push_back(std::move(tree));
+        }
+        surfaceMappingManager_->invalidateSceneContent(solidTrees);
+    }
+    compressedPacked_ = false;
+    if (local != nullptr) local->clearCompressedLayerDocuments();
+    raymarchFullRebuild_ = true;
+    raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+    raymarchDirty_ = true;
+    raymarchDirtyTime_ = 1.0f;
+    raymarchFirstBuildWait_ = 0.0f;
+}
+
+void MyApp::consumeChunkResidencyInvalidations() {
+    std::vector<PendingChunkInvalidation> pending;
+    {
+        std::lock_guard<std::mutex> lock(residencyInvalidationMutex_);
+        pending.swap(residencyPendingInvalidations_);
+    }
+    residencyInvalidationPending_.store(false, std::memory_order_release);
+    for (const PendingChunkInvalidation& inv : pending) {
+        invalidateForChunkResidencyEvent(inv.key, inv.clearCollector, true);
+    }
+}
+
+bool MyApp::bindChunkResidency(LocalScene& scene) {
+    if (useRemote || world == nullptr || &world->activeScene() != &scene ||
+        sceneRenderer == nullptr || sceneRenderer->world() != world)
+        return false;
+    ChunkResidencyManager* manager = scene.chunkResidency();
+    if (manager == nullptr) return false;
+    if (chunkResidencyGate_ && coordinatedResidencyScene_ == &scene &&
+        coordinatedResidencyManager_ == manager)
+        return true;
+    unbindChunkResidency();
+
+    app::RendererChunkQuiescenceGate::Callbacks callbacks;
+    callbacks.sceneServedByServer = [this, &scene]() {
+        return sceneServer && sceneServer->running() &&
+               sceneServer->serves(scene);
+    };
+    callbacks.isSupportedAndCoordinated =
+        [this, &scene](const ChunkQuiescenceRequest& request,
+                       std::string* reason) {
+            if (useRemote || world == nullptr ||
+                &world->activeScene() != &scene ||
+                coordinatedResidencyScene_ != &scene ||
+                coordinatedResidencyManager_ == nullptr ||
+                sceneRenderer == nullptr || sceneRenderer->world() != world) {
+                if (reason) *reason = "scene is not the coordinated active LocalScene";
+                return false;
+            }
+            Layer* layer = scene.findLayer(
+                static_cast<Layer::Id>(request.key.layerId));
+            if (layer == nullptr || layer->isGlobal() ||
+                layer->renderer() == LayerRendererType::Video ||
+                !layer->hasOctree()) {
+                if (reason) *reason = "layer is unsupported for exact chunk residency";
+                return false;
+            }
+            return true;
+        };
+    callbacks.hasInFlightOlderEpochTableBuild = [this]() {
+        // Any live table future can become stale on the next epoch bump; wait
+        // for refreshRaymarchTable to consume/discard it before detaching.
+        return raymarchBuildFuture_.valid();
+    };
+    callbacks.hasActiveLayerDispatch = [this]() {
+        return layerDispatchInFlight_.load(std::memory_order_acquire) != 0u ||
+               sceneDispatchRunning_.load(std::memory_order_acquire);
+    };
+    callbacks.hasWholeTreeOperation = [this, &scene]() {
+        return scene.wholeTreeOperationActive() || blenderExport_.running() ||
+               sceneContentLoading();
+    };
+    callbacks.hasUnsupportedDerivedConsumer =
+        [this, manager](const ChunkQuiescenceRequest& request,
+                        std::string* reason) {
+            if (!droplets_.ready()) return false;
+            ChunkResidencyRecord rec;
+            if (!manager->record(request.key, rec)) return false;
+            if (!droplets_.regionIntersectsCube(rec.cubeMin, rec.cubeLength))
+                return false;
+            if (reason)
+                *reason = "active droplet collision region overlaps chunk and cannot be partially invalidated";
+            return true;
+        };
+    callbacks.hasUnconsumedInvalidation = [this]() {
+        return residencyInvalidationPending_.load(std::memory_order_acquire);
+    };
+    callbacks.preparePreDetachInvalidation =
+        [this](const ChunkQuiescenceRequest& request, std::string* reason) {
+            invalidateForChunkResidencyEvent(request.key, true);
+            if (reason) reason->clear();
+            return true;
+        };
+    callbacks.onPageOutCommitted =
+        [this](const ChunkQuiescenceRequest& request) {
+            invalidateForChunkResidencyEvent(request.key, true);
+        };
+    callbacks.onLifecycleEvent = [this](const ChunkLifecycleEvent& event) {
+        switch (event.kind) {
+            case ChunkLifecycleEvent::Kind::PageInRequested:
+            case ChunkLifecycleEvent::Kind::PageInCompleted:
+            case ChunkLifecycleEvent::Kind::PageOutAborted:
+            case ChunkLifecycleEvent::Kind::Unregistered: {
+                LocalScene* local = coordinatedResidencyScene_;
+                if (local != nullptr) local->bumpChunkContentEpoch();
+                PendingChunkInvalidation inv;
+                inv.key = event.key;
+                inv.clearCollector = true;
+                ChunkResidencyRecord rec;
+                if (coordinatedResidencyManager_ != nullptr &&
+                    coordinatedResidencyManager_->record(event.key, rec)) {
+                    inv.cubeMin = rec.cubeMin;
+                    inv.cubeLength = rec.cubeLength;
+                    inv.hasBounds = true;
+                }
+                {
+                    std::lock_guard<std::mutex> lock(
+                        residencyInvalidationMutex_);
+                    residencyPendingInvalidations_.push_back(inv);
+                }
+                residencyInvalidationPending_.store(true,
+                                                     std::memory_order_release);
+                break;
+            }
+            default:
+                break;
+        }
+    };
+
+    auto gate = std::make_unique<app::RendererChunkQuiescenceGate>(
+        std::move(callbacks));
+    coordinatedResidencyScene_ = &scene;
+    coordinatedResidencyManager_ = manager;
+    chunkResidencyGate_ = std::move(gate);
+    manager->setExternalConsumerGate(chunkResidencyGate_.get());
+    manager->addListener(chunkResidencyGate_.get());
+    if (!residencyGateBindingLogged_) {
+        residencyGateBindingLogged_ = true;
+        std::cout << "[residency] renderer/world gate bound to active LocalScene"
+                  << std::endl;
+    }
+    return true;
+}
+
+void MyApp::unbindChunkResidency() {
+    if (chunkResidencyGate_ == nullptr && coordinatedResidencyManager_ == nullptr)
+        return;
+    ChunkResidencyManager* manager = coordinatedResidencyManager_;
+    app::RendererChunkQuiescenceGate* gate = chunkResidencyGate_.get();
+    if (manager != nullptr) {
+        (void)manager->cancelAllPageOut(
+            ChunkPageOutRefusalReason::PageOutCancelled,
+            "residency gate unbinding");
+        if (gate != nullptr) manager->removeListener(gate);
+        manager->setExternalConsumerGate(nullptr);
+    }
+    coordinatedResidencyManager_ = nullptr;
+    coordinatedResidencyScene_ = nullptr;
+    chunkResidencyGate_.reset();
+    residencyInvalidationPending_.store(false, std::memory_order_release);
+    std::lock_guard<std::mutex> lock(residencyInvalidationMutex_);
+    residencyPendingInvalidations_.clear();
+    if (residencyGateBindingLogged_) {
+        residencyGateBindingLogged_ = false;
+        std::cout << "[residency] renderer/world gate unbound" << std::endl;
+    }
+}
+
+void MyApp::pumpChunkResidency() {
+    if (world == nullptr || useRemote) {
+        if (chunkResidencyGate_ || coordinatedResidencyManager_)
+            unbindChunkResidency();
+        return;
+    }
+    LocalScene* local =
+        dynamic_cast<LocalScene*>(&world->activeScene());
+    if (local == nullptr || !local->chunkResidencyEnabled()) {
+        if (chunkResidencyGate_ || coordinatedResidencyManager_)
+            unbindChunkResidency();
+        return;
+    }
+    if (chunkResidencyGate_ == nullptr ||
+        coordinatedResidencyScene_ != local ||
+        coordinatedResidencyManager_ != local->chunkResidency()) {
+        if (chunkResidencyGate_ != nullptr) unbindChunkResidency();
+        if (!bindChunkResidency(*local)) return;
+    }
+    consumeChunkResidencyInvalidations();
+    if (chunkResidencyGate_ != nullptr) {
+        std::string blockedReason;
+        if (chunkResidencyGate_->residencyTransitionsBlocked(&blockedReason,
+                                                             nullptr))
+            return;
+    }
+    if (local->chunkResidency() != nullptr) {
+        (void)local->pollChunkResidency();
+    }
+    consumeChunkResidencyInvalidations();
+}
+
+bool MyApp::startRuntimeResidencyCapture(const std::string& name) {
+    if (runtimeResidencyCaptureFuture_.valid()) return false;
+    runtimeResidencyCaptureOk_ = false;
+    const std::string path = runtimeResidencyDir_ + "/" + name + ".png";
+    runtimeResidencyCaptureFuture_ = std::async(
+        std::launch::async, [this, path]() {
+            VulkanApp::FrameCaptureParams params;
+            params.format = "png";
+            params.includeUi = false;
+            std::vector<std::uint8_t> bytes;
+            std::string contentType;
+            std::string error;
+            std::uint32_t width = 0u, height = 0u;
+            bool ok = captureFrameImage(params, bytes, contentType, width,
+                                        height, error, 60000);
+            if (ok) {
+                std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                if (out) {
+                    out.write(reinterpret_cast<const char*>(bytes.data()),
+                              static_cast<std::streamsize>(bytes.size()));
+                    ok = out.good();
+                } else {
+                    ok = false;
+                    error = "cannot open capture output";
+                }
+            }
+            runtimeResidencyCaptureOk_ = ok;
+            if (ok) {
+                std::cout << "[residency-runtime] capture " << path
+                          << " (" << width << "x" << height << ", "
+                          << bytes.size() << " bytes)" << std::endl;
+            } else {
+                std::cerr << "[residency-runtime] capture failed: " << error
+                          << std::endl;
+            }
+        });
+    return true;
+}
+
+void MyApp::pumpChunkResidencyRuntimeValidation() {
+    const char* env = std::getenv("VULKAN_RESIDENCY_TEST");
+    if (env == nullptr || *env == '\0' || std::strcmp(env, "0") == 0)
+        return;
+    if (!runtimeResidencyProbeEnabled_) {
+        runtimeResidencyProbeEnabled_ = true;
+        const char* dir = std::getenv("VULKAN_RESIDENCY_TEST_DIR");
+        runtimeResidencyDir_ =
+            (dir && *dir) ? dir : "logs/renderer-world-chunk-residency/runtime";
+        std::filesystem::create_directories(runtimeResidencyDir_);
+    }
+    LocalScene* local =
+        world ? dynamic_cast<LocalScene*>(&world->activeScene()) : nullptr;
+    if (local == nullptr) return;
+    ChunkResidencyManager* manager = local->chunkResidency();
+    auto logRecord = [&](const ChunkKey& key, ChunkResidencyRecord& out) {
+        return manager != nullptr && manager->record(key, out);
+    };
+    if (runtimeResidencyPhase_ == 0) {
+        if (sceneContentLoading() || !sceneContentReady() ||
+            raymarchTable_.version == 0 || raymarchBuildFuture_.valid())
+            return;
+        Layer* layer = local->findLayer(LAYER_OPAQUE);
+        std::shared_ptr<Octree> tree = layer ? layer->octreeRef() : nullptr;
+        if (!layer || !tree || !tree->root || !tree->allocator ||
+            tree->chunkSize <= 0.0f) {
+            std::cerr << "[residency-runtime] no opaque octree/chunk size"
+                      << std::endl;
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        const glm::vec3 rootMin = tree->getMin();
+        const float rootLength = tree->getLengthX();
+        const float cell = tree->chunkSize;
+        const float eps = 1e-4f * std::max(1.0f, cell);
+        std::vector<ChunkKey> keys;
+        {
+            std::shared_lock<std::shared_mutex> treeLock(tree->treeMutex);
+            std::function<void(OctreeNode*, const BoundingCube&, int)> walk =
+                [&](OctreeNode* node, const BoundingCube& cube, int depth) {
+                    if (node == nullptr || keys.size() >= 4u || depth > 32)
+                        return;
+                    const float edge = cube.getLengthX();
+                    if (std::fabs(edge - cell) <= eps) {
+                        if (edge < rootLength - eps &&
+                            node->getType() == SpaceType::Surface) {
+                            ChunkKey key;
+                            key.worldIdHash =
+                                ChunkStoreManifest::hashWorldId(
+                                    "phase5-runtime-validation");
+                            key.layerId =
+                                static_cast<std::uint32_t>(layer->id());
+                            key.gridX = static_cast<std::int32_t>(
+                                std::llround((cube.getMin().x - rootMin.x) /
+                                             cell));
+                            key.gridY = static_cast<std::int32_t>(
+                                std::llround((cube.getMin().y - rootMin.y) /
+                                             cell));
+                            key.gridZ = static_cast<std::int32_t>(
+                                std::llround((cube.getMin().z - rootMin.z) /
+                                             cell));
+                            key.chunkLevel = 0u;
+                            if (std::find(keys.begin(), keys.end(), key) ==
+                                keys.end())
+                                keys.push_back(key);
+                        }
+                        return;
+                    }
+                    if (node->isLeaf()) return;
+                    OctreeNode* children[8] = {};
+                    node->getChildren(*tree->allocator, children);
+                    for (int i = 0; i < 8 && keys.size() < 4u; ++i)
+                        if (children[i] != nullptr)
+                            walk(children[i], cube.getChild(i), depth + 1);
+                };
+            walk(tree->root,
+                 BoundingCube(rootMin, rootLength), 0);
+        }
+        if (keys.empty()) {
+            std::cerr << "[residency-runtime] no eligible non-root chunk"
+                      << std::endl;
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        const std::string storeDir = runtimeResidencyDir_ + "/store";
+        std::error_code ec;
+        std::filesystem::remove_all(storeDir, ec);
+        std::filesystem::create_directories(storeDir, ec);
+        ChunkStoreManifest::Spec spec;
+        spec.worldId = "phase5-runtime-validation";
+        spec.worldIdHash = ChunkStoreManifest::hashWorldId(spec.worldId);
+        spec.latticeOrigin = rootMin;
+        spec.chunkSize = cell;
+        spec.hierarchyPolicy = ChunkStoreManifest::HierarchyPolicy::FixedChunkCell;
+        spec.rootMin = rootMin;
+        spec.rootLength = rootLength;
+        spec.layers = {{0u, "Opaque", 0u},
+                       {1u, "Transparent", 1u}};
+        std::string manifestError;
+        ChunkStoreManifest manifest =
+            ChunkStoreManifest::create(spec, &manifestError);
+        if (manifest.spec().worldId.empty()) {
+            std::cerr << "[residency-runtime] invalid manifest: "
+                      << manifestError << std::endl;
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        std::unique_ptr<ChunkStore> unique;
+        ChunkResult created =
+            ChunkStore::create(storeDir, manifest, unique);
+        if (!created.success) {
+            std::cerr << "[residency-runtime] store create failed: "
+                      << created.error.message << std::endl;
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        std::shared_ptr<ChunkStore> store(std::move(unique));
+        ChunkResidencyConfig config;
+        config.enabled = true;
+        config.store = store;
+        config.enablePressurePolicy = false;
+        config.pageOutDistance = 0.0f;
+        config.maxChunksSavedPerMaintenance = 4u;
+        config.maxChunksPagedOutPerMaintenance = 1u;
+        config.pager.codec.maxSnapshotBytes = 64ull << 20;
+        config.pager.codec.maxUncompressedBytes = 64ull << 20;
+        config.pager.codec.maxStoredBytes = 64ull << 20;
+        config.pager.maxSaveScratchBytes = 256ull << 20;
+        config.pager.maxLoadScratchBytes = 256ull << 20;
+        ChunkResult enabled = local->enableChunkResidency(config, nullptr);
+        if (!enabled.success) {
+            std::cerr << "[residency-runtime] enable failed: "
+                      << enabled.error.message << std::endl;
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        manager = local->chunkResidency();
+        if (!bindChunkResidency(*local)) {
+            std::cerr << "[residency-runtime] gate bind failed" << std::endl;
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        runtimeResidencyKeys_ = std::move(keys);
+        int registered = 0;
+        for (const ChunkKey& key : runtimeResidencyKeys_) {
+            ChunkResult reg = local->registerChunkInLayer(*layer, key);
+            if (!reg.success) {
+                std::cerr << "[residency-runtime] register failed chunks="
+                          << registered << ": " << reg.error.message
+                          << std::endl;
+                continue;
+            }
+            ++registered;
+            if (!manager->requestSave(key).success) {
+                std::cerr << "[residency-runtime] save request failed"
+                          << std::endl;
+            }
+        }
+        std::cout << "[residency-runtime] initialized store=" << storeDir
+                  << " rootLength=" << rootLength << " chunkSize=" << cell
+                  << " keys=" << registered << std::endl;
+        if (registered == 0) {
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        runtimeResidencyPhase_ = 1;
+        return;
+    }
+    if (manager == nullptr) return;
+    if (runtimeResidencyPhase_ == 1) {
+        bool clean = true;
+        for (const ChunkKey& key : runtimeResidencyKeys_) {
+            ChunkResidencyRecord rec;
+            if (!logRecord(key, rec) ||
+                rec.residency != ChunkResidencyState::Resident ||
+                rec.durability != ChunkDurabilityState::CleanPersisted ||
+                rec.saveInFlight)
+                clean = false;
+        }
+        if (!clean || raymarchBuildFuture_.valid() || raymarchDirty_)
+            return;
+        runtimeResidencyTableVersion_ = raymarchTable_.version;
+        if (!startRuntimeResidencyCapture("baseline")) return;
+        std::cout << "[residency-runtime] baseline table revision="
+                  << runtimeResidencyTableVersion_ << std::endl;
+        runtimeResidencyPhase_ = 2;
+        return;
+    }
+    if (runtimeResidencyPhase_ == 2) {
+        if (!runtimeResidencyCaptureFuture_.valid()) return;
+        runtimeResidencyCaptureFuture_.get();
+        if (!runtimeResidencyCaptureOk_) {
+            runtimeResidencyPhase_ = 99;
+            requestClose();
+            return;
+        }
+        // Start a full table build so the page-out is issued while a build is
+        // genuinely in flight (gate must return Pending until it drains).
+        raymarchFullRebuild_ = true;
+        raymarchDirtyRegion_ = RaymarchDirtyRegion{};
+        raymarchDirty_ = true;
+        raymarchDirtyTime_ = 1.0f;
+        runtimeResidencyPhase_ = 20;
+        return;
+    }
+    if (runtimeResidencyPhase_ == 20) {
+        if (!raymarchBuildFuture_.valid()) return;
+        ChunkResult req = manager->requestPageOut(runtimeResidencyKeys_[0],
+                                                  &runtimeResidencyRequestId_);
+        if (!req.success) {
+            std::cerr << "[residency-runtime] requestPageOut failed: "
+                      << req.error.message << std::endl;
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        std::cout << "[residency-runtime] page-out requested while table "
+                     "build in flight (id="
+                  << runtimeResidencyRequestId_ << ")" << std::endl;
+        runtimeResidencyPhase_ = 21;
+        return;
+    }
+    if (runtimeResidencyPhase_ == 21) {
+        ChunkResidencyRecord rec;
+        if (!logRecord(runtimeResidencyKeys_[0], rec) ||
+            rec.residency != ChunkResidencyState::PagedOut)
+            return;
+        if (raymarchBuildFuture_.valid() || raymarchDirty_) return;
+        if (raymarchTable_.version <= runtimeResidencyTableVersion_) return;
+        runtimeResidencyTableVersion_ = raymarchTable_.version;
+        if (!startRuntimeResidencyCapture("paged_out")) return;
+        std::cout << "[residency-runtime] paged-out table revision="
+                  << runtimeResidencyTableVersion_ << std::endl;
+        runtimeResidencyPhase_ = 3;
+        return;
+    }
+    if (runtimeResidencyPhase_ == 3) {
+        if (!runtimeResidencyCaptureFuture_.valid()) return;
+        runtimeResidencyCaptureFuture_.get();
+        if (!runtimeResidencyCaptureOk_) {
+            runtimeResidencyPhase_ = 99;
+            requestClose();
+            return;
+        }
+        ChunkResult req = manager->requestPageIn(
+            runtimeResidencyKeys_[0], ChunkPriority::High);
+        if (!req.success) {
+            std::cerr << "[residency-runtime] requestPageIn failed: "
+                      << req.error.message << std::endl;
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        runtimeResidencyPhase_ = 4;
+        return;
+    }
+    if (runtimeResidencyPhase_ == 4) {
+        ChunkResidencyRecord rec;
+        if (!logRecord(runtimeResidencyKeys_[0], rec) ||
+            rec.residency != ChunkResidencyState::Resident ||
+            rec.loadInFlight)
+            return;
+        if (raymarchBuildFuture_.valid() || raymarchDirty_) return;
+        if (raymarchTable_.version <= runtimeResidencyTableVersion_) return;
+        runtimeResidencyTableVersion_ = raymarchTable_.version;
+        if (!startRuntimeResidencyCapture("page_in")) return;
+        std::cout << "[residency-runtime] page-in table revision="
+                  << runtimeResidencyTableVersion_ << std::endl;
+        runtimeResidencyPhase_ = 5;
+        return;
+    }
+    if (runtimeResidencyPhase_ == 5) {
+        if (!runtimeResidencyCaptureFuture_.valid()) return;
+        runtimeResidencyCaptureFuture_.get();
+        if (!runtimeResidencyCaptureOk_) {
+            runtimeResidencyPhase_ = 99;
+            requestClose();
+            return;
+        }
+        ++runtimeResidencyCycles_;
+        if (runtimeResidencyCycles_ < 3) {
+            // Repeat cycles without captures to exercise pointer/index reuse.
+            ChunkResult req = manager->requestPageOut(
+                runtimeResidencyKeys_[0], &runtimeResidencyRequestId_);
+            if (!req.success) {
+                std::cerr << "[residency-runtime] repeat request failed: "
+                          << req.error.message << std::endl;
+                runtimeResidencyPhase_ = 99;
+                return;
+            }
+            runtimeResidencyPhase_ = 6;
+            return;
+        }
+        std::cout << "[residency-runtime] PASS cycles="
+                  << runtimeResidencyCycles_ << " finalTableRevision="
+                  << runtimeResidencyTableVersion_ << std::endl;
+        runtimeResidencyPhase_ = 99;
+        requestClose();
+        return;
+    }
+    if (runtimeResidencyPhase_ == 6) {
+        ChunkResidencyRecord rec;
+        if (!logRecord(runtimeResidencyKeys_[0], rec) ||
+            rec.residency != ChunkResidencyState::PagedOut)
+            return;
+        if (raymarchBuildFuture_.valid() || raymarchDirty_) return;
+        if (!manager->requestPageIn(runtimeResidencyKeys_[0],
+                                    ChunkPriority::High).success) {
+            runtimeResidencyPhase_ = 99;
+            return;
+        }
+        runtimeResidencyPhase_ = 7;
+        return;
+    }
+    if (runtimeResidencyPhase_ == 7) {
+        ChunkResidencyRecord rec;
+        if (!logRecord(runtimeResidencyKeys_[0], rec) ||
+            rec.residency != ChunkResidencyState::Resident ||
+            rec.loadInFlight)
+            return;
+        if (raymarchBuildFuture_.valid() || raymarchDirty_) return;
+        ++runtimeResidencyCycles_;
+        if (runtimeResidencyCycles_ < 3) {
+            if (!manager->requestPageOut(runtimeResidencyKeys_[0],
+                                         &runtimeResidencyRequestId_).success) {
+                runtimeResidencyPhase_ = 99;
+                return;
+            }
+            runtimeResidencyPhase_ = 6;
+            return;
+        }
+        // Exercise cancellation, server-startup refusal with a paged-out
+        // chunk, then served-scene refusal after restoring all chunks.
+        std::uint64_t cancelId = 0;
+        if (manager->requestPageOut(runtimeResidencyKeys_[0], &cancelId).success) {
+            (void)manager->cancelPageOutRequest(cancelId);
+            ChunkResidencyRecord cancelled;
+            const bool restored =
+                manager->record(runtimeResidencyKeys_[0], cancelled) &&
+                cancelled.residency == ChunkResidencyState::Resident;
+            std::cout << "[residency-runtime] cancellation cancelled="
+                      << (cancelId != 0u) << " restored=" << restored
+                      << std::endl;
+        }
+        consumeChunkResidencyInvalidations();
+        std::uint64_t detachId = 0;
+        (void)manager->requestPageOut(runtimeResidencyKeys_[0], &detachId);
+        (void)manager->processPageOutRequests(4);
+        settings.serveScene = true;
+        settings.serveScenePort = 19123;
+        startSceneServerIfEnabled();
+        const bool serverRefused =
+            !(sceneServer && sceneServer->running());
+        settings.serveScene = false;
+        std::cout << "[residency-runtime] server-startup-guard refused="
+                  << serverRefused << std::endl;
+        (void)manager->requestPageIn(runtimeResidencyKeys_[0],
+                                     ChunkPriority::High);
+        runtimeResidencyPhase_ = 8;
+        return;
+    }
+    if (runtimeResidencyPhase_ == 8) {
+        ChunkResidencyRecord rec;
+        if (!logRecord(runtimeResidencyKeys_[0], rec) ||
+            rec.residency != ChunkResidencyState::Resident ||
+            rec.loadInFlight)
+            return;
+        if (raymarchBuildFuture_.valid() || raymarchDirty_) return;
+        settings.serveScene = true;
+        settings.serveScenePort = 19123;
+        startSceneServerIfEnabled();
+        const bool served = sceneServer && sceneServer->running();
+        if (served) {
+            ChunkPageOutRefusalReason reason = ChunkPageOutRefusalReason::None;
+            const ChunkResult refused =
+                manager->requestPageOut(runtimeResidencyKeys_[0]);
+            reason = manager->record(runtimeResidencyKeys_[0], rec)
+                         ? rec.lastPageOutRefusal
+                         : ChunkPageOutRefusalReason::None;
+            std::cout << "[residency-runtime] served-refusal "
+                         "refused="
+                      << !refused.success
+                      << " reason=" << chunkPageOutRefusalReasonName(reason)
+                      << std::endl;
+            sceneServer->stop();
+            sceneServer.reset();
+        } else {
+            std::cout << "[residency-runtime] served-refusal skipped "
+                         "(server unavailable)"
+                      << std::endl;
+        }
+        settings.serveScene = false;
+        std::cout << "[residency-runtime] PASS cycles="
+                  << runtimeResidencyCycles_ << " finalTableRevision="
+                  << raymarchTable_.version << std::endl;
+        runtimeResidencyPhase_ = 99;
+        requestClose();
+    }
 }

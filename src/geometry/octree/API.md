@@ -254,3 +254,7 @@ external-consumer gate, Task 27 region/scratch/pressure integration and
 mutation hooks) plus default-off `LocalScene` ownership; no Phase 5 renderer/
 Vulkan/GPU integration, production gate provider or `ChunkManager` change is
 part of this module yet.
+
+### Phase 5 helpers
+- `bool Octree::intersectLocked(const Ray&, glm::vec3& outPos) const` — same walk as `intersect` when the caller already holds a shared `treeMutex`.
+- `size_t UniqueChangeCollector::discardCube(const glm::vec3& min, float length)` — erase pending entries whose stored cube lies inside the target chunk cube without dereferencing `OctreeNode*`.

@@ -104,6 +104,13 @@ public:
         const glm::vec3& dirtyMin, const glm::vec3& dirtyMax,
         const std::vector<std::shared_ptr<Octree>>& solidOctrees);
 
+    // Phase 5 residency invalidation: atomically supersede any in-flight
+    // preprocessing future (generation mismatch), invalidate cached revisions
+    // and snapshot the supplied live trees for a fresh full rebuild. CPU-only;
+    // never waits for the background future.
+    void invalidateSceneContent(
+        const std::vector<std::shared_ptr<Octree>>& solidOctrees);
+
     // Per-frame pump: consumes finished background builds with
     // revision/generation/requested-mode checks, republishes combined tables
     // when the requested mode mask/caches change and starts the next pending

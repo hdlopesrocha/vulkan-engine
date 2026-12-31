@@ -123,6 +123,11 @@ public:
     void loadScene(SceneContentBuilder& callback, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers) override;
     void reemitLayer(Layer& layer, const Octree::OctreeNodeDataHandler& updateHandler) override;
     void invalidateTessellationCache(Layer& layer) override;
+    // Execute fn while one shared treeMutex for layer is held. Nested
+    // requestSDFCubes/requestBoundingBoxes/reemitLayer calls on the same thread
+    // recognize the held lock and do not reacquire a reader lock (avoids a
+    // writer-waiting recursive-reader deadlock while keeping raw pointers valid).
+    void withLayerTreeReadLock(Layer& layer, const std::function<void()>& fn);
     void save(const std::string& filePath, const Settings* settings = nullptr);
     void load(const std::string& filePath, Settings* settings = nullptr);
     void load(const std::string& filePath, std::vector<Octree::OctreeNodeDataHandler> updateHandlers, std::vector<Octree::OctreeNodeDataHandler> deleteHandlers, Settings* settings = nullptr);
@@ -172,6 +177,31 @@ public:
     // Explicit main-thread maintenance/completion polling (no frame-loop
     // requirement; callers opt in). Returns UnsupportedOperation when off.
     ChunkResult pollChunkResidency();
+
+    // Phase 5 CPU-only scene content epoch. Bumped whenever chunk residency
+    // changes the live subtree set (page-out/page-in reservation, completion,
+    // pointer-cache invalidation or whole-tree reset). Asynchronous raymarch
+    // and scene-view builders capture it and reject stale publication.
+    std::uint64_t chunkContentEpoch() const {
+        return chunkContentEpoch_.load(std::memory_order_acquire);
+    }
+    std::uint64_t bumpChunkContentEpoch() {
+        return chunkContentEpoch_.fetch_add(1, std::memory_order_acq_rel) + 1u;
+    }
+    void invalidateChunkPointerCaches() {
+        invalidateTessellationCacheForAllLayers();
+    }
+    // Whole-tree coherent read/write operations (save, export, undo restore).
+    // The gate provider returns Pending while wholeTreeOperationActive().
+    void beginWholeTreeOperation() {
+        wholeTreeReaders_.fetch_add(1, std::memory_order_acq_rel);
+    }
+    void endWholeTreeOperation() {
+        wholeTreeReaders_.fetch_sub(1, std::memory_order_acq_rel);
+    }
+    bool wholeTreeOperationActive() const {
+        return wholeTreeReaders_.load(std::memory_order_acquire) != 0u;
+    }
 
     // Reset every layer octree (used by MyApp::resetSceneState).
     void resetAllLayers();
@@ -240,11 +270,16 @@ private:
     std::vector<std::shared_ptr<Layer>> retiredLayers_;
     std::unique_ptr<ChunkResidencyManager> chunkResidency_;
     mutable std::mutex layersMutex_;
+    void invalidateTessellationCacheForAllLayers();
     // Last-tessellated version per emitting node. buildChunkTopology skips a
     // revision that is already resident on the GPU; node versions only bump in
     // the change walk (edits), so a matching version means the mesh is current.
     std::mutex emittedMutex_;
     std::unordered_map<uintptr_t, uint32_t> emittedVersion_;
+    // Monotonic content epoch and whole-tree read/write operation counter used
+    // by the Phase 5 coordination bridge (CPU-only, no Vulkan types).
+    std::atomic<std::uint64_t> chunkContentEpoch_{1};
+    std::atomic<std::uint32_t> wholeTreeReaders_{0};
     // The scene-local forest build still running after loadScene() returned.
     // sceneForest_ is the job (shared with the drain thread); it is cleared
     // when the drain finishes. stopSceneForestDrain() serializes through the

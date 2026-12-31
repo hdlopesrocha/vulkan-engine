@@ -57,6 +57,16 @@ public:
     void updateStats(const Settings& settings, float frameDelta);
 
     bool ready() const;
+    // Conservative Phase 5 consumer query: true when the active collision
+    // region overlaps an axis-aligned chunk cube. An active droplet consumer
+    // cannot be partially invalidated safely, so page-out refuses overlap.
+    bool regionIntersectsCube(const glm::vec3& cubeMin, float cubeLength) const {
+        if (!ready() || !(cubeLength > 0.0f)) return false;
+        const glm::vec3 cubeMax = cubeMin + glm::vec3(cubeLength);
+        return cubeMin.x <= regionMax_.x && cubeMax.x >= regionMin_.x &&
+               cubeMin.y <= regionMax_.y && cubeMax.y >= regionMin_.y &&
+               cubeMin.z <= regionMax_.z && cubeMax.z >= regionMin_.z;
+    }
     // Spawn centre computed when the simulation is built (terrain + spawn height).
     glm::vec3 spawnCenter() const { return spawnCenter_; }
 
