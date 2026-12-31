@@ -409,3 +409,54 @@ bool characterBoneIsVertebra(CharacterBoneId bone) {
            (v >= static_cast<uint32_t>(CharacterBoneId::Coccyx) &&
             v <= static_cast<uint32_t>(CharacterBoneId::Lumbar5));
 }
+
+bool characterBoneIsThoracicVertebra(CharacterBoneId bone) {
+    const uint32_t v = static_cast<uint32_t>(bone);
+    return (v >= static_cast<uint32_t>(CharacterBoneId::Thoracic1) &&
+            v <= static_cast<uint32_t>(CharacterBoneId::Thoracic3)) ||
+           (v >= static_cast<uint32_t>(CharacterBoneId::Thoracic4) &&
+            v <= static_cast<uint32_t>(CharacterBoneId::Thoracic12));
+}
+
+bool characterBoneIsRib(CharacterBoneId bone) {
+    const uint32_t v = static_cast<uint32_t>(bone);
+    return v >= static_cast<uint32_t>(CharacterBoneId::LeftRib1) &&
+           v <= static_cast<uint32_t>(CharacterBoneId::RightRib12);
+}
+
+int characterRibNumber(CharacterBoneId bone) {
+    if (!characterBoneIsRib(bone)) return 0;
+    const uint32_t v = static_cast<uint32_t>(bone);
+    const uint32_t base = static_cast<uint32_t>(CharacterBoneId::LeftRib1);
+    const uint32_t idx = (v - base) % 12u;
+    return static_cast<int>(idx) + 1;
+}
+
+int characterRibSide(CharacterBoneId bone) {
+    if (!characterBoneIsRib(bone)) return 0;
+    const uint32_t v = static_cast<uint32_t>(bone);
+    return v <= static_cast<uint32_t>(CharacterBoneId::LeftRib12) ? 1 : -1;
+}
+
+bool characterBoneIsTrueRib(CharacterBoneId bone) {
+    const int n = characterRibNumber(bone);
+    return n >= 1 && n <= 7;
+}
+
+bool characterBoneIsFalseRib(CharacterBoneId bone) {
+    const int n = characterRibNumber(bone);
+    return n >= 8 && n <= 10;
+}
+
+bool characterBoneIsFloatingRib(CharacterBoneId bone) {
+    const int n = characterRibNumber(bone);
+    return n >= 11 && n <= 12;
+}
+
+bool characterBoneIsThoracicCageBone(CharacterBoneId bone) {
+    return characterBoneIsRib(bone) || bone == CharacterBoneId::Sternum ||
+           bone == CharacterBoneId::LeftRibsUpper ||
+           bone == CharacterBoneId::LeftRibsLower ||
+           bone == CharacterBoneId::RightRibsUpper ||
+           bone == CharacterBoneId::RightRibsLower;
+}

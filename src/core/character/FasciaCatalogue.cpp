@@ -8,7 +8,9 @@
 
 #include <glm/glm.hpp>
 
+#include "src/core/character/CharacterAnatomyProfile.hpp"
 #include "src/core/character/CharacterSkeleton.hpp"
+#include "src/core/character/CharacterThoracicCageLandmarks.hpp"
 
 namespace {
 
@@ -1147,27 +1149,316 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
             true, "JointCapsule", "capsule", "lumbar facet joints",
             "multifidus;rotatores", 0.12f);
     }
-    addStructureBilateralExplicit(out, "costovertebral_ligament", "Costovertebral Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::LeftRib1, design({0.0220f, 1.3770f, -0.0200f}),
-        CharacterBoneId::Thoracic1, design({0.0140f, 1.3770f, -0.0060f}),
-        {design({0.0180f, 1.3770f, -0.0130f})}, 0.0014f, 0.0120f, 1.45f,
-        true, "Ligament", "ligament", "costovertebral joint",
-        "intercostales_interni", 0.12f);
-    addStructureBilateralExplicit(out, "costotransverse_ligament", "Costotransverse Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::LeftRib1, design({0.0220f, 1.3770f, -0.0200f}),
-        CharacterBoneId::Thoracic1, design({0.0310f, 1.3830f, -0.0160f}),
-        {design({0.0270f, 1.3800f, -0.0180f})}, 0.0013f, 0.0100f, 1.45f,
-        true, "Ligament", "ligament", "costotransverse joint",
-        "intercostales_externi", 0.12f);
-    addStructureBilateralExplicit(out, "radiate_rib_ligament", "Radiate Rib Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::LeftRib1, design({0.0220f, 1.3770f, -0.0190f}),
-        CharacterBoneId::Thoracic1, design({0.0160f, 1.3770f, -0.0280f}),
-        {design({0.0190f, 1.3770f, -0.0240f})}, 0.0014f, 0.0140f, 1.35f,
-        true, "Ligament", "ligament", "costovertebral joint",
-        "intercostales_interni", 0.12f);
+    {
+        const float invThor = 1.0f / CharacterSkeleton::statureScale();
+        const auto thorDesign = [&](const glm::vec3& p) {
+            return p * invThor;
+        };
+        const CharacterAnatomyProfile defaultProfile =
+            CharacterAnatomyProfile::defaultHuman();
+        const auto thoracic =
+            CharacterThoracicCageLandmarks::build(skeleton, defaultProfile);
+        const auto ribL = [&](int level) {
+            return CharacterThoracicCageLandmarks::ribShape(
+                thoracic, level, true);
+        };
+        const auto thorBone = [&](int level) {
+            return thoracic.levels[static_cast<size_t>(level - 1)].vertebra;
+        };
+        const float tBase = thoracic.base;
+        const float tDepth = thoracic.depthScale;
+
+        for (int level = 1; level <= 12; ++level) {
+            const auto rib = ribL(level);
+            const auto& lev = thoracic.levels[static_cast<size_t>(level - 1)];
+            const char* suffix = level == 1 ? "" : nullptr;
+            (void)suffix;
+            const std::string ltag = "_l" + std::to_string(level);
+
+            // Costovertebral capsular/radiate ligament family: rib head/neck
+            // to the corresponding vertebral body.
+            const glm::vec3 cvA = rib.headCenter;
+            const glm::vec3 cvB = lev.facetLeft +
+                lev.x * (0.10f * lev.bodyW) +
+                lev.z * (0.20f * lev.bodyD);
+            const glm::vec3 cvG = glm::mix(cvA, cvB, 0.5f) -
+                lev.z * (0.004f * tBase);
+            const std::string cvId = level == 1
+                ? std::string("costovertebral_ligament")
+                : std::string("costovertebral_ligament") + ltag;
+            const std::string cvDisp = level == 1
+                ? std::string("Costovertebral Ligament")
+                : std::string("Costovertebral Ligament T") +
+                      std::to_string(level);
+            addStructureBilateralExplicit(out, cvId.c_str(), cvDisp.c_str(),
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, rib.bone, thorDesign(cvA),
+                thorBone(level), thorDesign(cvB),
+                {thorDesign(cvG)}, 0.0015f, 0.0046f, 1.45f, true,
+                "Ligament", "ligament", "costovertebral joint",
+                "intercostales_interni", 0.08f);
+
+            // Radiate ligament fanning from the rib head onto the body/disc
+            // margin; reaches anterolaterally on the vertebral body.
+            const glm::vec3 radA = rib.facetContact +
+                lev.x * (-0.20f * lev.bodyW);
+            const glm::vec3 radB = lev.center +
+                lev.x * (0.40f * lev.bodyW) +
+                lev.z * (0.40f * lev.bodyD) +
+                lev.y * (0.10f * lev.bodyH);
+            const glm::vec3 radG = glm::mix(radA, radB, 0.5f) -
+                lev.y * (0.10f * lev.bodyH);
+            const std::string radId = level == 1
+                ? std::string("radiate_rib_ligament")
+                : std::string("radiate_rib_ligament") + ltag;
+            const std::string radDisp = level == 1
+                ? std::string("Radiate Rib Ligament")
+                : std::string("Radiate Rib Ligament T") +
+                      std::to_string(level);
+            addStructureBilateralExplicit(out, radId.c_str(), radDisp.c_str(),
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, rib.bone, thorDesign(radA),
+                thorBone(level), thorDesign(radB),
+                {thorDesign(radG)}, 0.0016f, 0.0052f, 1.35f, true,
+                "Ligament", "ligament", "costovertebral joint",
+                "intercostales_interni", 0.10f);
+
+            // Intra-articular rib-head ligament: short cord within the
+            // costovertebral joint between the two articular surfaces.
+            const glm::vec3 intraA = rib.facetContact;
+            const glm::vec3 intraB = lev.facetLeft +
+                lev.z * (0.0022f * tBase);
+            const glm::vec3 intraG = glm::mix(intraA, intraB, 0.5f);
+            addStructureBilateralExplicit(out,
+                (std::string("intra_articular_rib_head_ligament") +
+                 ltag).c_str(),
+                (std::string("Intra-Articular Rib Head Ligament T") +
+                 std::to_string(level)).c_str(),
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, rib.bone, thorDesign(intraA),
+                thorBone(level), thorDesign(intraB),
+                {thorDesign(intraG)}, 0.0012f, 0.0032f, 1.50f, true,
+                "Ligament", "ligament", "costovertebral joint",
+                "intercostales_interni", 0.04f);
+        }
+
+        for (int level = 1; level <= 10; ++level) {
+            const auto rib = ribL(level);
+            const auto& lev = thoracic.levels[static_cast<size_t>(level - 1)];
+            const std::string ltag = "_l" + std::to_string(level);
+            // Costotransverse ligament: tubercle to transverse process facet.
+            const glm::vec3 ctA = rib.tubercle;
+            const glm::vec3 ctB = lev.transverseFacetLeft;
+            const glm::vec3 ctG = glm::mix(ctA, ctB, 0.5f) -
+                lev.z * (0.0020f * tBase);
+            const std::string ctId = level == 1
+                ? std::string("costotransverse_ligament")
+                : std::string("costotransverse_ligament") + ltag;
+            const std::string ctDisp = level == 1
+                ? std::string("Costotransverse Ligament")
+                : std::string("Costotransverse Ligament T") +
+                      std::to_string(level);
+            addStructureBilateralExplicit(out, ctId.c_str(), ctDisp.c_str(),
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, rib.bone, thorDesign(ctA),
+                thorBone(level), thorDesign(ctB),
+                {thorDesign(ctG)}, 0.0014f, 0.0044f, 1.45f, true,
+                "Ligament", "ligament", "costotransverse joint",
+                "intercostales_externi", 0.06f);
+
+            // Lateral costotransverse ligament: tubercle to lateral TP tip.
+            const glm::vec3 latA = rib.tubercle;
+            const glm::vec3 latB = lev.transverseTipLeft +
+                lev.x * (0.004f * tBase) +
+                lev.z * (-0.0020f * tBase);
+            const glm::vec3 latG = glm::mix(latA, latB, 0.5f) +
+                lev.x * (0.003f * tBase);
+            addStructureBilateralExplicit(out,
+                (std::string("lateral_costotransverse_ligament") +
+                 ltag).c_str(),
+                (std::string("Lateral Costotransverse Ligament T") +
+                 std::to_string(level)).c_str(),
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, rib.bone, thorDesign(latA),
+                thorBone(level), thorDesign(latB),
+                {thorDesign(latG)}, 0.0013f, 0.0040f, 1.40f, true,
+                "Ligament", "ligament", "costotransverse joint",
+                "intercostales_externi", 0.06f);
+
+            // Superior costotransverse ligament: rib neck to TP of vertebra
+            // above (C7 for T1; T(l-1) for levels 2-10).
+            const glm::vec3 supA =
+                glm::mix(rib.headCenter, rib.tubercle, 0.65f);
+            glm::vec3 supB;
+            CharacterBoneId supBone;
+            if (level == 1) {
+                const glm::vec3 c7(
+                    restWorld[static_cast<size_t>(
+                        CharacterBoneId::Cervical7)][3]);
+                supB = c7 + glm::vec3(0.026f * tBase, -0.002f * tBase,
+                                      -0.013f * tDepth);
+                supBone = CharacterBoneId::Cervical7;
+            } else {
+                const auto& prev =
+                    thoracic.levels[static_cast<size_t>(level - 2)];
+                supB = prev.transverseTipLeft -
+                    prev.z * (0.0030f * tBase);
+                supBone = prev.vertebra;
+            }
+            const glm::vec3 supG = glm::mix(supA, supB, 0.5f) +
+                lev.y * (0.0025f * tBase);
+            addStructureBilateralExplicit(out,
+                (std::string("superior_costotransverse_ligament") +
+                 ltag).c_str(),
+                (std::string("Superior Costotransverse Ligament T") +
+                 std::to_string(level)).c_str(),
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, rib.bone, thorDesign(supA), supBone,
+                thorDesign(supB), {thorDesign(supG)},
+                0.0014f, 0.0042f, 1.35f, true,
+                "Ligament", "ligament", "costotransverse joint",
+                "intercostales_externi", 0.06f);
+        }
+
+        // First sternocostal joint: short primary synchondrosis capsule
+        // between first costal cartilage and manubrium.
+        {
+            const auto rib1 = ribL(1);
+            const glm::vec3 a = CharacterThoracicCageLandmarks::sampleCartilage(
+                rib1, 0.88f);
+            const glm::vec3 b = thoracic.notchLeft[0] +
+                glm::vec3(0.002f * tBase, -0.001f * tBase,
+                          -0.001f * tBase);
+            addStructureBilateralExplicit(out, "first_sternocostal_joint",
+                "First Sternocostal Joint Capsule",
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, rib1.bone, thorDesign(a),
+                CharacterBoneId::Sternum, thorDesign(b),
+                {thorDesign(glm::mix(a, b, 0.5f))},
+                0.0017f, 0.0048f, 1.55f, true,
+                "JointCapsule", "capsule", "first sternocostal joint",
+                "pectoralis_major_sternocostal", 0.06f);
+        }
+
+        // Sternocostal radiate ligaments for ribs 2-7: fan from the sternal
+        // end of each costal cartilage onto the anterior sternal surface.
+        for (int level = 2; level <= 7; ++level) {
+            const auto rib = ribL(level);
+            const float ny = thoracic.notchY[static_cast<size_t>(level - 1)];
+            const glm::vec3 a =
+                CharacterThoracicCageLandmarks::sampleCartilage(rib, 0.84f);
+            const glm::vec3 b(thoracic.notchLeft[static_cast<size_t>(level - 1)].x *
+                                  0.55f,
+                              ny + 0.001f * tBase,
+                              thoracic.sternumZ + 0.0075f * tBase);
+            const glm::vec3 g = glm::mix(a, b, 0.5f) +
+                glm::vec3(0.0f, 0.0015f * tBase,
+                          0.0015f * tDepth);
+            addStructureBilateralExplicit(out,
+                (std::string("sternocostal_radiate_ligament_l") +
+                 std::to_string(level)).c_str(),
+                (std::string("Sternocostal Radiate Ligament ") +
+                 std::to_string(level)).c_str(),
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, rib.bone, thorDesign(a),
+                CharacterBoneId::Sternum, thorDesign(b),
+                {thorDesign(g)}, 0.0014f, 0.0046f, 1.40f, true,
+                "Ligament", "ligament", "sternocostal joint",
+                "pectoralis_major_sternocostal", 0.08f);
+        }
+
+        // Interchondral ligaments joining adjacent costal cartilages.
+        const auto addInterchondral = [&](int lowerLevel, int upperLevel,
+                                          float upperT, float lowerT) {
+            const auto upper = ribL(upperLevel);
+            const auto lower = ribL(lowerLevel);
+            const glm::vec3 a =
+                CharacterThoracicCageLandmarks::sampleCartilage(upper, upperT);
+            const glm::vec3 b =
+                CharacterThoracicCageLandmarks::sampleCartilage(lower, lowerT);
+            const glm::vec3 g = glm::mix(a, b, 0.5f) +
+                glm::vec3(0.0f, 0.0f, 0.0015f * tDepth);
+            const std::string id =
+                "interchondral_ligament_l" + std::to_string(upperLevel) +
+                "_l" + std::to_string(lowerLevel);
+            const std::string disp =
+                "Interchondral Ligament " + std::to_string(upperLevel) +
+                "-" + std::to_string(lowerLevel);
+            addStructureBilateralExplicit(out, id.c_str(), disp.c_str(),
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, upper.bone, thorDesign(a),
+                lower.bone, thorDesign(b), {thorDesign(g)},
+                0.0012f, 0.0038f, 1.30f, true,
+                "Ligament", "ligament", "interchondral joint",
+                "intercostales_interni", 0.06f);
+        };
+        addInterchondral(7, 6, 0.80f, 0.68f);
+        addInterchondral(8, 7, 0.62f, 0.25f);
+        addInterchondral(9, 8, 0.62f, 0.25f);
+        addInterchondral(10, 9, 0.62f, 0.25f);
+
+        // Costoxiphoid ligament: seventh costal cartilage to lateral xiphoid.
+        {
+            const auto rib7 = ribL(7);
+            const glm::vec3 a =
+                CharacterThoracicCageLandmarks::sampleCartilage(rib7, 0.52f);
+            const float xiphY = glm::mix(thoracic.bodyBottom,
+                                         thoracic.xiphoidTipY, 0.36f);
+            const float xiphZ = glm::mix(thoracic.sternumZ,
+                                         thoracic.xiphoidTipPoint.z, 0.36f);
+            const glm::vec3 b(0.0060f * tBase +
+                                  thoracic.asymmetry * 0.0020f * tBase,
+                              xiphY, xiphZ + 0.0015f * tBase);
+            const glm::vec3 g = glm::mix(a, b, 0.5f) +
+                glm::vec3(0.0f, 0.0f, 0.0030f * tDepth);
+            addStructureBilateralExplicit(out, "costoxiphoid_ligament",
+                "Costoxiphoid Ligament",
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, rib7.bone, thorDesign(a),
+                CharacterBoneId::Sternum, thorDesign(b),
+                {thorDesign(g)}, 0.0014f, 0.0044f, 1.35f, true,
+                "Ligament", "ligament", "costoxiphoid joint",
+                "transversus_thoracis", 0.08f);
+        }
+
+        // Manubriosternal and xiphisternal midline ligaments.
+        {
+            const float angleMid = thoracic.manubriumBottom -
+                0.0020f * thoracic.lengthScale;
+            const glm::vec3 ma(0.0f,
+                               angleMid + 0.008f * thoracic.lengthScale,
+                               thoracic.sternumZ + 0.0080f * tBase);
+            const glm::vec3 mb(0.0f,
+                               angleMid - 0.010f * thoracic.lengthScale,
+                               thoracic.sternumZ + 0.0070f * tBase);
+            const glm::vec3 mg(0.0f, angleMid,
+                               thoracic.sternumZ + 0.0095f * tBase);
+            addStructureMidlineExplicit(out, "fascia.manubriosternal_ligament",
+                "Manubriosternal Ligament",
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, CharacterBoneId::Sternum, thorDesign(ma),
+                CharacterBoneId::Sternum, thorDesign(mb),
+                {thorDesign(mg)}, 0.0016f, 0.0050f, 1.45f, true,
+                "Ligament", "ligament", "manubriosternal joint",
+                "pectoralis_major_sternocostal", 0.06f);
+            const glm::vec3 xa(0.0f,
+                               thoracic.bodyBottom + 0.008f * thoracic.lengthScale,
+                               thoracic.sternumZ + 0.0065f * tBase);
+            const glm::vec3 xb(thoracic.asymmetry * 0.0015f * tBase,
+                               thoracic.bodyBottom - 0.008f * thoracic.lengthScale,
+                               thoracic.sternumZ + 0.0015f * tBase);
+            const glm::vec3 xg(0.0f, thoracic.bodyBottom,
+                               thoracic.sternumZ + 0.0045f * tBase);
+            addStructureMidlineExplicit(out, "fascia.xiphisternal_ligament",
+                "Xiphisternal Ligament",
+                AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+                restWorld, CharacterBoneId::Sternum, thorDesign(xa),
+                CharacterBoneId::Sternum, thorDesign(xb),
+                {thorDesign(xg)}, 0.0015f, 0.0048f, 1.40f, true,
+                "Ligament", "ligament", "xiphisternal joint",
+                "transversus_thoracis", 0.06f);
+        }
+    }
     addStructureBilateralExplicit(out, "acromioclavicular_ligament", "Acromioclavicular Ligament",
         AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftUpperArm, restWorld,
         CharacterBoneId::LeftScapula, {0.1700f, 1.5050f, -0.0300f}, CharacterBoneId::LeftClavicle, {0.1500f, 1.5050f, -0.0100f},

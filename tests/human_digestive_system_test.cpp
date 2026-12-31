@@ -176,9 +176,9 @@ static void testCatalogueConnectivityAndSchema() {
           "biliary hepatic/cystic/common bile duct connections to ampulla/duodenum, pancreatic ducts, and appendiceal connection");
 
     check(static_cast<uint32_t>(AnatomicalLayer::Count) == 62u &&
-              static_cast<uint32_t>(CharacterVisualizationMode::Count) == 112u &&
+              static_cast<uint32_t>(CharacterVisualizationMode::Count) == 123u &&
               kCharacterMaterialStyleCount == 64u,
-          "schema counts: 62 anatomical layers, 112 modes, 64 material styles");
+          "schema counts: 62 anatomical layers, 123 modes, 64 material styles");
     bool layerKeys = true;
     std::set<std::string> lkeys;
     for (size_t i = 0; i < kAnatomicalLayerCount; ++i) {
@@ -199,7 +199,7 @@ static void testCatalogueConnectivityAndSchema() {
             parsed != m)
             modeKeys = false;
     }
-    check(modeKeys, "all 112 visualization modes have unique round-tripping keys");
+    check(modeKeys, "all 123 visualization modes have unique round-tripping keys");
     const auto mask = [](CharacterVisualizationMode m) {
         return characterVisualizationLayerMask(m);
     };

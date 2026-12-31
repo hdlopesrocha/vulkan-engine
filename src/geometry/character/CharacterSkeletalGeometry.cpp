@@ -15,6 +15,7 @@
 #include "src/geometry/character/CharacterSurfaceGroup.hpp"
 #include "src/geometry/character/CharacterMaterialStyle.hpp"
 #include "src/geometry/character/CharacterSkullFrame.hpp"
+#include "src/geometry/character/CharacterThoracicCageGeometry.hpp"
 #include "src/geometry/character/CharacterVertebralColumnGeometry.hpp"
 
 namespace {
@@ -695,178 +696,12 @@ std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
                    std::make_move_iterator(spine.end()));
     }
 
-    // ── Rib cage, costal cartilages and sternum ──────────────────────────
+    // ── Thoracic cage: ribs, costal cartilages, sternum ─────────────────
     {
-        const glm::vec3 sternumRest = rest(CharacterBoneId::Sternum);
-        const float sternumZ = sternumRest.z;
-        const float thorW = morph.thoracicWidthM(stature);
-        const float thorD = morph.thoracicDepthM(stature);
-        const float ribScale = base * std::pow(robust, 0.35f);
-        const float manubriumTop = sternumRest.y + 0.056f * base;
-        const float manubriumBottom = sternumRest.y + 0.012f * base;
-        const float bodyTop = manubriumBottom - 0.004f * base;
-        const float bodyBottom = sternumRest.y - 0.102f * base;
-        const float xiphoidTip = sternumRest.y - 0.160f * base;
-        // Sternum: manubrium, sternal angle, body, xiphoid process.
-        {
-            const CharacterBoneId b = CharacterBoneId::Sternum;
-            out.push_back(roundedBox(
-                {0.0f, 0.5f * (manubriumTop + manubriumBottom), sternumZ},
-                {0.026f * base, 0.5f * (manubriumTop - manubriumBottom),
-                 0.010f * base}, 0.007f * base, rotX(0.10f), b, 0.0020f));
-            out.push_back(ellipsoid(
-                {0.0f, manubriumBottom - 0.001f * base, sternumZ + 0.002f * base},
-                {0.024f * base, 0.005f * base, 0.008f * base}, identity, b,
-                0.0015f));
-            out.push_back(roundedBox(
-                {0.0f, 0.5f * (bodyTop + bodyBottom), sternumZ},
-                {0.021f * base, 0.5f * (bodyTop - bodyBottom), 0.0085f * base},
-                0.006f * base, rotX(0.05f), b, 0.0020f));
-            out.push_back(capsule(
-                {0.0f, bodyBottom + 0.004f * base, sternumZ - 0.001f * base},
-                {0.0f, xiphoidTip, sternumZ - 0.010f * base},
-                0.010f * base, 0.0035f * base, b, 0.0015f));
-        }
-        // Rib pairs 1..12.
-        const float lateralProfile[12] = {
-            0.56f, 0.67f, 0.76f, 0.83f, 0.89f, 0.93f,
-            0.95f, 0.94f, 0.90f, 0.84f, 0.70f, 0.54f};
-        const float dropProfile[12] = {
-            0.010f, 0.014f, 0.020f, 0.026f, 0.032f, 0.038f,
-            0.044f, 0.048f, 0.046f, 0.040f, 0.030f, 0.022f};
-        const float sternumNotchY[7] = {
-            manubriumTop - 0.010f * base,
-            manubriumBottom + 0.006f * base,
-            bodyTop - 0.014f * base,
-            bodyTop - 0.040f * base,
-            bodyTop - 0.064f * base,
-            bodyTop - 0.088f * base,
-            bodyTop - 0.108f * base};
-        for (int side = 0; side < 2; ++side) {
-            const bool left = side == 0;
-            const float sx = left ? 1.0f : -1.0f;
-            for (int i = 0; i < 12; ++i) {
-                const CharacterBoneId b = static_cast<CharacterBoneId>(
-                    (left ? static_cast<uint32_t>(CharacterBoneId::LeftRib1)
-                          : static_cast<uint32_t>(CharacterBoneId::RightRib1)) +
-                    static_cast<uint32_t>(i));
-                const CharacterBoneId vert =
-                    i < 7 ? static_cast<CharacterBoneId>(
-                                static_cast<uint32_t>(CharacterBoneId::Cervical1) + i)
-                          : static_cast<CharacterBoneId>(
-                                static_cast<uint32_t>(CharacterBoneId::Thoracic1) +
-                                (i < 7 ? 0 : i - 7));
-                (void)vert;
-                const glm::vec3 head = rest(b);
-                const glm::vec3 thoraxCenter(0.0f,
-                    rest(CharacterBoneId::Chest).y,
-                    rest(CharacterBoneId::Chest).z);
-                const float yStart = head.y;
-                const float lat = 0.5f * thorW * lateralProfile[i] *
-                                  (0.96f + 0.04f * ribScale);
-                const float drop = dropProfile[i] * base;
-                const float yEnd = yStart - drop;
-                const float backZ = head.z - 0.010f * base;
-                const float angZ = backZ - 0.018f * base;
-                const float frontZ = (i < 7)
-                    ? sternumZ - 0.004f * base
-                    : (i < 10 ? 0.086f * base * (0.88f + 0.12f * thorD / 0.21f)
-                              : 0.040f * base);
-                const float antX = (i < 7)
-                    ? (0.020f * base)
-                    : (i < 10 ? 0.5f * thorW * (0.34f - 0.025f * (i - 7))
-                              : 0.5f * thorW * (i == 10 ? 0.46f : 0.34f));
-                const glm::vec3 p0 = head;
-                const glm::vec3 p1 = p0 + glm::vec3(sx * 0.014f * base,
-                                                    0.002f * base,
-                                                    -0.008f * base);
-                const glm::vec3 p2 = p0 + glm::vec3(sx * 0.030f * base,
-                                                    0.004f * base,
-                                                    -0.014f * base);
-                const glm::vec3 p3(sx * 0.42f * lat,
-                                   yStart - 0.12f * drop,
-                                   angZ);
-                const glm::vec3 p4(sx * 0.80f * lat,
-                                   yStart - 0.34f * drop,
-                                   backZ + 0.030f * base);
-                const glm::vec3 p5(sx * lat,
-                                   yStart - 0.58f * drop,
-                                   thoraxCenter.z + 0.020f * base);
-                const glm::vec3 p6(sx * (0.82f * lat + 0.18f * antX),
-                                   yStart - 0.80f * drop,
-                                   frontZ - 0.022f * base);
-                const glm::vec3 p7(sx * antX,
-                                   yEnd,
-                                   frontZ);
-                const std::vector<glm::vec3> pts = {p0, p1, p2, p3, p4,
-                                                    p5, p6, p7};
-                const float ribW[8] = {0.0055f, 0.0058f, 0.0062f, 0.0066f,
-                                       0.0068f, 0.0065f, 0.0060f, 0.0048f};
-                const float ribT[8] = {0.0050f, 0.0052f, 0.0050f, 0.0048f,
-                                       0.0046f, 0.0045f, 0.0045f, 0.0038f};
-                std::vector<float> widths(8);
-                std::vector<float> thick(8);
-                std::vector<glm::vec3> normals(8);
-                for (int k = 0; k < 8; ++k) {
-                    const float kk = i < 7 ? 1.0f : 0.78f;
-                    widths[k] = ribW[k] * ribScale * kk;
-                    thick[k] = ribT[k] * ribScale * kk;
-                    const glm::vec3 prev = pts[k > 0 ? k - 1 : k];
-                    const glm::vec3 next = pts[k + 1 < 8 ? k + 1 : k];
-                    glm::vec3 up = glm::cross(next - prev, glm::vec3(0, 0, 1));
-                    if (glm::length(up) < 1.0e-4f)
-                        up = glm::cross(next - prev, glm::vec3(1, 0, 0));
-                    normals[k] = glm::length(up) > 1.0e-5f
-                        ? glm::normalize(up) : glm::vec3(0, 1, 0);
-                }
-                out.push_back(sweptPath(pts, widths, thick, normals, b,
-                                        0.0012f, 2.55f, 0.85f));
-                // Costal groove inferior lip on ribs 3-10.
-                if (i >= 2 && i <= 9) {
-                    out.push_back(capsule(
-                        p4 + glm::vec3(0.0f, -0.0035f * ribScale, 0.0f),
-                        p6 + glm::vec3(0.0f, -0.0030f * ribScale, 0.0f),
-                        0.0018f * ribScale, 0.0012f * ribScale, b, 0.0008f));
-                }
-                // Costal cartilage (ribs 1-10): true ribs 1-7 reach the
-                // sternum; false ribs 8-10 join the costal margin; ribs 11-12
-                // are floating with free cartilage tips.
-                if (i < 10) {
-                    glm::vec3 end;
-                    if (i < 7) {
-                        end = glm::vec3(sx * 0.017f * base,
-                                        sternumNotchY[i],
-                                        sternumZ - 0.002f * base);
-                    } else {
-                        const int step = i - 7;
-                        end = glm::vec3(
-                            sx * (i == 7 ? 0.050f : (i == 8 ? 0.043f : 0.035f)) * base,
-                            yEnd - (0.012f + 0.018f * step) * base,
-                            frontZ - 0.004f * base);
-                    }
-                    const glm::vec3 mid = glm::mix(p7, end, 0.5f) +
-                        glm::vec3(0.0f, -0.004f * base,
-                                  0.004f * base);
-                    out.push_back(capsule(
-                        p7, mid, 0.0048f * ribScale, 0.0042f * ribScale, b,
-                        0.0012f, cartilageStyle, AnatomicalLayer::Bone));
-                    out.push_back(capsule(
-                        mid, end, 0.0042f * ribScale,
-                        (i < 7 ? 0.0036f : 0.0032f) * ribScale, b, 0.0012f,
-                        cartilageStyle, AnatomicalLayer::Bone));
-                }
-            }
-        }
-        // Legacy rib grouping anchor coverage (small interior cores at their
-        // original rest positions).
-        for (CharacterBoneId b : {CharacterBoneId::LeftRibsUpper,
-                                  CharacterBoneId::LeftRibsLower,
-                                  CharacterBoneId::RightRibsUpper,
-                                  CharacterBoneId::RightRibsLower}) {
-            out.push_back(ellipsoid(
-                rest(b), {0.006f * base, 0.006f * base, 0.008f * base},
-                identity, b, 0.0010f));
-        }
+        auto cage = CharacterThoracicCageGeometry::build(skeleton, profile);
+        out.insert(out.end(),
+                   std::make_move_iterator(cage.begin()),
+                   std::make_move_iterator(cage.end()));
     }
 
     // ── Shoulder girdle ────────────────────────────────────────────────

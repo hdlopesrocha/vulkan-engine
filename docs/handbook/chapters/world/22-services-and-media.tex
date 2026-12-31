@@ -709,7 +709,7 @@ The Human Character Studio has evolved from the initial 17-region/18-bone slice
 into the multilayer anatomy system documented in
 \fpath{docs/human_anatomy_multilayer.tex}: \fpath{src/core/character/} now
 defines 237 stable bones, 36 granular regions, 21 tissue layers, 75 landmarks,
-230 individual muscles (including six added facial muscle types / 11 entries), 46 tendons and 64 fascia/aponeurosis/septa/retinacula/
+230 individual muscles (including six added facial muscle types / 11 entries), 150 tendons and 444 fascia/aponeurosis/septa/retinacula/
 sheath/capsule/ligament entries, plus regional/visceral/facial fat, skin
 modifiers/wrinkle masks, face/expressions/eyes/eyelids/gaze/jaw, hands/digits/
 nails/tendons/gestures/thumb, feet/arches/toes, posture, proportions,
@@ -738,11 +738,17 @@ skin primitives, 230 muscle-specific anatomical routes with architecture/attachm
 controls (\code{torsoVolume}/\code{shoulderMorphology}/\code{limbVolume}/
 \code{jointDefinition}/\code{facialSoftness}/\code{handVolume}/\code{footVolume}/
 \code{surfaceBlendScale}/\code{surfaceContinuity}), an \code{anatomyDetail}
-LOD/detail control, 41 visualization modes (the 25 previous modes plus 13
-appended skeletal/dental/brain modes, the earlier 25 including seven skin inspection modes \code{skin-albedo}, \code{skin-pores},
-\code{skin-normals}, \code{skin-roughness}, \code{skin-pigmentation},
-\code{skin-sss} and \code{skin-regions}, masked to epidermis and dermis and
-carrying shader inspection ids 1--7), 46 continuous left/right facial action controls with 18 action-composed expression presets, coherent 47-anchor facial landmarks and 149 validation cameras (87 previous + 34 skeletal/dental/brain views including head/spine/ribs/shoulder/pelvis/hands/feet, dentition external/internal layers and brain views + 7 integration views + 21 Task 05 vertebral views). The complete anatomy upgrade adds centralized male/female/custom \code{SkeletalMorphology} presets/warp, 237 stable bone identifiers, complete skull/vertebral column with 23 discs/24 ribs/20 costal cartilages/sternum/shoulder girdle/dimorphic pelvis/limbs/hands/feet, 32-tooth permanent dentition (enamel/dentin/pulp/cementum/ligament/alveolar layers, optional primary/third-molar/visibility masks), brain inside the cranial cavity, 6 layers (21) and styles 27--34, and the Studio \emph{Skeletal Profile, Dentition \& Brain} section (24 sections total). The
+LOD/detail control, 123 visualization modes (including seven skin inspection
+modes \code{skin-albedo}, \code{skin-pores}, \code{skin-normals},
+\code{skin-roughness}, \code{skin-pigmentation}, \code{skin-sss} and
+\code{skin-regions}, masked to epidermis and dermis and carrying shader
+inspection ids 1--7, plus the appended skeletal/dental/brain/muscular/
+Task 05 vertebral and Task 06 thoracic-mode sets), 46 continuous left/right
+facial action controls with 18 action-composed expression presets, coherent
+47-anchor facial landmarks and 164 validation cameras (87 previous + 34
+skeletal/dental/brain views including head/spine/ribs/shoulder/pelvis/hands/
+feet, dentition external/internal layers and brain views + 7 integration
+views + 21 Task 05 vertebral views + 15 Task 06 thoracic cage views). The complete anatomy upgrade adds centralized male/female/custom \code{SkeletalMorphology} presets/warp, 237 stable bone identifiers, complete skull/vertebral column with 23 discs/24 ribs/20 costal cartilages/sternum/shoulder girdle/dimorphic pelvis/limbs/hands/feet, 32-tooth permanent dentition (enamel/dentin/pulp/cementum/ligament/alveolar layers, optional primary/third-molar/visibility masks), brain inside the cranial cavity, 6 layers (21) and styles 27--34, and the Studio \emph{Skeletal Profile, Dentition \& Brain} section (24 sections total). The
 calibrated 1.75\,m default profile now builds \textbf{1,460 layered primitives}
 across all layers and \textbf{581 Complete-mask primitives} in a seven-run
 median of \textasciitilde2.31\,ms CPU build (Face-region build
@@ -913,7 +919,7 @@ two lighting frames (\code{keydir_grazing_cheek} at \code{closeup-skin-cheek},
 0.95,-0.12,-0.02; \code{keydir_backlight_eyelid} at \code{closeup-skin-eyelid},
 0.10,-0.25,0.92) and 16 eye/nail state frames (squint, wide-open/frontalis,
 fold/margin/tearline low/high pairs, four gaze directions, three eye
-expressions and nail grazing), 14 musculature frames and five articulated muscle poses, and 36 facial frames (18 expression presets, asymmetric/combined actions, structural asymmetry, jaw/lip/nostril actions and six facial key-light views) through an optional per-frame view sequence and per-frame profile commits; the catalogue now has 149 views (87 previous + 34 skeletal/dental/brain views + 7 integration views + 21 Task 05 vertebral column views). Interactive hooks are \code{VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom}, \code{VULKAN_HUMAN_ANATOMY_SCENE=1} (or
+expressions and nail grazing), 14 musculature frames and five articulated muscle poses, and 36 facial frames (18 expression presets, asymmetric/combined actions, structural asymmetry, jaw/lip/nostril actions and six facial key-light views) through an optional per-frame view sequence and per-frame profile commits; the catalogue now has 164 views (87 previous + 34 skeletal/dental/brain views + 7 integration views + 21 Task 05 vertebral column views + 15 Task 06 thoracic cage views). Interactive hooks are \code{VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom}, \code{VULKAN_HUMAN_ANATOMY_SCENE=1} (or
 \code{VULKAN_HUMAN_ANATOMY_VALIDATION_SCENE=1}),
 \code{VULKAN_HUMAN_ANATOMY_VIEW}, \code{VULKAN_HUMAN_ANATOMY_POSE},
 \code{VULKAN_HUMAN_ANATOMY_MODE}, skin/eyelash/blink config overrides
@@ -922,7 +928,7 @@ expressions and nail grazing), 14 musculature frames and five articulated muscle
 \code{UPPER_LASH/LOWER_LASH}, \code{BLINK_LEFT/BLINK_RIGHT}, \code{SQUINT}),
 \code{VULKAN_HUMAN_ANATOMY_KEY_DIR}, \code{VULKAN_ANIMATION_PREVIEW_FRAME} and
 \code{VULKAN_GENERATE_SCENE=human-anatomy-validation}. CPU coverage:
-\fpath{tests/human_anatomy_test.cpp} (\textbf{2,779 checks}, including grouped
+\fpath{tests/human_anatomy_test.cpp} (\textbf{2,953 checks}, including grouped
 composition/BVH parity, fixed-order composition, superellipse/cap parity,
 anthropometric bands, hand/foot/face geometry, eyelid margin/blink contracts,
 procedural eyelashes, curved nails/folds/frames, v2 skin sidecar/layout,
@@ -931,8 +937,8 @@ defaults, wrinkle crease-family/tension drivers, seven inspection modes/layer
 masks/shader ids, explicit 230-muscle routes/architecture/layer/compartment/contraction/skin-contour contracts, 46 facial actions/18 presets/47 landmarks, CSG nostril/mouth/ear cuts and CPU/GPU packed parity, Cupid's-bow LipVermilion lips, 32 permanent teeth/gums/tongue, skeletal/cranial/dental layers and styles, jaw articulation and directional brows,
 morphology/continuity contracts),
 \fpath{tests/human_character_test.cpp} (\textbf{2,050 checks}),
-\fpath{tests/human_anatomy_validation_test.cpp} (\textbf{1,315 checks}),
-\fpath{tests/human_skeleton_cranial_anatomy_test.cpp} (\textbf{640 checks}),
+\fpath{tests/human_anatomy_validation_test.cpp} (\textbf{1,435 checks}),
+\fpath{tests/human_skeleton_cranial_anatomy_test.cpp} (\textbf{651 checks}),
 \fpath{tests/human_locomotion_test.cpp} (\textbf{205 checks}) and
 \fpath{tests/scene_document_test.cpp} (\textbf{436 checks}), all
 zero failures. Honest limits: the anatomy is a procedural parametric
@@ -959,7 +965,7 @@ skin-contour changes and 68-view/107-frame Maximum-mode before/after captures)
 is reported in \fpath{docs/human_muscle_anatomy_upgrade.tex} with evidence
 under \fpath{logs/human-muscle-anatomy-upgrade/}; the facial anatomy and
 expression upgrade (47 landmarks, 46 actions/18 presets, CSG cavities,
-230-muscle catalogue, 149-view catalogue/185-frame sweep) is reported in
+230-muscle catalogue, 164-view catalogue/185-frame sweep) is reported in
 \fpath{docs/human_facial_anatomy_upgrade.tex} with evidence under
 \fpath{logs/human-facial-anatomy-upgrade/}; the complete skeletal, dentition,
 cranial and profile upgrade is reported in
@@ -982,6 +988,26 @@ regional columns, discs, canal/foramina, facet joints, ligaments, cross-section
 and combined context, with sagittal controller cutaways and capture-only
 \code{VULKAN_HUMAN_ANATOMY_VERTEBRA_ISOLATE} bone isolation. The validation
 catalogue gains 21 dedicated vertebral views (149 total).
+
+\paragraph{Thoracic cage reconstruction.}
+The Task 06 upgrade (\fpath{docs/human_thoracic_cage_anatomical_reconstruction.tex})
+replaces the generic rib-cage loop with \code{CharacterThoracicCageGeometry}:
+24 differentiated ribs (rib 1 short/broad/flattened, typical ribs 2--7,
+false ribs 8--10, floating ribs 11--12) with heads contacting the Task 05
+costal facets, necks, tubercles for T1--T10, curved conservative shaft
+segments, costal grooves on ribs 3--10; separate Cartilage-style costal
+cartilages (true ribs 1--7 to sternal notches, false ribs 8--10 connected into
+the costal margin, none on floating ribs); and a three-region sternum
+(manubrium with jugular/clavicular cuts, four fused sternebrae, variable
+xiphoid, two cartilaginous junction discs). The connective catalogue grows to
+444 entries with level-specific bilateral costovertebral, radiate,
+intra-articular, costotransverse, superior/lateral costotransverse,
+sternocostal, interchondral, costoxiphoid, manubriosternal and xiphisternal
+ligaments. Deterministic signed pump-handle/bucket-handle respiration moves
+ribs, costal cartilages and sternum coherently while neutral equals rest.
+Eleven thoracic inspection modes (123 total), 15 dedicated validation views
+(164 total), capture-only rib/level/side isolation and a thoracic cross-section
+cutaway are provided.
 
 \paragraph{Cardiopulmonary and major vascular reconstruction.}
 The Task 14 upgrade (\fpath{docs/human_cardiopulmonary_system_anatomical_reconstruction.tex})
@@ -1025,7 +1051,7 @@ adds the complete digestive tract and accessory organs as analytic SDF
 geometry. It appends thirteen anatomical layers (62 total: oral, salivary
 glands, pharynx/oesophagus, stomach, small intestine, large intestine, liver,
 biliary tree, pancreas, peritoneum/mesentery, digestive mucosa, flow and parietal/visceral peritoneum) and
-eighteen visualization modes (100 total), plus twelve Task 05 vertebral modes (112 total), plus ten material styles (64 total)
+eighteen visualization modes (100 total), plus twelve Task 05 vertebral modes and eleven Task 06 thoracic modes (123 total), plus ten material styles (64 total)
 aliased through \code{characterMaterialShaderStyle()} onto the existing 0--34
 GPU palette families so the flat solid-shade SPIR-V stays byte-identical.
 \code{DigestiveCatalogue} defines 171 connected structures: oral

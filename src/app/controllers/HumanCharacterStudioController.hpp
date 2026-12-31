@@ -339,6 +339,26 @@ public:
         refreshAfterEdit();
     }
     int isolatedVertebraBone() const { return isolatedVertebraBone_; }
+    // Capture-only thoracic cage isolation (bone index, rib level 1..12 and/or
+    // side +1 left / -1 right). -1/0 disable the respective filter.
+    void setIsolatedThoraxBone(int boneValue) {
+        isolatedThoraxBone_ = boneValue;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedThoraxBone() const { return isolatedThoraxBone_; }
+    void setIsolatedThoraxRibLevel(int level) {
+        isolatedThoraxRibLevel_ = level;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedThoraxRibLevel() const { return isolatedThoraxRibLevel_; }
+    void setIsolatedThoraxSide(int side) {
+        isolatedThoraxSide_ = side;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedThoraxSide() const { return isolatedThoraxSide_; }
     bool resetBiomechanicsControls();
     bool clearMuscleActivationOverrides();
     void analyzeSelfIntersections();
@@ -429,6 +449,9 @@ private:
     CharacterAnatomyProfile editProfile_;
     uint64_t captureExtraLayerMask_ = 0u;
     int isolatedVertebraBone_ = -1;
+    int isolatedThoraxBone_ = -1;
+    int isolatedThoraxRibLevel_ = 0;
+    int isolatedThoraxSide_ = 0;
     std::vector<DynamicSdfBodyGpu> bodies_;
     std::vector<glm::vec4> characterWords_;
     CharacterDiagnostics diagnostics_;

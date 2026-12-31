@@ -5991,7 +5991,7 @@ static void testFacialAnatomyUpgrade() {
     CharacterAnatomyProfile base = CharacterAnatomyProfile::defaultHuman();
     base.microMotionEnabled = false;
     const auto allPrims = CharacterAnatomyBuilder::buildAll(skeleton, base);
-    check(!allPrims.empty() && allPrims.size() < 4500,
+    check(!allPrims.empty() && allPrims.size() < 5500,
           "facial anatomy builds a bounded analytic primitive set");
     bool allFinite = true;
     for (const CharacterPrimitive& p : allPrims) {

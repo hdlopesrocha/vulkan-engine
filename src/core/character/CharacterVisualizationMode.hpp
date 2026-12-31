@@ -129,6 +129,18 @@ enum class CharacterVisualizationMode : uint32_t {
     SpinalLigaments,
     VertebralCrossSection,
     VertebralContext,
+    // Task 06 thoracic cage inspection modes.
+    ThoracicCage,
+    ThoracicRibs,
+    ThoracicTrueRibs,
+    ThoracicFalseRibs,
+    ThoracicFloatingRibs,
+    CostalCartilages,
+    Sternum,
+    ThoracicArticulations,
+    ThoracicLigaments,
+    ThoracicCrossSection,
+    ThoracicContext,
     Count
 };
 
@@ -148,6 +160,7 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode);
 bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
                                        uint32_t boneId);
 bool characterVisualizationIsVertebralMode(CharacterVisualizationMode mode);
+bool characterVisualizationIsThoracicMode(CharacterVisualizationMode mode);
 uint32_t characterVisualizationSkinInspectionMode(
     CharacterVisualizationMode mode);
 inline bool characterVisualizationShowsLayer(CharacterVisualizationMode mode,

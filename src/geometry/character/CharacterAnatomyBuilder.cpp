@@ -2,6 +2,7 @@
 #include "src/geometry/character/CharacterBrainGeometry.hpp"
 #include "src/geometry/character/CharacterDentitionGeometry.hpp"
 #include "src/geometry/character/CharacterSkeletalGeometry.hpp"
+#include "src/geometry/character/CharacterThoracicCageGeometry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -712,6 +713,17 @@ public:
         } else {
             breathingValue = 0.0f;
         }
+        if (breathingIn >= 0.0f) {
+            thoracicRespirationValue = clamp01(breathingIn);
+        } else if (profile.cardiopulmonary.respiratoryAnimationEnabled) {
+            const float phase = 2.0f * kPi *
+                (profile.breathingRateHz * time +
+                 profile.cardiopulmonary.respiratoryPhaseOffset);
+            thoracicRespirationValue = motion * std::sin(phase) *
+                clamp01(profile.breathingAmplitude);
+        } else {
+            thoracicRespirationValue = 0.0f;
+        }
         if (profile.cardiopulmonary.cardiacAnimationEnabled) {
             const float heartPhase = 2.0f * kPi *
                 (profile.heartbeatRateHz * time +
@@ -760,6 +772,9 @@ public:
             finalizeSurfaceGroup(p);
             if (designSpace) mapDesignPrimitiveToRuntime(p);
             if (applyMorphWarp) warpPrimitive(p);
+            if (CharacterThoracicCageGeometry::isThoracicCagePrimitive(p))
+                CharacterThoracicCageGeometry::applyRespiration(
+                    p, skeleton, profile, thoracicRespirationValue);
             const size_t bi = static_cast<size_t>(p.bone);
             const glm::mat4 delta = posedWorld[bi] *
                                     glm::inverse(restWorld[bi]);
@@ -795,6 +810,7 @@ private:
     MuscleActivationState resolvedActivation;
     float timeSeconds = 0.0f;
     float breathingValue = 0.0f;
+    float thoracicRespirationValue = 0.0f;
     float heartbeatValue = 0.0f;
     CharacterRegion filter;
     std::array<glm::mat4, kCharacterBoneCount> restWorld{};
@@ -10189,6 +10205,10 @@ private:
     }
 
     void applyBreathingToPrimitive(CharacterPrimitive& p) {
+        if (p.layer == AnatomicalLayer::Bone &&
+            (characterBoneIsRib(p.bone) ||
+             p.bone == CharacterBoneId::Sternum))
+            return; // deterministic pump/bucket cage respiration already applied
         const bool torso = p.region == CharacterRegion::Thorax ||
                            p.region == CharacterRegion::Abdomen;
         if (torso) {

@@ -5,6 +5,7 @@
 #include "src/geometry/character/CharacterSdfModel.hpp"
 #include "src/geometry/character/CharacterDigestiveMucosaFilter.hpp"
 #include "src/geometry/character/CharacterVertebralInspectionFilter.hpp"
+#include "src/geometry/character/CharacterThoracicInspectionFilter.hpp"
 #include "src/geometry/character/CharacterIntersectionDetector.hpp"
 #include "src/core/character/BiomechanicalPoseSolver.hpp"
 #include "src/geometry/character/CharacterSkinGpuSidecar.hpp"
@@ -411,7 +412,10 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               PackedCharacterBodyInfo* outInfo,
                               int inspectedBone = -1,
                               uint64_t extraLayerMask = 0u,
-                              int isolatedVertebraBone = -1) {
+                              int isolatedVertebraBone = -1,
+                              int isolatedThoraxBone = -1,
+                              int isolatedThoraxRibLevel = 0,
+                              int isolatedThoraxSide = 0) {
     if (!instance.initialized()) return false;
     const uint64_t layerMask =
         (profile.effectiveLayerMask() | extraLayerMask) &
@@ -450,11 +454,38 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             prim.layer == AnatomicalLayer::LigamentCapsule &&
             !characterBoneIsVertebra(prim.bone))
             continue;
+        const bool thoracicMode = characterVisualizationIsThoracicMode(mode);
+        if (thoracicMode && !characterThoracicPrimitiveAllowed(mode, prim))
+            continue;
+        if (thoracicMode &&
+            (isolatedThoraxBone >= 0 || isolatedThoraxRibLevel > 0 ||
+             isolatedThoraxSide != 0)) {
+            if (prim.layer != AnatomicalLayer::Bone) continue;
+            if (isolatedThoraxBone >= 0) {
+                if (static_cast<int>(prim.bone) != isolatedThoraxBone)
+                    continue;
+            } else if (isolatedThoraxRibLevel > 0) {
+                if (!characterBoneIsRib(prim.bone) ||
+                    characterRibNumber(prim.bone) !=
+                        isolatedThoraxRibLevel)
+                    continue;
+                if (isolatedThoraxSide != 0 &&
+                    characterRibSide(prim.bone) != isolatedThoraxSide)
+                    continue;
+            } else {
+                if (characterBoneIsRib(prim.bone)) {
+                    if (characterRibSide(prim.bone) != isolatedThoraxSide)
+                        continue;
+                } else if (prim.bone != CharacterBoneId::Sternum) {
+                    continue;
+                }
+            }
+        }
         if (!instance.isRegionVisible(prim.region)) continue;
         if (!regionAllowedByVisualization(mode, prim.region)) continue;
         if (!characterVisualizationBoneAllowed(
                 mode, static_cast<uint32_t>(prim.bone)) &&
-            !(vertebralMode &&
+            !((vertebralMode || thoracicMode) &&
               prim.layer == AnatomicalLayer::LigamentCapsule))
             continue;
         if (inspectedBone >= 0 &&
@@ -935,6 +966,31 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             cutaway.subtractive = true;
             visible.push_back(cutaway);
         }
+    } else if (mode == CharacterVisualizationMode::ThoracicCrossSection) {
+        // Sagittal hemisection cutaway of the thoracic cage: one subtractive
+        // cut per rib bone group and four (3 sternal notch + 1 section) for
+        // the sternum domain, all within the 8-cut GPU domain budget.
+        for (size_t bi = 0; bi < kCharacterBoneCount; ++bi) {
+            const auto bone = static_cast<CharacterBoneId>(bi);
+            if (!characterBoneIsRib(bone) && bone != CharacterBoneId::Sternum)
+                continue;
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+            cutaway.center = {0.160f * statureScale, 1.235f * statureScale,
+                              0.020f * statureScale};
+            cutaway.radii = {0.160f * statureScale, 0.230f * statureScale,
+                             0.150f * statureScale};
+            cutaway.bevel = 0.0015f;
+            cutaway.style = CharacterMaterialStyle::Bone;
+            cutaway.layer = AnatomicalLayer::Bone;
+            cutaway.bone = bone;
+            cutaway.region = CharacterRegion::Thorax;
+            cutaway.blendRadius = 0.0012f;
+            cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                static_cast<uint32_t>(bone));
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
     }
     CharacterSdfModel model;
     model.build(visible, profile.morphology.effectiveSurfaceBlendScale());
@@ -1247,6 +1303,119 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
             std::cout << "[HumanCharacter] isolated vertebra bone=\""
                       << characterBoneKey(bone) << "\"" << std::endl;
         }
+    }
+    isolatedThoraxBone_ = -1;
+    isolatedThoraxRibLevel_ = 0;
+    isolatedThoraxSide_ = 0;
+    const auto parseThoraxSideToken = [](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token == "left" || token == ".left" || token == "_left" ||
+            token == "l")
+            return 1;
+        if (token == "right" || token == ".right" || token == "_right" ||
+            token == "r")
+            return -1;
+        return 0;
+    };
+    const auto applyThoraxIsolateToken = [&](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token.empty()) return;
+        const int sideOnly = parseThoraxSideToken(token);
+        if (sideOnly != 0) {
+            isolatedThoraxSide_ = sideOnly;
+            return;
+        }
+        // Normalize rib aliases: rib5, rib.5, rib_5, rib5.left, rib.5.right.
+        int side = 0;
+        std::string baseToken = token;
+        const size_t dot = baseToken.rfind('.');
+        if (dot != std::string::npos &&
+            dot + 1 < baseToken.size()) {
+            const int s = parseThoraxSideToken(baseToken.substr(dot));
+            if (s != 0) {
+                side = s;
+                baseToken = baseToken.substr(0, dot);
+            }
+        }
+        if (baseToken.rfind("rib", 0) == 0) {
+            std::string digits;
+            for (size_t i = 3; i < baseToken.size(); ++i) {
+                const char c = baseToken[i];
+                if (std::isdigit(static_cast<unsigned char>(c)))
+                    digits.push_back(c);
+                else if (c != '.' && c != '_' && c != '-') {
+                    digits.clear();
+                    break;
+                }
+            }
+            if (!digits.empty()) {
+                const int level = std::atoi(digits.c_str());
+                if (level >= 1 && level <= 12) {
+                    isolatedThoraxRibLevel_ = level;
+                    if (side != 0) isolatedThoraxSide_ = side;
+                    return;
+                }
+            }
+        }
+        CharacterBoneId bone = CharacterBoneId::Root;
+        bool found = characterBoneFromKey(token.c_str(), bone);
+        if (!found) {
+            for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+                const auto candidate = static_cast<CharacterBoneId>(i);
+                if (!characterBoneIsRib(candidate) &&
+                    candidate != CharacterBoneId::Sternum)
+                    continue;
+                std::string display = characterBoneDisplayName(candidate);
+                std::transform(display.begin(), display.end(), display.begin(),
+                               [](unsigned char c) {
+                                   return static_cast<char>(std::tolower(c));
+                               });
+                if (display == token) {
+                    bone = candidate;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found &&
+            (characterBoneIsRib(bone) ||
+             bone == CharacterBoneId::Sternum)) {
+            isolatedThoraxBone_ = static_cast<int>(bone);
+        }
+    };
+    if (const char* thoraxEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_THORAX_ISOLATE");
+        thoraxEnv && *thoraxEnv) {
+        std::string value(thoraxEnv);
+        size_t startPos = 0;
+        while (startPos <= value.size()) {
+            const size_t comma = value.find(',', startPos);
+            const std::string token = value.substr(
+                startPos, comma == std::string::npos
+                               ? std::string::npos
+                               : comma - startPos);
+            applyThoraxIsolateToken(token);
+            if (comma == std::string::npos) break;
+            startPos = comma + 1;
+        }
+    }
+    if (const char* sideEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_THORACIC_SIDE");
+        sideEnv && *sideEnv) {
+        applyThoraxIsolateToken(sideEnv);
+    }
+    if (isolatedThoraxBone_ >= 0 || isolatedThoraxRibLevel_ > 0 ||
+        isolatedThoraxSide_ != 0) {
+        std::cout << "[HumanCharacter] isolated thorax bone="
+                  << isolatedThoraxBone_ << " ribLevel="
+                  << isolatedThoraxRibLevel_ << " side="
+                  << isolatedThoraxSide_ << std::endl;
     }
     if (const char* bodyTypeEnv = std::getenv(
             "VULKAN_HUMAN_ANATOMY_BODY_TYPE")) {
@@ -4639,7 +4808,9 @@ void HumanCharacterStudioController::rebuildBodies() {
     appendCharacterFieldBody(character_, profile, character_.pose(),
                              sceneTimeSeconds_, characterWords_, bodies_,
                              &primaryInfo, inspectedBone_,
-                             captureExtraLayerMask_, isolatedVertebraBone_);
+                             captureExtraLayerMask_, isolatedVertebraBone_,
+                             isolatedThoraxBone_, isolatedThoraxRibLevel_,
+                             isolatedThoraxSide_);
     const CharacterSdfModel& model = primaryInfo.model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;

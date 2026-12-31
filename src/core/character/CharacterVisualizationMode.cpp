@@ -201,6 +201,17 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::SpinalLigaments: return "spinal-ligaments";
         case CharacterVisualizationMode::VertebralCrossSection: return "vertebral-cross-section";
         case CharacterVisualizationMode::VertebralContext: return "vertebral-context";
+        case CharacterVisualizationMode::ThoracicCage: return "thoracic-cage";
+        case CharacterVisualizationMode::ThoracicRibs: return "ribs";
+        case CharacterVisualizationMode::ThoracicTrueRibs: return "true-ribs";
+        case CharacterVisualizationMode::ThoracicFalseRibs: return "false-ribs";
+        case CharacterVisualizationMode::ThoracicFloatingRibs: return "floating-ribs";
+        case CharacterVisualizationMode::CostalCartilages: return "costal-cartilages";
+        case CharacterVisualizationMode::Sternum: return "sternum";
+        case CharacterVisualizationMode::ThoracicArticulations: return "thoracic-articulations";
+        case CharacterVisualizationMode::ThoracicLigaments: return "thoracic-ligaments";
+        case CharacterVisualizationMode::ThoracicCrossSection: return "thoracic-cross-section";
+        case CharacterVisualizationMode::ThoracicContext: return "thoracic-context";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -400,6 +411,28 @@ const char* characterVisualizationModeDisplayName(
             return "Vertebral Cross-Section";
         case CharacterVisualizationMode::VertebralContext:
             return "Vertebral Column with Thoracic and Pelvic Context";
+        case CharacterVisualizationMode::ThoracicCage:
+            return "Thoracic Cage";
+        case CharacterVisualizationMode::ThoracicRibs:
+            return "Ribs";
+        case CharacterVisualizationMode::ThoracicTrueRibs:
+            return "True Ribs (1-7)";
+        case CharacterVisualizationMode::ThoracicFalseRibs:
+            return "False Ribs (8-10)";
+        case CharacterVisualizationMode::ThoracicFloatingRibs:
+            return "Floating Ribs (11-12)";
+        case CharacterVisualizationMode::CostalCartilages:
+            return "Costal Cartilages";
+        case CharacterVisualizationMode::Sternum:
+            return "Sternum";
+        case CharacterVisualizationMode::ThoracicArticulations:
+            return "Thoracic Articulations";
+        case CharacterVisualizationMode::ThoracicLigaments:
+            return "Thoracic Ligaments";
+        case CharacterVisualizationMode::ThoracicCrossSection:
+            return "Thoracic Cross-Section";
+        case CharacterVisualizationMode::ThoracicContext:
+            return "Thoracic Cage with Cardiopulmonary and Shoulder Context";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -702,6 +735,29 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
                    anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
         case CharacterVisualizationMode::SpinalLigaments:
             return anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::ThoracicCage:
+        case CharacterVisualizationMode::ThoracicRibs:
+        case CharacterVisualizationMode::ThoracicTrueRibs:
+        case CharacterVisualizationMode::ThoracicFalseRibs:
+        case CharacterVisualizationMode::ThoracicFloatingRibs:
+        case CharacterVisualizationMode::CostalCartilages:
+        case CharacterVisualizationMode::Sternum:
+        case CharacterVisualizationMode::ThoracicCrossSection:
+            return anatomicalLayerBit(AnatomicalLayer::Bone);
+        case CharacterVisualizationMode::ThoracicArticulations:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::ThoracicLigaments:
+            return anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::ThoracicContext:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule) |
+                   anatomicalLayerBit(AnatomicalLayer::TracheaBronchi) |
+                   anatomicalLayerBit(AnatomicalLayer::LungParenchyma) |
+                   anatomicalLayerBit(AnatomicalLayer::Pleura) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartMyocardium) |
+                   anatomicalLayerBit(AnatomicalLayer::HeartEpicardium) |
+                   anatomicalLayerBit(AnatomicalLayer::Pericardium);
         case CharacterVisualizationMode::Digestive:
         case CharacterVisualizationMode::DigestiveProcess:
             return anatomicalLayerBit(AnatomicalLayer::OralDigestive) |
@@ -922,6 +978,33 @@ bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
                    bone == CharacterBoneId::RightIschium ||
                    bone == CharacterBoneId::LeftPubis ||
                    bone == CharacterBoneId::RightPubis;
+        case CharacterVisualizationMode::ThoracicCage:
+        case CharacterVisualizationMode::ThoracicCrossSection:
+            return characterBoneIsThoracicCageBone(bone);
+        case CharacterVisualizationMode::ThoracicRibs:
+            return characterBoneIsRib(bone);
+        case CharacterVisualizationMode::ThoracicTrueRibs:
+            return characterBoneIsTrueRib(bone);
+        case CharacterVisualizationMode::ThoracicFalseRibs:
+            return characterBoneIsFalseRib(bone);
+        case CharacterVisualizationMode::ThoracicFloatingRibs:
+            return characterBoneIsFloatingRib(bone);
+        case CharacterVisualizationMode::CostalCartilages:
+            return characterBoneIsRib(bone);
+        case CharacterVisualizationMode::Sternum:
+            return bone == CharacterBoneId::Sternum;
+        case CharacterVisualizationMode::ThoracicArticulations:
+        case CharacterVisualizationMode::ThoracicLigaments:
+            return characterBoneIsThoracicCageBone(bone) ||
+                   characterBoneIsThoracicVertebra(bone);
+        case CharacterVisualizationMode::ThoracicContext:
+            return characterBoneIsThoracicCageBone(bone) ||
+                   characterBoneIsThoracicVertebra(bone) ||
+                   bone == CharacterBoneId::Chest ||
+                   bone == CharacterBoneId::LeftClavicle ||
+                   bone == CharacterBoneId::RightClavicle ||
+                   bone == CharacterBoneId::LeftScapula ||
+                   bone == CharacterBoneId::RightScapula;
         default:
             return true;
     }
@@ -941,6 +1024,25 @@ bool characterVisualizationIsVertebralMode(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::SpinalLigaments:
         case CharacterVisualizationMode::VertebralCrossSection:
         case CharacterVisualizationMode::VertebralContext:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool characterVisualizationIsThoracicMode(CharacterVisualizationMode mode) {
+    switch (mode) {
+        case CharacterVisualizationMode::ThoracicCage:
+        case CharacterVisualizationMode::ThoracicRibs:
+        case CharacterVisualizationMode::ThoracicTrueRibs:
+        case CharacterVisualizationMode::ThoracicFalseRibs:
+        case CharacterVisualizationMode::ThoracicFloatingRibs:
+        case CharacterVisualizationMode::CostalCartilages:
+        case CharacterVisualizationMode::Sternum:
+        case CharacterVisualizationMode::ThoracicArticulations:
+        case CharacterVisualizationMode::ThoracicLigaments:
+        case CharacterVisualizationMode::ThoracicCrossSection:
+        case CharacterVisualizationMode::ThoracicContext:
             return true;
         default:
             return false;
