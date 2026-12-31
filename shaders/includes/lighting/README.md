@@ -11,7 +11,7 @@ folder owns only the light math that multiple passes can share.
 
 | File | Purpose |
 |---|---|
-| `SceneLighting.glsl` | `sceneLightAttenuation()`: the `1 / (kc + kl*d + kq*d²)` point-light falloff with a finite epsilon at zero distance. It declares no bindings and is included by the solid/raymarch shading body, the leaf-card fragment shader and the tree-impostor fragment shader. |
+| `SceneLighting.glsl` | `sceneLightAttenuation()`: the `1 / (kc + kl*d + kq*d²)` point-light falloff with a finite epsilon at zero distance; `sceneDirectionalSpotFactor()`/`sceneDirectionalSpotLiveGain()` (directional floodlight cone encoding/softness and 12.5 live gain compensating the 0.08 flat-compatibility UBO scale, live path only) and `sceneReflectionMix()` (energy-bounded roughness/Fresnel reflection weight, live path only). Declares no bindings; included by the solid/raymarch shading body and the leaf/impostor fragment shaders. The two stadium helpers are compiled out under `OCTREE_NO_PROCEDURAL_SDF` to keep the cached flat module byte-compatible. |
 
 ## Related documentation
 

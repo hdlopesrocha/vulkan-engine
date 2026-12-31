@@ -64,6 +64,18 @@ void DirectionalLight::getHorizonSpherical(
     elevationAboveHorizonDeg = -elevationAboveHorizonDeg;
 }
 
+void DirectionalLight::setSpot(const glm::vec3& position, float beamAngleDeg,
+                              float softness) {
+    isSpot_ = std::isfinite(position.x) && std::isfinite(position.y) &&
+              std::isfinite(position.z) && std::isfinite(beamAngleDeg) &&
+              beamAngleDeg > 0.0f && beamAngleDeg < 180.0f;
+    spotPosition_ = isSpot_ ? position : glm::vec3(0.0f);
+    spotBeamAngleDeg_ = isSpot_
+        ? std::clamp(beamAngleDeg, 1.0f, 179.0f) : 20.0f;
+    spotSoftness_ = std::isfinite(softness)
+        ? std::clamp(softness, 0.01f, 1.0f) : 0.35f;
+}
+
 std::unique_ptr<Light> DirectionalLight::clone(uint32_t id) const {
     auto copy = std::make_unique<DirectionalLight>(*this);
     copy->setId(id);
@@ -76,6 +88,16 @@ void DirectionalLight::writeProperties(std::ostream& out) const {
     out.write(reinterpret_cast<const char*>(glm::value_ptr(color_)),
               sizeof(glm::vec3));
     out.write(reinterpret_cast<const char*>(&intensity_), sizeof(intensity_));
+    // Optional trailing spot block (older streams end before it and decode as
+    // non-spot lights).
+    const uint8_t spot = isSpot_ ? 1u : 0u;
+    out.write(reinterpret_cast<const char*>(&spot), sizeof(spot));
+    out.write(reinterpret_cast<const char*>(glm::value_ptr(spotPosition_)),
+              sizeof(glm::vec3));
+    out.write(reinterpret_cast<const char*>(&spotBeamAngleDeg_),
+              sizeof(spotBeamAngleDeg_));
+    out.write(reinterpret_cast<const char*>(&spotSoftness_),
+              sizeof(spotSoftness_));
 }
 
 bool DirectionalLight::readProperties(std::istream& in) {
@@ -89,6 +111,34 @@ bool DirectionalLight::readProperties(std::istream& in) {
     direction_ = safeNormalize(direction);
     color_ = glm::max(color, glm::vec3(0.0f));
     intensity_ = std::isfinite(intensity) && intensity > 0.0f ? intensity : 0.0f;
+    isSpot_ = false;
+    uint8_t spot = 0u;
+    glm::vec3 position(0.0f);
+    float beam = 20.0f, softness = 0.35f;
+    in.read(reinterpret_cast<char*>(&spot), sizeof(spot));
+    if (in && spot != 0u) {
+        in.read(reinterpret_cast<char*>(glm::value_ptr(position)),
+                sizeof(glm::vec3));
+        in.read(reinterpret_cast<char*>(&beam), sizeof(beam));
+        in.read(reinterpret_cast<char*>(&softness), sizeof(softness));
+        if (in) {
+            setSpot(position, beam, softness);
+        } else {
+            isSpot_ = false;
+            in.clear();
+        }
+    } else if (in) {
+        // New-format non-spot record still carries the 20-byte zero block;
+        // legacy records end here, in which case the reads fail and are
+        // cleared without consuming any following light.
+        in.read(reinterpret_cast<char*>(glm::value_ptr(position)),
+                sizeof(glm::vec3));
+        in.read(reinterpret_cast<char*>(&beam), sizeof(beam));
+        in.read(reinterpret_cast<char*>(&softness), sizeof(softness));
+        if (!in) in.clear();
+    } else {
+        in.clear();
+    }
     return true;
 }
 

@@ -11,25 +11,26 @@ void proc3EvaluateCoatingCategory(const ProceduralTextureParamsGpu p, vec3 q, ve
     vec4 recipeB = vec4(0.0);
     vec4 recipeC = vec4(0.0);
     vec4 recipeD = vec4(0.0);
-    if (int(p.header.z + 0.5) == 9) {
+    const int sub = int(p.header.z + 0.5);
+    if (sub == 9) {
     #include "Rough_Concrete.glsl"
-    } else if (int(p.header.z + 0.5) == 10) {
+    } else if (sub == 10) {
     #include "Cracked_Concrete.glsl"
-    } else if (int(p.header.z + 0.5) == 11) {
+    } else if (sub == 11) {
     #include "Mortar.glsl"
-    } else if (int(p.header.z + 0.5) == 12) {
+    } else if (sub == 12) {
     #include "Worn_Paint.glsl"
-    } else if (p.header.x == 6u) {
-    #include "Linoleum_Floor_001.glsl"
-    } else if (p.header.x == 13u) {
+    } else if (sub == 3 || p.header.x == 13u) {
     #include "Asphalt_001.glsl"
-    } else if (p.header.x == 90u) {
+    } else if (sub == 4 || p.header.x == 6u) {
+    #include "Linoleum_Floor_001.glsl"
+    } else if (sub == 1 || p.header.x == 90u) {
     #include "Wall_Plaster_001.glsl"
     } else if (p.header.x == 91u) {
     #include "Plaster_Rough_001.glsl"
     } else if (p.header.x == 92u) {
     #include "Plaster_002.glsl"
-    } else if (p.header.x == 93u) {
+    } else if (sub == 0 || p.header.x == 93u) {
     #include "Plaster_001.glsl"
         }
     proc3BuildCoating(p, q, wq, seed, rows, aspect, jw, bevel, erosion, erg, recipeA, recipeB, recipeC, recipeD, f);

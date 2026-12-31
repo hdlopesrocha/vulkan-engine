@@ -148,3 +148,17 @@ shared and each material/effect has its own file:
   guards, category index references and per-file parameter uniqueness. The
   CPU recipe catalogue (`ProceduralMaterialRecipeCatalog`) maps curated names
   and all 48 expanded subtypes to those files.
+
+## Football Stadium procedural extension
+
+| Path | Contents |
+|---|---|
+| `common/Proc3Stadium.glsl` | Shading-only, binding-free extension for appended profile slots 113--166 (`proc3StadiumSlot`, material ids, per-material microgeometry height, geometry-aware weathering from `uvec4 surfaceRuntime.y/z/w`, LED pixel/lamp emission, optical/material clamps, and `proc3ApplyProfileAppearanceScene`). Guarded out of geometry-only/flat builds so baseline geometry/fallback shaders remain byte-compatible. |
+| `Proc3Appearance.glsl` (`proc3ApplyProfileAppearanceAt/Scene`) | Existing appearance refinement plus the stadium hook; `proc3ApplyProfileAppearance` keeps the waveform-compatible signature for the texture bake; `proc3ApplyProfileAppearanceScene` decodes the packed weathering controls and receives world position/normal from the live scene shading path. |
+| `Proc3Composition.glsl` (`proc3EvaluateFieldsLodAt/Scene`) | Shared family evaluation with an optional scene context; `procEvaluateMaterial3DLodScene` is used only by the live solid shading path. Bake/preview calls stay scene-independent. |
+
+The flat `OCTREE_NO_PROCEDURAL_SDF` module excludes these helpers to preserve
+the cached RADV-compatible flat pipeline; its generated textures therefore
+show baked albedo/roughness/height/normal/AO while geometry-aware live
+weathering, optical reflection refinement, metal tint and LED emission remain
+live-procedural features (documented limitation in the stadium reports).

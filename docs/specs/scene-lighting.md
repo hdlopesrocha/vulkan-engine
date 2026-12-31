@@ -277,3 +277,14 @@ and transmittance in `PostProcessRenderer` step 8 instead of the analytic
 atmosphere when active. It is disabled by default and documented in
 `docs/volumetric_sunlight.tex`; `assets/scenes/volumetric-sunlight.vkscene`
 provides the indoor-window/building validation geometry.
+
+
+## Directional floodlight spot metadata (December 2026)
+
+Stadium floodlight banks use `DirectionalLight::setSpot(position,
+beamAngleDeg, softness)` and the fixed 48-byte `DirectionalLightUniform`
+record: `directionEnabled.w = 1 + cos(beam/2)`, `params.yzw = fixture world
+position`, inner cone softness fixed at 35% of the outer cone, and spot colour
+stored at `kSpotFlatCompatibilityScale = 0.08` so the flat compatibility path
+sees legacy-scale directional fill while live shading multiplies by the
+inverse 12.5 gain inside the cone. Only the authored NW bank casts shadows.

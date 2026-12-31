@@ -521,9 +521,17 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
 
         if (i < directionalCount) {
             DirectionalLightData light = ubo.directionalLights[i];
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+            const float spotFactor =
+                sceneDirectionalSpotFactor(light, fragPosWorld, L) *
+                sceneDirectionalSpotLiveGain(light);
+            radiance = light.colorShadow.rgb * spotFactor;
+            castShadows = light.colorShadow.w > 0.5 && spotFactor > 0.001;
+#else
             L = -normalize(light.directionEnabled.xyz);
             radiance = light.colorShadow.rgb;
             castShadows = light.colorShadow.w > 0.5;
+#endif
             primaryDirectional = (i == 0u);
             shadowMaxT = (ubo.shadowMaxDistance > 0.0)
                 ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
@@ -632,7 +640,9 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                                        ? worldNormal : fragNormal);
             vec3 reflV = normalize(viewDir);
             float cosTheta = clamp(dot(reflN, reflV), 0.0, 1.0);
+#ifdef OCTREE_NO_PROCEDURAL_SDF
             float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
+#endif
             float rough = clamp(roughnessValue * roughnessFactor, 0.0, 1.0);
             vec3 reflDir = reflect(-reflV, reflN);
             vec3 reflD = normalize(reflDir);
@@ -653,13 +663,21 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                     aoBlend * (1.0 - rough * 0.5);
             }
             skyApprox += lightningSkyRadiance(reflD);
+            // Metals tint their environment reflection by the base albedo;
+            // dielectric/glass reflections remain untinted.
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+            vec3 metalTint = mix(vec3(1.0),
+                clamp(albedoColor * 1.6 + vec3(0.12), 0.0, 1.0),
+                clamp(metallicValue * 0.72, 0.0, 0.72));
+            envReflection = skyApprox * metalTint;
+            envFresnelFactor = sceneReflectionMix(
+                blendedRefStrength, metallicValue, rough, cosTheta,
+                clamp(aoBlend, 0.0, 1.0));
+#else
             envReflection = skyApprox;
-            // Reflectivity: the material's reflectionStrength lerps between a
-            // physical Fresnel mirror (0) and a full mirror at every angle
-            // (1), with a smooth roughness attenuation that retains a broad
-            // rough reflection lobe rather than reaching zero at rough=1.
             envFresnelFactor = mix(fresnel, 1.0, clamp(blendedRefStrength, 0.0, 1.0))
                 * mix(1.0, 0.28, clamp(rough, 0.0, 1.0));
+#endif
         }
     }
 
@@ -1367,7 +1385,8 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         const float ws = proc3WorldScale(fragUVScale0, 1.0);
         const vec3 qd = fragPosWorldNotDisplaced * ws;
         const float tileWorld = 1.0 / max(ws, 1.0e-6);
-        const int dbgBase = clamp(brushBaseIndex(dbgBrush), 0, 112);
+        const int lastDbgBase = max(int(proceduralMaterialParams.length()) - 1, 0);
+        const int dbgBase = clamp(brushBaseIndex(dbgBrush), 0, lastDbgBase);
         const uint dbgSeed = proceduralMaterialParams[dbgBase].header.w;
         const float rows = max(1.0, floor(pp.shapeA.x + 0.5));
         const float aspect = clamp(pp.shapeA.y, 0.2, 4.0);

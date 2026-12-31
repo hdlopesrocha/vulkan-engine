@@ -11,9 +11,12 @@
 // roughness, cavity AO from the subtype detail field, wet film/puddle response,
 // and lava/crystal emission. All terms use bounded periodic waves and fade
 // with the pixel footprint through procNoiseOctaveBudget.
-Proc3Sample proc3ApplyProfileAppearance(const ProceduralTextureParamsGpu p,
-                                        Proc3Sample s, vec3 q,
-                                        float qPixel) {
+Proc3Sample proc3ApplyProfileAppearanceAt(const ProceduralTextureParamsGpu p,
+                                          Proc3Sample s, vec3 q,
+                                          float qPixel, vec3 worldPos,
+                                          vec3 worldNormal,
+                                          Proc3WeatherControls wc,
+                                          bool hasWorld) {
     const int fam = int(p.header.y + 0.5);
     const int sub = int(p.header.z + 0.5);
     const float seed = float(p.header.w % 100000u);
@@ -126,7 +129,67 @@ Proc3Sample proc3ApplyProfileAppearance(const ProceduralTextureParamsGpu p,
                    clamp(p.surfaceB.w, 0.0, 1.0);
     }
     s.emissive = max(s.emissive, emissive);
+
+    // Dedicated appended Football Stadium profiles: material-specific
+    // microgeometry, optical response, emissive LED structure and geometry-
+    // aware environmental weathering. Existing source profiles 0..112 are
+    // completely unaffected.
+    if (proc3StadiumSlot(p)) {
+        const int id = proc3StadiumId(p);
+        const float micro = proc3StadiumMicroHeight(p, id, q, qPixel);
+        const float microAmp = 0.018 + 0.022 * clamp(p.surfaceB.y, 0.0, 1.0);
+        s.height = clamp(s.height + micro * microAmp, 0.0, 1.0);
+        s.relief = clamp(s.relief + micro * microAmp * 0.45, -1.0, 1.0);
+        s.albedo *= 1.0 + micro * 0.055 *
+                    (0.4 + 0.6 * clamp(p.surfaceB.z, 0.0, 1.0));
+        s.roughness = clamp(s.roughness + micro * 0.035 *
+                            clamp(p.surfaceB.z, 0.0, 1.0), 0.02, 1.0);
+        s.ao = clamp(s.ao * (1.0 - max(-micro, 0.0) * 0.08 *
+                             clamp(p.surfaceB.x, 0.0, 1.0)), 0.10, 1.0);
+        if (!proc3StadiumIsMetal(id)) s.metallic = 0.0;
+        if (proc3StadiumIsOptical(id)) {
+            s.metallic = 0.0;
+            s.roughness = clamp(min(s.roughness, 0.22), 0.02, 1.0);
+        }
+        if (proc3StadiumIsLed(id)) {
+            s.metallic = 0.0;
+            s.roughness = clamp(s.roughness, 0.08, 0.45);
+            // Keep baked albedo dark/housing-like; the flat compatibility path
+            // adds the emissive pixel signal from the dedicated helper.
+            s.albedo = mix(s.albedo, vec3(0.018, 0.020, 0.023), 0.78);
+        }
+        proc3StadiumApplyWeathering(p, id, q, worldPos, worldNormal, hasWorld,
+                                    wc, qPixel, s);
+        if (proc3StadiumIsLed(id)) {
+            const float dim = 1.0 - 0.10 * clamp(wc.intensity * wc.dust, 0.0, 1.0);
+            s.emissive = max(s.emissive,
+                             proc3StadiumLedEmission(p, id, q, qPixel) * dim);
+        }
+        s.albedo = clamp(s.albedo, 0.0, 1.0);
+        s.roughness = clamp(s.roughness, 0.02, 1.0);
+        s.metallic = clamp(s.metallic, 0.0, 1.0);
+        s.ao = clamp(s.ao, 0.08, 1.0);
+        s.height = clamp(s.height, 0.0, 1.0);
+    }
     return s;
+}
+
+Proc3Sample proc3ApplyProfileAppearance(const ProceduralTextureParamsGpu p,
+                                        Proc3Sample s, vec3 q,
+                                        float qPixel) {
+    return proc3ApplyProfileAppearanceAt(
+        p, s, q, qPixel, vec3(0.0), vec3(0.0, 1.0, 0.0),
+        proc3StadiumWeatherDisabled(), false);
+}
+
+Proc3Sample proc3ApplyProfileAppearanceScene(const ProceduralTextureParamsGpu p,
+                                             Proc3Sample s, vec3 q,
+                                             float qPixel, vec3 worldPos,
+                                             vec3 worldNormal,
+                                             uvec4 surfaceRuntime) {
+    return proc3ApplyProfileAppearanceAt(
+        p, s, q, qPixel, worldPos, worldNormal,
+        proc3StadiumDecodeWeather(surfaceRuntime), true);
 }
 
 #endif // OCTREE_PROCEDURAL_GEOMETRY_ONLY

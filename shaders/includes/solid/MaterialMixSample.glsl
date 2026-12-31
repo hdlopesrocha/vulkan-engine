@@ -148,8 +148,9 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         const MixContribution pc = mixResult.contributions[i];
         float gh = 0.5;
         if (proc3BrushEnabled(pc.material)) {
-            procSamples[i] = proc3EvaluateBrushSampleAndHeightLod(
-                pc.material, pos, uvScale, pc.scale, procPixelWorld, gh);
+            procSamples[i] = proc3EvaluateBrushSampleAndHeightLodAt(
+                pc.material, pos, uvScale, pc.scale, procPixelWorld,
+                surfaceN, ubo.surfaceRuntime, gh);
         }
         procHeights[i] = gh;
     }

@@ -1237,9 +1237,17 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         float softness = ubo.shadowSoftness;
         if (i < directionalCount) {
             DirectionalLightData light = ubo.directionalLights[i];
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+            const float spotFactor =
+                sceneDirectionalSpotFactor(light, hitPos, L) *
+                sceneDirectionalSpotLiveGain(light);
+            radiance = light.colorShadow.rgb * spotFactor;
+            lightCasts = light.colorShadow.w > 0.5 && spotFactor > 0.001;
+#else
             L = -normalize(light.directionEnabled.xyz);
             radiance = light.colorShadow.rgb;
             lightCasts = light.colorShadow.w > 0.5;
+#endif
             shadowMaxT = (ubo.shadowMaxDistance > 0.0)
                 ? min(ubo.shadowMaxDistance, max(ubo.farPlane, 1.0))
                 : max(ubo.farPlane, 1.0);

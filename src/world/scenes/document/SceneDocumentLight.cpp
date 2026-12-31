@@ -38,6 +38,16 @@ bool SceneDocumentLight::validate(std::string* error) const {
         if (!std::isfinite(lengthSq) || lengthSq < 1.0e-12f) {
             return fail("directional light direction must be non-zero");
         }
+        if (spot) {
+            if (!finiteVec3(spotPosition))
+                return fail("directional spot position invalid");
+            if (!std::isfinite(spotBeamAngleDeg) || spotBeamAngleDeg <= 0.0f ||
+                spotBeamAngleDeg >= 180.0f)
+                return fail("directional spot beamAngleDeg must be in (0, 180)");
+            if (!std::isfinite(spotSoftness) || spotSoftness < 0.0f ||
+                spotSoftness > 1.0f)
+                return fail("directional spot softness must be in [0, 1]");
+        }
     } else if (type == Type::Point) {
         if (!finiteVec3(position)) return fail("point light position invalid");
         if (!finiteVec3(attenuation) || attenuation.x < 0.0f ||
@@ -70,6 +80,17 @@ void SceneDocumentLight::writeJson(JsonWriter& w) const {
     if (type == Type::Directional) {
         w.key("direction");
         writeVec3(w, direction);
+        if (spot) {
+            w.key("spot");
+            w.beginObject();
+            w.key("position");
+            writeVec3(w, spotPosition);
+            w.key("beamAngleDeg");
+            w.number(static_cast<double>(spotBeamAngleDeg));
+            w.key("softness");
+            w.number(static_cast<double>(spotSoftness));
+            w.endObject();
+        }
     } else {
         w.key("position");
         writeVec3(w, position);
@@ -148,6 +169,26 @@ bool SceneDocumentLight::readJson(const geojson::Value& node,
             light.direction = glm::vec3(std::cos(el) * std::sin(az),
                                         std::sin(el),
                                         std::cos(el) * std::cos(az));
+        }
+        if (const geojson::Value* spot = documentJsonMember(node, "spot")) {
+            if (!spot->isObject()) return fail("directional spot must be an object");
+            if (!documentJsonReadVec3(documentJsonMember(*spot, "position"),
+                                      light.spotPosition)) {
+                return fail("directional spot requires a position array");
+            }
+            double beam = 20.0;
+            if (!documentJsonReadNumber(*spot, "beamAngleDeg", beam) ||
+                !std::isfinite(beam)) {
+                return fail("directional spot requires beamAngleDeg");
+            }
+            light.spotBeamAngleDeg = static_cast<float>(beam);
+            double soft = 0.35;
+            if (!documentJsonReadNumber(*spot, "softness", soft) ||
+                !std::isfinite(soft)) {
+                soft = 0.35;
+            }
+            light.spotSoftness = static_cast<float>(soft);
+            light.spot = true;
         }
     } else {
         if (const geojson::Value* position = documentJsonMember(node, "position")) {

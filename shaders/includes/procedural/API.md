@@ -182,3 +182,31 @@ Requires `SceneBindings.glsl` (`proceduralMaterialParams[]` at set 0 binding 45,
 - `Proc3Sample procEvaluateLabSample(int brush, vec3 worldPos, vec2 uvScale, float contributionScale)` / `procEvaluateLabSampleLod(brush,worldPos,uvScale,contributionScale,float pixelWorld)` — full property blend including `Proc3Sample.metallic`; the Lod twin converts the world pixel footprint to each entry's mapping-space `qPixel` before filtering noise octaves. Component weights weighted by coverage; background record contributes albedo/roughness/metallic/AO/height.
 - `struct ProcLabDebug { vec3 distributionColor; float noise; float relief; float contour; float dominantCellHash; }` and `ProcLabDebug procLabDebugSample(int brush, vec3 worldPos, vec2 uvScale, float contributionScale)` — feeds debug modes 130–133.
 - `Proc3Sample` now includes `float metallic`; `CornerMix` carries `metallic` and `procHeight` (weighted `Proc3Sample.height`) blended across contributions, consumed by `SolidSurface` final lighting, the octree shade body's screen-space bump and debug mode `DEBUG_MODE_LAB_METALLIC = 129`. New debug ids: 129 Lab Metallic, 130 Lab Material Distribution, 131 Lab SDF Geometry, 132 Lab Noise Visualization, 133 Lab Height / Relief.
+
+## Football Stadium helpers (`common/Proc3Stadium.glsl`)
+
+```glsl
+bool proc3StadiumSlot(const ProceduralTextureParamsGpu p);
+int  proc3StadiumId(const ProceduralTextureParamsGpu p);
+float proc3StadiumMicroHeight(const ProceduralTextureParamsGpu p, int id,
+                              vec3 q, float qPixel);
+void proc3StadiumApplyWeathering(const ProceduralTextureParamsGpu p, int id,
+                                 vec3 q, vec3 worldPos, vec3 worldNormal,
+                                 bool hasWorld, Proc3WeatherControls wc,
+                                 float qPixel, inout Proc3Sample s);
+vec3 proc3StadiumLedEmission(const ProceduralTextureParamsGpu p, int id,
+                             vec3 q, float qPixel);
+Proc3Sample proc3ApplyProfileAppearanceScene(const ProceduralTextureParamsGpu p,
+    Proc3Sample s, vec3 q, float qPixel, vec3 worldPos, vec3 worldNormal,
+    uvec4 surfaceRuntime);
+Proc3Sample proc3EvaluateFieldsLodScene(const ProceduralTextureParamsGpu p,
+    const Proc3Fields f, const vec3 q, float qPixel, vec3 worldPos,
+    vec3 worldNormal, uvec4 surfaceRuntime);
+```
+
+`Proc3WeatherControls` decodes `surfaceRuntime.y/z/w` as packed eight-bit
+intensity controls (dust/dirt/moisture/rain, sun/oxidation/scratches/wear,
+intensity/variation/enabled); zero words select subtle defaults and bit 1 of
+`surfaceRuntime.x` disables weathering for preview/bake. All functions are
+compiled only outside `OCTREE_NO_PROCEDURAL_SDF` and
+`OCTREE_PROCEDURAL_GEOMETRY_ONLY`.

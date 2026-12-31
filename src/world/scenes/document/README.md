@@ -39,3 +39,19 @@ Phase 13: `SceneDocumentScene` also forwards
 
 `SceneDocumentScene` forwards `insectEcologyWorld()` and
 `insectRenderSnapshot()` from the active scene component to `MyApp`/widget.
+
+## Directional spot JSON (stadium floodlights)
+
+A directional light in a `.vkscene` / `SceneDocumentLight` record may carry an
+optional `spot` object:
+
+```json
+{ "type": "directional", "direction": [x, y, z],
+  "spot": { "position": [x, y, z], "beamAngleDeg": 72.0, "softness": 0.35 } }
+```
+
+`SceneDocumentLight::validate()` requires finite fixture position,
+`beamAngleDeg in (0,180)` and `softness in [0,1]`; missing `spot` preserves the
+legacy non-spot record. `writeJson()` emits the block only when `spot` is set.
+`applySceneLightPreset()` forwards the parsed spot fields to
+`DirectionalLight::setSpot()`.

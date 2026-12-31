@@ -79,15 +79,24 @@
       "castShadows": true,
       "color": [
         1.0,
-        0.94,
-        0.84
+        0.92,
+        0.8
       ],
-      "intensity": 0.22,
+      "intensity": 2.8,
       "direction": [
-        0.7710845915944803,
-        -0.18668363796497944,
-        0.6087509933640634
-      ]
+        0.7589057163369625,
+        -0.14557191467918099,
+        -0.6347211445727322
+      ],
+      "spot": {
+        "position": [
+          -110.0,
+          21.1,
+          92.0
+        ],
+        "beamAngleDeg": 72.0,
+        "softness": 0.35
+      }
     },
     {
       "type": "directional",
@@ -96,15 +105,24 @@
       "castShadows": false,
       "color": [
         1.0,
-        0.94,
-        0.84
+        0.92,
+        0.8
       ],
-      "intensity": 0.22,
+      "intensity": 2.8,
       "direction": [
-        -0.7710845915944803,
-        -0.18668363796497944,
-        0.6087509933640634
-      ]
+        -0.7589057163369625,
+        -0.14557191467918099,
+        -0.6347211445727322
+      ],
+      "spot": {
+        "position": [
+          110.0,
+          21.1,
+          92.0
+        ],
+        "beamAngleDeg": 72.0,
+        "softness": 0.35
+      }
     },
     {
       "type": "directional",
@@ -113,15 +131,24 @@
       "castShadows": false,
       "color": [
         1.0,
-        0.94,
-        0.84
+        0.92,
+        0.8
       ],
-      "intensity": 0.22,
+      "intensity": 2.8,
       "direction": [
         0.0,
-        -0.23530720080854947,
-        -0.9719210468179218
-      ]
+        -0.1760216182577672,
+        0.9843863011571814
+      ],
+      "spot": {
+        "position": [
+          0.0,
+          21.1,
+          -118.0
+        ],
+        "beamAngleDeg": 74.0,
+        "softness": 0.35
+      }
     },
     {
       "type": "point",
@@ -1002,7 +1029,20 @@
         "model": "stadium-landscaping",
         "file": "stadium/stadium-landscaping.vkmodel"
       }
-    ]
+    ],
+    "proceduralWeathering": {
+      "enabled": true,
+      "intensity": 0.55,
+      "dust": 0.38,
+      "dirt": 0.35,
+      "moisture": 0.32,
+      "rain": 0.28,
+      "sun": 0.42,
+      "oxidation": 0.35,
+      "scratches": 0.3,
+      "wear": 0.38,
+      "variation": 0.5
+    }
   },
   "terrainConfiguration": {},
   "initialEnvironment": {

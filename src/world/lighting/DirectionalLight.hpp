@@ -37,6 +37,18 @@ public:
     void getHorizonSpherical(float& azimuthDeg,
                              float& elevationAboveHorizonDeg) const;
 
+    // Optional stadium floodlight beam approximation: a directional light can
+    // carry a finite fixture position and an angular cone (outer half-angle
+    // with a soft inner falloff). Packed into the existing reserved fields of
+    // DirectionalLightUniform without changing the 48-byte GPU record.
+    void setSpot(const glm::vec3& position, float beamAngleDeg,
+                 float softness = 0.35f);
+    void clearSpot() { isSpot_ = false; }
+    bool isSpot() const { return isSpot_; }
+    glm::vec3 getSpotPosition() const { return spotPosition_; }
+    float getSpotBeamAngleDeg() const { return spotBeamAngleDeg_; }
+    float getSpotSoftness() const { return spotSoftness_; }
+
     std::unique_ptr<Light> clone(uint32_t id) const override;
     void writeProperties(std::ostream& out) const override;
     bool readProperties(std::istream& in) override;
@@ -45,6 +57,10 @@ private:
     glm::vec3 direction_{0.0f, -1.0f, 0.0f};
     glm::vec3 color_{1.0f};
     float intensity_ = 1.0f;
+    bool isSpot_ = false;
+    glm::vec3 spotPosition_{0.0f};
+    float spotBeamAngleDeg_ = 20.0f;
+    float spotSoftness_ = 0.35f;
 };
 
 } // namespace lighting

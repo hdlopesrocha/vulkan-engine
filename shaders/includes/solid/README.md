@@ -23,3 +23,10 @@ Terrain rendering helpers for the octree raymarch path. Triplanar sampling, hier
 - Each material's surface mapping selector (`Material::normalParams.w`: 0 Triplanar, 1 SDF, 2 Spline) routes its `Triplanar`-mode contributions through `SurfaceMapping.glsl`'s mode-mask-prepared per-hit cache: each contribution resolves its own world-metre coordinate and tangent frame for albedo/normal/roughness/AO/height; dynamic snow (Snow_001's mode), the compact water secondary solid path, mixed corners/mixers, displacement helpers and the mapping debug views 80–94 (dominant corner's mode) share the cached results for their own modes. Explicit Projection/Angular/Custom corners are unchanged. See [`docs/specs/surface_texture_mapping.md`](../../../docs/specs/surface_texture_mapping.md).
 - Design note: [`docs/specs/material_mixing.md`](../../../docs/specs/material_mixing.md).
 - CPU mirrors: material layout in [`../../ssbo/Material.glsl`](../../ssbo/Material.glsl) / `src/render/gpu/ssbo/Material.hpp`; mixing records in `src/render/gpu/ssbo/{MaterialGroupGpu,GroupMixerGpu,MaterialVariationGpu,TerrainMixerGpu,TerrainGroupEntryGpu,MaterialMixRefGpu,TextureMixerGpu}.hpp`; brush-index helpers in `src/core/types/BrushIndex.hpp`; mapping modes in `src/core/math/TextureType.hpp`.
+
+- Stadium live shading addition: `MaterialMixSample.glsl` passes `surfaceN` and
+  `ubo.surfaceRuntime` into `proc3EvaluateBrushSampleAndHeightLodAt` on the
+  live procedural path, allowing `Proc3Stadium` geometry-aware weathering to
+  use world position/normal. The flat/baked compatibility variant retains the
+  original two-argument evaluation and samples only the generated texture
+  arrays; it does not include `Proc3Stadium` or modify its cached SPIR-V.

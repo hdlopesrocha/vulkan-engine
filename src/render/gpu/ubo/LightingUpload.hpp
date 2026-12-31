@@ -23,4 +23,5 @@ void fillLightingUniform(UniformObject& ubo,
                          const lighting::LightCollection& lights,
                          const glm::vec3& extraPointPosition = glm::vec3(0.0f),
                          const glm::vec3& extraPointRadiance = glm::vec3(0.0f),
-                         float extraPointRange = 0.0f);
+                         float extraPointRange = 0.0f,
+                         float spotLightFactor = 1.0f);

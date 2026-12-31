@@ -60,3 +60,21 @@ and the shared material diffuse/specular/ambient response.
 - [../vulkan/ubo/README.md](../vulkan/ubo/README.md) — GPU light layout.
 - [../widgets/weather/README.md](../widgets/weather/README.md) — the Lights tab.
 - [../shaders/includes/README.md](../shaders/includes/README.md) — shared lighting helpers.
+
+## Directional floodlight spot metadata
+
+`DirectionalLight` carries an optional spot block (`setSpot(position,
+beamAngleDeg, softness)` / `clearSpot()` / `isSpot()` /
+`getSpotPosition()` / `getSpotBeamAngleDeg()` / `getSpotSoftness()`) used by
+the Football Stadium floodlight banks. It preserves the fixed 48-byte
+`DirectionalLightUniform` record: `directionEnabled.w = 1 + cos(beam/2)`
+marks the spot, `params.yzw` stores the fixture world position and the inner
+cone uses a fixed 35% softness ratio. Spot colour is uploaded at
+`kSpotFlatCompatibilityScale = 0.08` of its live intensity so the flat
+compatibility shader sees a legacy-scale directional fill; the live shading
+path multiplies by the inverse 12.5 gain inside the spot cone. `DirectionalLight::writeProperties()`
+appends the spot block after the legacy fields so older binary light streams
+decode as non-spot lights. `fillLightingUniform()` packs the encoding and
+scales spot colour by an optional daylight/night factor; the flat
+compatibility shading path ignores the spot fields and treats them as ordinary
+directional lights.

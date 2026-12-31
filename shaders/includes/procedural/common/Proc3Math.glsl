@@ -99,6 +99,9 @@ vec3 proc3Warp(vec3 q, float amount, float seed) {
 }
 
 #include "Proc3Displacement.glsl"
+#if !defined(OCTREE_PROCEDURAL_GEOMETRY_ONLY) && !defined(OCTREE_NO_PROCEDURAL_SDF)
+#include "Proc3Stadium.glsl"
+#endif
 #include "Proc3Appearance.glsl"
 
 #endif // PROC3_MATH_GLSL

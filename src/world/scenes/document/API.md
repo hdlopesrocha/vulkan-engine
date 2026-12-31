@@ -97,3 +97,11 @@ Phase 13: `SceneDocumentScene::hydrologicalEvolution()`,
 
 - `std::shared_ptr<InsectEcologyWorld> SceneDocumentScene::insectEcologyWorld() const override;`
 - `std::shared_ptr<const InsectRenderSnapshot> SceneDocumentScene::insectRenderSnapshot() const override;`
+
+### `SceneDocumentLight` spot extension
+
+`bool spot = false; glm::vec3 spotPosition{0}; float spotBeamAngleDeg = 20.0f;
+float spotSoftness = 0.35f;` Optional JSON member `spot` on directional
+lights with required `position` and `beamAngleDeg` (softness defaults to 0.35);
+`validate()` checks finite values and open beam-angle range; `writeJson()`
+round-trips the block only when `spot` is true.

@@ -778,3 +778,16 @@ settings, four explicitly voiced participants with English/European Portuguese
 profiles, dialogue lines and synchronized events). It is consumed by
 `CharacterSpeechRuntime` and `HumanVoiceSpeechValidationProject`; see
 `docs/specs/human-voice-and-speech.md`.
+
+
+## Stadium procedural weathering and floodlight spots (December 2026)
+
+Optional `sceneConfiguration.proceduralWeathering` controls the live stadium
+procedural weathering hook (`StadiumWeatherControls`): enabled, intensity,
+dust, dirt, moisture, rain, sun, oxidation, scratches, wear and variation
+(0..1, defaults subtle). Values are packed into the unused
+`UniformObject.surfaceRuntime.y/z/w` words without changing any GPU layout.
+Directional lights may carry an optional `spot` object
+`{position:[x,y,z], beamAngleDeg, softness}` for the stadium floodlight banks;
+validation requires finite position, beam angle in (0,180) and softness in
+[0,1], and missing `spot` preserves the legacy non-spot record.

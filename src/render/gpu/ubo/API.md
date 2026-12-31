@@ -300,3 +300,31 @@ unchanged.
 `sphereCenterRadius` @0, `emissionColorIntensity` @16, `flareShape0` @32 (threshold, halo radius, streak intensity, streak length), `flareShape1` @48 (ghost intensity, ghost count, chromatic strength, starburst intensity), `flareFlags` @64 (enabled, occlusion strength, matrix active, reserved).
 
 `SkyUniform` is triple-buffered per frame slot by `SkySphere` (`skyBuffers[3]`) so offline frames in flight never read a later frame's `windTime`/`cloudTime`/atmosphere/moon state; binding 6 in each main descriptor set and descriptor-buffer slot points at that frame's buffer.
+
+## `ProceduralLighting.hpp` and spot encoding
+
+```cpp
+namespace proceduralLighting {
+inline constexpr float kDirectionalSpotSoftness = 0.35f;
+float outerCosineFromBeamAngleDeg(float beamAngleDeg);
+float encodedDirectionalEnabledW(float outerCosine);
+bool directionalIsSpot(float enabledW);
+float directionalSpotOuterCosine(float enabledW);
+float directionalSpotInnerCosine(float outerCosine);
+float directionalSpotFactor(float enabledW, float cosAngle);
+float schlickFresnel(float f0, float cosTheta);
+float dielectricFresnel(float cosTheta, float f0 = 0.04f);
+float reflectionMix(float reflectionStrength, float metallic, float roughness,
+                    float cosTheta, float ao);
+}
+```
+
+`fillLightingUniform(..., float spotLightFactor = 1.0f)` writes spot
+directional records as `directionEnabled = (direction, 1 + cos(beam/2))`,
+`params = (intensity, spotPosition)`, with `colorShadow.rgb = color * intensity
+* spotLightFactor * 0.08` for spots (clamped factor 0..2; the 0.08
+`kSpotFlatCompatibilityScale` keeps the flat fallback at legacy directional
+brightness while the live shader applies the inverse 12.5 cone gain). Non-spot lights keep the
+legacy layout (`enabled.w = 1`, `params = (intensity, 0,0,0)`) and are
+unaffected. The `ProceduralLighting` formulas are unit-tested in
+`tests/stadium_procedural_materials_test.cpp`.

@@ -11,13 +11,16 @@ void proc3EvaluateBarkCategory(const ProceduralTextureParamsGpu p, vec3 q, vec3 
     vec4 recipeB = vec4(0.0);
     vec4 recipeC = vec4(0.0);
     vec4 recipeD = vec4(0.0);
-    if (int(p.header.z + 0.5) == 7) {
+    const int sub = int(p.header.z + 0.5);
+    if (sub == 7) {
     #include "Mossy_Bark.glsl"
-    } else if (int(p.header.z + 0.5) == 8) {
+    } else if (sub == 8) {
     #include "Lichen_Bark.glsl"
-    } else if (int(p.header.z + 0.5) == 9) {
+    } else if (sub == 9) {
     #include "Root_Bark.glsl"
-    } else if (p.header.x == 11u) {
+    } else if (sub == 0 || p.header.x == 29u) {
+    #include "Bark_006.glsl"
+    } else if (sub == 1 || p.header.x == 11u) {
     #include "Bark_001.glsl"
     } else if (p.header.x == 26u) {
     #include "Bark_003.glsl"
@@ -25,16 +28,14 @@ void proc3EvaluateBarkCategory(const ProceduralTextureParamsGpu p, vec3 q, vec3 
     #include "Bark_004.glsl"
     } else if (p.header.x == 28u) {
     #include "Bark_005.glsl"
-    } else if (p.header.x == 29u) {
-    #include "Bark_006.glsl"
     } else if (p.header.x == 30u) {
     #include "Bark_006_Grey.glsl"
     } else if (p.header.x == 31u) {
     #include "Bark_Pine_003.glsl"
+    } else if (sub == 2 || p.header.x == 34u) {
+    #include "Bark_Pine_001.glsl"
     } else if (p.header.x == 33u) {
     #include "Bark_Pine_002.glsl"
-    } else if (p.header.x == 34u) {
-    #include "Bark_Pine_001.glsl"
         }
     proc3BuildBark(p, q, wq, seed, rows, aspect, jw, bevel, erosion, erg, recipeA, recipeB, recipeC, recipeD, f);
 }

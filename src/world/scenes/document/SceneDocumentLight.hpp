@@ -27,6 +27,13 @@ public:
     glm::vec3 position{0.0f};
     glm::vec3 attenuation{1.0f, 0.09f, 0.032f};
     float range = 0.0f;
+    // Optional directional floodlight beam (stadium spot approximation):
+    // finite fixture position and angular cone. Encoded into the existing
+    // reserved DirectionalLightUniform fields; GPU record layout unchanged.
+    bool spot = false;
+    glm::vec3 spotPosition{0.0f};
+    float spotBeamAngleDeg = 20.0f;
+    float spotSoftness = 0.35f;
 
     bool validate(std::string* error = nullptr) const;
     void writeJson(JsonWriter& writer) const;

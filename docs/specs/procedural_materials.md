@@ -839,3 +839,40 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
 ## Procedural Texture Lab composition integration
 
 The Procedural Texture Lab (`docs/specs/procedural_texture_lab.md`) builds arbitrary multi-material compositions from the same catalogue/settings/evaluator without adding a second procedural architecture. The reserved lab brush (`makeLabBrush()`, MSB | base 253; 254/255 remain Normal/Land brush sentinels) routes through `ProceduralMaterialScene.glsl` to `ProceduralTextureLab.glsl`, which evaluates up to `maxActiveMaterials` active entries packed into the fixed 215776-byte GPU composition/graph table at set 0 binding 46 (2816-byte composition base + 113 definition graphs + 8 live entry graphs) (`src/geometry/procedural/gpu_types/ProceduralLabGpuTable.hpp`). Geometry sums every active entry's weighted real 3D SDF relief field in the raymarcher; shading evaluates every active entry with `procEvaluateMaterial3D()` and blends albedo/roughness/metallic/AO/water/wet/relief/component weights plus an explicit background record. `Proc3Sample`/`CornerMix` now carry an explicit metallic channel, and debug ids 129–133 were appended for the Lab preview views. `ProceduralMaterialGenerator::setActiveLabComposition()` includes the lab brush in active procedural/SDF gates and relief bounds without touching the 113 base profiles or cache slots. The existing flat/procedural wall is preserved; the procedural trace SPIR-V size guard is documented in `scripts/test_procedural_materials.sh` (600000 B flat / 740000 B procedural after the Graph/Surface Effects field-core update; measured 554388 B flat / 616156 B procedural) while the flat variant stays below its procedural counterpart. The generic Graph runtime is compiled in both variants; flat excludes only the legacy Proc3 evaluator/branches, and the full procedural solid module disables the compact geometry-aware indirect branch on RADV. The studio graph system and all 113 individual definitions are documented in [`procedural_sdf_studio.md`](procedural_sdf_studio.md).
+
+
+## Football Stadium appended profiles (slots 113--166)
+
+The 113 source profiles 0--112 in `assets/materials/scene.vkprocedural` remain
+unchanged. `assets/materials/stadium.vkprocedural` appends 54 authored
+Football Stadium profiles in the same `vulkan-procedural` format, addressed by
+`StadiumMaterialProfiles` at base slots 113--166 (`kBaseSlot=113`,
+`kProfileCount=54`, `kSlotCount=167`). `resetProceduralTextureSettings()` and
+`packProceduralTextureParameters()` resolve appended slots from that document;
+the 288-byte `ProceduralTextureParamsGpu` layout, 113-entry source catalogue
+and geometry-only trace contract are unchanged. The nine stadium `.vkmodel`
+programs declare 129 active material aliases that resolve to 41 distinct
+stadium bases, exactly fitting the 41-layer procedural cache (33 reused
+mixer/cache layers + 8 reserve layers; the initial source base 0 slot is
+evicted by `Stadium_Rock`).
+
+`ProceduralMaterialGenerator::publishMapping()` publishes the generated cache
+layer to both `brushMap[4096 + base]` and, for appended bases
+(`base >= sourceCount`), the low `brushMap[base]` fallback slot; source base
+layers remain unmodified. This keeps the flat compatibility shader on the
+correct generated layer regardless of its runtime `BrushMap` view bound while
+preserving loaded source textures for other scenes.
+
+`Proc3Stadium.glsl` adds material-specific microgeometry, geometry-aware
+weathering (`surfaceRuntime.y/z/w` packed from optional
+`sceneConfiguration.proceduralWeathering`), optical clamps and LED emission on
+the live procedural shading path. `Proc3Stadium.glsl` is compiled out of flat
+(`OCTREE_NO_PROCEDURAL_SDF`) and geometry-only builds, and the flat solid
+shade module remains byte-identical to the cached RADV-safe baseline
+(1,591,668 B) so screenshots can use `VULKAN_DISABLE_PROCEDURAL_SHADING=1`
+without triggering the host driver cold-compile failure. Composed valley/roof
+checks, lighting spot metadata and reflection mix formulas are documented in
+the eight task reports under `docs/` and `docs/reports/`; captures under
+`logs/stadium-procedural-materials/` use the flat compatibility path, so
+live-only weathering/emission/spot-cone/reflection-mix terms are validated by
+CPU tests and shader compilation, not visible in those flat PNGs.

@@ -97,6 +97,9 @@ void applySceneLightPreset(lighting::LightCollection& lights,
                 source.name, source.direction, source.color, source.intensity);
             light->setEnabled(source.enabled);
             light->setCastShadows(source.castShadows);
+            if (source.spot)
+                light->setSpot(source.spotPosition, source.spotBeamAngleDeg,
+                               source.spotSoftness);
         } else {
             lighting::PointLight* light = lights.addPoint(
                 source.name, source.position, source.color, source.intensity,

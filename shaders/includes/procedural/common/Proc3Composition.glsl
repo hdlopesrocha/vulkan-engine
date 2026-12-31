@@ -139,9 +139,11 @@ float procMaterial3DHeight(const ProceduralTextureParamsGpu p, const vec3 q) {
 // profile percentages produce albedo/roughness/AO/water plus the signed relief.
 // The family/geometry composition is evaluated exactly once here and reused
 // for component weights, relief and every colour/roughness term.
-Proc3Sample proc3EvaluateFieldsLod(const ProceduralTextureParamsGpu p,
-                                   const Proc3Fields f, const vec3 q,
-                                   float qPixel) {
+Proc3Sample proc3EvaluateFieldsLodAt(const ProceduralTextureParamsGpu p,
+                                     const Proc3Fields f, const vec3 q,
+                                     float qPixel, vec3 worldPos,
+                                     vec3 worldNormal, uvec4 surfaceRuntime,
+                                     bool sceneContext) {
     vec4 w = proc3ComponentWeights(p, f);
     float relief = proc3ReliefField(p, f);
 
@@ -266,12 +268,40 @@ Proc3Sample proc3EvaluateFieldsLod(const ProceduralTextureParamsGpu p,
     s.wet = wet;
     s.emissive = p.colorD.rgb *
                  max(f.materialStyle.z, 0.0) * 0.65;
+    if (sceneContext) {
+        return proc3ApplyProfileAppearanceScene(p, s, q, qPixel, worldPos,
+                                                worldNormal, surfaceRuntime);
+    }
     return proc3ApplyProfileAppearance(p, s, q, qPixel);
+}
+
+Proc3Sample proc3EvaluateFieldsLod(const ProceduralTextureParamsGpu p,
+                                   const Proc3Fields f, const vec3 q,
+                                   float qPixel) {
+    return proc3EvaluateFieldsLodAt(p, f, q, qPixel, vec3(0.0),
+                                    vec3(0.0, 1.0, 0.0), uvec4(0u), false);
+}
+
+Proc3Sample proc3EvaluateFieldsLodScene(const ProceduralTextureParamsGpu p,
+                                        const Proc3Fields f, const vec3 q,
+                                        float qPixel, vec3 worldPos,
+                                        vec3 worldNormal,
+                                        uvec4 surfaceRuntime) {
+    return proc3EvaluateFieldsLodAt(p, f, q, qPixel, worldPos, worldNormal,
+                                    surfaceRuntime, true);
 }
 
 Proc3Sample procEvaluateMaterial3DLod(const ProceduralTextureParamsGpu p,
                                       const vec3 q, float qPixel) {
     return proc3EvaluateFieldsLod(p, proc3FamilyFields(p, q), q, qPixel);
+}
+
+Proc3Sample procEvaluateMaterial3DLodScene(const ProceduralTextureParamsGpu p,
+                                           const vec3 q, float qPixel,
+                                           vec3 worldPos, vec3 worldNormal,
+                                           uvec4 surfaceRuntime) {
+    return proc3EvaluateFieldsLodScene(p, proc3FamilyFields(p, q), q, qPixel,
+                                       worldPos, worldNormal, surfaceRuntime);
 }
 
 Proc3Sample procEvaluateMaterial3D(const ProceduralTextureParamsGpu p,

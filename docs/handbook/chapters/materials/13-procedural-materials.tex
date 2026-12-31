@@ -1039,3 +1039,30 @@ catalogue entries remain data-driven family/subtype profiles selecting their
 category/subtype recipe files rather than 113 duplicated shader sources; the
 generator, raymarch geometry/shading and debug paths read the same evaluator
 files. Subfolder README/API files document every file.
+
+
+\subsection{Football Stadium appended profiles (December 2026)}
+\label{sec:procedural-stadium-appended}
+The source catalogue of 113 profiles remains the stable base. The Football
+Stadium uses a separate append-only document,
+\fpath{assets/materials/stadium.vkprocedural}, loaded by
+\code{StadiumMaterialProfiles} into base slots 113--166 (54 profiles;
+\code{kSlotCount=167}). The 288-byte \code{ProceduralTextureParamsGpu} layout
+and geometry-only trace contract are unchanged. The nine stadium model
+programs resolve 129 active aliases to 41 distinct bases, exactly filling the
+41-layer procedural cache. \code{publishMapping()} mirrors appended-base cache
+layers into the low \code{brushMap[base]} fallback as well as
+\code{brushMap[4096+base]} so the cached RADV-safe flat module resolves the
+generated texture while source layers 0--112 stay untouched; the stadium
+scene supplies a grass mask restricted to its dedicated grass profiles to
+avoid collisions with legacy terrain-mix mask indices. \code{Proc3Stadium.glsl}
+adds material-specific microgeometry, geometry-aware weathering packed into
+the unused \code{surfaceRuntime.y/z/w} words, optical clamps and LED emission
+on the live procedural path; it is compiled out of
+\code{OCTREE_NO_PROCEDURAL_SDF} so the flat solid-shade SPIR-V remains
+byte-identical to the cached baseline. Consequently RADV compatibility
+captures show baked albedo/normal/height/roughness/AO and material-table
+properties, while live weathering, LED emission, spot-cone lighting and the
+new \code{sceneReflectionMix()} reflection response are validated by shader
+compilation and the 1{,}490-check CPU contract. See the eight task reports in
+\fpath{docs/} and \fpath{docs/reports/} for measured results and limitations.

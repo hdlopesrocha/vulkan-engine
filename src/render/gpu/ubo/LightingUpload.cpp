@@ -7,12 +7,14 @@
 #include "src/world/lighting/DirectionalLight.hpp"
 #include "src/world/lighting/LightCollection.hpp"
 #include "src/world/lighting/PointLight.hpp"
+#include "src/render/gpu/ubo/ProceduralLighting.hpp"
 
 void fillLightingUniform(UniformObject& ubo,
                          const lighting::LightCollection& lights,
                          const glm::vec3& extraPointPosition,
                          const glm::vec3& extraPointRadiance,
-                         float extraPointRange) {
+                         float extraPointRange,
+                         float spotLightFactor) {
     uint32_t directionalCount = 0;
     uint32_t pointCount = 0;
 
@@ -25,12 +27,28 @@ void fillLightingUniform(UniformObject& ubo,
                     static_cast<const lighting::DirectionalLight&>(light);
                 DirectionalLightUniform& out =
                     ubo.directionalLights[directionalCount];
+                float enabledW = 1.0f;
+                if (source.isSpot()) {
+                    const float outer = proceduralLighting::outerCosineFromBeamAngleDeg(
+                        source.getSpotBeamAngleDeg());
+                    enabledW = proceduralLighting::encodedDirectionalEnabledW(outer);
+                }
                 out.directionEnabled =
-                    glm::vec4(source.getDirection(), 1.0f);
+                    glm::vec4(source.getDirection(), enabledW);
+                const float spotScale = source.isSpot()
+                    ? std::clamp(spotLightFactor, 0.0f, 2.0f) *
+                          proceduralLighting::kSpotFlatCompatibilityScale
+                    : 1.0f;
                 out.colorShadow =
-                    glm::vec4(source.getColor() * source.getIntensity(),
+                    glm::vec4(source.getColor() * source.getIntensity() *
+                                  spotScale,
                               source.castShadows() ? 1.0f : 0.0f);
-                out.params = glm::vec4(source.getIntensity(), 0.0f, 0.0f, 0.0f);
+                if (source.isSpot()) {
+                    const glm::vec3 p = source.getSpotPosition();
+                    out.params = glm::vec4(source.getIntensity(), p.x, p.y, p.z);
+                } else {
+                    out.params = glm::vec4(source.getIntensity(), 0.0f, 0.0f, 0.0f);
+                }
                 if (directionalCount == 0) {
                     // Legacy single-sun consumers: sky disc, raster surfaces,
                     // water reflection lobes and diffuse GI.

@@ -278,8 +278,15 @@ vec3 atmosphericSdfShadeSolid(int brush, vec3 p, vec3 geomN, vec3 V,
         vec3 radiance;
         if (i < dirCount) {
             DirectionalLightData light = sceneUbo.directionalLights[i];
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+            const float spotFactor =
+                sceneDirectionalSpotFactor(light, p, L) *
+                sceneDirectionalSpotLiveGain(light);
+            radiance = light.colorShadow.rgb * spotFactor;
+#else
             L = -normalize(light.directionEnabled.xyz);
             radiance = light.colorShadow.rgb;
+#endif
             if (i == 0u && sky.cloudsEnabled != 0u)
                 radiance *= cloudSunTransmittance(p, L);
         } else if (i == dirCount && moonLightOn) {

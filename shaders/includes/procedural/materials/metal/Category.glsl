@@ -11,12 +11,17 @@ void proc3EvaluateMetalCategory(const ProceduralTextureParamsGpu p, vec3 q, vec3
     vec4 recipeB = vec4(0.0);
     vec4 recipeC = vec4(0.0);
     vec4 recipeD = vec4(0.0);
-    if (int(p.header.z + 0.5) == 11) {
+    const int sub = int(p.header.z + 0.5);
+    if (sub == 11) {
     #include "Painted_Metal.glsl"
-    } else if (int(p.header.z + 0.5) == 12) {
+    } else if (sub == 12) {
     #include "Corroded_Metal.glsl"
-    } else if (int(p.header.z + 0.5) == 13) {
+    } else if (sub == 13) {
     #include "Worn_Metal.glsl"
+    } else if (sub == 0 || p.header.x == 99u) {
+    #include "Metal_Panels_009.glsl"
+    } else if (sub == 1 || p.header.x == 97u) {
+    #include "Metal_Plate_011.glsl"
     } else if (p.header.x == 5u) {
     #include "Metal_Pattern_008.glsl"
     } else if (p.header.x == 19u) {
@@ -31,12 +36,8 @@ void proc3EvaluateMetalCategory(const ProceduralTextureParamsGpu p, vec3 q, vec3
     #include "Sci-fi_Floor_001.glsl"
     } else if (p.header.x == 96u) {
     #include "Metal_Plate_Sci-fi_002.glsl"
-    } else if (p.header.x == 97u) {
-    #include "Metal_Plate_011.glsl"
     } else if (p.header.x == 98u) {
     #include "Sci-Fi_Wall_014.glsl"
-    } else if (p.header.x == 99u) {
-    #include "Metal_Panels_009.glsl"
         }
     proc3BuildMetal(p, q, wq, seed, rows, aspect, jw, bevel, erosion, erg, recipeA, recipeB, recipeC, recipeD, f);
 }

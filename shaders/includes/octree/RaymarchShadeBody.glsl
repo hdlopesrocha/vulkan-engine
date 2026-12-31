@@ -323,9 +323,17 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
         bool moonDirectional = false;
         if (i < directionalCount) {
             DirectionalLightData light = ubo.directionalLights[i];
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+            const float spotFactor =
+                sceneDirectionalSpotFactor(light, pos, L) *
+                sceneDirectionalSpotLiveGain(light);
+            radiance = light.colorShadow.rgb * spotFactor;
+            castShadows = light.colorShadow.w > 0.5 && spotFactor > 0.001;
+#else
             L = -normalize(light.directionEnabled.xyz);
             radiance = light.colorShadow.rgb;
             castShadows = light.colorShadow.w > 0.5;
+#endif
             primaryDirectional = (i == 0u);
             if (primaryDirectional) radiance *= sunAtmo;
             shadowMaxT = (ubo.shadowMaxDistance > 0.0)
@@ -405,7 +413,9 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
                 ? normalize(worldNormal) : normalize(N);
             vec3 reflV = normalize(viewDir);
             float cosTheta = clamp(dot(reflN, reflV), 0.0, 1.0);
+#ifdef OCTREE_NO_PROCEDURAL_SDF
             float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
+#endif
             float rough = clamp(roughnessValue * blendedRA.x, 0.0, 1.0);
             vec3 reflDir = reflect(-reflV, reflN);
             vec3 reflD = normalize(reflDir);
@@ -415,9 +425,19 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             skyApprox = mix(skyApprox, skyAverage, rough * 0.72);
             skyApprox *= aoBlend;
             skyApprox += lightningSkyRadiance(normalize(reflDir));
+#ifndef OCTREE_NO_PROCEDURAL_SDF
+            vec3 metalTint = mix(vec3(1.0),
+                clamp(albedoColor * 1.6 + vec3(0.12), 0.0, 1.0),
+                clamp(metallicValue * 0.72, 0.0, 0.72));
+            skyApprox *= metalTint;
+            float envFresnel = sceneReflectionMix(
+                blendedRefStrength, metallicValue, rough, cosTheta,
+                clamp(aoBlend, 0.0, 1.0));
+#else
             float envFresnel = mix(fresnel, 1.0,
                                    clamp(blendedRefStrength, 0.0, 1.0)) *
                                mix(1.0, 0.28, rough);
+#endif
             finalColor = mix(finalColor, skyApprox, envFresnel);
         }
     }

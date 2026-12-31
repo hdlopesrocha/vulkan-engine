@@ -159,3 +159,23 @@ Packs enabled lights into `UniformObject::directionalLights/pointLights`,
 fills `lightCounts`, and mirrors the first enabled directional into the legacy
 single-sun fields. With no enabled directional it writes zero colour and a
 night-safe `(0, 1, 0)` direction.
+
+### `DirectionalLight` spot metadata
+
+`void setSpot(const glm::vec3& position, float beamAngleDeg, float softness)`;
+`void clearSpot()`; `bool isSpot() const`;
+`glm::vec3 getSpotPosition() const`;
+`float getSpotBeamAngleDeg() const`;
+`float getSpotSoftness() const`. `setSpot` validates finite position,
+`beamAngleDeg in (0,180)` and clamps softness to `[0.01,1]`; invalid input
+leaves `isSpot() == false`. Binary persistence writes a trailing `spot` byte
+plus position/beam/softness block after the legacy direction/color/intensity
+fields; legacy streams read as non-spot.
+
+`fillLightingUniform(UniformObject&, const LightCollection&, extraPointPosition,
+extraPointRadiance, extraPointRange, float spotLightFactor = 1.0f)` depends on
+`src/render/gpu/ubo/ProceduralLighting.hpp` helpers (`outerCosineFromBeamAngleDeg`,
+`encodedDirectionalEnabledW`, `directionalIsSpot`,
+`directionalSpotOuterCosine`, `directionalSpotInnerCosine`,
+`directionalSpotFactor`, `dielectricFresnel`, `reflectionMix`) shared with the
+shader and CPU tests.
