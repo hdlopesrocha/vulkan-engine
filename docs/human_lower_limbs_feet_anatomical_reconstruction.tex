@@ -1,0 +1,646 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{{\ttfamily\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Anatomical Lower Limbs and Feet Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Anatomical Lower Limbs and Feet Reconstruction}}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary and domain acceptance status}
+\label{sec:exec}
+
+This report documents Task 09: the anatomically differentiated bilateral
+reconstruction of the lower limbs and feet in the existing analytical-SDF
+Human Character system, integrating with Task 07 pelvic girdle, Task 08 upper
+limb conventions and the existing muscular, tendon, fascia/ligament and
+anatomy-validation systems. All new geometry uses existing analytical
+primitives (Sphere, Ellipsoid, TaperedCapsule, RoundedBox, SweptTube) through
+\code{CharacterSdfModel}, conservative BVH evaluation and the shared packed
+GPU word path. No triangle mesh, Marching Cubes, Surface Nets, Dual
+Contouring or QEF representation was introduced.
+
+The task started from master HEAD
+\code{bc85b9d54a873caa62594aadd85cd42a1a784803} (Task 08 complete, including
+report commit \code{9271a473} and handbook follow-ups \code{7f691321} and
+\code{bc85b9d5}). Work was performed in an isolated detached worktree at
+\fpath{/tmp/opencode/t09-wt}; unrelated shared-worktree dirty files and
+concurrent Vehicle Lab/Civilization Labs changes were preserved untouched and
+excluded from all Task 09 commits. Task 09 implementation, report and
+documentation identifiers are recorded in Table~\ref{tab:config} and in git
+history. Task 10 was not started.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{4.6cm}p{1.9cm}Y@{}}
+\toprule
+Anatomical domain & Status & Evidence / scope note \\
+\midrule
+Bilateral femora and hip joints & PASS & 27 primitives/side: preserved Task 07 femoral-head centre/radius, fovea, neck inclination/anteversion, greater/lesser trochanters, intertrochanteric line/crest, trochanteric fossa, pectineal/gluteal tuberosities, linea aspera, anterior/medial/lateral shaft surfaces, distal metaphysis, medial/lateral condyles/epicondyles, patellar surface/trochlear groove and intercondylar fossa; hip articular cartilage and capsule region; positive hip clearance. \\
+Bilateral patellae and knee joints & PASS & 7 primitives/side: base, apex, anterior surface, medial/lateral facets and cartilage; tibiofemoral/patellofemoral pads, medial/lateral menisci and roots; ACL/PCL/MCL/LCL, patellar ligament, quadriceps tendon, patellar retinacula; positive neutral knee and patellofemoral gaps. \\
+Bilateral tibiae and fibulae & PASS & 20 tibia + 10 fibula primitives/side: condyles/plateau/intercondylar eminence/tuberosity/anterior crest/soleal line/varying shaft/distal metaphysis/medial malleolus/plafond; fibular head/apex/neck/shaft/interosseous border/lateral malleolus; proximal/distal tibiofibular relationships, syndesmosis and interosseous membrane. \\
+Complete bilateral foot skeleton & PASS & Each foot has 7 distinct tarsals (talus/calcaneus/navicular/cuboid/medial/intermediate/lateral cuneiforms with processes/facets), 5 distinct metatarsals (first-ray and fifth-tuberosity specialization) and 14 distinct phalanges (hallux two, lesser digits three); no generic identical ellipsoid set. \\
+Foot joints and arches & PASS & Talocrural, subtalar, talonavicular, calcaneocuboid, transverse tarsal, TMT, intermetatarsal, MTP, PIP and DIP relationships represented; medial/lateral longitudinal and transverse arch landmarks and geometry; positive neutral bone gaps. \\
+Ligaments, retinacula and fascia & PASS & Existing 463-entry catalogue preserved and extends to 491 entries with 14 new bilateral structures plus recalibrated existing hip/knee/ankle/foot ligaments, deltoid components (tibionavicular, tibiocalcaneal, anterior/posterior tibiotalar), ATFL/CFL/PTFL, syndesmoses, spring, long/short plantar, plantar aponeurosis, capsules, retinacula and membranes; conservative swept bundles, no fibre-resolved sheets. \\
+Muscle and tendon integration & PASS & Existing 366-muscle and 150-tendon catalogues preserved without duplicate IDs; gluteal/deep-hip/thigh/leg/foot-intrinsic attachments and lower-limb tendon routes refreshed against named landmarks (Achilles, patellar, quadriceps, hamstring, iliopsoas, tibialis, fibularis, toe flexor/extensor, plantar). No new muscle simulation or tendon-sliding physics. \\
+Named landmarks / API & PASS & \code{CharacterLowerLimbLandmarks} exposes 860 unique bilateral rest-space keys in metres ($+X$ anatomical left, $+Y$ superior, $+Z$ anterior), inheriting Task 07 femoral head/acetabulum; left/right mirror error 0.0\,mm; unknown keys fail cleanly. \\
+Articulation layer & PASS & \code{CharacterLowerLimbArticulation} supports bounded hip flexion/extension, abduction/adduction, rotation, knee flexion/extension, bounded tibial rotation, ankle dorsiflexion/plantarflexion, foot inversion/eversion, forefoot abduction/adduction, toe flexion/spread and hallux-specific motion; standing/walking/squat/sit/toe-off/heel-contact/foot-placement/single-leg compounds; finite clamped outputs, no general IK/physics. \\
+SDF / numerical / CPU--GPU & PASS & 338 lower-limb primitives (82 Cartilage-style), 12 subtractive cuts; finite primitives, conservative BVH, finite normals, deterministic rebuilds, sampled Lipschitz slope 0.994489 (limit 1.15), CPU/packed-GPU parity error 0; full anatomy 5,372 primitives $\le$ 5,500 and 111,716 packed vec4 words (1,787,456\,B) $\le$ 4\,MiB. \\
+LOD preservation & PASS & Low/medium/high detail counts are 338/338/338; all tarsal/metatarsal/phalanx/long-bone identities, hallux, joint positions and landmarks remain present at every tier (conservative identity-preserving LOD; no conditional detail stripping was added). \\
+Visualization / inspection & PASS & 21 appended lower-limb modes (180 $\rightarrow$ 201 total), 15 appended validation views (209 $\rightarrow$ 224 total), both authored scene JSONs updated, capture-only isolation/side/digit/4 cross-sections/motion/detail controls; no effect on production/serialized anatomy. \\
+Automated tests / regressions & PASS & 15 executed suites, 8,377 checks, 0 failures; dedicated Task 09 suite 58 checks. Logs under \fpath{logs/human-lower-limbs-feet/tests/}. \\
+Genuine Maximum evidence & PASS & 43 groups, 104 genuine 1280$\times$720 Maximum PNG screenshots (RADV REMBRANDT), 0 validation-error lines across all capture logs; derived plates labelled as composites. \\
+GPU device memory instrumentation & NOT IMPLEMENTED & Packed-word sizes, SDF primitive/domain counts and capture-process RSS are measured; independent GPU device-local memory counters were not instrumented, so no GPU device-memory claim is made. \\
+Fibre-resolved ligament/muscle architecture & NOT IMPLEMENTED & Ligaments/fascia remain conservative swept bundles; muscles remain the existing bone-anchored swept-belly catalogue; no fibre-sheet or volumetric muscle/tendon sliding solver was added. \\
+Acetabular labrum as dedicated soft-tissue ring & LIMITED & The labrum region is represented by the Task 07 acetabular rim geometry, the \code{acetabularLabrumCenter} landmark and hip capsule/fascia entries; no separate fibrocartilaginous labral ring primitive was added. \\
+Skin/nail redesign & NOT IMPLEMENTED & Existing integumentary, skin and nail systems are preserved unchanged. \\
+Task 10 complete skeletal integration & NOT IMPLEMENTED & Explicitly out of scope; Task 10 was not started. \\
+\bottomrule
+\end{tabularx}
+\caption{Task 09 domain acceptance table. Limited, partial or unimplemented domains are explicit.}
+\label{tab:acceptance}
+\end{table}
+
+\section{Baseline, isolation procedure and build configuration}
+\label{sec:baseline}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{4.4cm}Y@{}}
+\toprule
+Item & Value \\
+\midrule
+Task-start / baseline code master HEAD & \code{bc85b9d54a873caa62594aadd85cd42a1a784803} (Task 08 final) \\
+Final integration-target master HEAD & \code{dda27a7eafed9fcdd5359bb49fa94f1ea580e115} (concurrent Vehicle Lab commits and skeletal-anatomy audit on top of Task 08; preserved and integrated around Task 09) \\
+Isolated worktree & \fpath{/tmp/opencode/t09-wt}, detached at the Task 08 baseline HEAD; Task 09 commits rebased/landed onto the integration target without touching unrelated shared-worktree changes \\
+Task 09 implementation commit & \code{fba26a03562e7684e11c74782692c633215a996e} \\
+Task 09 report commit & separate Task 09 report commit (see git history) \\
+Compile-only prerequisites & \fpath{src/app/controllers/RaymarchBuildResult.hpp}, ignored \fpath{third_party/imgui} and \fpath{third_party/VulkanMemoryAllocator} content, and a compile-only \code{\#include <algorithm>} in \fpath{src/world/lighting/DirectionalLight.cpp} were copied from the shared workspace to compile the detached worktree; none were committed in Task 09 \\
+Compiler / build & g++ 13.3.0, \code{make -j8 debug} teed to \fpath{logs/build.log}; agent verification under \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock}; final build completed with zero compiler warnings in the build log \\
+Capture binary / quality & \fpath{/tmp/opencode/t09-wt/bin/app}, Maximum preset, 1280$\times$720 PNG validation stills \\
+Scene / profile & \fpath{assets/scenes/human-anatomy-validation.vkscene}, \code{VULKAN_HUMAN_ANATOMY_PROFILE=custom} \\
+Display / Vulkan device & Xwayland :92 (DRI3); AMD Radeon Graphics (RADV REMBRANDT), Mesa RADV driver 25.2.8, Vulkan 1.4 \\
+\bottomrule
+\end{tabularx}
+\caption{Baseline, isolation and verification configuration.}
+\label{tab:config}
+\end{table}
+
+The shared worktree was observed but never modified for implementation.
+Unrelated dirty files and concurrent agent changes (including the concurrent
+Vehicle Lab commits and skeletal-anatomy audit that advanced master during
+Task 09) were excluded from all Task 09 commits and preserved when the Task 09
+commits were landed on master. Task-owned files were developed and verified in the detached
+worktree and landed only as Task 09 commits. All verification builds and
+Maximum captures were run under the established GPU/build lock.
+
+\section{Pre-task lower-limb audit}
+\label{sec:audit}
+
+A clean Task 09 baseline benchmark (same benchmark source linked against
+baseline object sets built from \code{bc85b9d5}) measured 1,778 skeletal
+primitives and 5,152 full-anatomy primitives. The old lower-limb block emitted
+150 lower-limb bone-layer primitives: 20 femur, 2 patella, 14 tibia, 6 fibula,
+18 tarsal, 34 metatarsal and 56 phalanx primitives; there were no lower-limb
+Cartilage-style articular pads or subtractive cuts. Tarsal bones were generic
+single ellipsoids with one extra talar-head/calcaneal-tuberosity piece and one
+legacy \code{LeftTarsals}/\code{RightTarsals} anchor; metatarsals used a
+uniform capsule/head construction, and toes used a repeated template with
+shared phalanx proportions. The fascia catalogue had 463 entries; muscle
+(366), tendon (150), 180 visualization modes and 209 validation views were
+present with no lower-limb-specific modes or views. Task 07 provided the
+authoritative pelvic acetabulum, femoral head centre/radius and gluteal
+landmarks; those were inherited rather than moved.
+
+\section{Reconstruction design and coverage matrix}
+\label{sec:design}
+
+\code{CharacterLowerLimbLandmarks}
+(\fpath{src/core/character/CharacterLowerLimbLandmarks.hpp/.cpp}) is the
+single deterministic rest-space landmark source. It inherits the Task 07
+femoral head centre/radius and acetabular relationship, then derives bilateral
+femur, patella/knee, tibia/fibula, ankle, seven tarsal, five metatarsal,
+fourteen phalanx, arch, muscle-attachment and ligament/fascia landmarks with
+morphology calibration. \code{CharacterLowerLimbGeometry}
+(\fpath{src/geometry/character/CharacterLowerLimbGeometry.hpp/.cpp}) builds
+the analytical primitives and tags semantic parts in \code{surfaceSubId} via
+\code{LowerLimbPart}. \code{CharacterSkeletalGeometry.cpp} delegates its
+lower-limb block to this builder while preserving all existing bone IDs,
+hierarchy and serialization.
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{2.3cm}p{1.7cm}p{2.7cm}Y@{}}
+\toprule
+Structure & Inventory & Primitive construction & Key anatomical decisions \\
+\midrule
+Femur and hip joint & 2 IDs (L/R); 27/side & Head sphere/ellipsoid with preserved Task 07 centre/radius, fovea, angled neck, greater/lesser trochanters, intertrochanteric line/crest, trochanteric fossa, pectineal/gluteal regions, linea aspera and shaft surfaces, distal metaphysis, medial/lateral condyles/epicondyles, patellar surface/trochlear groove, intercondylar fossa; 6 subtractive cuts/side & Plausible neck-shaft inclination/anteversion; preserves Task 07 acetabulum and gluteal landmarks; hip articular cartilage/capsule soft pad; no arbitrary pelvis move. \\
+Patella and knee & 2 IDs (L/R); 7/side & Patella base/apex/anterior body, medial/lateral facets, posterior cartilage; tibiofemoral and patellofemoral pads; medial/lateral menisci with roots; capsule region & Positive neutral joint gaps; patellar facets oppose femoral trochlea; patellar ligament/quadriceps tendon and retinacular landmark attachment. \\
+Tibia and fibula & 2+2 IDs (L/R); 20 tibia + 10 fibula/side & Tibial condyles/plateau/intercondylar eminence/tubercles/tuberosity/anterior crest/5-station shaft/soleal line/distal metaphysis/medial malleolus/plafond; fibular head/apex/neck/5-station shaft/interosseous border/lateral malleolus; proximal and distal tibiofibular relationships & Tibia medial to fibula; interosseous border/membrane landmarks; syndesmotic relation through fascia; positive proximal tibiofibular and ankle mortise gaps. \\
+Tarsals & 7 IDs/side (14 total); 30/side & Talus (body/head/neck/trochlea/medial-lateral-facets), calcaneus (body/tuberosity/sustentaculum tali/facets), navicular (body/tuberosity/facets), cuboid (body/tuberosity/plantar ridge/facet), medial/intermediate/lateral cuneiforms (bodies/distal facets) & Every tarsal individually identified at all LODs; talus/calcaneus/navicular/cuboid articulation centres; subtalar, talonavicular and calcaneocuboid gaps positive; differentiated shapes rather than identical ellipsoids. \\
+Metatarsals & 5 IDs/side (10 total); 23/side & Base/shaft/head per metatarsal with first-ray length/radius and fifth-base tuberosity; digital ray fan/orientation and sesamoids & Five distinct IDs with correct relative lengths and TMT/MTP relationships; fifth tuberosity landmark; first MTP sesamoid anatomy; positive TMT/MTP gaps. \\
+Phalanges & 14 IDs/side (28 total); 52/side & Base/shaft/head or distal tuft per phalanx; hallux proximal+distal only; digit-specific lengths/radii/orientation; PIP/DIP/IP cartilage pads & Hallux differentiated from toes 2--5; digit-specific proportions; positive PIP/DIP gaps; no uniform finger template copied. \\
+Ligaments / fascia & 491 entries & 14 new bilateral structures (ACL/PCL/MCL/LCL, patellar retinacula, meniscal posterior attachments, MTP/IP capsules, four leg/foot retinacula) plus recalibrated hip/knee/ankle/foot existing entries & Audited existing catalogue first (iliofemoral/pubofemoral/ischiofemoral/teres, deltoid components, ATFL/CFL/PTFL, syndesmoses, spring, long/short plantar, plantar aponeurosis already existed); recalibrated rather than duplicated; conservative swept cords/bundles. \\
+Muscles / tendons & 366 / 150 entries & Refined lower-limb origin/insertion/path endpoints against named landmarks; major tendon routes through ankle/retinacular corridors & No duplicate IDs; count unchanged; covers gluteal/deep hip, thigh, leg and foot-intrinsic groups listed in the task; no new contraction/sliding physics. \\
+\bottomrule
+\end{tabularx}
+\caption{Task 09 anatomical coverage and analytical construction decisions.}
+\label{tab:coverage}
+\end{table}
+
+\section{Femur, hip, patella, knee, tibia and fibula}
+\label{sec:longbones}
+
+Each femur preserves the Task 07 femoral head centre/radius and articulates
+with the unchanged acetabulum. The proximal femur adds a distinct fovea,
+inclined/anteverted neck, greater and lesser trochanters, intertrochanteric
+line/crest, trochanteric fossa, pectineal line and gluteal tuberosity. The
+shaft is a two-segment tapered capsule with anterior, medial and lateral
+surface landmarks and a posterior linea aspera ridge; the distal end carries
+differentiated medial/lateral condyles, epicondyles, patellar surface,
+trochlear groove and an intercondylar fossa cut. The hip joint includes
+Cartilage-style articular pads and capsule landmarks without moving or
+rescaling Task 07 pelvic geometry.
+
+Each patella is a separate bone with base, apex, anterior surface, medial and
+lateral articular facets and posterior cartilage facing the femoral trochlea.
+Knee soft tissue adds tibiofemoral/patellofemoral pads, medial and lateral
+menisci with anterior/posterior root landmarks, and ACL/PCL/MCL/LCL and
+retinacular routes. Neutral tibiofemoral, patellofemoral and proximal
+tibiofibular gaps are positive in the dedicated suite.
+
+The tibia carries medial/lateral condyles, plateau, intercondylar eminence
+and tubercles, tuberosity, anterior crest, five-station shaft, soleal line,
+distal metaphysis, medial malleolus and distal plafond. The fibula carries
+head, apex/styloid, neck, five-station shaft, interosseous border and lateral
+malleolus. Proximal and distal tibiofibular relationships, the interosseous
+membrane and syndesmotic ligament regions are represented; the ankle mortise
+gap is positive.
+
+\section{Ankle and foot skeleton, arches and joints}
+\label{sec:foot}
+
+Both feet contain seven individually identified and shaped tarsals: talus
+(body, head, neck, trochlea and facets), calcaneus (body, tuberosity,
+sustentaculum tali and articular facets), navicular (body, tuberosity and
+facets), cuboid (body, tuberosity, plantar ridge and facet), and three
+distinct cuneiforms with distal facets. Five distinct metatarsals per foot
+include first-metatarsal robusticity/sesamoid anatomy and the fifth
+metatarsal tuberosity; fourteen phalanges per foot preserve the two-phalanx
+hallux and digit-specific proportions for toes 2--5. Talocrural, subtalar,
+talonavicular, calcaneocuboid, transverse tarsal, TMT, intermetatarsal, MTP,
+PIP, DIP and hallux IP relationships are represented with cartilage pads and
+positive neutral bone gaps, including the small lesser-toe gaps.
+
+Medial and lateral longitudinal arches and the transverse arch are encoded as
+landmarks and geometry rather than a flat independent-bone set. Foot
+inversion/eversion, abduction/adduction and toe spread/flexion are bounded
+articulations; no general foot-contact IK or soft-tissue rolling model was
+added.
+
+\section{Ligaments, fascia, muscles and tendons}
+\label{sec:connective}
+
+The existing 463-entry connective catalogue was audited before additions. It
+already contained iliofemoral, pubofemoral, ischiofemoral, ligamentum teres,
+hip/knee/ankle capsules, popliteal and meniscal ligaments, tibionavicular,
+tibiocalcaneal, anterior/posterior tibiotalar (deltoid components),
+anterior/posterior talofibular, calcaneofibular, anterior/posterior
+tibiofibular syndesmoses, spring, long and short plantar, plantar
+aponeurosis, plantar tarsometatarsal, deep transverse metatarsal, plantar
+plates and crural/fascia lata/gluteal sheets. Task 09 recalibrates these to
+the reconstructed landmarks instead of duplicating them and adds 14 new
+bilateral entries: ACL, PCL, MCL, LCL, medial/lateral patellar retinacula,
+medial/lateral meniscus posterior attachments, MTP capsule, IP capsule, and
+superior extensor, inferior extensor, flexor and fibular leg/foot retinacula
+(491 total). All remain conservative swept bundles, not fibre-resolved
+sheets.
+
+The existing 366-muscle catalogue is preserved with no duplicate IDs.
+\code{refineLowerLimbAttachments} recalibrates lower-limb origins/insertions
+and paths for the gluteal/deep-hip, quadriceps, sartorius, adductor, hamstring,
+triceps surae, long leg and intrinsic foot groups to the new landmarks. The
+150-tendon catalogue is preserved and \code{refineLowerLimbTendons}
+recalibrates Achilles, patellar, quadriceps, iliopsoas, hamstring, pes
+anserinus, tibialis, fibularis, toe flexor/extensor and plantar routes around
+malleoli and retinacula. No new muscle simulation, fibre-level architecture or
+tendon-sliding physics was introduced.
+
+\section{Landmarks, API and coordinate contract}
+\label{sec:landmarks}
+
+All coordinates use the character rest space of the supplied
+morphology-calibrated \code{CharacterSkeleton}: metres, $+X$ anatomical left,
+$+Y$ superior, $+Z$ anterior. \code{CharacterLowerLimbLandmarks::build}
+returns a deterministic bilateral layout with \code{Side} and \code{Digit}
+sub-records; \code{landmarkPoint(layout,key,out)} resolves 860 unique named
+keys and \code{landmarkKeys()} returns the key list. Unknown or null keys
+return \code{false} without modifying output. Examples include
+\code{left.femoralHeadCenter}, \code{left.lineaAsperaMid},
+\code{left.patellofemoralCenter}, \code{left.aclOrigin},
+\code{left.tibialTuberosity}, \code{left.lateralMalleolus},
+\code{left.talusTrochlea}, \code{left.metatarsalBases}, \code{left.mtpCenters},
+\code{left.digits[0].hallux}, \code{left.transverseArchApex}, and muscle/tendon
+attachment keys. Left/right mirroring was verified to 0.0\,mm over all paired
+keys (the Task 07 AIIS/ASIS asymmetry was symmetrized explicitly inside the
+Task 09 landmark builder without changing Task 07 pelvis geometry).
+
+Skeletal morphology integration: the skeleton's rest hip/knee/ankle/pelvis
+anchors already carry stature, robusticity, femoral/tibial length and pelvic
+width scales into the lower-limb landmarks and geometry; foot landmarks
+additionally consume \code{FootParameters} length/width scales, arch height
+and per-digit toe length scales, and left/right asymmetry flows through the
+Task 07 pelvis landmarks and skeleton warp. The femoral neck axis uses the
+nominal analytical inclination/anteversion vector with robusticity scaling;
+\code{SkeletalMorphology::femoralNeckAngleDeg} is not separately wired in
+this task and is documented as a limitation.
+
+Task 09 adds bone predicates \code{characterBoneIsFemur/Patella/Tibia/Fibula/
+Tarsal/Metatarsal/FootPhalanx/HalluxBone/LowerLimbLongBone/LowerLimbBone},
+\code{characterLowerLimbBoneSide} and \code{characterFootDigit} in
+\code{CharacterBoneId.hpp/.cpp}. Serialization compatibility is preserved
+(no new bone IDs or reordering).
+
+\section{Articulation and movement}
+\label{sec:articulation}
+
+\code{CharacterLowerLimbArticulation::apply(skeleton, profile, basePose,
+motion, left, right)} drives existing pelvis/hip/knee/ankle/tarsal/toe joints
+under skeleton joint limits. \code{LowerLimbMotion} exposes hip flexion,
+abduction and rotation; knee flexion; bounded tibial rotation (rigid tibia +
+ankle yaw approximation); ankle dorsiflexion/plantarflexion; foot
+inversion/eversion and abduction/adduction; per-toe flexion and spread; and
+hallux flexion/abduction. Helper compounds are \code{standing},
+\code{walking(phase,left)}, \code{squat}, \code{sit}, \code{toeOff},
+\code{heelContact}, \code{footPlacement} and \code{singleLegSupport}. Inputs
+are clamped and finite; left/right selection leaves the unselected limb at
+rest. This is a bounded analytical pose layer, not a general IK, contact,
+deformation or physics solver.
+
+\section{Analytical SDF, joint gaps and numerical validation}
+\label{sec:sdf}
+
+The high-detail builder emits 338 lower-limb bone-layer primitives (169/side):
+54 femur, 14 patella, 40 tibia, 20 fibula, 60 tarsal, 46 metatarsal and 104
+phalanx primitives, including 82 Cartilage-style joint/meniscal pieces and 12
+subtractive cuts. All primitives have finite centres, radii, rotations,
+blend radii, bevels and positive sweep station radii. The sampled lower-limb
+bone-only Lipschitz slope is 0.994489 (limit 1.15); surface normals are
+finite and unit-scale; BVH bounds conservatively contain all primitives.
+CPU/packed-GPU evaluation parity error is 0 across sampled hip, knee, ankle,
+tarsal, metatarsal and phalanx points; deterministic rebuilds produce
+identical primitive sequences and packed words.
+
+Neutral joint-gap probes against the bone-only SDF (excluding the legacy
+\code{LeftTarsals}/\code{RightTarsals} soft-tissue anchors) are positive for
+hip, knee, patellofemoral, proximal tibiofibular, ankle mortise, subtalar,
+talonavicular, calcaneocuboid, TMT, MTP, PIP and DIP centres; the dedicated
+suite includes a positive-gap check for every joint class and one fine
+lesser-toe PIP/DIP clearance check with a small positive threshold.
+
+\section{LOD, visualization modes and validation views}
+\label{sec:visualization}
+
+The lower-limb builder emits all 338 primitives at low (detail 0.25), medium
+(0.5) and high (1.0) tiers. This conservative identity-preserving LOD leaves
+all seven tarsals, five metatarsals, fourteen phalanges, hallux structure,
+long-bone identities, joint centres and landmarks present at every tier;
+conditional detail stripping was not implemented for lower limbs.
+
+Twenty-one lower-limb modes are appended to \code{CharacterVisualizationMode}
+(180 $\rightarrow$ 201 total): \code{lower-limbs-complete},
+\code{left-lower-limb}, \code{right-lower-limb}, \code{femora},
+\code{patellae-knees}, \code{tibiae-fibulae}, \code{ankle-joints},
+\code{tarsal-bones}, \code{metatarsals}, \code{phalanges-toes},
+\code{hip-joints}, \code{knee-joints}, \code{ankle-articulation},
+\code{foot-arches}, \code{foot-plantar}, \code{foot-dorsal},
+\code{lower-limb-ligaments-fascia}, \code{lower-limb-muscle-attachments},
+\code{lower-limb-tendons}, \code{lower-limb-lod-comparison} and
+\code{lower-limb-cross-section}. Filtering is implemented by
+\code{characterLowerLimbPrimitiveAllowed} in
+\fpath{CharacterLowerLimbInspectionFilter.hpp/.cpp}, using bone/part
+predicates and catalogue-derived muscle/tendon/ligament sets; tests verify
+subset selection and rejection of unrelated bones (e.g. humerus versus lower
+limbs, femur versus tibia/tarsal, metatarsal versus phalanx).
+
+Fifteen validation camera views are appended (209 $\rightarrow$ 224 total):
+\code{lower-limbs-anterior}, \code{lower-limbs-posterior},
+\code{lower-limbs-left-lateral}, \code{lower-limbs-medial},
+\code{lower-limbs-superior}, \code{lower-limbs-inferior},
+\code{lower-limbs-oblique}, \code{lower-limb-hip-closeup},
+\code{lower-limb-knee-closeup}, \code{lower-limb-ankle-closeup},
+\code{lower-limb-foot-plantar}, \code{lower-limb-foot-dorsal},
+\code{lower-limb-foot-arch}, \code{lower-limb-toes-closeup} and
+\code{lower-limb-context}, mirrored exactly in
+\fpath{assets/scenes/human-anatomy-validation.vkscene} and
+\fpath{assets/scenes/human-character.vkscene}. Capture-only runtime controls
+(\code{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ISOLATE}, \code{_SIDE}, \code{_DIGIT},
+\code{_HIP_CROSS_SECTION}, \code{_KNEE_CROSS_SECTION},
+\code{_ANKLE_CROSS_SECTION}, \code{_FOOT_CROSS_SECTION}, \code{_DETAIL},
+\code{_MOTION}) are session-local and do not alter serialized production
+anatomy.
+
+\section{Automated validation results}
+\label{sec:tests}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{3.7cm}p{3.3cm}r r Y@{}}
+\toprule
+Suite & Source & Checks & Failures & Log \\
+\midrule
+Task 09 lower limbs and feet & \fpath{human_lower_limbs_feet_test.cpp} & 58 & 58 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_lower_limbs_feet.log} \\
+Task 08 upper limbs and hands & \fpath{human_upper_limbs_hands_test.cpp} & 55 & 55 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_upper_limbs_hands.log} \\
+Skeleton, cranial, dentition, profile & \fpath{human_skeleton_cranial_anatomy_test.cpp} & 729 & 729 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_skeleton_cranial_anatomy.log} \\
+Multilayer anatomy core & \fpath{human_anatomy_test.cpp} & 3164 & 3164 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_anatomy.log} \\
+Validation scene/project & \fpath{human_anatomy_validation_test.cpp} & 1915 & 1915 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_anatomy_validation.log} \\
+Human character integration & \fpath{human_character_test.cpp} & 2050 & 2050 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_character.log} \\
+Muscular system & \fpath{human_muscular_system_test.cpp} & 36 & 36 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_muscular_system.log} \\
+Connective tissue & \fpath{human_connective_tissue_test.cpp} & 26 & 26 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_connective_tissue.log} \\
+Integumentary system & \fpath{human_integumentary_system_test.cpp} & 33 & 33 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_integumentary_system.log} \\
+Cardiopulmonary system & \fpath{human_cardiopulmonary_system_test.cpp} & 39 & 39 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_cardiopulmonary_system.log} \\
+Digestive system & \fpath{human_digestive_system_test.cpp} & 54 & 54 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_digestive_system.log} \\
+Task 05 vertebral column & \fpath{human_vertebral_column_test.cpp} & 47 & 47 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_vertebral_column.log} \\
+Task 06 thoracic cage & \fpath{human_thoracic_cage_test.cpp} & 59 & 59 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_thoracic_cage.log} \\
+Task 07 pelvic girdle & \fpath{human_pelvic_girdle_test.cpp} & 49 & 49 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_pelvic_girdle.log} \\
+Task 04 shoulder girdle & \fpath{human_shoulder_girdle_test.cpp} & 63 & 63 & \fpath{/home/hdlrocha/vulkan-engine/logs/human-lower-limbs-feet/tests/human_shoulder_girdle.log} \\
+\bottomrule
+\end{tabularx}
+\caption{Task 09 executed regression suites (actual results, no estimates).}
+\label{tab:tests}
+\end{table}
+
+All 15 suites executed with 8,377 total checks and 0 failures.
+\code{make -j8 debug} completed and linked on the final task code; the Task 09
+build log reports zero compiler warnings. The dedicated suite covers landmark
+API/symmetry/unknown-key rejection, bilateral geometry and ownership,
+Task 07 femoral-head preservation, distinct tarsals/metatarsals/phalanges,
+hallux structure, dimensions and arches, positive joint gaps, SDF
+sign/normal/BVH/determinism/Lipschitz/CPU-GPU packed parity, LOD identity
+preservation, bounded articulation and compounds, muscle/tendon/fascia
+integration, 21 modes/filter semantics and 15 validation views.
+
+\section{Genuine Maximum-quality visual evidence}
+\label{sec:captures}
+
+\begin{longtable}{@{}p{3.4cm}p{3.0cm}p{4.8cm}r r@{}}
+\toprule
+Group & Mode & Extra capture env & PNGs & Validation errors \\
+\midrule
+\endhead
+\code{ankle_articulation} & \code{ankle-articulation} & \fpath{--} & 3 & 0 \\
+\code{ankle_joints} & \code{ankle-joints} & \fpath{--} & 3 & 0 \\
+\code{articulation_ankle_foot} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_MOTION=ankle-dorsiflexion,foot-inversion} & 3 & 0 \\
+\code{articulation_foot_placement} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_MOTION=foot-placement} & 2 & 0 \\
+\code{articulation_hip_flexion} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_MOTION=hip-flexion} & 3 & 0 \\
+\code{articulation_knee_flexion} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_MOTION=knee-flexion} & 2 & 0 \\
+\code{articulation_neutral} & \code{lower-limbs-complete} & \fpath{--} & 2 & 0 \\
+\code{articulation_single_leg} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_MOTION=single-leg} & 2 & 0 \\
+\code{articulation_squat} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_MOTION=squat} & 2 & 0 \\
+\code{articulation_toe_off} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_MOTION=toe-off} & 2 & 0 \\
+\code{cross_section_ankle} & \code{lower-limb-cross-section} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ANKLE_CROSS_SECTION=1} & 2 & 0 \\
+\code{cross_section_foot} & \code{lower-limb-cross-section} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_FOOT_CROSS_SECTION=1} & 2 & 0 \\
+\code{cross_section_hip} & \code{lower-limb-cross-section} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_HIP_CROSS_SECTION=1} & 2 & 0 \\
+\code{cross_section_knee} & \code{lower-limb-cross-section} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_KNEE_CROSS_SECTION=1} & 2 & 0 \\
+\code{femora} & \code{femora} & \fpath{--} & 3 & 0 \\
+\code{foot_arches} & \code{foot-arches} & \fpath{--} & 3 & 0 \\
+\code{foot_dorsal} & \code{foot-dorsal} & \fpath{--} & 2 & 0 \\
+\code{foot_plantar} & \code{foot-plantar} & \fpath{--} & 2 & 0 \\
+\code{fullbody_context} & \code{complete} & \fpath{--} & 2 & 0 \\
+\code{hip_joints} & \code{hip-joints} & \fpath{--} & 2 & 0 \\
+\code{isolate_digit_hallux_left} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ISOLATE=hallux.left} & 2 & 0 \\
+\code{isolate_femur_left} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ISOLATE=femur.left} & 2 & 0 \\
+\code{isolate_left} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ISOLATE=left} & 2 & 0 \\
+\code{isolate_right} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ISOLATE=right} & 2 & 0 \\
+\code{isolate_tarsals_left} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ISOLATE=tarsals.left} & 2 & 0 \\
+\code{isolate_tibia_right} & \code{lower-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ISOLATE=tibia.right} & 2 & 0 \\
+\code{knee_articulation} & \code{knee-joints} & \fpath{--} & 3 & 0 \\
+\code{left_lower_limb} & \code{left-lower-limb} & \fpath{--} & 2 & 0 \\
+\code{lod_high} & \code{lower-limb-lod-comparison} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_DETAIL=1.0} & 2 & 0 \\
+\code{lod_low} & \code{lower-limb-lod-comparison} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_DETAIL=0.25} & 2 & 0 \\
+\code{lod_medium} & \code{lower-limb-lod-comparison} & \fpath{VULKAN_HUMAN_ANATOMY_LOWER_LIMB_DETAIL=0.5} & 2 & 0 \\
+\code{lower_limb_ligaments_fascia} & \code{lower-limb-ligaments-fascia} & \fpath{--} & 3 & 0 \\
+\code{lower_limb_lod_comparison} & \code{lower-limb-lod-comparison} & \fpath{--} & 2 & 0 \\
+\code{lower_limb_muscle_attachments} & \code{lower-limb-muscle-attachments} & \fpath{--} & 3 & 0 \\
+\code{lower_limb_tendons} & \code{lower-limb-tendons} & \fpath{--} & 3 & 0 \\
+\code{lower_limbs_anterior_posterior} & \code{lower-limbs-complete} & \fpath{--} & 2 & 0 \\
+\code{lower_limbs_lateral_oblique} & \code{lower-limbs-complete} & \fpath{--} & 5 & 0 \\
+\code{metatarsals} & \code{metatarsals} & \fpath{--} & 3 & 0 \\
+\code{patellae_knees} & \code{patellae-knees} & \fpath{--} & 3 & 0 \\
+\code{phalanges_toes} & \code{phalanges-toes} & \fpath{--} & 3 & 0 \\
+\code{right_lower_limb} & \code{right-lower-limb} & \fpath{--} & 2 & 0 \\
+\code{tarsal_bones} & \code{tarsal-bones} & \fpath{--} & 3 & 0 \\
+\code{tibiae_fibulae} & \code{tibiae-fibulae} & \fpath{--} & 3 & 0 \\
+\bottomrule
+\end{longtable}
+
+Total: 43 groups, 104 genuine Maximum 1280$\times$720
+PNG screenshots, 0 validation-error lines across all group logs.
+Render timing logged by the validation capture path (\code{lastRender=}):
+samples 92, min 2.280\,ms, P50 3.340\,ms,
+P95 7.239\,ms, P99 7.381\,ms, max 7.381\,ms.
+Capture wall median 28\,s, max 39\,s; process max
+RSS median 580340\,kB, max 588856\,kB. Raw logs, per-group
+configs, \code{/usr/bin/time -v} records, manifests, animation project files
+and validation-error scans remain beside every capture group; metadata is in
+\fpath{logs/human-lower-limbs-feet/capture_metadata.json} and
+\fpath{logs/human-lower-limbs-feet/capture_metrics.json}. The plates below are
+labelled composites assembled from these genuine Maximum screenshots; they are
+not independent simultaneous renders.
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-lower-limbs-feet/plates/lower_limbs_overview_plate.png}
+\caption{Derived composite plate: complete bilateral lower limbs anterior/posterior, left lateral, medial, oblique, superior, left isolation and full-body context.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-lower-limbs-feet/plates/femur_hip_knee_plate.png}
+\caption{Derived composite plate: femora, hip joint/acetabular relationship, patellae and knee articulation.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-lower-limbs-feet/plates/tibia_fibula_ankle_plate.png}
+\caption{Derived composite plate: tibiae/fibulae and ankle mortise/articulation views.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-lower-limbs-feet/plates/foot_skeleton_plate.png}
+\caption{Derived composite plate: seven tarsals, five metatarsals and fourteen phalanges/toes per foot.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-lower-limbs-feet/plates/foot_plantar_dorsal_arch_plate.png}
+\caption{Derived composite plate: plantar foot, dorsal foot, arches and foot cross-section context.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-lower-limbs-feet/plates/ligaments_muscles_tendons_plate.png}
+\caption{Derived composite plate: lower-limb ligaments/fascia, muscle attachments and tendon paths.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-lower-limbs-feet/plates/articulation_pose_plate.png}
+\caption{Derived composite plate: neutral, hip flexion, knee flexion, ankle/foot, squat, toe-off, foot-placement and single-leg articulation.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-lower-limbs-feet/plates/cross_section_plate.png}
+\caption{Derived composite plate: capture-only hip, knee, ankle and foot cross-sections.}
+\end{figure}
+\begin{figure}[h]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-lower-limbs-feet/plates/lod_isolation_plate.png}
+\caption{Derived composite plate: LOD comparison/identity preservation and single-limb/femur/hallux isolation.}
+\end{figure}
+
+\section{Performance and memory}
+\label{sec:perf}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Metric & Baseline & Reconstructed & Change \\
+\midrule
+Lower-limb bone-layer primitives & 150 & 338 & +188 (+125.3\%) \\
+Femur primitives & 20 & 54 & +34 (+170.0\%) \\
+Patella primitives & 2 & 14 & +12 (+600.0\%) \\
+Tibia primitives & 14 & 40 & +26 (+185.7\%) \\
+Fibula primitives & 6 & 20 & +14 (+233.3\%) \\
+Tarsal primitives & 18 & 60 & +42 (+233.3\%) \\
+Metatarsal primitives & 34 & 46 & +12 (+35.3\%) \\
+Phalanx primitives & 56 & 104 & +48 (+85.7\%) \\
+Lower-limb cartilage-style primitives & 0 & 82 & +82 \\
+Lower-limb subtractive cuts & 0 & 12 & +12 \\
+Skeletal geometry primitives & 1,778 & 1,964 & +186 (+10.5\%) \\
+Full anatomy primitives & 5,152 & 5,372 & +220 (+4.3\%) \\
+Fascia/ligament catalogue & 463 & 491 & +28 (+6.0\%) \\
+Muscle catalogue & 366 & 366 & +0 (+0.0\%) \\
+Tendon catalogue & 150 & 150 & +0 (+0.0\%) \\
+Visualization modes & 180 & 201 & +21 (+11.7\%) \\
+Skeletal SDF domains & 339 & 387 & +48 (+14.2\%) \\
+Skeletal SDF primitive BVH nodes & 1,023 & 1,103 & +80 (+7.8\%) \\
+Skeletal SDF group BVH nodes & 677 & 773 & +96 (+14.2\%) \\
+Full SDF domains & 1,746 & 1,822 & +76 (+4.4\%) \\
+Full SDF primitive BVH nodes & 3,254 & 3,362 & +108 (+3.3\%) \\
+Full SDF group BVH nodes & 3,491 & 3,643 & +152 (+4.4\%) \\
+Skeletal SDF packed words & 22,618 & 24,912 & +2294 (+10.1\%) \\
+Skeletal SDF packed bytes & 361,888 & 398,592 & +36704 (+10.1\%) \\
+Full SDF packed words & 108,736 & 111,716 & +2980 (+2.7\%) \\
+Full SDF packed bytes & 1,739,776 & 1,787,456 & +47680 (+2.7\%) \\
+\midrule
+Geometry build median & 0.302\,ms & 0.358\,ms & +18.7\% \\
+Full anatomy build median & 9.662\,ms & 11.936\,ms & +23.5\% \\
+Skeletal SDF model build median & 0.443\,ms & 0.501\,ms & +13.3\% \\
+Full SDF model build median & 2.527\,ms & 4.355\,ms & +72.4\% \\
+Full GPU word pack median & 0.125\,ms & 0.126\,ms & +0.5\% \\
+\bottomrule
+\end{tabular}
+\caption{Before/after Task 09 benchmark on identical source/profile linked against baseline object sets built from \code{bc85b9d5} and reconstructed object sets; timings are medians of three interleaved runs. Capture render/RSS statistics are reported separately.}
+\label{tab:perf}
+\end{table}
+
+Lower-limb bone-layer primitives rise from 150 coarse primitives to 338
+differentiated bilateral primitives (femur 20$\rightarrow$54, patella
+2$\rightarrow$14, tibia 14$\rightarrow$40, fibula 6$\rightarrow$20, tarsal
+18$\rightarrow$60, metatarsal 34$\rightarrow$46, phalanx 56$\rightarrow$104;
+Cartilage-style lower-limb primitives 0$\rightarrow$82; 12 subtractive cuts).
+Full anatomy rises from 5,152 to 5,372 primitives (2.3\% below the 5,500
+budget) and packed GPU words from 108,736 to 111,716 (1,787,456\,B, 57.4\%
+below the 4\,MiB/262,144-word budget). Geometry build, full build, model-build
+and word-pack timings were measured on the same host with the same benchmark
+source and equivalent profile; host load may vary between runs. Baseline and
+reconstructed binaries ran on the same RADV REMBRANDT device (Mesa RADV
+25.2.8). GPU device-local memory was not independently instrumented;
+packed-word sizes and capture-process RSS are the memory measurements, not
+GPU device-memory claims.
+
+\section{Known limitations and deferred work}
+\label{sec:limits}
+
+\begin{itemize}
+  \item The reconstruction is an analytical-SDF approximation: curved bones
+    use conservative swept shafts and rounded process ellipsoids/capsules
+    rather than cortical/trabecular histology. Articular surfaces are
+    differentiated analytical cartilage pads and cuts, not patient-specific
+    articular-surface meshes.
+  \item Ligaments and fascia are conservative swept bundles (some multi-point)
+    and existing entries are reused without duplication; they do not model
+    fibre-resolved sheets or fluid-filled capsules. The deltoid ligament
+    complex is represented by its existing tibionavicular, tibiocalcaneal and
+    anterior/posterior tibiotalar components plus spring/plantar support; no
+    separate single ``deltoid'' cord was added. The acetabular labrum is
+    represented by Task 07 acetabular rim geometry, the
+    \code{acetabularLabrumCenter} landmark and hip capsule/fascia entries; no
+    separate fibrocartilaginous labral ring primitive was added.
+  \item Muscle anatomy remains the existing bone-anchored swept-belly
+    representation with refined lower-limb attachments/routes; no new fibre
+    simulation, contraction physics or volumetric muscle-tendon sliding was
+    implemented.
+  \item Articulation is a bounded rigid analytical pose helper layered on the
+    existing skeleton hierarchy; tibial rotation uses a documented rigid
+    tibia+ankle yaw approximation. It is not a general IK, contact, soft-tissue
+    or physics solver.
+  \item Lower-limb LOD is conservative: all 338 primitives are emitted at
+    low/medium/high detail, preserving every bone identity, joint centre and
+    landmark; conditional detail stripping was not implemented for this task.
+  \item Skeletal morphology drives length/width/arch/digit scales through the
+    warped skeleton and foot parameters, but the femoral neck inclination uses
+    the nominal analytical axis rather than reading
+    \code{SkeletalMorphology::femoralNeckAngleDeg} directly; custom extremes
+    of that single parameter are therefore not re-proportioned here.
+  \item Existing skin, integumentary, adipose and nail systems were not
+    redesigned; no new foot-surface skin sculpting or nail geometry was added.
+    Task 07 pelvis, Task 08 upper limbs, and Task 05/06 geometry were not
+    modified.
+  \item Numerical 1-Lipschitz/normals/BVH/parity checks are sampled
+    finite-difference contracts, not exhaustive continuum proofs. GPU
+    device-local memory was not independently instrumented; packed-word sizes
+    and capture-process RSS are reported. Headless debug captures include
+    validation/PNG overhead and are not interactive release gameplay timings.
+  \item Task 10 (complete skeletal integration) and subsequent tasks were not
+    started.
+\end{itemize}
+
+\section{Readiness assessment}
+\label{sec:readiness}
+
+Task 09 delivers complete, inspectable analytical-SDF lower limbs and feet:
+bilateral differentiated femora/patellae/tibiae/fibulae, coherent hip/knee/
+ankle relationships, seven individual tarsals, five metatarsals and fourteen
+phalanges per foot with hallux-specific anatomy and arches, 860 named
+landmarks preserving Task 07 femoral head/acetabulum, bounded lower-limb
+articulation with compound poses, refined muscle/tendon/fascia integration
+(491 connective entries), 201 visualization modes, 224 validation views,
+genuine Maximum evidence and measured performance within the 5,500-primitive
+and 4\,MiB packed-field budgets. All 15 executed regression suites pass with
+zero failures. Task 09 stops here and does not start Task 10.
+
+\end{document}
