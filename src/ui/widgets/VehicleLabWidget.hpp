@@ -23,6 +23,7 @@ public:
 
     void render() override;
     void setStatus(const std::string& status) { status_ = status; }
+    void setSection(int section);
 
 private:
     void renderOverview();

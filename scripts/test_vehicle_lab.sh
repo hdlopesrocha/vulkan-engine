@@ -15,6 +15,14 @@ mkdir -p "$OBJ_DIR" "$BUILD_DIR"
 if [ "${CLEAN:-0}" = "1" ]; then rm -rf "$OBJ_DIR"; mkdir -p "$OBJ_DIR"; fi
 
 SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
+MEMORY_SRCS="src/core/memory/MemoryCategory.cpp src/core/memory/MemorySubsystem.cpp \
+    src/core/memory/MemoryRegionId.cpp src/core/memory/MemoryPressureLevel.cpp \
+    src/core/memory/MemoryAllocationOutcome.cpp src/core/memory/MemoryRequestPriority.cpp \
+    src/core/memory/HostMemoryInfo.cpp src/core/memory/MemoryBudgetConfig.cpp \
+    src/core/memory/MemoryAccounting.cpp src/core/memory/MemoryReservation.cpp \
+    src/core/memory/GpuResourceKind.cpp src/core/memory/GpuMemoryAccounting.cpp \
+    src/core/memory/MemoryRegionResidency.cpp src/core/memory/MemoryBudgetController.cpp \
+    src/core/memory/MemoryDiagnostics.cpp"
 SDF_SRCS=$(find src/geometry/sdf -name '*.cpp' | sort)
 OCTREE_SRCS=$(find src/geometry/octree -maxdepth 1 -name '*.cpp' | sort)
 TERRAIN_SRCS=$(find src/geometry/octree/terrain -maxdepth 1 -name '*.cpp' | sort)
@@ -54,7 +62,7 @@ SOURCES="tests/vehicle_lab_test.cpp src/app/controllers/VehicleLabController.cpp
     src/world/weather/DustSettings.cpp \
     src/geometry/brushes/brush/SimpleBrush.cpp \
     src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.cpp \
-    $SETTINGS_DOC_SRCS $SDF_SRCS $OCTREE_SRCS $TERRAIN_SRCS $MATH_SRCS $GEOM_SRCS \
+    $SETTINGS_DOC_SRCS $MEMORY_SRCS $SDF_SRCS $OCTREE_SRCS $TERRAIN_SRCS $MATH_SRCS $GEOM_SRCS \
     src/core/animation/AnimationAsset.cpp \
     src/core/animation/AnimationAssetManifest.cpp \
     src/core/animation/AnimationJson.cpp"

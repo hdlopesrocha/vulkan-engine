@@ -5581,6 +5581,73 @@ void MyApp::applyVehicleLabView(const glm::vec3& position,
     camera.setPose(position, Transformation::getRotation(yawDeg, pitchDeg, 0.0f));
 }
 
+bool MyApp::applyVehicleLabScenario(const std::string& scenario,
+                                    std::string* error) {
+    auto fail = [&](const std::string& message) {
+        if (error) *error = message;
+        return false;
+    };
+    auto trimText = [](const std::string& text) {
+        size_t begin = 0;
+        size_t end = text.size();
+        while (begin < end && (text[begin] == ' ' || text[begin] == '\t'))
+            ++begin;
+        while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t'))
+            --end;
+        return text.substr(begin, end - begin);
+    };
+    auto normalizedKey = [](const std::string& text) {
+        std::string out;
+        for (unsigned char c : text) {
+            if (c >= 'A' && c <= 'Z')
+                out.push_back(static_cast<char>(c - 'A' + 'a'));
+            else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+                out.push_back(static_cast<char>(c));
+        }
+        return out;
+    };
+    size_t start = 0;
+    while (start <= scenario.size()) {
+        const size_t end = scenario.find(';', start);
+        const std::string item = trimText(
+            scenario.substr(start, end == std::string::npos
+                                       ? std::string::npos
+                                       : end - start));
+        if (!item.empty()) {
+            const size_t equals = item.find('=');
+            const std::string key =
+                normalizedKey(item.substr(0, equals));
+            const std::string value = equals == std::string::npos
+                                          ? std::string()
+                                          : trimText(item.substr(equals + 1));
+            if (key == "view") {
+                VehicleLabController::ViewPreset preset =
+                    VehicleLabController::ViewPreset::Front;
+                if (!VehicleLabController::viewPresetFromName(value, preset))
+                    return fail("unknown view preset: " + value);
+                glm::vec3 position(0.0f), target(0.0f);
+                if (!vehicleLabController_.viewPresetPose(preset, position,
+                                                          target))
+                    return fail("no active vehicle for view preset");
+                applyVehicleLabView(position, target);
+            } else {
+                int widgetSection = -1;
+                std::string itemError;
+                if (!vehicleLabController_.applyScenario(item, &itemError,
+                                                         &widgetSection))
+                    return fail(itemError);
+                if (widgetSection >= 0 && vehicleLabWidget)
+                    vehicleLabWidget->setSection(widgetSection);
+            }
+        }
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    if (error) error->clear();
+    std::cout << "[VehicleLab] scenario applied: " << scenario << std::endl;
+    return true;
+}
+
 bool MyApp::stampVehicleLabLayer() {
     if (!world || useRemote || vehicleLabController_.instanceCount() == 0)
         return false;
@@ -5594,14 +5661,46 @@ bool MyApp::stampVehicleLabLayer() {
         }
     }
     if (!vehicleLayer) return false;
+    // Union the placed bounds of every instance (including temporary preview
+    // instances) so multi-instance and moved vehicles are never clipped by a
+    // root cube sized only from the first instance.
     glm::vec3 rootMin(-4.0f, -1.0f, -4.0f);
     float rootLength = 10.0f;
+    bool haveBounds = false;
+    glm::vec3 unionMin(0.0f);
+    glm::vec3 unionMax(0.0f);
     for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
         const auto* vehicleInstance = vehicleLabController_.instance(i);
-        if (!vehicleInstance || vehicleInstance->preview) continue;
-        rootMin = vehicleInstance->assembly.boundsMin();
-        rootLength = vehicleInstance->assembly.boundsLength();
-        break;
+        if (!vehicleInstance) continue;
+        const glm::vec3 boundsMin = vehicleInstance->assembly.boundsMin();
+        const float boundsLength = vehicleInstance->assembly.boundsLength();
+        glm::mat4 placement = glm::translate(
+            glm::mat4(1.0f), vehicleInstance->placementPosition);
+        placement = glm::rotate(
+            placement, glm::radians(vehicleInstance->placementYawDeg),
+            glm::vec3(0.0f, 1.0f, 0.0f));
+        for (int corner = 0; corner < 8; ++corner) {
+            const glm::vec3 local = boundsMin +
+                glm::vec3((corner & 1) ? boundsLength : 0.0f,
+                          (corner & 2) ? boundsLength : 0.0f,
+                          (corner & 4) ? boundsLength : 0.0f);
+            const glm::vec3 worldCorner =
+                glm::vec3(placement * glm::vec4(local, 1.0f));
+            if (!haveBounds) {
+                unionMin = worldCorner;
+                unionMax = worldCorner;
+                haveBounds = true;
+            } else {
+                unionMin = glm::min(unionMin, worldCorner);
+                unionMax = glm::max(unionMax, worldCorner);
+            }
+        }
+    }
+    if (haveBounds) {
+        const glm::vec3 extent = unionMax - unionMin;
+        rootMin = unionMin;
+        rootLength = std::max(extent.x, std::max(extent.y, extent.z));
+        if (!(rootLength > 0.0f)) rootLength = 1.0f;
     }
     float painterScale = 1.0f;
     const SceneDocument* document = vehicleLabConfiguredDocument_;
@@ -5669,6 +5768,7 @@ void MyApp::syncVehicleLabRuntime(float deltaTimeSeconds) {
             vehicleLabConfiguredDocument_ = nullptr;
             vehicleLabStampedDocument_ = nullptr;
             vehicleLabStampedRevision_ = 0;
+            vehicleLabScenarioApplied_ = false;
         }
         return;
     }
@@ -5683,6 +5783,7 @@ void MyApp::syncVehicleLabRuntime(float deltaTimeSeconds) {
         vehicleLabConfiguredDocument_ = document;
         vehicleLabStampedDocument_ = document;
         vehicleLabStampedRevision_ = 0;
+        vehicleLabScenarioApplied_ = false;
         if (!vehicleLabAutoShown_ && vehicleLabWidget) {
             vehicleLabAutoShown_ = true;
             vehicleLabWidget->show();
@@ -5694,6 +5795,16 @@ void MyApp::syncVehicleLabRuntime(float deltaTimeSeconds) {
     if (!vehicleLabAutoShown_ && vehicleLabWidget) {
         vehicleLabAutoShown_ = true;
         vehicleLabWidget->show();
+    }
+    if (!vehicleLabScenarioApplied_) {
+        vehicleLabScenarioApplied_ = true;
+        if (const char* scenario = std::getenv("VULKAN_VEHICLE_LAB_SCENARIO");
+            scenario && *scenario) {
+            std::string scenarioError;
+            if (!applyVehicleLabScenario(scenario, &scenarioError))
+                std::cerr << "[VehicleLab] scenario failed: " << scenarioError
+                          << std::endl;
+        }
     }
     vehicleLabController_.update(deltaTimeSeconds);
     if (!world || useRemote || sceneContentLoading() || !sceneContentReady())

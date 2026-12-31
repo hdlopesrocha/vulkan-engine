@@ -95,8 +95,10 @@ def ssub(base, *cuts, k=0.04):
 
 
 def transform(child, pos=(0, 0, 0), rot=(0, 0, 0), scale=1.0):
+    scale_value = (v3(*scale) if isinstance(scale, (tuple, list))
+                   else round(float(scale), 5))
     return {"type": "transform", "position": v3(*pos),
-            "rotationDeg": v3(*rot), "scale": scale, "child": child}
+            "rotationDeg": v3(*rot), "scale": scale_value, "child": child}
 
 
 def qmul(a, b):
@@ -414,13 +416,13 @@ class VehicleBuilder:
                      (0, 0, 0),
                      geometry=rb(0.42, 0.025, 0.22,
                                  pos=(0, self.clearance + 0.02,
-                                      self.halfL - 0.18), rot=(8, 0, 0), r=0.02),
+                                      self.halfL - 0.18), rot=(0, 8, 0), r=0.02),
                      material="metal.steel", tile=0.05)
             self.add("chassis.skid-plate.rear", "Rear Skid Plate", "Chassis", g,
                      (0, 0, 0),
                      geometry=rb(0.40, 0.025, 0.18,
                                  pos=(0, self.clearance + 0.02,
-                                      -self.halfL + 0.22), rot=(-8, 0, 0), r=0.02),
+                                      -self.halfL + 0.22), rot=(0, -8, 0), r=0.02),
                      material="metal.steel", tile=0.05)
 
     # ------------------------------------------------------------ exterior body
@@ -436,9 +438,9 @@ class VehicleBuilder:
         self.add("exterior.body-shell", "Lower Body Structure", "Exterior", g,
                  (0, 0, 0),
                  geometry=smooth(
-                     rb(hw - 0.10, 0.30, hl - 0.12,
+                     rb(hw - 0.06, 0.30, hl - 0.12,
                         pos=(0, 0.66, 0.0), r=0.08),
-                     rb(hw - 0.22, 0.16, hl * 0.60,
+                     rb(hw - 0.14, 0.16, hl * 0.60,
                         pos=(0, 0.88, -0.1), r=0.08), k=0.06),
                  material="paint.body", tile=self.paintTile)
 
@@ -465,7 +467,7 @@ class VehicleBuilder:
             self.add(f"exterior.wheel-arch.front.{side}",
                      f"Front Wheel Arch Trim {side.title()}", "Exterior", g,
                      (sx * (hw + 0.004), self.frontR, self.axleFront),
-                     geometry=torus(self.frontR + 0.062, 0.018, pos=(0, 0, 0),
+                     geometry=torus(self.frontR + 0.062, 0.032, pos=(0, 0, 0),
                                     rot=(0, 0, 90)),
                      material="trim.dark", tile=0.035)
             # Rear quarter panel / rear fender.
@@ -491,7 +493,7 @@ class VehicleBuilder:
             self.add(f"exterior.wheel-arch.rear.{side}",
                      f"Rear Wheel Arch Trim {side.title()}", "Exterior", g,
                      (sx * (hw + 0.004), self.rearR, self.axleRear),
-                     geometry=torus(self.rearR + 0.062, 0.018, pos=(0, 0, 0),
+                     geometry=torus(self.rearR + 0.062, 0.032, pos=(0, 0, 0),
                                     rot=(0, 0, 90)),
                      material="trim.dark", tile=0.035)
             self.add(f"exterior.side-skirt.{side}",
@@ -507,10 +509,10 @@ class VehicleBuilder:
         self.add("exterior.roof", "Roof Panel", "Exterior", g,
                  (0, roof_h - 0.035, roof_center_z),
                  geometry=smooth(
-                     rb(hw - 0.19, 0.045, roof_hz, pos=(0, 0, 0), r=0.06),
+                     rb(hw - 0.09, 0.045, roof_hz, pos=(0, 0, 0), r=0.06),
                      ell(hw - 0.23, 0.045, roof_hz * 0.94,
                          pos=(0, 0.015, 0), r=0.04)
-                     if False else rb(hw - 0.26, 0.028, roof_hz * 0.86,
+                     if False else rb(hw - 0.16, 0.028, roof_hz * 0.86,
                                       pos=(0, 0.04, 0.0), r=0.05), k=0.03),
                  material="paint.body", tile=self.paintTile)
         if style == "suv":
@@ -535,10 +537,10 @@ class VehicleBuilder:
         self.add("exterior.cabin-frame", "Cabin Pillars and Frame", "Exterior",
                  g, (0, 0, 0),
                  geometry=smooth(
-                     rb(hw - 0.16, cabin_h * 0.5, self.cabinHalf,
+                     rb(hw - 0.06, cabin_h * 0.5, self.cabinHalf,
                         pos=(0, cabin_y_bottom + cabin_h * 0.5,
                              self.cabinCenter), r=0.07),
-                     rb(hw - 0.24, 0.05, self.cabinHalf * 0.74,
+                     rb(hw - 0.16, 0.05, self.cabinHalf * 0.74,
                         pos=(0, roof_h - 0.12, roof_center_z), r=0.05), k=0.08),
                  material="paint.body", tile=self.paintTile)
 
@@ -553,7 +555,7 @@ class VehicleBuilder:
                  geometry=None, material="glass.tinted", tile=self.detailTile)
         # Replace with a tilted slab via transform wrapper.
         self.components[-1]["geometry"] = transform(
-            rb(hw - 0.22, 0.016, ws_half_z, pos=(0, 0, 0), r=0.04),
+            rb(hw - 0.20, 0.030, ws_half_z, pos=(0, 0, 0), r=0.03),
             pos=(0, 0, 0), rot=(0, ws_tilt, 0))
         rw_tilt = -24.0 if style == "suv" else (-38.0 if style == "coupe" else -30.0)
         rw_half_z = 0.22 if style != "suv" else 0.30
@@ -562,7 +564,7 @@ class VehicleBuilder:
         self.add("exterior.rear-window", "Rear Windshield", "Exterior", g,
                  (0, rw_y, rw_z),
                  geometry=transform(
-                     rb(hw - 0.26, 0.016, rw_half_z, pos=(0, 0, 0), r=0.04),
+                     rb(hw - 0.24, 0.030, rw_half_z, pos=(0, 0, 0), r=0.03),
                      pos=(0, 0, 0), rot=(0, rw_tilt, 0)),
                  material="glass.tinted", tile=self.detailTile)
 
@@ -613,10 +615,10 @@ class VehicleBuilder:
         # Keep grille slats visible just in front of surround: hide surround
         # behind slats by making it a frame (four strips).
         self.components[-1]["geometry"] = union(
-            rb(0.40, 0.012, 0.026, pos=(0, 0.085, 0), r=0.008),
-            rb(0.40, 0.012, 0.026, pos=(0, -0.085, 0), r=0.008),
-            rb(0.014, 0.085, 0.026, pos=(-0.39, 0, 0), r=0.008),
-            rb(0.014, 0.085, 0.026, pos=(0.39, 0, 0), r=0.008))
+            rb(0.40, 0.016, 0.026, pos=(0, 0.080, 0), r=0.012),
+            rb(0.40, 0.016, 0.026, pos=(0, -0.080, 0), r=0.012),
+            rb(0.018, 0.085, 0.026, pos=(-0.386, 0, 0), r=0.012),
+            rb(0.018, 0.085, 0.026, pos=(0.386, 0, 0), r=0.012))
         for side, sx in (("left", -1), ("right", 1)):
             self.add(f"exterior.headlight.{side}", f"Headlight {side.title()}",
                      "Exterior", g, (sx * (hw - 0.30), bumper_y + 0.20,
@@ -657,7 +659,7 @@ class VehicleBuilder:
                 rb(hw - 0.18, max(0.2, (roof_h - 0.12 -
                                         (self.clearance + 0.74)) * 0.5),
                    0.045, pos=(0, 0, 0), r=0.06),
-                pos=(0, 0, 0), rot=(-8, 0, 0))
+                pos=(0, 0, 0), rot=(0, -8, 0))
             boot_pivot = (0, 0.28, 0)
             boot_axis = (1, 0, 0)
         else:
@@ -727,7 +729,7 @@ class VehicleBuilder:
         for code, label, sx, zc, dz, tag, _parent_hint, _slot in door_specs:
             gid = f"exterior.door.{code}"
             self.group(gid, label, "Exterior", g,
-                       (sx * (hw + 0.012), self.clearance + 0.58, zc),
+                       (sx * (hw - 0.012), self.clearance + 0.58, zc),
                        tags=["openable", tag],
                        pivot=(0, 0, dz), pivot_axis=(0, 1 if sx < 0 else -1, 0),
                        anchors={"hinge": (0, 0, dz),
@@ -746,16 +748,16 @@ class VehicleBuilder:
             window_h = 0.17
             window_y = self.roofY - self.clearance - 0.58 - 0.25
             self.add(f"{gid}.window", f"{label} Window Glass", "Exterior", gid,
-                     (-sx * 0.035, window_y, -0.02),
-                     geometry=rb(0.016, window_h, dz * 0.76, pos=(0, 0, 0),
+                     (-sx * 0.060, window_y, -0.02),
+                     geometry=rb(0.024, window_h, dz * 0.76, pos=(0, 0, 0),
                                  r=0.04),
                      material="glass.tinted", tile=self.detailTile)
             self.add(f"{gid}.window-frame", f"{label} Window Frame", "Exterior",
-                     gid, (-sx * 0.030, window_y, -0.02),
+                     gid, (-sx * 0.055, window_y, -0.02),
                      geometry=sub(
-                         rb(0.020, window_h + 0.035, dz * 0.80, pos=(0, 0, 0),
+                         rb(0.026, window_h + 0.045, dz * 0.88, pos=(0, 0, 0),
                             r=0.045),
-                         rb(0.024, window_h, dz * 0.76, pos=(0, 0, 0), r=0.04)),
+                         rb(0.032, window_h, dz * 0.76, pos=(0, 0, 0), r=0.04)),
                      material="trim.dark", tile=0.035)
             # Interior door card and trim (moves with door).
             self.add(f"{gid}.card", f"{label} Interior Trim Panel", "Interior",
@@ -799,7 +801,7 @@ class VehicleBuilder:
                 self.add(f"{mirror_gid}.glass",
                          f"{label} Mirror Glass", "Exterior", mirror_gid,
                          (-sx * 0.070, 0.0, -0.015),
-                         geometry=rb(0.012, 0.045, 0.075, pos=(0, 0, 0),
+                         geometry=rb(0.022, 0.045, 0.075, pos=(0, 0, 0),
                                      r=0.015),
                          material="metal.chrome", tile=0.025)
 
@@ -829,10 +831,10 @@ class VehicleBuilder:
         for side, sx in (("left", -1), ("right", 1)):
             self.add(f"exterior.belt-trim.{side}", f"Belt-line Trim {side.title()}",
                      "Exterior", g,
-                     (sx * (hw + 0.006), self.clearance + 0.62,
+                     (sx * (hw - 0.040), self.clearance + 0.62,
                       self.cabinCenter),
-                     geometry=rb(0.012, 0.012, self.cabinHalf * 0.95,
-                                 pos=(0, 0, 0), r=0.008),
+                     geometry=rb(0.018, 0.018, self.cabinHalf * 0.95,
+                                 pos=(0, 0, 0), r=0.012),
                      material="trim.chrome", tile=0.035)
 
     # -------------------------------------------------------- wheels and brakes
@@ -856,16 +858,16 @@ class VehicleBuilder:
         major = (radius + rimR) * 0.5
         tyre_nodes = []
         torus_tyre = torus(major, minor, pos=(0, 0, 0), rot=(0, 0, 90))
-        tyre_nodes.append(transform(torus_tyre, scale=f"$__width_scale" if False else 1.0))
-        # Widen the tyre cross-section along the axle (local X).
+        # Widen the tyre cross-section along the axle only (parent X after the
+        # torus rotation); a uniform scale would also inflate the wheel radius.
         wide = max(1.0, (tyreW * 0.5) / minor * 0.92)
-        tyre_nodes[0] = transform(torus_tyre, scale=wide)
+        tyre_nodes.append(transform(torus_tyre, scale=(wide, 1.0, 1.0)))
         # sidewall rings
         for side_sign in (-1, 1):
             tyre_nodes.append(transform(
                 torus(major * 0.92, 0.007, pos=(side_sign * 0.012, 0, 0),
                       rot=(0, 0, 90)),
-                scale=wide * 0.94))
+                scale=(wide * 0.94, 1.0, 1.0)))
         # Tread blocks around the circumference (gaps form grooves).
         block_count = 20
         r_tread = radius - 0.011
@@ -878,11 +880,11 @@ class VehicleBuilder:
             tyre_nodes.append(union(
                 rb(tyreW * 0.34, 0.012, half_tangent, pos=(0, 0, 0), r=0.006),
             ) if False else rb(tyreW * 0.34, 0.012, half_tangent,
-                              pos=(0, y, z), rot=(deg, 0, 0), r=0.006))
+                              pos=(0, y, z), rot=(0, deg, 0), r=0.006))
             if i % 2 == 0:
                 tyre_nodes.append(rb(tyreW * 0.10, 0.010, half_tangent * 0.85,
                                      pos=(tyreW * 0.30, y, z),
-                                     rot=(deg, 0, 0), r=0.005))
+                                     rot=(0, deg, 0), r=0.005))
         tyre_geom = union(*tyre_nodes)
         self.add(f"wheel.{code}.tyre", f"{label} Tyre", "Wheels", gid,
                  (0, 0, 0), geometry=tyre_geom,
@@ -905,7 +907,7 @@ class VehicleBuilder:
             z = spoke_center_r * math.sin(ang)
             deg = math.degrees(ang)
             rim_parts.append(rb(tyreW * 0.30, spoke_len, 0.022,
-                                pos=(0, y, z), rot=(deg, 0, 0), r=0.008))
+                                pos=(0, y, z), rot=(0, deg, 0), r=0.008))
         rim_geom = union(*rim_parts)
         self.add(f"wheel.{code}.rim", f"{label} Alloy Rim", "Wheels", gid,
                  (0, 0, 0), geometry=rim_geom, material="metal.alloy",
@@ -944,7 +946,7 @@ class VehicleBuilder:
         disc_r = 0.185 if self.p.get("performance_brakes") else 0.168
         if self.bodyStyle == "suv":
             disc_r = 0.185
-        disc_thick = 0.028 if self.p.get("performance_brakes") else 0.022
+        disc_thick = 0.040 if self.p.get("performance_brakes") else 0.034
         holes = []
         for i in range(8):
             ang = 2.0 * math.pi * i / 8.0
@@ -1038,7 +1040,7 @@ class VehicleBuilder:
             ring_count = 7
             for i in range(ring_count):
                 y = -spring_len * 0.5 + spring_len * i / (ring_count - 1)
-                rings.append(torus(0.062, 0.009, pos=(0, y, 0)))
+                rings.append(torus(0.062, 0.018, pos=(0, y, 0)))
             self.add(f"{sub_id}.spring", f"{label} Coil Spring", "Suspension",
                      sub_id,
                      (mid[0], mid[1] + 0.025, mid[2]),
@@ -1102,8 +1104,9 @@ class VehicleBuilder:
                 rb(0.055, 0.095, 0.070, pos=(0, 0, 0), r=0.03),
                 cyl(0.062, 0.085, pos=(sx * 0.03, 0, 0), rot=(0, 0, 90)),
                 rb(0.035, 0.050, 0.040, pos=(0, 0.075, 0.03), r=0.02), k=0.025)
+            knuckle_local = (-sx * 0.115, 0.0, 0.0)
             self.add(f"{sub_id}.knuckle", f"{label} Steering Knuckle",
-                     "Suspension", corner, knuckle_pos, geometry=knuckle_geom,
+                     "Suspension", corner, knuckle_local, geometry=knuckle_geom,
                      material="metal.cast", tile=0.035,
                      anchors={"hub": (sx * 0.03, 0, 0),
                               "lowerBallJoint": (-0.03, -0.09, 0),
@@ -1175,8 +1178,7 @@ class VehicleBuilder:
                      anchors={"inner": tie_inner, "outer": tie_outer})
             self.add(f"steering.arm.{side}", f"Steering Arm {side.title()}",
                      "Steering", f"wheel.{'fl' if sx < 0 else 'fr'}.corner",
-                     (sx * (self.track * 0.5 - 0.16), self.frontR + 0.01,
-                      self.axleFront + 0.07),
+                     (-sx * 0.16, 0.01, 0.07),
                      geometry=union(
                          capsule_between((0, 0, 0), (sx * 0.03, 0.01, 0.10),
                                          0.016),
@@ -1203,7 +1205,7 @@ class VehicleBuilder:
                  anchors={"rackEnd": pinion, "wheelEnd": (wheel_x, wheel_y, wheel_z)})
         self.add("steering.column-cover", "Steering Column Shroud", "Steering",
                  "steering", (-0.24, wheel_y - 0.14, 0.34),
-                 rot=(20, 0, 0),
+                 rot=(0, 20, 0),
                  geometry=union(
                      rb(0.075, 0.055, 0.14, pos=(0, 0, 0), r=0.035),
                      rb(0.095, 0.06, 0.09, pos=(0, -0.08, 0.06), r=0.035)),
@@ -1323,7 +1325,7 @@ class VehicleBuilder:
                              geometry=union(sphere(0.042),
                                             tcap(0.046, 0.032, 0.022,
                                                  pos=(0, 0.02, 0),
-                                                 rot=(-70, 0, 0))),
+                                                 rot=(0, -70, 0))),
                              material="rubber.trim", tile=0.03)
         # Rear differential and half-shafts (RWD and AWD).
         diff_center = (0, self.rearR + 0.02, self.axleRear)
@@ -1491,8 +1493,8 @@ class VehicleBuilder:
                  (ecx + (0.28 if transverse else -0.16),
                   ecy - 0.04, acc_z - 0.02),
                  geometry=union(
-                     cyl(0.085, 0.12, rot=(90, 0, 0)),
-                     cyl(0.040, 0.05, pos=(0, 0, -0.09), rot=(90, 0, 0)),
+                     cyl(0.085, 0.12, rot=(0, 90, 0)),
+                     cyl(0.040, 0.05, pos=(0, 0, -0.09), rot=(0, 90, 0)),
                      rb(0.035, 0.035, 0.05, pos=(0.06, -0.07, 0), r=0.02)),
                  material="metal.cast", tile=0.035)
         self.add("engine.starter-motor", "Starter Motor", "Engine", "engine",
@@ -1506,14 +1508,14 @@ class VehicleBuilder:
         self.add("engine.water-pump", "Water Pump", "Engine", "engine",
                  (ecx + (0.12 if transverse else 0.14),
                   ecy - 0.02, acc_z - 0.03),
-                 geometry=union(cyl(0.070, 0.05, rot=(90, 0, 0)),
+                 geometry=union(cyl(0.070, 0.05, rot=(0, 90, 0)),
                                 cyl(0.030, 0.05, pos=(0, 0, 0.035),
-                                    rot=(90, 0, 0))),
+                                    rot=(0, 90, 0))),
                  material="metal.cast", tile=0.035)
         self.add("engine.oil-filter", "Oil Filter", "Engine", "engine",
                  (ecx + (0.20 if transverse else 0.17),
                   ecy - 0.20, ecz + (0.12 if transverse else 0.10)),
-                 geometry=cyl(0.048, 0.12, rot=(12, 0, 0)),
+                 geometry=cyl(0.048, 0.12, rot=(0, 12, 0)),
                  material="metal.dark", tile=0.03)
         # Pulleys and belt loop at the engine front face.
         pulley_nodes = []
@@ -1521,7 +1523,7 @@ class VehicleBuilder:
                            (0.12, -0.02, 0.060)):
             pulley_nodes.append(cyl(pr, 0.032,
                                     pos=(ecx + px, ecy + py, acc_z + 0.06),
-                                    rot=(90, 0, 0)))
+                                    rot=(0, 90, 0)))
         self.add("engine.pulleys", "Accessory Belt Pulleys", "Engine", "engine",
                  (0, 0, 0), geometry=union(*pulley_nodes),
                  material="metal.steel", tile=0.03)
@@ -1538,7 +1540,7 @@ class VehicleBuilder:
                  material="rubber.trim", tile=0.02)
         self.add("engine.belt-tensioner", "Belt Tensioner", "Engine", "engine",
                  (ecx + 0.22, ecy + 0.075, acc_z + 0.02),
-                 geometry=union(cyl(0.028, 0.035, rot=(90, 0, 0)),
+                 geometry=union(cyl(0.028, 0.035, rot=(0, 90, 0)),
                                 rb(0.025, 0.045, 0.025, pos=(0.02, -0.02, 0),
                                    r=0.012)),
                  material="metal.steel", tile=0.03)
@@ -1566,18 +1568,18 @@ class VehicleBuilder:
         self.add("cooling.fan-housing", "Fan Shroud", "Cooling", "cooling",
                  (0, rad_y, fan_z),
                  geometry=union(
-                     torus(0.19, 0.022, rot=(90, 0, 0)),
+                     torus(0.19, 0.022, rot=(0, 90, 0)),
                      rb(self.halfW - 0.36, 0.24, 0.020, pos=(0, 0, -0.05),
                         r=0.03)),
                  material="plastic.dark", tile=0.04)
-        blade_nodes = [cyl(0.05, 0.055, rot=(90, 0, 0))]
+        blade_nodes = [cyl(0.05, 0.055, rot=(0, 90, 0))]
         for i in range(7):
             ang = 2.0 * math.pi * i / 7.0
             y = 0.10 * math.cos(ang)
             z = 0.10 * math.sin(ang)
             blade_nodes.append(rb(0.055, 0.014, 0.042,
                                   pos=(0, y, z),
-                                  rot=(math.degrees(ang), 0, 0), r=0.008))
+                                  rot=(0, math.degrees(ang), 0), r=0.008))
         self.add("cooling.fan", "Radiator Cooling Fan", "Cooling", "cooling",
                  (0, rad_y, fan_z + 0.005),
                  geometry=union(*blade_nodes),
@@ -1742,11 +1744,11 @@ class VehicleBuilder:
         self.add("exhaust.catalytic-converter", "Catalytic Converter",
                  "Exhaust", "exhaust", cat_pos,
                  geometry=union(
-                     cyl(0.075, 0.34, pos=(0, 0, 0), rot=(90, 0, 0)),
+                     cyl(0.075, 0.34, pos=(0, 0, 0), rot=(0, 90, 0)),
                      tcap(0.075, 0.035, 0.06, pos=(0, 0, 0.20),
-                          rot=(90, 0, 0)),
+                          rot=(0, 90, 0)),
                      tcap(0.035, 0.075, 0.06, pos=(0, 0, -0.20),
-                          rot=(-90, 0, 0))),
+                          rot=(0, -90, 0))),
                  material="metal.exhaust", tile=0.04)
         self.add("exhaust.pipe", "Exhaust Piping", "Exhaust", "exhaust",
                  (0, 0, 0),
@@ -1757,7 +1759,7 @@ class VehicleBuilder:
                  material="metal.exhaust", tile=0.04)
         self.add("exhaust.resonator", "Exhaust Resonator", "Exhaust", "exhaust",
                  resonator_pos,
-                 geometry=cyl(0.060, 0.28, rot=(90, 0, 0)),
+                 geometry=cyl(0.060, 0.28, rot=(0, 90, 0)),
                  material="metal.exhaust", tile=0.035)
         muffler_pos = (0.16, self.clearance + 0.10, -1.72)
         self.add("exhaust.muffler", "Rear Muffler", "Exhaust", "exhaust",
@@ -1853,13 +1855,13 @@ class VehicleBuilder:
                  material="gauge.face", tile=0.03)
         self.add("interior.cluster.speedometer", "Speedometer Gauge", "Interior",
                  "interior.instrument-cluster", (-0.085, 0.0, 0.015),
-                 geometry=union(torus(0.052, 0.008, rot=(90, 0, 0)),
-                                cyl(0.050, 0.008, rot=(90, 0, 0))),
+                 geometry=union(torus(0.052, 0.008, rot=(0, 90, 0)),
+                                cyl(0.050, 0.008, rot=(0, 90, 0))),
                  material="gauge.face", tile=0.022)
         self.add("interior.cluster.tachometer", "Tachometer Gauge", "Interior",
                  "interior.instrument-cluster", (0.02, 0.0, 0.015),
-                 geometry=union(torus(0.052, 0.008, rot=(90, 0, 0)),
-                                cyl(0.050, 0.008, rot=(90, 0, 0))),
+                 geometry=union(torus(0.052, 0.008, rot=(0, 90, 0)),
+                                cyl(0.050, 0.008, rot=(0, 90, 0))),
                  material="gauge.face", tile=0.022)
         for i, x in enumerate((-0.085, 0.02)):
             self.add(f"interior.cluster.needle-{i+1}", f"Gauge Needle {i+1}",
@@ -1873,11 +1875,11 @@ class VehicleBuilder:
                  material="display.screen", tile=0.022)
         self.add("interior.cluster.fuel-gauge", "Fuel Indicator Gauge",
                  "Interior", "interior.instrument-cluster", (-0.085, -0.055, 0.014),
-                 geometry=cyl(0.018, 0.008, rot=(90, 0, 0)),
+                 geometry=cyl(0.018, 0.008, rot=(0, 90, 0)),
                  material="gauge.needle", tile=0.02)
         self.add("interior.cluster.temp-gauge", "Temperature Indication Gauge",
                  "Interior", "interior.instrument-cluster", (0.02, -0.055, 0.014),
-                 geometry=cyl(0.018, 0.008, rot=(90, 0, 0)),
+                 geometry=cyl(0.018, 0.008, rot=(0, 90, 0)),
                  material="gauge.needle", tile=0.02)
         for i, x in enumerate((-0.04, -0.01, 0.02)):
             self.add(f"interior.cluster.warning-{i+1}",
@@ -1916,7 +1918,7 @@ class VehicleBuilder:
                  geometry=union(
                      rb(0.14, 0.035, 0.025, r=0.02),
                      *[cyl(0.018, 0.024, pos=(-0.09 + i * 0.045, 0, 0.02),
-                           rot=(90, 0, 0)) for i in range(5)]),
+                           rot=(0, 90, 0)) for i in range(5)]),
                  material="trim.gloss", tile=0.028)
         self.add("interior.airbag-cover-passenger",
                  "Passenger Dashboard Airbag Cover", "Safety",
@@ -2025,14 +2027,14 @@ class VehicleBuilder:
                      material="int.leather", tile=0.045,
                      anchors={"backrestPivot": (0, 0.07, -0.24)})
             self.add(f"{gid}.backrest", f"{label} Backrest", "Interior", gid,
-                     (x, seat_y + 0.34, z - 0.28), rot=(-12, 0, 0),
+                     (x, seat_y + 0.34, z - 0.28), rot=(0, -12, 0),
                      geometry=smooth(
                          rb(0.23, 0.31, 0.075, r=0.055),
                          *[rb(0.045, 0.26, 0.06, pos=(sx * 0.21, 0.02, 0.03),
                                r=0.035) for sx in (-1, 1)], k=0.03),
                      material="int.leather", tile=0.045)
             self.add(f"{gid}.headrest", f"{label} Headrest", "Interior", gid,
-                     (x, seat_y + 0.74, z - 0.33), rot=(-12, 0, 0),
+                     (x, seat_y + 0.74, z - 0.33), rot=(0, -12, 0),
                      geometry=union(
                          smooth(rb(0.12, 0.075, 0.065, r=0.035),
                                 rb(0.08, 0.045, 0.055, pos=(0, 0, 0.015),
@@ -2087,7 +2089,7 @@ class VehicleBuilder:
                  material="int.leather", tile=0.05)
         self.add("interior.rear-seat.backrest", "Rear Seat Backrest", "Interior",
                  "interior.seat.rear", (0, seat_y + 0.34, rear_z - 0.27),
-                 rot=(-15, 0, 0),
+                 rot=(0, -15, 0),
                  geometry=smooth(
                      rb(bench_half, 0.29, 0.075, r=0.055),
                      rb(bench_half - 0.06, 0.24, 0.05,
@@ -2096,7 +2098,7 @@ class VehicleBuilder:
         for i, x in enumerate((-0.40, 0.0, 0.40)):
             self.add(f"interior.rear-seat.headrest-{i+1}",
                      f"Rear Headrest {i+1}", "Interior", "interior.seat.rear",
-                     (x, seat_y + 0.69, rear_z - 0.31), rot=(-15, 0, 0),
+                     (x, seat_y + 0.69, rear_z - 0.31), rot=(0, -15, 0),
                      geometry=union(rb(0.10, 0.06, 0.055, r=0.03),
                                     cyl(0.010, 0.06, pos=(0, -0.08, 0))),
                      material="int.leather", tile=0.04)
@@ -2147,21 +2149,21 @@ class VehicleBuilder:
                  material="metal.steel", tile=0.03)
         self.add("interior.pedal-accelerator", "Accelerator Pedal",
                  "Interior", g, (-0.27, self.clearance + 0.34, 0.59),
-                 rot=(28, 0, 0),
+                 rot=(0, 28, 0),
                  geometry=union(
                      rb(0.035, 0.075, 0.014, r=0.012),
                      capsule_between((0, 0.07, 0), (0, 0.14, 0), 0.010)),
                  material="pedal.rubber", tile=0.025)
         self.add("interior.pedal-brake", "Brake Pedal", "Interior", g,
                  (-0.40, self.clearance + 0.36, 0.57),
-                 rot=(24, 0, 0),
+                 rot=(0, 24, 0),
                  geometry=union(
                      rb(0.045, 0.055, 0.016, r=0.012),
                      rb(0.035, 0.065, 0.012, pos=(0, 0.07, 0), r=0.01)),
                  material="pedal.rubber", tile=0.025)
         self.add("interior.pedal-footrest", "Driver Footrest / Dead Pedal",
                  "Interior", g, (-0.63, self.clearance + 0.32, 0.50),
-                 rot=(25, 0, 22),
+                 rot=(0, 25, 22),
                  geometry=rb(0.055, 0.09, 0.015, r=0.012),
                  material="plastic.dark", tile=0.03)
         # Interior headliner, pillar trims, sun visors, rear-view mirror,
@@ -2177,7 +2179,7 @@ class VehicleBuilder:
                      (sx * (self.halfW - 0.22),
                       (self.clearance + 0.86 + self.roofY - 0.12) * 0.5,
                       self.cabinFront - 0.16),
-                     rot=(40 if self.bodyStyle != "suv" else 28, 0,
+                     rot=(0, 40 if self.bodyStyle != "suv" else 28,
                           sx * -12),
                      geometry=rb(0.028, 0.035, 0.39, r=0.02),
                      material="int.headliner", tile=0.04)
@@ -2199,7 +2201,7 @@ class VehicleBuilder:
                      f"Sun Visor {side.title()}", "Interior", g,
                      (sx * 0.28, self.roofY - 0.095,
                       self.cabinFront - 0.42),
-                     rot=(12, 0, 0),
+                     rot=(0, 12, 0),
                      geometry=rb(0.20, 0.014, 0.095, r=0.02),
                      material="int.headliner", tile=0.04)
             self.add(f"interior.grab-handle.{side}",
@@ -2207,7 +2209,7 @@ class VehicleBuilder:
                      (sx * (self.halfW - 0.28), self.roofY - 0.13,
                       self.cabinCenter - 0.1),
                      geometry=capsule_between((-0.12, 0, 0), (0.12, 0, 0),
-                                             0.014),
+                                             0.022),
                      material="int.leather", tile=0.03)
         self.add("interior.rear-view-mirror", "Interior Rear-View Mirror",
                  "Interior", g,
@@ -2290,8 +2292,8 @@ class VehicleBuilder:
             "variant": p["variant"],
             "baseTemplate": p.get("base_template", p["id"]),
             "bounds": {
-                "min": v3(*p.get("bounds_min", (-4.0, -1.0, -4.0))),
-                "length": p.get("bounds_length", 10.0),
+                "min": v3(*p.get("bounds_min", (-4.8, -4.8, -4.8))),
+                "length": p.get("bounds_length", 10.4),
             },
             "paintMaterial": "paint.body",
             "configuration": configuration,
@@ -2443,12 +2445,12 @@ def part_wheel_components(radius, width, spoke_count, caliper_part=False,
     minor = max(0.045, (radius - rimR) * 0.5 + 0.008)
     major = (radius + rimR) * 0.5
     wide = max(1.0, (width * 0.5) / minor * 0.92)
-    tyre_nodes = [transform(torus(major, minor, pos=(0, 0, 0), rot=(0, 0, 90)),
-                            scale=wide)]
+    tyre_nodes = [transform(torus(major, minor, pos=(0, 0, 0),
+                                  rot=(0, 0, 90)), scale=(wide, 1.0, 1.0))]
     for side_sign in (-1, 1):
         tyre_nodes.append(transform(
             torus(major * 0.92, 0.007, pos=(side_sign * 0.012, 0, 0),
-                  rot=(0, 0, 90)), scale=wide * 0.94))
+                  rot=(0, 0, 90)), scale=(wide * 0.94, 1.0, 1.0)))
     block_count = 20
     r_tread = radius - 0.011
     for i in range(block_count):
@@ -2458,11 +2460,11 @@ def part_wheel_components(radius, width, spoke_count, caliper_part=False,
         deg = math.degrees(ang)
         half_tangent = max(0.020, math.pi * radius / block_count * 0.42)
         tyre_nodes.append(rb(width * 0.34, 0.012, half_tangent,
-                             pos=(0, y, z), rot=(deg, 0, 0), r=0.006))
+                             pos=(0, y, z), rot=(0, deg, 0), r=0.006))
         if i % 2 == 0:
             tyre_nodes.append(rb(width * 0.10, 0.010, half_tangent * 0.85,
                                  pos=(width * 0.30, y, z),
-                                 rot=(deg, 0, 0), r=0.005))
+                                 rot=(0, deg, 0), r=0.005))
     comps.append({"id": "tyre", "name": "Tyre", "category": "Wheels",
                   "position": v3(0, 0, 0), "rotationDeg": v3(0, 0, 0),
                   "tile": 0.03, "material": "rubber.tyre",
@@ -2483,7 +2485,7 @@ def part_wheel_components(radius, width, spoke_count, caliper_part=False,
         z = spoke_center_r * math.sin(ang)
         deg = math.degrees(ang)
         rim_parts.append(rb(width * 0.30, spoke_len, 0.022,
-                            pos=(0, y, z), rot=(deg, 0, 0), r=0.008))
+                            pos=(0, y, z), rot=(0, deg, 0), r=0.008))
     comps.append({"id": "rim", "name": "Alloy Rim", "category": "Wheels",
                   "position": v3(0, 0, 0), "rotationDeg": v3(0, 0, 0),
                   "tile": 0.022, "material": "metal.alloy",
@@ -2827,8 +2829,8 @@ def build_scene():
                     "rotationDeg": [0.0, 0.0, 0.0],
                     "tileSize": 0.12,
                     "simplifier": 0.02,
-                    "brush": {"kind": "procedural", "base": 6,
-                              "hsv": [0.0, 0.04, 0.24]},
+                    "brush": {"kind": "procedural", "base": 90,
+                              "hsv": [0.0, 0.04, 0.30]},
                     "label": "vehicle-lab-display-pad",
                 },
             ],

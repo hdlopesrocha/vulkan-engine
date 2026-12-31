@@ -132,7 +132,10 @@ public:
     InspectionMode inspectionMode() const { return inspectionMode_; }
     void setInspectionMode(InspectionMode mode);
     static const char* inspectionModeName(InspectionMode mode);
+    static bool inspectionModeFromName(const std::string& name,
+                                       InspectionMode& out);
     void restoreCompleteVehicle();
+    bool resetActiveToDefinition();
 
     // Interaction: opening panels, wheel spin, front steering.
     bool setPanelTarget(OpenablePanel panel, bool open);
@@ -179,8 +182,20 @@ public:
     // Camera view presets in vehicle-local coordinates, transformed by the
     // active instance placement.
     static const char* viewPresetName(ViewPreset preset);
+    static bool viewPresetFromName(const std::string& name, ViewPreset& out);
     bool viewPresetPose(ViewPreset preset, glm::vec3& position,
                         glm::vec3& target) const;
+
+    // Headless validation/capture scenario control: semicolon-separated
+    // key=value commands (vehicle=, inspection=, panel=, wheel=, steer=,
+    // paint=, part=, preview=, creator=, select=, active=, instance=,
+    // placement=, reset, resetdef, clearpreview, widgetsection=). Camera view
+    // and widget section commands are handled by the app shell; the controller
+    // reports a widget section index through widgetSection when present.
+    bool applyScenario(const std::string& scenario, std::string* error = nullptr,
+                       int* widgetSection = nullptr);
+    static bool openablePanelFromName(const std::string& name,
+                                      OpenablePanel& out);
 
     uint64_t revision() const { return revision_; }
     void markChanged() { ++revision_; }

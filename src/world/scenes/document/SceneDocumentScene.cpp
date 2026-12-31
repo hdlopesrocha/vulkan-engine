@@ -344,11 +344,17 @@ struct SceneDocumentScene::Impl {
                     return true;
                 }
                 if (kind == "procedural") {
-                    if (documentJsonReadNumber(*brushNode, "base", number))
+                    if (documentJsonReadNumber(*brushNode, "base", number)) {
+                        glm::vec3 hsv(0.0f, 0.5f, 0.5f);
+                        if (const geojson::Value* hsvNode =
+                                documentJsonMember(*brushNode, "hsv"))
+                            (void)documentJsonReadVec3(hsvNode, hsv);
                         brushOut = std::make_unique<SimpleBrush>(
-                            makeProceduralBrush(static_cast<int>(std::llround(number))));
-                    else
+                            makeProceduralBrush(static_cast<int>(std::llround(number))),
+                            hsv);
+                    } else {
                         makeSimple(7);
+                    }
                     return true;
                 }
                 if (kind == "lab") {
