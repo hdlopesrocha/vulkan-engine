@@ -323,3 +323,18 @@ types live in `src/app/controllers/progressive/`; signatures are in
 bind/unbind/pump hooks (`bindChunkResidency`, `unbindChunkResidency`,
 `pumpChunkResidency`) remain private lifecycle methods and attach the
 coordinator only when the active LocalScene has optional residency enabled.
+
+
+## Task F progressive GPU streaming integration
+
+Private `MyApp` lifecycle hook `bool pumpProgressiveGpuStreaming(uint32_t
+frameIndex)` is called from the main update path after Task E residency pumping
+and before the ordinary raymarch upload. It is a no-op unless
+`OctreeRaymarchRenderer::progressiveGpuStreamingEnabled()` is true
+(`VULKAN_PROGRESSIVE_GPU_STREAMING=1`). It forwards the Task E coordinator's
+current immutable `ProgressiveNodeSet`/source identity (or, for explicit
+headless diagnostics only, `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1` captures
+an initial base through Task D capture) and returns true when a progressive GPU
+representation owns the slot so full-table `upload()` is skipped. State resets
+on residency unbind/scene table clear/unbind; default behavior and fallback are
+unchanged.

@@ -452,3 +452,29 @@ cascade matrices, EVSM moments or PCF taps.
 `VULKAN_WATER_DISTANCE_CAPS=1` sets the `kFlagsWaterDistanceCaps` push bit; without it the water shading body runs the pre-T2 secondary lobes.
 
 Phase 5 residency coordination preserves the existing `SharedRevision`/`slotRevision_`/`users`/frame-fence lifetime: page-out publishes a fresh immutable table revision via the normal update/upload path, old revisions release only after each slot updates after its fence wait, and no `vkDeviceWaitIdle` or new wait is added to page-out.
+
+
+## Task F progressive GPU streaming (opt-in)
+
+`VULKAN_PROGRESSIVE_GPU_STREAMING=1` enables the Task F production entry point
+`OctreeRaymarchRenderer::uploadProgressive(frameIndex, nodeSet, source,
+freshBase)`. It consumes an immutable Task D `ProgressiveNodeSet` and
+authoritative Task E `ProgressiveSourceIdentity`, validates the exact 96 B
+node / 48 B root table ABI, derives the deterministic upload plan through
+`src/geometry/octree/raymarch/progressive/gpu/` (owned staging, CPU mirror
+parity, full-replacement fallback, bounded batches), and executes the existing
+immutable `SharedRevision` transfer (T8 partial device-copy unchanged ranges +
+staging changed ranges, HOST->TRANSFER and TRANSFER_WRITE->FRAGMENT/COMPUTE
+SHADER barriers). The new revision is bound to the current frame slot only
+after transfer success; other slots keep their complete old revision until
+their own frame-safe rebind; existing `SharedRevision::users` and the frame
+slot fence wait govern retirement with no `vkDeviceWaitIdle`/`vkQueueWaitIdle`.
+The opt-in is default off; the full-table `upload()` path remains unchanged
+and fallback. `pumpProgressiveGpuStreaming`, `invalidateProgressiveGpuSource`,
+`resetProgressiveGpuStreaming` and the coordinator diagnostics expose the
+lifecycle; `MyApp::pumpProgressiveGpuStreaming` wires it to Task E/Task D or the
+explicit `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1` headless base-capture
+diagnostic. Tests/benchmark live under `scripts/test_progressive_gpu_streaming.sh`
+and `scripts/bench_progressive_gpu_streaming.sh` (logs under
+`logs/camera-prioritized-morton/task-f/`). Task G shader/traversal integration
+remains separate.

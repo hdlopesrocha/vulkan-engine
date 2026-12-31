@@ -12,6 +12,8 @@ runtime enablement dependency.
 **API reference:** [API.md](API.md)  
 **Contract:** [`docs/specs/progressive_lod_refinement.md`](../../../../../docs/specs/progressive_lod_refinement.md)
 
+**Task F GPU streaming:** [`gpu/README.md`](gpu/README.md) and [`gpu/API.md`](gpu/API.md)
+
 ## Contents
 
 | File | Purpose |
@@ -71,3 +73,14 @@ enabled.
   two-layer octree fixture capture, baseline vs progressive table build,
   normalized parity, repeated refinement and readiness policy; raw JSON/log
   under `logs/camera-prioritized-morton/task-d/`).
+
+
+## Task F GPU streaming boundary
+
+`gpu/` contains the Vulkan-free Task F planner/mirror/coordinator that converts
+this module's immutable `ProgressiveNodeSet`/`ProgressiveTableBuilder` output
+into exact incremental/full upload plans and GPU representation metadata. Task
+F never changes Task D node-set/delta/readiness/version/fallback semantics; the
+production Vulkan owner executes the validated plan through the existing
+immutable raymarch table revision transfer. See
+[`docs/specs/progressive_gpu_streaming.md`](../../../../../docs/specs/progressive_gpu_streaming.md).

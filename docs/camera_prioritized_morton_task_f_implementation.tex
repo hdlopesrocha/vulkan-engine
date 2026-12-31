@@ -1,0 +1,362 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Camera-Prioritized Morton Traversal and Progressive SDF Rendering\\
+\large Phase 6B Task F Implementation Report: Incremental CPU-to-GPU Progressive Streaming}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdftitle={Vulkan Engine - Camera-Prioritized Morton Traversal and Progressive SDF Rendering: Phase 6B Task F Implementation Report},pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}Y}
+\toprule
+Document type & Implementation report (Phase 6B Task F only) \\
+Baseline HEAD & \code{01f4e579dba7ec91ec931d7b67b76406806d5c5d} (current master containing Task E
+  commits \code{e66f9f5b}/\code{8a5e9987}/\code{61f0722e}; Task A--D/Phase 5B milestones below) \\
+Previous milestones & Task A Morton, Task B camera priority, Task C hierarchical scheduling
+  (\code{66b7ebe3}/\code{13ff72c1}), Task D progressive refinement
+  (\code{1510f358}/\code{8461e3b6}), Task E residency integration
+  (\code{e66f9f5b}/\code{8a5e9987}/\code{61f0722e}), Phase 5B residency/gate baseline \\
+Scope & Task F CPU planner/mirror/coordinator plus opt-in production
+  \code{OctreeRaymarchRenderer}/\code{MyApp} GPU streaming publication path \\
+Implementation commit & \code{aab163be} \\
+Report commit & The commit containing this report
+  (\code{docs: report progressive GPU streaming implementation}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\noindent\textbf{Scope confirmation.} Task F implements GPU streaming/publication
+planning and the opt-in production path. It performs no Task G shader/raymarch
+traversal integration, no Task H acceptance, no new Morton/camera/scheduler/
+Task D/Task E semantics, no new storage/pager/disk format, no procedural
+geometry/QEF/MC/Surface Nets, no material/shader ABI change, no default-on GPU
+path/global paging and no \code{vkDeviceWaitIdle}/\code{vkQueueWaitIdle} on the
+normal progressive publication path.
+
+\tableofcontents
+\newpage
+\section{Baseline, worktree and audited contracts}
+Baseline master HEAD recorded before implementation:
+\code{01f4e579dba7ec91ec931d7b67b76406806d5c5d}. The shared worktree contained
+unrelated dirty Live RADV/stadium and Task 05 anatomy files; none were staged,
+reset or modified by Task F. Task F committed only its own source/tests/
+scripts/docs files.
+\begin{itemize}
+\item \textbf{Task D audit:} \code{ProgressiveNodeSet} is immutable/canonical
+  with content-derived dual-word \code{ProgressiveVersion};
+  \code{ProgressiveRepresentationController} owns current/staged/retired CPU
+  snapshots, source invalidation, \code{installFreshBase}, stage/eligibility/
+  commit semantics; \code{ProgressiveTableBuilder} emits the existing
+  \code{OctreeRaymarchTable} deterministically; \code{ProgressiveTableParity}
+  normalizes canonical roots/BFS for semantic comparison. Nothing in Task D
+  representation/version/fallback semantics was changed.
+\item \textbf{Task E audit:} \code{ProgressiveResidencyCoordinator} supplies
+  active \code{ProgressiveSourceIdentity}, controller current/retired
+  snapshots and source invalidation/fresh-base coordination. Task F consumes
+  these values without requesting page-in, owning tickets, acquiring reader
+  leases, polling the pager or inferring geometry.
+\item \textbf{Production GPU audit:} \code{OctreeRaymarchRenderer} owns
+  immutable \code{SharedRevision} device-local node/root buffers, per-slot
+  descriptor sets (\code{RAYMARCH_FRAMES = VulkanApp::MAX_FRAMES_IN_FLIGHT=3}),
+  the persistent host staging arena, T8 partial-upload transfer path
+  (\code{runSingleTimeCommandsOnTransfer}, same graphics queue with explicit
+  HOST$\to$TRANSFER and TRANSFER\_WRITE$\to$FRAGMENT/COMPUTE\_SHADER
+  barriers), revision \code{users} slot-reference counts and scene/cleanup
+  teardown. \code{MyApp} calls table upload from \code{update()} after the
+  current frame-slot fence wait; descriptor rebinding happens on the frame
+  thread at that safe point. Task F integrates here rather than adding a
+  parallel renderer/pager/worker system.
+\item \textbf{ABI audit:} \code{OctreeRaymarchNode} is exactly 96 B (6 x
+  \code{vec4}: sdf0, sdf1, cubeMinSize, meta, hsv0, hsv1) and
+  \code{OctreeRaymarchRoot} exactly 48 B (4 x 4 B + 2 x \code{vec4}); child
+  addressing is canonical root order + BFS with contiguous stored children.
+  No shader/raymarch record layout change was made.
+\end{itemize}
+
+\section{Architecture and ownership}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners=2pt,align=center,font=\scriptsize,minimum height=11mm,text width=31mm,fill=blue!4},arr/.style={-{Latex[length=2mm]},thick},node distance=8mm]
+\node[box] (app) {MyApp update / Tasks C--E\\residency/controller hook};
+\node[box,right=of app] (coord) {Task F Vulkan-free\\planner + mirror\\+ streaming coordinator};
+\node[box,right=of coord] (rend) {OctreeRaymarchRenderer\\immutable GPU revisions\\frame-slot binding/retirement};
+\node[box,below=of coord] (d) {Task D immutable\\NodeSet / builder / parity};
+\node[box,below=of app] (e) {Task E source identity/epoch\\+ residency (unchanged)};
+\draw[arr] (app)--(coord); \draw[arr] (coord)--(rend);
+\draw[arr] (d)--(coord); \draw[arr] (e)--(app);
+\end{tikzpicture}
+\caption{Task F splits a Vulkan-free CPU planner/mirror/coordinator under
+\texttt{src/geometry/octree/raymarch/progressive/gpu/} from the production
+Vulkan execution/ownership in \code{OctreeRaymarchRenderer}.}
+\end{figure}
+The new module has no Vulkan/LocalScene/MyApp/residency/Vulkan dependency.
+The renderer remains the sole GPU resource owner; its existing immutable
+revision transfer/binding path executes the validated table and attaches Task F
+metadata. Task F owns plan construction/validation, owned staging bytes,
+bounded scheduling/publication modeling, source/fresh-base validation, CPU
+mirror parity and retirements; Task D/E keep their semantics.
+
+\section{Version/source metadata, upload planning and CPU parity}
+\code{ProgressiveGpuRepresentationMetadata} tracks exact Task D
+\code{ProgressiveVersion}, full Task E \code{ProgressiveSourceIdentity}, scene
+binding token, publication sequence, ABI version, table hash, node/root
+counts/capacities, fresh/incremental flags, publication state and last GPU use
+token. \code{ProgressiveGpuUploadPlanBuilder} compares actual
+\code{ProgressiveTableBuilder} node/root bytes against the tracked CPU mirror
+record-wise, emits owned immutable \code{NodeFull}/\code{NodeRange}/\code{RootFull}/
+\code{RootRange} operations with 16-byte alignment, exact offsets/sizes,
+target version/source and gap-coalesced ranges. Deterministic full replacement
+is selected for initial upload, fresh base, ABI mismatch, logical truncation/
+count shrink, more than \code{maxIncrementalRanges} ranges, changed bytes at or
+above the configured fraction, or invalid target/operation metadata; capacity
+growth stays incremental when thresholds permit. Plan validation rejects
+unaligned, out-of-bounds, overlapping/unordered or malformed operations.
+\code{ProgressiveGpuTableMirror} applies operations transactionally (failure
+leaves mirror unchanged), reconstructs target bytes from base/shape, and
+requires exact bytes plus \code{ProgressiveTableParity} semantic equality
+(including host brush provenance). The incremental mirror equals a fresh
+deterministic full build in tests.
+
+\section{Staging, budgets, scheduling and Task D/E invalidation}
+\code{ProgressiveGpuStreamingConfig} explicitly bounds max node/root records,
+upload operations/bytes per pump, outstanding batches, staging bytes/blocks,
+unpublished/retired representations, full-replacement fraction, incremental
+range count and coalescing gap. \code{ProgressiveGpuStreamingCoordinator}
+submits deterministic batches within budgets, defers safely on outstanding
+caps, completes/fails/cancels batches, supersedes latest unpublished pending
+work without touching published resources, and frees owned staging on
+publish/fail/cancel/reset. No reader guard, chunk/scene/octree pointer or
+resident source lifetime is retained; all payloads are owned byte vectors.
+\code{invalidateSource(bindingToken, contentEpoch)} cancels unpublished work
+and requires fresh full-base recovery; Task E source identity mismatch/epoch
+regression is rejected. \code{ProgressiveGpuStreamingCoordinator} keeps
+published metadata/table intact across failure, cancellation and invalidation.
+
+\section{Transition sync, frame-slot publication and retirement}
+The production renderer executes the validated target table through its
+existing immutable \code{SharedRevision} path: unchanged ranges are device-copied
+from the previous GPU revision, changed ranges/roots are staged from the
+persistent HOST\_COHERENT mapped arena with explicit HOST$\to$TRANSFER and
+TRANSFER\_WRITE$\to$FRAGMENT/COMPUTE\_SHADER barriers; no
+\code{vkDeviceWaitIdle}/\code{vkQueueWaitIdle} is issued by the progressive
+path. Upload failure keeps the previous revision/slot binding. On success the
+current frame slot is rebound and a Task F frame-use token is bound; other
+slots continue referencing their complete old immutable revision until their
+own fence-safe rebind (\code{pumpProgressiveGpuStreaming}).
+The pure coordinator also models multi-slot/publication sequence retirement:
+superseded published metadata/entries stay until no active frame use token and
+no bound slot references their sequence; bounded retired queue defers
+publication with \code{RetiredCapReached} rather than destroying in-use
+resources. Source invalidation preserves published/in-flight old resources;
+fresh-base recovery publishes a new full revision.
+
+\section{Production integration}
+\code{VULKAN_PROGRESSIVE_GPU_STREAMING=1} opts into production Task F streaming
+(default off; ordinary \code{upload()} remains default/fallback). Renderer API:
+\code{uploadProgressive(frameIndex, nodeSet, authoritativeSource, freshBase)},
+\code{pumpProgressiveGpuStreaming(frameIndex)},
+\code{invalidateProgressiveGpuSource(contentEpoch)},
+\code{resetProgressiveGpuStreaming()}, and metadata attachment in
+\code{publishRevision}. Once a progressive GPU representation is published,
+ordinary full-table uploads do not overwrite it until reset/clear.
+\code{MyApp::pumpProgressiveGpuStreaming(frameIndex)} runs in the main frame
+update after Task E pump and consumes the Task E controller's current immutable
+representation/source identity when available; it skips full-table upload for
+progressive-owned slots. For headless production-path diagnostics only,
+\code{VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1} captures an initial Task D base
+from the active layer to exercise the real renderer upload/frame-slot path
+without changing default runtime or residency behavior.
+
+\section{Tests, sanitizers and regressions}
+Dedicated CPU suite: \fpath{scripts/test_progressive_gpu_streaming.sh} with
+\fpath{tests/progressive_gpu_streaming_test.cpp} and
+\fpath{tests/progressive_gpu_streaming_test_support.hpp}, using actual Task D
+node sets/controller/table builder/parity and Task F planner/mirror/coordinator.
+Matrix A--H covers:
+\begin{itemize}
+\item \textbf{A} exact version/source/ABI/fresh-base/stale epoch/binding
+  invalidation/no-op adoption/pending cancellation;
+\item \textbf{B} full/incremental node/root plans, sparse/coalesced ranges,
+  too-many-range and byte-threshold full fallback, growth/truncation,
+  deterministic replay, overflow/alignment/overlap/invalid-target rejection;
+\item \textbf{C} transactional CPU mirror reconstruction, exact byte + Task D
+  parity equal fresh build, multiple refinements, failed upload/mirror
+  preservation;
+\item \textbf{D} per-pump op/byte budget deferral/resumption, outstanding cap,
+  staging byte/block caps, pending supersession/cancellation, bounded counters,
+  deterministic scheduler replay;
+\item \textbf{E} unpublished-before-ready, explicit atomic publish, multiple
+  frame slots/partial migration, retired old version retention, stale rejection,
+  fresh-base recovery;
+\item \textbf{F} no premature retirement, transfer/frame/token lifetime, slot
+  references, retired cap deferral and later publication, reset cleanup;
+\item \textbf{G} batch failure/abort, invalidation at submit/pump/complete/
+  published phases, cancellation, binding change, renderer-state reset and
+  fresh-base recovery;
+\item \textbf{H} solid-only/water-only/combined roots/kinds/bounds, child masks,
+  exact Empty/Solid child type bits, brush provenance and full-table parity.
+\end{itemize}
+Results: \textbf{197 checks, 0 failures} normal; \textbf{197 checks, 0 failures}
+ASan/UBSan. TSan: compilation/linking succeeded, but execution terminated before
+\code{main} with \code{FATAL: ThreadSanitizer: unexpected memory mapping
+0x5b9875faa000-0x5b9875fb0000} (exit 66). TSan is unavailable in this
+container/kernel mapping environment and is reported as not passed; ASan/UBSan
+and deterministic multi-slot/supersession tests provide the sanitizer coverage.
+\newline\textbf{Regression results:} all regressions passed with 0 failures:
+Task A Morton (\code{test_morton_spatial_index.sh}, 74,112 checks);
+Task B camera priority (6,373); Task C hierarchical scheduler (3,670); Task D
+progressive refinement (990); Task E progressive residency integration (184);
+Phase 5B renderer/world residency gate (22); disk-backed chunk residency (537);
+persistence-aware chunk residency (345); allocator slab reclamation (3,050);
+octree paint refinement (18); octree payload pool (12); scene documents (436).
+Logs are archived under \fpath{logs/camera-prioritized-morton/task-f/regressions/}.
+
+\section{CPU benchmark and interpretation}
+\fpath{scripts/bench_progressive_gpu_streaming.sh} builds
+\fpath{tests/progressive_gpu_streaming_bench.cpp}; logs/JSON under
+\fpath{logs/camera-prioritized-morton/task-f/}. It measures CPU table build,
+plan construction for synthetic small (256 nodes)/medium (2048)/large (16384)
+tables under 4 roots, full vs one-record/sparse/coalesced incremental plans,
+fixture fresh-base/refinement plans, CPU mirror reconstruction, and
+publication/deferred/supersession/retirement scheduling. CPU/compiler:
+g++ 13.3.0, \code{-std=c++23 -O2 -Wall -Wextra -Wshadow -Werror -Wno-unused-parameter},
+AMD Ryzen 9 6900HX 16 threads, Linux 6.8.0-155-generic x86\_64, 25 warm
+samples per planner/mirror metric (median/p95), 25--31 for table/scheduler
+metrics; raw JSON contains exact medians/p95.
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{L{0.25\textwidth}L{0.17\textwidth}L{0.17\textwidth}Y}
+\toprule
+Plan workload & Nodes & Changed bytes & Avoided / ranges / median \\
+\midrule
+small full & 256 & 24,768 & 0 avoided; node+root full; 6,683 ns \\
+small one-record & 256 & 96 & 24,672 avoided (99.6\%); 1 range; 992 ns \\
+small sparse two & 256 & 192 & 24,576 avoided; 2 ranges; 1,062 ns \\
+small coalesced & 256 & 288 & 1 range (gap bytes included); 1,002 ns \\
+medium full & 2,048 & 196,800 & 0 avoided; 6,532 ns \\
+medium one-record & 2,048 & 96 & 196,704 avoided (99.95\%); 1 range; 7,154 ns \\
+large full & 16,384 & 1,573,056 & 0 avoided; 48,094 ns \\
+large one-record & 16,384 & 96 & 1,572,960 avoided (99.99\%); 1 range; 55,449 ns \\
+fixture fresh base & 6 & 672 & full replacement; 160 ns \\
+fixture refined deep & 8 & 384 & 480 avoided (55.6\%); 1 range; 150 ns \\
+\bottomrule
+\end{tabularx}
+\end{center}
+CPU table build medians: fixture roots 1,202 ns, expanded 3,386 ns, deep
+5,020 ns. CPU mirror reconstruction medians: full 230 ns, incremental 370 ns.
+Scheduler medians: initial publish cycle 3,366 ns, fresh deep publish 10,240
+ns, budget-deferred resumption cycle 3,587 ns, rapid 8-submission supersession
+35,109 ns, retirement-with-active-frame cycle 11,312 ns. Planner p95 values are
+in the JSON (e.g. large one-record 99,514 ns under host scheduling jitter).
+\textbf{Interpretation:} these are CPU planner/mirror/coordinator timings only;
+the benchmark does not claim GPU transfer/frame performance. Bytes-avoided
+figures are exact payload byte counts (e.g. one-record update changes 96 B vs
+full node/root payload), not measured GPU bandwidth.
+
+\section{Build, runtime validation and documentation}
+\textbf{Build/docs:} \code{flock /tmp/opencode/vulkan-build-gpu.lock -c 'make -j8 debug && make docs'}:
+\textbf{exit 0}: final debug build compiled/relinked \code{bin/app} and
+\code{make docs} built \fpath{logs/handbook/main.pdf}. Zero Task F files emitted
+warnings/errors; the shared dirty worktree produced three unrelated pre-existing
+\code{-Wshadow} warnings in \code{GarmentDefinition.cpp} (2) and
+\code{OutfitRuntime.cpp} (1). Task F sources separately compiled strictly with
+\code{-Wall -Wextra -Wshadow -Werror} with zero warnings. Logs archived under
+\fpath{logs/camera-prioritized-morton/task-f/} (\code{build_final.log},
+\code{handbook-main.pdf}).
+\newline\textbf{Production GPU validation:} Maximum-quality headless run on the
+Test scene with the opt-in production path
+(\code{VULKAN_GRAPHICS_QUALITY=maximum VULKAN_PROGRESSIVE_GPU_STREAMING=1
+VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1 VULKAN_BENCH_EXIT_AFTER=12
+VULKAN_BENCH_REPORT=1 ./app --scene assets/scenes/test.vkscene}) exited 0 and
+published Task F version
+\code{10951376167616533746:10009020412297948196} with
+\code{publicationSeq=1 nodes=1 roots=1 plan=full changedBytes=144
+avoidedBytes=0 ops=2 retired=0}; 12 ready frames
+rendered; \fpath{logs/camera-prioritized-morton/task-f/gpu_validation.log}
+contains no validation errors/VUID/device-loss messages (only unrelated ffmpeg
+hardware-accel fallback warning and saved pipeline-cache messages). Diagnostic
+screenshot archived at
+\fpath{logs/camera-prioritized-morton/task-f/progressive_test_scene.png}. This
+validates the opt-in production upload/binding path with an initial coarse Task
+D layer base; it is not a measured multi-refinement visual performance run and
+does not claim GPU speedup. Task G remains responsible for final shader/
+traversal progressive runtime integration and broader scene validation.
+\newline\textbf{Documentation:} Task F module README/API, Task D/Refinement
+boundary, renderer/app README/API, residency/progressive cross-links,
+tests/scripts READMEs, \code{docs/README.md}, handbook chapter 09, dedicated
+\fpath{docs/specs/progressive_gpu_streaming.md} and this report/PDF were
+updated.
+
+\section{Limitations and deferred work}
+\begin{itemize}
+\item Task F provides streaming/publication infrastructure and opt-in
+  production integration; default runtime remains full-table upload. No
+  automatic progressive GPU activation/paging is enabled by default.
+\item The production renderer executes the validated target table using its
+  existing T8 immutable-revision transfer (device-copy unchanged ranges + host
+  staging changed ranges). Task F's owned operation list is validated before
+  execution and its metadata/schedule/retirement tokens wrap the revision, but
+  the low-level Vulkan command recording remains the renderer's existing T8
+  implementation rather than a second transfer executor.
+\item GPU runtime validation exercised initial base publication and
+  multi-frame slot pumping on the Test scene; comprehensive multi-refinement
+  GPU visual/timing validation across large scenes is deferred to Task G/H and
+  requires shared GPU-lock validation without unrelated RADV diagnostics.
+\item The Task F coordinator CPU mirror keeps a full table copy for exact
+  parity; memory overhead per active unpublished representation is bounded by
+  configuration but is larger than a byte-range-only mirror. Production opt-in
+  should budget for it.
+\item TSan runtime availability depends on this container/kernel mapping
+  environment; CPU races are tested through ASan/UBSan and deterministic
+  multi-slot/supersession sequences.
+\item No claim is made of GPU performance improvement; only measured CPU
+  planner/mirror/scheduler numbers and validation-clean runtime behavior are
+  reported.
+\end{itemize}
+
+\section{Changed files, commits and Task G handoff}
+Implementation commit \code{aab163be}; report commit containing this
+report; final HEAD reported in handoff. New module
+\fpath{src/geometry/octree/raymarch/progressive/gpu/} (planner, mirror,
+coordinator, metadata/ABI/config/result types, README/API), renderer
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp}, app
+\fpath{src/app/MyApp.hpp/.cpp}, tests/scripts, spec/docs/handbook/report.
+\textbf{Task G handoff:} consume Task F's published immutable GPU
+representation metadata/resources (Task D version/source identity, Task F
+publication sequence, per-slot revision binding/use tokens, fresh/incremental
+flags, retired-resource lifetime and diagnostics) inside the shader/raymarch
+traversal runtime. Task G must not duplicate Task F upload planning/staging/
+frame-slot retirement or Task D/E representation/residency/epoch semantics; it
+owns shader/traversal integration and final runtime visual/perf validation.
+\begin{thebibliography}{9}
+\bibitem{taskd} \fpath{docs/camera_prioritized_morton_task_d_implementation.tex}, Task D report.
+\bibitem{taske} \fpath{docs/camera_prioritized_morton_task_e_implementation.tex}, Task E report.
+\bibitem{spec} \fpath{docs/specs/progressive_gpu_streaming.md}.
+\end{thebibliography}
+\end{document}

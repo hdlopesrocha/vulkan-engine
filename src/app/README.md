@@ -259,3 +259,19 @@ and Phase 5B chunk residency (`ChunkResidencyManager`, lifecycle events, reader
 leases, `RendererChunkQuiescenceGate` via `MyApp::bindChunkResidency`/`pumpChunkResidency`).
 It adds no default paging/runtime behavior and no GPU publication; see
 [`controllers/progressive/README.md`](controllers/progressive/README.md).
+
+
+## Task F progressive GPU streaming integration
+
+`MyApp::pumpProgressiveGpuStreaming(frameIndex)` runs in the frame update flow
+only when the renderer's opt-in `VULKAN_PROGRESSIVE_GPU_STREAMING=1` is active.
+It consumes the Task E coordinator's current immutable progressive
+representation/source identity and invokes
+`OctreeRaymarchRenderer::uploadProgressive` only when version/source changed;
+after publication it pumps frame-safe slot rebinding while skipping ordinary
+full-table uploads so progressive frames are not overwritten. With no Task E
+coordinator, the explicit diagnostic env
+`VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1` captures an initial layer base via
+Task D `ProgressiveOctreeCapture::captureInitialNodeSet` to exercise the
+production upload path. Default behavior is unchanged (opt-in off) and source
+invalidation/fresh recovery remain owned by Tasks D/E.

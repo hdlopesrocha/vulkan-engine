@@ -264,3 +264,16 @@ recovers fresh bases only through validated `installFreshBase`, and preserves
 last-valid/retired snapshots. Task D's representation lifecycle, versioning,
 fallback and table bridge semantics are unchanged; see
 `docs/specs/progressive_residency_integration.md`.
+
+
+## Task F GPU boundary
+
+Task F consumes this module's immutable `ProgressiveNodeSet`,
+`ProgressiveVersion`, `ProgressiveRepresentationController`,
+`ProgressiveTableBuilder` and `ProgressiveTableParity` contracts without
+changing representation/delta/version/readiness/fallback semantics. Its
+Vulkan-free planner/mirror/coordinator lives under
+`src/geometry/octree/raymarch/progressive/gpu/`; the opt-in production renderer
+path executes the validated immutable table transfer and frame-slot
+publication. See `docs/specs/progressive_gpu_streaming.md`; Task G shader/
+raymarch traversal integration remains separate.

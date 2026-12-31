@@ -4,6 +4,10 @@ Signature-level reference for Phase 6B Task D. Include only the owning header;
 there is no umbrella header. All values are CPU-only; no Vulkan/GPU/renderer/
 residency/thread/async types appear.
 
+Task F downstream GPU streaming planner/mirror/coordinator public API lives in
+[`gpu/API.md`](gpu/API.md); it consumes these Task D value contracts without
+changing Task D semantics.
+
 ## Status/readiness/identity values
 
 ### `ProgressiveStatus` (`ProgressiveStatus.hpp`)

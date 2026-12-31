@@ -97,3 +97,28 @@ None.
 - `void setSurfaceWaterBuffers(VkBuffer mainBuffer)` — binds the persistent surface-water SSBO on set-2 binding 6 for all frame slots; VK_NULL_HANDLE restores the zeroed dummy. Binding 7 (impact sidecar) was removed because no octree shader reads it.
 
 Phase 5 note: no `OctreeRaymarchRenderer` public API change; residency invalidation and epoch checks live in `MyApp`/the gate provider, while this renderer remains sole owner of revision buffers and frame-slot retirement.
+
+
+## Task F progressive GPU streaming (`OctreeRaymarchRenderer`)
+
+Opt-in (default off) production surface added for Task F:
+- `bool progressiveGpuStreamingEnabled() const`
+- `bool hasPublishedProgressiveGpuRepresentation() const`
+- `bool uploadProgressive(uint32_t frameIndex, const ProgressiveNodeSet&,
+  const ProgressiveSourceIdentity& authoritativeSource, bool freshBase=false)`
+- `bool pumpProgressiveGpuStreaming(uint32_t frameIndex)`
+- `void invalidateProgressiveGpuSource(uint64_t contentEpoch)`
+- `void resetProgressiveGpuStreaming()`
+- `const ProgressiveGpuStreamingCoordinator* progressiveGpuCoordinator() const`
+- `int publishRevision(const OctreeRaymarchTable&, const
+  ProgressiveGpuRepresentationMetadata* progressiveMetadata=nullptr)` (private;
+  attaches immutable Task F metadata to the shared GPU revision).
+
+`VULKAN_PROGRESSIVE_GPU_STREAMING=1` enables the path; `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1`
+in MyApp additionally allows a headless diagnostic initial Task D capture. Once
+a progressive GPU representation is published, ordinary full-table `upload()`
+is ignored for that renderer until `resetProgressiveGpuStreaming()`/table clear;
+Task E source invalidation preserves the published revision and requires a
+fresh base. Logs report `Task F progressive GPU published ...` with version,
+publication sequence, source epoch, node/root counts, plan full/incremental,
+changed/avoided bytes, operation count and retired count.
