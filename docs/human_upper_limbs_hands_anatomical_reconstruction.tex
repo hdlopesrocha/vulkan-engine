@@ -1,0 +1,580 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{{\ttfamily\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Anatomical Upper Limbs and Hands Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Anatomical Upper Limbs and Hands Reconstruction}}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary and domain acceptance status}
+\label{sec:exec}
+
+This report documents Task 08: the anatomically differentiated bilateral
+reconstruction of the upper limbs and hands in the existing analytical-SDF
+Human Character system, following Task 04 (shoulder girdle) and integrating
+with the existing vertebral column, thoracic cage, pelvic girdle, muscular,
+tendon, fascia/ligament and anatomy validation systems. All new geometry uses
+existing analytical primitives (Sphere, Ellipsoid, TaperedCapsule, RoundedBox,
+SweptTube) through \code{CharacterSdfModel}, conservative BVH evaluation and
+the shared packed GPU word path. No triangle mesh, Marching Cubes, Surface
+Nets, Dual Contouring or QEF representation was introduced.
+
+The task started from master HEAD
+\code{2de5c5b28efbeea4a94c0c369d358808e604274b} (Task 04 code
+\code{4365bbe6c812c165add4d7e86ea9c26fb59d5957} and Task 04 report
+\code{2de5c5b2}). Before final verification the isolated worktree was advanced
+to the then-current integration target master HEAD
+\code{8e4254dbae9dd65660620280a80d8d5b56a596a9} (the accepted botanical authored-library-snapshot and Task H
+progressive-rendering commits on top of \code{2de5c5b2}); all final tests,
+builds, captures and commits are based on that integration target plus Task
+08. Unrelated concurrent workstreams and dirty files were excluded from the
+isolated worktree and from every Task 08 commit. Task 08 implementation and
+report commit identifiers are recorded in Table~\ref{tab:config}.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{5.2cm}p{2.2cm}Y@{}}
+\toprule
+Anatomical domain & Status & Evidence / scope note \\
+\midrule
+Bilateral humerus & PASS & 21 primitives/side (high LOD): one preserved Task 04 humeral head sphere, anatomical/surgical necks, greater/lesser tubercles, intertubercular and radial grooves, deltoid tuberosity, varying shaft, supracondylar ridges, medial/lateral epicondyles, capitulum, trochlea, coronoid/radial/olecranon fossae (2 subtractions/side). \\
+Bilateral radius & PASS & 14 primitives/side: head, fovea, circumferential cartilage, neck, tuberosity, 5-station varying shaft, interosseous border, distal expansion, ulnar notch (cut), styloid, distal radiocarpal cartilage. \\
+Bilateral ulna & PASS & 14 primitives/side: olecranon, trochlear notch (cut), coronoid, radial notch (cut), tuberosity, 5-station shaft, interosseous border, distal head, styloid, TFCC disc. \\
+Elbow and radioulnar joints & PASS & Differentiated humeroulnar, humeroradial, proximal and distal radioulnar articular cartilage pads and positive joint gaps in neutral; medial/lateral collateral and annular ligament regions in existing fascia catalogue; no single generic hinge. \\
+Interosseous membrane / forearm connective tissue & PASS & Existing bilateral interosseous-membrane entries recalibrated between radius/ulna interosseous borders; annular, radioulnar, collateral and capsule ligaments calibrated; no duplicate ligament/fascia entries. \\
+All eight carpals bilaterally & PASS & 8 separate bone IDs/side with shaped geometry: scaphoid (tubercle/waist), lunate (proximal/distal surfaces), triquetrum, pisiform, trapezium (saddle/ridge), trapezoid, capitate (head/body), hamate (body/hook); all identities retained at low/medium/high LOD. \\
+Wrist and carpal relationships & PASS & Radiocarpal/midcarpal cartilage, TFCC, carpal row references, flexor/extensor retinaculum bounds, carpal tunnel between radial/ulnar retinacular landmarks; wrist/hand ligaments added (6 bilateral entries). Ligaments are conservative swept bundles, not fibre-resolved sheets. \\
+Five metacarpals/hand & PASS & 5 individual metacarpals/side with base/shaft/head, first CMC saddle geometry and fan orientation; differing 2nd--5th CMC geometry. \\
+Fourteen phalanges/hand & PASS & 28 individual phalanges (thumb 2, digits 2--5 three each) with digit-specific lengths, cross-sections, base/shaft/head/tuft geometry; thumb CMC/MCP/IP distinct; no uniform repeated finger template. \\
+Hand joints & PASS & CMC/MCP/PIP/DIP and thumb CMC/MCP/IP articular cartilage pads and positive neutral gaps; supporting ligament regions in fascia catalogue; articulation layer poses joints with bounded ranges. \\
+Muscle attachment integration & PASS & Existing 366-muscle catalogue preserved; upper-limb attachments recalibrated to named landmarks for deltoid, biceps, brachialis, triceps, coracobrachialis, pronator teres/quadratus, forearm flexors/extensors, supinator, brachioradialis, thumb extensors/abductors and thenar/hypothenar/interossei/lumbricals. No duplicate muscles added. \\
+Tendons/retinacula/fascia & PASS & Existing 150-tendon catalogue preserved with upper-limb routes recalibrated (biceps/triceps/brachialis, FPL/FDS/FDP/finger flexor/extensor paths through carpal tunnel); flexor/extensor retinacula, palmar aponeurosis, sheaths, interosseous membrane and capsules in fascia catalogue. Catalogue grows to 463 with 6 bilateral wrist/hand ligament entries. \\
+Named landmarks / API & PASS & \code{CharacterUpperLimbLandmarks} exposes 330 unique bilateral rest-space keys in metres (+X anatomical left, +Y superior, +Z anterior/palmar); humeral head centre/radius inherited from Task 04; invalid/missing keys fail cleanly; left/right mirror within verification tolerance. \\
+Articulation layer & PASS & \code{CharacterUpperLimbArticulation} supports elbow flexion/extension, forearm pronation/supination (documented rigid analytic approximation), wrist flexion/extension and radial/ulnar deviation, finger flexion/extension and abduction/adduction, thumb opposition/reposition and coordinated \code{grasp()}; composes with Task 04 shoulder motion through \code{applyWithShoulder}. No general IK/physics framework was added. \\
+SDF / numerical / CPU-GPU & PASS & Finite primitives, conservative BVH bounds, finite normals, sampled Lipschitz slope 0.962786 (limit 1.15), CPU/packed-GPU parity error 0, deterministic rebuild and packed representation, 5,152 full-anatomy primitives $\le$ 5,500 and 108,736 packed vec4 words (1,739,776 B) $\le$ 4 MiB. \\
+LOD preservation & PASS & Low/medium/high upper-limb primitive counts 268/272/282; all carpal/long-bone/phalanx identities, joint positions, landmarks and thumb identity preserved; deterministic proportions. \\
+Visualization / inspection & PASS & 22 appended upper-limb modes (180 total), 15 appended validation views (209 total), both scene JSONs updated, 15-group capture-only isolation/side/digit/cross-section/carpal-tunnel/motion/detail controls. \\
+Automated tests / regressions & PASS & All 14 executed suites pass with zero failures (8108 checks); dedicated Task 08 suite 55 checks. \\
+Genuine Maximum evidence & PASS & 40 groups, 101 genuine Maximum 1280$\times$720 PNG screenshots, 0 validation-error lines across all capture logs. \\
+Fibre-resolved ligament/muscle architecture & NOT IMPLEMENTED & Ligaments/fascia are conservative swept bundles and muscles remain the existing bone-anchored swept-belly catalogue; no new fibre-direction sheet, pennation simulation or volumetric muscle/tendon sliding model was added. \\
+Volumetric carpal-tunnel contents / nerves & NOT IMPLEMENTED & The tunnel is bounded anatomically by the carpal arch, flexor retinaculum and tendon courses; no median nerve or vascular geometry was added. \\
+Hand/upper-limb skin and nail redesign & NOT IMPLEMENTED & Existing integumentary, skin and nail systems are preserved; no new hand-surface skin sculpting or nail geometry was added in this task. \\
+Task 09 lower limbs/feet and Task 10 full skeletal integration & NOT IMPLEMENTED & Explicitly out of scope; Task 09/10 were not started. \\
+\bottomrule
+\end{tabularx}
+\caption{Task 08 domain acceptance table. Partial or limited domains are explicit; no unimplemented domain is marked complete.}
+\label{tab:acceptance}
+\end{table}
+
+\section{Baseline, isolation procedure and build configuration}
+\label{sec:baseline}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{4.5cm}Y@{}}
+\toprule
+Item & Value \\
+\midrule
+Task-start master HEAD & \code{2de5c5b28efbeea4a94c0c369d358808e604274b} \\
+Final integration target master HEAD & \code{8e4254dbae9dd65660620280a80d8d5b56a596a9} \\
+Isolated worktree & \fpath{/tmp/opencode/t08-wt}, detached at the task-start HEAD and advanced to the final integration target before verification \\
+Task 08 implementation commit & \code{fde95d66bd2104932e8a8ec5e763beedd3ee2503} \\
+Task 08 report commit & separate Task 08 report commit (see git history) \\
+Compile-only prerequisites & \fpath{src/app/controllers/RaymarchBuildResult.hpp} (shared-worktree fields referenced by committed \code{MyApp.cpp}), ignored untracked \fpath{third_party/imgui} + \fpath{third_party/VulkanMemoryAllocator} content, and a compile-only \code{\#include <algorithm>} in \fpath{src/world/lighting/DirectionalLight.cpp} were used to compile the detached worktree; none were committed in Task 08 \\
+Compiler / build & g++ 13.3.0, \code{make -j8 debug}, teed to \fpath{logs/build.log}; agent verification under \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock} \\
+Capture binary / quality & \fpath{/tmp/opencode/t08-wt/bin/app}, Maximum preset, 1280$\times$720 PNG validation stills \\
+Scene / profile & \fpath{assets/scenes/human-anatomy-validation.vkscene}, \code{VULKAN_HUMAN_ANATOMY_PROFILE=custom} \\
+Vulkan device/driver & AMD Radeon Graphics (RADV REMBRANDT), Mesa RADV driver 25.2.8 \\
+\bottomrule
+\end{tabularx}
+\caption{Baseline, isolation and verification configuration.}
+\label{tab:config}
+\end{table}
+
+The shared worktree was not modified for implementation and none of its
+unrelated dirty files or concurrent agent changes were staged. Task-owned
+files were developed and verified in the detached worktree and landed only as
+Task 08 commits. The Task 04--07 evidence directories and reports were
+preserved. All verification builds and Maximum captures used the established
+GPU/build lock.
+
+\section{Pre-task upper-limb audit}
+\label{sec:audit}
+
+A clean Task 04 baseline benchmark (same benchmark source linked against the
+baseline object set) measured 1,650 skeletal primitives and 5,008
+full-anatomy primitives. The old upper-limb block emitted 154 upper-limb
+bone-layer primitives: 22 humerus primitives, 14 radius, 12 ulna, 20 carpal,
+30 metacarpal and 56 phalanx primitives; there were no upper-limb subtractive
+cuts and only 2 Cartilage-style joint primitives. Carpal bones had one or two
+simple primitives each with no distinct scaphoid tubercle/hamate hook/
+capitate-head geometry; the first metacarpal CMC lacked a saddle-shaped
+articulation; distal radius/ulna, elbow and wrist joint regions were coarse.
+The baseline fascia catalogue had 451 entries (no radial/ulnar wrist
+collateral, scapholunate, lunotriquetral, TFCC-disc or carpometacarpal
+ligaments) and the existing muscle (366) and tendon (150) catalogues had only
+coarse upper-limb attachment coordinates. There were 158 visualization modes
+and 194 validation cameras. Task 04 already provided the authoritative
+humeral head centre/radius, acromion/glenoid relationship and shoulder
+articulation; those were preserved unchanged.
+
+\section{Reconstruction design and coverage matrix}
+\label{sec:design}
+
+\code{CharacterUpperLimbLandmarks}
+(\fpath{src/core/character/CharacterUpperLimbLandmarks.hpp/.cpp}) is the
+single deterministic rest-space landmark source. It inherits the Task 04
+humeral head centre and radius, then derives bilateral humerus, radius, ulna,
+elbow/radioulnar, carpal, metacarpal, phalange, joint, muscle-attachment and
+retinacular landmarks with morphology calibration. \code{CharacterUpperLimbGeometry}
+(\fpath{src/geometry/character/CharacterUpperLimbGeometry.hpp/.cpp}) builds
+the analytical primitives and tags semantic parts in \code{surfaceSubId} via
+\code{UpperLimbPart}. \code{CharacterSkeletalGeometry.cpp} delegates its
+upper-limb block to this builder while preserving all existing bone IDs,
+hierarchy and serialization.
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{2.4cm}p{1.8cm}p{2.5cm}Y@{}}
+\toprule
+Structure & Inventory & Primitive construction & Key anatomical decisions \\
+\midrule
+Humerus & 2 IDs (L/R) & 1 Task 04 head sphere + neck/tubercle/groove/deltoid/shaft/supracondylar/epicondyle/capitulum/trochlea/fossa primitives; 2 subtractive cuts/side & Preserves Task 04 humeral head centre/radius and glenohumeral relationship; differentiated proximal and distal morphology; olecranon/coronoid/radial fossae and intertubercular/radial grooves cut subtractively. \\
+Radius & 2 IDs (L/R) & Head/fovea/cartilage/neck/tuberosity, 3-station variable swept shaft, interosseous border, distal expansion, ulnar notch cut, styloid, radiocarpal cartilage & Lateral to ulna; supports pronation/supination axial relationship; distal radiocarpal and ulnar-notch geometry aligns with wrist landmarks. \\
+Ulna & 2 IDs (L/R) & Olecranon, trochlear notch cut, coronoid, radial notch cut, tuberosity, 3-station variable swept shaft, interosseous border, distal head/styloid, TFCC disc & Trochlear notch opposes humeral trochlea; radial notch faces radial head; distal head/TFCC faces distal radius. \\
+Elbow/radioulnar joints & Cartilage pads + gaps & Humeroulnar, humeroradial, proximal/distal radioulnar cartilage primitives; collateral/annular ligaments in fascia catalogue & Four distinct joint regions; all neutral gaps positive; gap/extents reinforced by validation tests; no single generic hinge. \\
+Carpus & 8 IDs/side & Scaphoid (body + tubercle + detail waist), lunate, triquetrum, pisiform, trapezium (body + ridge/tubercle), trapezoid, capitate (body + head), hamate (body + hook) & Every carpal bone individually identified at all LODs; proximal/distal rows and intercarpal gaps; wrist joint soft-tissue pad; scaphoid tubercle, hamate hook and capitate head distinct. \\
+Metacarpals & 5 IDs/side & Base + swept variable shaft + head per metacarpal; first metacarpal rotated/fanned with saddle CMC & First CMC saddle articulation with trapezium; 2nd--5th metacarpals fan with differing lengths/orientations; bases oppose distal carpal row. \\
+Phalanges & 14 IDs/side (28 total) & Proximal/middle/distal base-head-shaft or distal tuft geometry, digit-specific lengths/radii; thumb proximal+distal only & Thumb has distinct two-phalanx structure; individual metric axes and base/head anatomy for every digit; hand-joint cartilage pads at CMC/MCP/PIP/DIP/thumb IP. \\
+Ligaments/fascia & 463 entries & 6 new bilateral entries + recalibrated existing upper-limb paths via landmarks & Radial/ulnar wrist collateral, scapholunate, lunotriquetral, TFCC disc, carpometacarpal; interosseous membrane, annular ligament, retinacula, palmar aponeurosis, sheaths and capsules. \\
+Muscles/tendons & 366 / 150 entries & Existing catalogues refined to named upper-limb landmarks & No duplicates; proximal/distal attachments and tendon paths snap to reconstructed landmarks and carpal-tunnel landmarks. \\
+\bottomrule
+\end{tabularx}
+\caption{Task 08 anatomical coverage and analytical construction decisions.}
+\label{tab:coverage}
+\end{table}
+
+\section{Landmarks, API and coordinate contract}
+\label{sec:landmarks}
+
+All points are in the character rest space of the supplied
+morphology-calibrated \code{CharacterSkeleton}: metres, $+X$ anatomical
+left, $+Y$ superior, $+Z$ anterior/palmar. \code{CharacterUpperLimbLandmarks::build}
+returns a deterministic bilateral layout; \code{landmarkPoint(layout,key,out)}
+resolves 330 unique named keys (e.g. \code{left.humerus.head},
+\code{left.humerus.capitulum}, \code{left.radius.head},
+\code{left.ulna.olecranon}, \code{left.carpal.scaphoid},
+\code{left.carpal.proximal_row}, \code{left.metacarpal.1.base},
+\code{left.thumb.cmc}, \code{left.index.pip}, \code{left.digit.5.tip});
+\code{landmarkKeys()} returns the key list. Prefixes \code{left.}/\code{right.}
+and \code{bilateral.} are supported; unknown or null keys return \code{false}
+without modifying output. The humeral head centre and radius are copied
+directly from Task 04 \code{CharacterShoulderGirdleLandmarks}. Left/right
+landmarks mirror within the measured tolerance (0.0\,mm maximum error
+over all paired keys in the dedicated test).
+
+\section{Analytical SDF, joint gaps and numerical validation}
+\label{sec:sdf}
+
+The high-detail builder emits 282 upper-limb bone-layer primitives
+(141 per side): 42 humerus, 28 radius, 28 ulna, 32 carpal, 40 metacarpal
+and 112 phalanx primitives, including articular cartilage pads and detail
+geometry (exact per-bone inventory is in the benchmark JSON). There are 20
+subtractive cuts (humerus/radius/ulna grooves, notches and fossae within the
+existing cut-domain budget). All primitives have finite
+centres/radii/rotations/blends/bevels and positive sweep station radii.
+Thin pads and high-aspect pieces use conservative \code{RoundedBox}
+primitives; the sampled bone-only Lipschitz slope over the arm/hand grid is
+0.962786 (limit 1.15). Surface normals are finite and unit-scale; BVH bounds
+conservatively contain all primitives (skeletal primitive/group nodes
+1023/677 for the bone-only upper-limb model). CPU/GPU packed-word parity over
+elbow, radioulnar, wrist, carpal, metacarpal and phalanx probes has maximum
+error 0. Deterministic rebuilds produce identical primitive sequences and
+packed words.
+
+Neutral joint-gap probes against the bone-only SDF (excluding the legacy
+\code{LeftElbow}/\code{LeftWrist} soft-tissue anchor spheres, which are not
+classified as upper-limb bones) are positive for humeroradial ($\approx$1.9\,mm),
+humeroulnar ($\approx$1.6\,mm), proximal radioulnar ($\approx$1.4\,mm), distal
+radioulnar ($\approx$0.3\,mm), radiocarpal ($\approx$2.2\,mm), midcarpal
+($\approx$3.2\,mm), intercarpal, CMC, MCP, PIP/IP and DIP centres. The SDF sign
+convention is negative inside reconstructed bone and positive in free space.
+
+\section{Articulation and integration with Task 04 shoulder motion}
+\label{sec:articulation}
+
+\code{CharacterUpperLimbArticulation} operates on the existing
+\code{SkeletonPose} bone rotations and joint limits, preserving the Task 04
+clavicle/scapula/humerus hierarchy. Supported controls in
+\code{UpperLimbMotion}: \code{elbowFlexionDeg} ($-140..140^\circ$),
+\code{forearmPronationDeg} ($-85..85^\circ$), \code{wristFlexionDeg}
+($-70..70^\circ$), \code{wristRadialDeviationDeg} ($-35..35^\circ$),
+per-digit \code{fingerFlexionDeg[5]} and \code{fingerAbductionDeg[5]},
+\code{thumbOppositionDeg}/\code{thumbRepositionDeg}, and
+\code{UpperLimbMotion::grasp(amount)}. \code{apply} supports left/right
+selection; \code{applyWithShoulder} first applies Task 04
+\code{CharacterShoulderGirdleArticulation} and then the upper-limb motion
+without replacing the shoulder reference. Tests verify neutral rest, elbow
+flexion/extension and humerus preservation, forearm pronation/supination with
+anchored radial head, wrist flexion/extension and radial/ulnar deviation
+directions, all five fingers curling and abducting in the correct left/right
+directions, thumb opposition toward the palm, bilateral coordinated grasp,
+mirror consistency and combined shoulder+upper-limb articulation.
+
+The forearm pronation/supination implementation is a rigid axial rotation
+approximation (wrist rotation plus partial radius/ulna axial follow-through)
+on the existing hierarchy, not a solved pivot-contact model of the proximal
+and distal radioulnar joints. It keeps joint relationships visibly coherent
+for inspection poses and is documented as an approximation rather than a full
+biomechanical simulation.
+
+\section{Muscle, tendon, ligament and fascia integration}
+\label{sec:connective}
+
+\code{MuscleCatalogue}: the 366-entry catalogue is preserved with no duplicate
+IDs. \code{refineUpperLimbAttachments} snaps origins/insertions and path
+endpoints for the shoulder/arm/forearm/intrinsic-hand groups to the named
+upper-limb landmarks, including deltoid, biceps long/short heads, brachialis,
+triceps heads, coracobrachialis, pronator teres/quadratus, flexor carpi
+radialis/ulnaris, palmaris longus, FDS/FDP/FPL, brachioradialis, ECRL/ECRB,
+extensor digitorum/digiti minimi/carpi ulnaris, supinator, APL/EPB/EPL,
+extensor indicis, thenar/hypothenar muscles, adductor pollicis, lumbricals and
+palmar/dorsal interossei. \code{TendonCatalogue}: the 150-entry catalogue is
+preserved; \code{refineUpperLimbTendons} recalibrates upper-limb tendon
+endpoints and multi-point paths, including biceps/triceps/brachioradialis and
+finger flexor/extensor tendons passing through the carpal tunnel region.
+\code{FasciaCatalogue}: grows from 451 to 463 entries by adding six bilateral
+ligaments (radial collateral wrist, ulnar collateral wrist, scapholunate
+interosseous, lunotriquetral interosseous, TFCC disc, carpometacarpal) and
+recalibrates existing upper-limb retinacula (flexor/extensor), palmar
+aponeurosis, interosseous membrane, annular ligament, tendon sheaths and
+joint capsules to the reconstructed landmarks. Ligament entries are
+conservative swept bundles; no fibre-level directionality is claimed.
+
+\section{LOD, visualization modes and validation views}
+\label{sec:visualization}
+
+LOD detail thresholds preserve all bone identities and joint positions while
+adding detail geometry at higher tiers: upper-limb counts are 268 (low),
+272 (medium) and 282 (high) primitives, with 8 carpals/hand, 5 metacarpals/
+hand, 14 phalanges/hand and both long-bone pairs present at every tier and
+identical humeral head alignment.
+
+Twenty-two upper-limb modes are appended to \code{CharacterVisualizationMode}
+(158 $\rightarrow$ 180 total):
+\code{UpperLimbsComplete}, \code{UpperLimbLeft}, \code{UpperLimbRight},
+\code{Humeri}, \code{RadiusUlna}, \code{ElbowJoints},
+\code{RadioulnarJoints}, \code{Carpals}, \code{WristJoints},
+\code{Metacarpals}, \code{Phalanges}, \code{Thumb}, \code{FingerJoints},
+\code{ForearmFlexors}, \code{ForearmExtensors}, \code{IntrinsicHandMuscles},
+\code{HandTendonsRetinacula}, \code{CarpalTunnel},
+\code{UpperLimbLigamentsFascia}, \code{UpperLimbLandmarks},
+\code{UpperLimbArticulation}, \code{UpperLimbLodComparison}, with keys
+\code{upper-limbs-complete} through \code{upper-limb-lod-comparison} and
+\code{characterVisualizationIsUpperLimbMode}. Filtering is implemented by
+\code{characterUpperLimbPrimitiveAllowed} (geometry inspection filter), using
+bone/part predicates, surface groups and catalogue-derived flexor/extensor/
+intrinsic/tendon/ligament sets. Tests verify intended subset selection and
+rejection of unrelated bones (e.g.\ scapula in humeri mode, humerus in carpals
+mode).
+
+Fifteen validation camera views are appended (194 $\rightarrow$ 209 total):
+\code{upper-limbs-anterior}, \code{upper-limbs-posterior},
+\code{upper-limbs-left-lateral}, \code{upper-limbs-medial},
+\code{upper-limbs-superior}, \code{upper-limbs-inferior},
+\code{upper-limbs-oblique}, \code{upper-limb-elbow-closeup},
+\code{upper-limb-wrist-closeup}, \code{upper-limb-carpal-tunnel},
+\code{upper-limb-palm}, \code{upper-limb-dorsal-hand},
+\code{upper-limb-thumb}, \code{upper-limb-finger-joints},
+\code{upper-limb-context}, mirrored in both
+\fpath{assets/scenes/human-anatomy-validation.vkscene} and
+\fpath{assets/scenes/human-character.vkscene}. Capture-only runtime controls
+(\code{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE}, \code{_SIDE}, \code{_DIGIT},
+\code{_ELBOW_CROSS_SECTION}, \code{_WRIST_CROSS_SECTION},
+\code{_CARPAL_TUNNEL}, \code{_DETAIL}, \code{_MOTION}) are session-local and
+do not modify persistent profile/scene settings.
+
+\section{Automated validation results}
+\label{sec:tests}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{4.3cm}p{3.3cm}r r Y@{}}
+\toprule
+Suite & Source & Checks & Failures & Log \\
+\midrule
+Task 08 upper limbs and hands & \fpath{human_upper_limbs_hands_test.cpp} & 55 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_upper_limbs_hands.log} \\
+Skeleton, cranial, dentition, profile & \fpath{human_skeleton_cranial_anatomy_test.cpp} & 708 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_skeleton_cranial_anatomy.log} \\
+Multilayer anatomy core & \fpath{human_anatomy_test.cpp} & 3094 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_anatomy.log} \\
+Validation scene/project & \fpath{human_anatomy_validation_test.cpp} & 1795 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_anatomy_validation.log} \\
+Human character integration & \fpath{human_character_test.cpp} & 2050 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_character.log} \\
+Muscular system & \fpath{human_muscular_system_test.cpp} & 36 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_muscular_system.log} \\
+Connective tissue & \fpath{human_connective_tissue_test.cpp} & 26 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_connective_tissue.log} \\
+Integumentary system & \fpath{human_integumentary_system_test.cpp} & 33 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_integumentary_system.log} \\
+Cardiopulmonary system & \fpath{human_cardiopulmonary_system_test.cpp} & 39 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_cardiopulmonary_system.log} \\
+Digestive system & \fpath{human_digestive_system_test.cpp} & 54 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_digestive_system.log} \\
+Task 05 vertebral column & \fpath{human_vertebral_column_test.cpp} & 47 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_vertebral_column.log} \\
+Task 06 thoracic cage & \fpath{human_thoracic_cage_test.cpp} & 59 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_thoracic_cage.log} \\
+Task 07 pelvic girdle & \fpath{human_pelvic_girdle_test.cpp} & 49 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_pelvic_girdle.log} \\
+Task 04 shoulder girdle & \fpath{human_shoulder_girdle_test.cpp} & 63 & 0 & \fpath{logs/human-upper-limbs-hands/tests/human_shoulder_girdle.log} \\
+\bottomrule
+\end{tabularx}
+\caption{Task 08 executed regression suites (actual results; no estimated counts).}
+\label{tab:tests}
+\end{table}
+
+All 14 suites executed with 8108 total checks and 0
+failures. The dedicated suite covers landmark API/symmetry/invalid keys,
+bilateral geometry structure/counts/ownership, Task 04 humeral head
+preservation, 8 carpals/5 metacarpals/28 phalanges/hand and thumb structure,
+neutral joint gaps, SDF signs/normals/BVH bounds/determinism, sampled
+Lipschitz, CPU/GPU packed parity, LOD preservation, articulation directions and
+limits/combined shoulder+grasp, muscle/tendon/fascia attachment integration,
+22 modes/filter semantics and 15 validation views.
+
+\section{Genuine Maximum-quality visual evidence}
+\label{sec:captures}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}p{3.2cm}p{4.6cm}r r@{}}
+\toprule
+Group & Mode & Extra capture env & PNGs & Validation errors \\
+\midrule
+\code{articulation_combined} & \code{upper-limb-articulation} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_MOTION=combined} & 2 & 0 \\
+\code{articulation_elbow_flexion} & \code{upper-limb-articulation} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_MOTION=elbow-flexion} & 3 & 0 \\
+\code{articulation_grasp} & \code{upper-limb-articulation} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_MOTION=grasp} & 3 & 0 \\
+\code{articulation_neutral} & \code{upper-limb-articulation} & \fpath{--} & 2 & 0 \\
+\code{articulation_pronation} & \code{upper-limb-articulation} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_MOTION=pronation} & 2 & 0 \\
+\code{articulation_wrist_flexion} & \code{upper-limb-articulation} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_MOTION=wrist-flexion} & 2 & 0 \\
+\code{carpal_tunnel} & \code{carpal-tunnel} & \fpath{--} & 3 & 0 \\
+\code{carpals} & \code{carpals} & \fpath{--} & 3 & 0 \\
+\code{elbow_cross_section} & \code{elbow-joints} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ELBOW_CROSS_SECTION=1} & 2 & 0 \\
+\code{elbow_joints} & \code{elbow-joints} & \fpath{--} & 3 & 0 \\
+\code{finger_joints} & \code{finger-joints} & \fpath{--} & 3 & 0 \\
+\code{forearm_extensors} & \code{forearm-extensors} & \fpath{--} & 3 & 0 \\
+\code{forearm_flexors} & \code{forearm-flexors} & \fpath{--} & 3 & 0 \\
+\code{fullbody_context} & \code{complete} & \fpath{--} & 2 & 0 \\
+\code{hand_tendons_retinacula} & \code{hand-tendons-retinacula} & \fpath{--} & 3 & 0 \\
+\code{humeri} & \code{humeri} & \fpath{--} & 3 & 0 \\
+\code{intrinsic_hand_muscles} & \code{intrinsic-hand-muscles} & \fpath{--} & 3 & 0 \\
+\code{isolate_carpals_left} & \code{upper-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE=carpals.left} & 2 & 0 \\
+\code{isolate_digit_index_left} & \code{upper-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE=index.left} & 2 & 0 \\
+\code{isolate_digit_thumb_left} & \code{upper-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE=thumb.left} & 2 & 0 \\
+\code{isolate_forearm_right} & \code{upper-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE=forearm.right} & 2 & 0 \\
+\code{isolate_humerus_left} & \code{upper-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE=humerus.left} & 2 & 0 \\
+\code{isolate_left} & \code{upper-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE=left} & 2 & 0 \\
+\code{isolate_right} & \code{upper-limbs-complete} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE=right} & 2 & 0 \\
+\code{left_upper_limb} & \code{left-upper-limb} & \fpath{--} & 2 & 0 \\
+\code{lod_high} & \code{upper-limb-lod-comparison} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_DETAIL=1.0} & 2 & 0 \\
+\code{lod_low} & \code{upper-limb-lod-comparison} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_DETAIL=0.25} & 2 & 0 \\
+\code{lod_medium} & \code{upper-limb-lod-comparison} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_DETAIL=0.5} & 2 & 0 \\
+\code{metacarpals} & \code{metacarpals} & \fpath{--} & 3 & 0 \\
+\code{phalanges} & \code{phalanges} & \fpath{--} & 3 & 0 \\
+\code{radioulnar_joints} & \code{radioulnar-joints} & \fpath{--} & 3 & 0 \\
+\code{radius_ulna} & \code{radius-ulna} & \fpath{--} & 3 & 0 \\
+\code{right_upper_limb} & \code{right-upper-limb} & \fpath{--} & 2 & 0 \\
+\code{thumb} & \code{thumb} & \fpath{--} & 3 & 0 \\
+\code{upper_limb_landmarks} & \code{upper-limb-landmarks} & \fpath{--} & 2 & 0 \\
+\code{upper_limb_ligaments_fascia} & \code{upper-limb-ligaments-fascia} & \fpath{--} & 3 & 0 \\
+\code{upper_limbs_ant_post} & \code{upper-limbs-complete} & \fpath{--} & 2 & 0 \\
+\code{upper_limbs_lateral_oblique} & \code{upper-limbs-complete} & \fpath{--} & 5 & 0 \\
+\code{wrist_cross_section} & \code{wrist-joints} & \fpath{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_WRIST_CROSS_SECTION=1} & 2 & 0 \\
+\code{wrist_joints} & \code{wrist-joints} & \fpath{--} & 3 & 0 \\
+\bottomrule
+\end{tabularx}
+\caption{Genuine Maximum-quality 1280$\times$720 capture inventory (debug validation build, RADV).}
+\label{tab:captures}
+\end{table}
+
+Total: 40 groups, 101 screenshots, 0
+validation-error lines across all group logs. Render timing logged by the
+validation capture path (\code{lastRender=}): n=92, min 2.405\,ms,
+P50 6.022\,ms, P95 7.549\,ms, P99 8.027\,ms, max
+8.027\,ms. Capture wall median 31\,s, max 39\,s;
+process max RSS median 580524\,kB, max 581564\,kB. Raw logs,
+per-group configs, \code{/usr/bin/time -v} records and validation-error scans
+remain beside every capture group; metadata is in
+\fpath{logs/human-upper-limbs-hands/capture_metadata.json} and
+\fpath{logs/human-upper-limbs-hands/capture_metrics.json}. The plates below
+are labelled composites assembled from these genuine Maximum screenshots;
+they are not independent renders.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-upper-limbs-hands/plates/upper_limbs_overview_plate.png}
+\caption{Derived composite plate: Complete upper limbs anterior/posterior/lateral/medial/oblique/superior/inferior and full-body context.}
+\label{fig:plate1}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-upper-limbs-hands/plates/arm_forearm_elbow_plate.png}
+\caption{Derived composite plate: Humeri, radius/ulna, elbow joint and cross-section, proximal and distal radioulnar close-ups.}
+\label{fig:plate2}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-upper-limbs-hands/plates/wrist_carpals_plate.png}
+\caption{Derived composite plate: All eight carpals, wrist joints/cross-section, carpal tunnel and wrist ligaments/fascia.}
+\label{fig:plate3}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-upper-limbs-hands/plates/hand_digits_plate.png}
+\caption{Derived composite plate: Metacarpals, phalanges, finger joints, isolated-digit context and thumb morphology.}
+\label{fig:plate4}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-upper-limbs-hands/plates/muscles_tendons_plate.png}
+\caption{Derived composite plate: Forearm flexor/extensor groups, intrinsic hand muscles and hand tendons/retinaculae.}
+\label{fig:plate5}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-upper-limbs-hands/plates/articulation_lod_plate.png}
+\caption{Derived composite plate: Articulation poses (neutral, elbow flexion, pronation, grasp) and low/high LOD comparison.}
+\label{fig:plate6}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-upper-limbs-hands/plates/isolation_landmarks_plate.png}
+\caption{Derived composite plate: Upper-limb landmarks, bilateral limb isolation, single-bone/forearm and digit/carpal isolation.}
+\label{fig:plate7}
+\end{figure}
+
+\section{Performance and memory}
+\label{sec:perf}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Metric & Baseline & Reconstructed & Change \\
+\midrule
+Upper-limb primitives & 154 & 282 & +128 (+83.1\%) \\
+Humerus primitives & 22 & 42 & +20 (+90.9\%) \\
+Radius primitives & 14 & 28 & +14 (+100.0\%) \\
+Ulna primitives & 12 & 28 & +16 (+133.3\%) \\
+Carpal primitives & 20 & 32 & +12 (+60.0\%) \\
+Metacarpal primitives & 30 & 40 & +10 (+33.3\%) \\
+Phalanx primitives & 56 & 112 & +56 (+100.0\%) \\
+Upper-limb cartilage-style primitives & 2 & 56 & +54 (+2700.0\%) \\
+Upper-limb subtractive cuts & 0 & 20 & +20 \\
+Skeletal geometry primitives & 1650 & 1778 & +128 (+7.8\%) \\
+Full anatomy primitives & 5008 & 5152 & +144 (+2.9\%) \\
+Fascia/ligament catalogue & 451 & 463 & +12 (+2.7\%) \\
+Muscle catalogue & 366 & 366 & +0 (+0.0\%) \\
+Tendon catalogue & 150 & 150 & +0 (+0.0\%) \\
+Visualization modes & 158 & 180 & +22 (+13.9\%) \\
+Skeletal SDF domains & 293 & 339 & +46 (+15.7\%) \\
+Skeletal SDF primitive BVH nodes & 965 & 1023 & +58 (+6.0\%) \\
+Skeletal SDF group BVH nodes & 585 & 677 & +92 (+15.7\%) \\
+Full SDF domains & 1688 & 1746 & +58 (+3.4\%) \\
+Full SDF primitive BVH nodes & 3184 & 3254 & +70 (+2.2\%) \\
+Full SDF group BVH nodes & 3375 & 3491 & +116 (+3.4\%) \\
+Skeletal SDF packed words & 20538 & 22618 & +2080 (+10.1\%) \\
+Skeletal SDF packed bytes & 328608 & 361888 & +33280 (+10.1\%) \\
+Full SDF packed words & 106384 & 108736 & +2352 (+2.2\%) \\
+Full SDF packed bytes & 1702144 & 1739776 & +37632 (+2.2\%) \\
+Geometry build median ms & 0.753 & 1.161 & 1.54$\times$ \\
+Full anatomy build median ms & 32.205 & 32.534 & 1.01$\times$ \\
+Skeletal SDF model build median ms & 1.363 & 1.490 & 1.09$\times$ \\
+Full SDF model build median ms & 8.098 & 8.597 & 1.06$\times$ \\
+Full GPU word pack median ms & 0.399 & 0.400 & 1.00$\times$ \\
+\bottomrule
+\end{tabular}
+\caption{Before/after Task 08 benchmark on identical source/profile linked against baseline and reconstructed character object sets; timings are medians of three interleaved runs. Capture render/RSS statistics are reported separately in the capture section.}
+\label{tab:perf}
+\end{table}
+
+Upper-limb primitives rise from the coarse 154-primitive baseline to 282 differentiated bilateral primitives (humerus 22$\to$42, radius 14$\to$28, ulna 12$\to$28, carpal 20$\to$32, metacarpal 30$\to$40, phalanx 56$\to$112; cartilage-style upper-limb primitives 2$\to$56; 20 subtractive cuts), while full anatomy rises from 5,008 to 5,152 primitives (12.6\% below the 5,500 budget) and packed GPU words from 106,384 to 108,736 (1,739,776\,B, 58.6\% below the 4\,MiB/262,144-word budget). Geometry build median rises from 0.753 to 1.161\,ms because additional analytical primitives and rounded-box pieces are generated; full-anatomy build, skeletal/full SDF model build and GPU word packing remain within about 1.00--1.09$\times$ on the same host using three interleaved baseline/reconstructed runs. Baseline and reconstructed binaries ran on the same RADV REMBRANDT device (Mesa RADV 25.2.8) and equivalent profile; host load varied, so medians are reported with that caveat. GPU device-local memory was not independently instrumented; packed-word sizes and capture-process RSS are the memory measurements, not GPU device memory claims.
+
+\section{Known limitations and deferred work}
+\label{sec:limits}
+
+\begin{itemize}
+  \item The reconstruction is an analytical-SDF approximation: curved bones use
+    conservative swept shafts and rounded-form process ellipsoids/capsules
+    rather than cortical/trabecular histology. Articular surfaces are
+    differentiated analytical cartilage pads and cuts, not patient-specific
+    articular-surface meshes.
+  \item Ligaments and fascia are conservative swept bundles (some multi-point)
+    and the existing catalogue is reused without duplicating entries; they do
+    not model fibre-resolved sheets or fluid-filled capsules. Muscle anatomy
+    remains the existing bone-anchored swept-belly representation with refined
+    attachments/routes; no new fibre simulation, contraction physics or
+    volumetric muscle-tendon sliding was implemented.
+  \item The carpal tunnel is geometrically bounded by the carpal arch, flexor
+    retinaculum landmarks and tendon courses. No median nerve, vessels or
+    other tunnel contents were added.
+  \item Forearm pronation/supination uses a rigid axial follow-through
+    approximation of radius/ulna/wrist; it is not a solved radioulnar pivot
+    contact model. Articulation is a bounded pose helper layered on the
+    existing rig, not a general IK/physics/animation engine.
+  \item Existing skin, integumentary, adipose and nail systems were not
+    redesigned; no new hand-surface skin sculpting or nail geometry was added.
+    Task 04 shoulder geometry is preserved; Task 05/06/07 geometry was not
+    modified.
+  \item Numerical 1-Lipschitz/normals/BVH checks are sampled finite-difference
+    contracts, not exhaustive continuum proofs; CPU/GPU parity is measured on
+    the shared packed-word representation. GPU device-local memory was not
+    independently instrumented; packed-word sizes and capture-process RSS are
+    reported. Headless debug captures include validation/PNG overhead and are
+    not interactive release gameplay timings.
+  \item Task 09 (lower limbs/feet) and Task 10 (full skeletal integration) were
+    not started.
+\end{itemize}
+
+\section{Readiness assessment}
+\label{sec:readiness}
+
+Task 08 delivers complete, inspectable analytical-SDF upper limbs and hands:
+bilateral differentiated humerus/radius/ulna with coherent elbow and
+radioulnar joints, all eight carpals and five metacarpals and fourteen
+phalanges per hand with thumb-specific geometry, wrist/hand joint cartilage
+and ligaments, 330 named landmarks, compact articulation with Task 04 shoulder
+composition, refined muscle/tendon/fascia attachments, 463-entry connective
+catalogue, 180 visualization modes, 209 validation views, genuine Maximum
+evidence and measured performance within the 5,500-primitive and 4\,MiB
+packed-field budgets. All executed regression suites pass with zero failures.
+Task 08 stops here and does not start Task 09 or Task 10.
+
+\end{document}
