@@ -229,7 +229,7 @@ static void testInventoryConnectivityAndVisualization() {
     const auto mask = [](CharacterVisualizationMode m) {
         return characterVisualizationLayerMask(m);
     };
-    check(kCharacterVisualizationModeCount == 180u &&
+    check(kCharacterVisualizationModeCount == 201u &&
               (mask(CharacterVisualizationMode::HeartChambers) &
                anatomicalLayerBit(AnatomicalLayer::HeartEndocardium)) != 0u &&
               (mask(CharacterVisualizationMode::HeartValves) &

@@ -11,6 +11,7 @@
 #include "src/core/character/CharacterSkeleton.hpp"
 #include "src/core/character/CharacterAnatomyProfile.hpp"
 #include "src/core/character/CharacterUpperLimbLandmarks.hpp"
+#include "src/core/character/CharacterLowerLimbLandmarks.hpp"
 
 namespace {
 
@@ -792,6 +793,161 @@ void refineUpperLimbTendons(
     }
 }
 
+
+void refineLowerLimbTendons(
+    std::vector<TendonDefinition>& out,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    const CharacterLowerLimbLandmarks::Layout& layout) {
+    const auto sideFor = [&](const std::string& id)
+        -> const CharacterLowerLimbLandmarks::Side& {
+        const bool right = id.size() >= 7u &&
+            id.compare(id.size() - 6u, 6u, ".right") == 0;
+        return layout.sides[right ? 1u : 0u];
+    };
+    const auto setPath = [&](TendonDefinition& d, const glm::vec3& A,
+                             const glm::vec3& B,
+                             const std::vector<glm::vec3>& guides) {
+        d.originLocal = glm::vec3(
+            glm::inverse(restWorld[static_cast<size_t>(d.originBone)]) *
+            glm::vec4(A, 1.0f));
+        d.insertionLocal = glm::vec3(
+            glm::inverse(restWorld[static_cast<size_t>(d.insertionBone)]) *
+            glm::vec4(B, 1.0f));
+        d.restPath.clear();
+        d.restPath.push_back(A);
+        for (const auto& g : guides) d.restPath.push_back(g);
+        d.restPath.push_back(B);
+    };
+    const float b = layout.base;
+    for (TendonDefinition& d : out) {
+        const std::string prefix = "tendon.";
+        if (d.id.rfind(prefix, 0) != 0) continue;
+        std::string baseId = d.id.substr(prefix.size());
+        if (baseId.size() > 5u &&
+            baseId.compare(baseId.size() - 5u, 5u, ".left") == 0)
+            baseId = baseId.substr(0, baseId.size() - 5u);
+        else if (baseId.size() > 6u &&
+                 baseId.compare(baseId.size() - 6u, 6u, ".right") == 0)
+            baseId = baseId.substr(0, baseId.size() - 6u);
+        const auto& s = sideFor(d.id);
+        const float sx = s.sx;
+        if (baseId == "achilles") {
+            const glm::vec3 A = glm::mix(s.tibialShaft[3], s.calcanealTuberosity, 0.22f) +
+                glm::vec3(0.0f, 0.0f, -0.018f * b);
+            const glm::vec3 B = s.calcanealTuberosity +
+                glm::vec3(0.0f, 0.006f * b, 0.002f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.45f) + glm::vec3(0.0f, 0.0f, -0.010f * b),
+                              glm::mix(A, B, 0.78f) + glm::vec3(0.0f, 0.0f, -0.004f * b)});
+        } else if (baseId == "patellar") {
+            const glm::vec3 A = s.patellarLigamentOrigin;
+            const glm::vec3 B = s.patellarLigamentInsertion;
+            setPath(d, A, B,
+                    {glm::mix(A, B, 0.33f) + glm::vec3(0.0f, 0.0f, 0.004f * b),
+                     glm::mix(A, B, 0.67f) + glm::vec3(0.0f, 0.0f, 0.003f * b)});
+        } else if (baseId == "quadriceps") {
+            const glm::vec3 A = glm::mix(s.femoralShaft[3], s.quadricepsTendonPoint, 0.55f) +
+                glm::vec3(0.0f, 0.0f, 0.012f * b);
+            const glm::vec3 B = s.quadricepsTendonPoint;
+            setPath(d, A, B, {glm::mix(A, B, 0.55f) + glm::vec3(0.0f, 0.0f, 0.010f * b)});
+        } else if (baseId == "plantar_fascia_tendon") {
+            const glm::vec3 A = s.plantarAponeurosisOrigin;
+            const glm::vec3 B = s.plantarAponeurosisInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.35f) + glm::vec3(0.0f, -0.006f * b, 0.0f),
+                              glm::mix(A, B, 0.72f) + glm::vec3(0.0f, -0.003f * b, 0.0f)});
+        } else if (baseId == "iliopsoas_tendon") {
+            const glm::vec3 A = s.iliopsoasOrigin;
+            const glm::vec3 B = s.iliopsoasInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) + glm::vec3(0.0f, 0.0f, 0.008f * b)});
+        } else if (baseId == "gluteus_medius_tendon") {
+            setPath(d, s.gluteusMediusOrigin + glm::vec3(0.0f, -0.020f * b, 0.0f),
+                    s.gluteusMediusInsertion, {glm::mix(s.gluteusMediusOrigin, s.gluteusMediusInsertion, 0.55f)});
+        } else if (baseId == "gluteus_minimus_tendon") {
+            setPath(d, s.gluteusMinimusOrigin + glm::vec3(0.0f, -0.015f * b, 0.0f),
+                    s.gluteusMinimusInsertion, {glm::mix(s.gluteusMinimusOrigin, s.gluteusMinimusInsertion, 0.55f)});
+        } else if (baseId == "gluteus_maximus_tendon") {
+            setPath(d, s.gluteusMaximusOrigin, s.gluteusMaximusInsertion,
+                    {glm::mix(s.gluteusMaximusOrigin, s.gluteusMaximusInsertion, 0.55f)});
+        } else if (baseId == "piriformis_tendon") {
+            setPath(d, s.piriformisOrigin, s.piriformisInsertion,
+                    {glm::mix(s.piriformisOrigin, s.piriformisInsertion, 0.55f)});
+        } else if (baseId == "obturator_internus_tendon") {
+            setPath(d, s.obturatorInternusOrigin, s.obturatorInternusInsertion,
+                    {glm::mix(s.obturatorInternusOrigin, s.obturatorInternusInsertion, 0.55f)});
+        } else if (baseId == "adductor_magnus_tendon") {
+            setPath(d, s.adductorMagnusOrigin + glm::vec3(0.0f, 0.020f * b, 0.0f),
+                    s.adductorMagnusInsertion, {glm::mix(s.adductorMagnusOrigin, s.adductorMagnusInsertion, 0.55f)});
+        } else if (baseId == "rectus_femoris_tendon") {
+            setPath(d, glm::mix(s.rectusFemorisOrigin, s.rectusFemorisInsertion, 0.72f),
+                    s.rectusFemorisInsertion, {glm::mix(s.rectusFemorisOrigin, s.rectusFemorisInsertion, 0.86f)});
+        } else if (baseId == "biceps_femoris_tendon") {
+            setPath(d, glm::mix(s.bicepsFemorisLongOrigin, s.bicepsFemorisLongInsertion, 0.75f),
+                    s.bicepsFemorisLongInsertion, {glm::mix(s.bicepsFemorisLongOrigin, s.bicepsFemorisLongInsertion, 0.88f) + glm::vec3(sx * 0.004f * b, 0.0f, 0.0f)});
+        } else if (baseId == "semitendinosus_tendon") {
+            setPath(d, glm::mix(s.semitendinosusOrigin, s.semitendinosusInsertion, 0.78f),
+                    s.semitendinosusInsertion, {glm::mix(s.semitendinosusOrigin, s.semitendinosusInsertion, 0.90f)});
+        } else if (baseId == "semimembranosus_tendon") {
+            setPath(d, glm::mix(s.semimembranosusOrigin, s.semimembranosusInsertion, 0.78f),
+                    s.semimembranosusInsertion, {glm::mix(s.semimembranosusOrigin, s.semimembranosusInsertion, 0.90f)});
+        } else if (baseId == "pes_anserinus_tendon") {
+            setPath(d, glm::mix(s.gracilisOrigin, s.gracilisInsertion, 0.80f),
+                    s.gracilisInsertion, {s.sartoriusInsertion + glm::vec3(0.0f, 0.006f * b, 0.002f * b)});
+        } else if (baseId == "plantaris_tendon") {
+            const glm::vec3 A = s.plantarisOrigin;
+            const glm::vec3 B = s.plantarisInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.45f) + glm::vec3(0.0f, 0.0f, -0.012f * b),
+                              s.calcanealTuberosity + glm::vec3(0.0f, 0.006f * b, -0.004f * b)});
+        } else if (baseId == "tibialis_anterior_tendon") {
+            const glm::vec3 A = s.tibialisAnteriorOrigin;
+            const glm::vec3 B = s.tibialisAnteriorInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.55f) + glm::vec3(0.0f, 0.0f, 0.008f * b),
+                              s.medialMalleolus + glm::vec3(0.0f, -0.010f * b, 0.012f * b)});
+        } else if (baseId == "tibialis_posterior_tendon") {
+            const glm::vec3 A = s.tibialisPosteriorOrigin;
+            const glm::vec3 B = s.tibialisPosteriorInsertion;
+            setPath(d, A, B, {s.tibialShaft[3] + glm::vec3(-sx * 0.008f * b, 0.0f, -0.004f * b),
+                              s.medialMalleolus + glm::vec3(-sx * 0.008f * b, -0.006f * b, -0.006f * b),
+                              s.sustentaculumTali});
+        } else if (baseId == "fibularis_longus_tendon") {
+            const glm::vec3 A = s.fibularisLongusOrigin;
+            const glm::vec3 B = s.fibularisLongusInsertion;
+            setPath(d, A, B, {s.fibularShaft[3] + glm::vec3(sx * 0.006f * b, 0.0f, -0.004f * b),
+                              s.lateralMalleolusTip + glm::vec3(0.0f, -0.008f * b, 0.004f * b),
+                              s.cuboidPlantarRidge});
+        } else if (baseId == "fibularis_brevis_tendon") {
+            const glm::vec3 A = s.fibularisBrevisOrigin;
+            const glm::vec3 B = s.fibularisBrevisInsertion;
+            setPath(d, A, B, {s.fibularShaft[4] + glm::vec3(sx * 0.004f * b, 0.0f, 0.0f),
+                              s.lateralMalleolusTip + glm::vec3(0.0f, -0.006f * b, 0.002f * b)});
+        } else if (baseId == "flexor_hallucis_longus_tendon") {
+            const glm::vec3 A = s.flexorHallucisLongusOrigin;
+            const glm::vec3 B = s.flexorHallucisLongusInsertion;
+            setPath(d, A, B, {s.fibularShaft[4] + glm::vec3(-sx * 0.008f * b, 0.0f, -0.008f * b),
+                              s.medialMalleolus + glm::vec3(0.0f, -0.010f * b, -0.006f * b),
+                              s.sustentaculumTali, s.halluxSesamoidMedial});
+        } else if (baseId == "flexor_digitorum_longus_tendon") {
+            const glm::vec3 A = s.flexorDigitorumLongusOrigin;
+            const glm::vec3 B = s.flexorDigitorumLongusInsertion;
+            setPath(d, A, B, {s.tibialShaft[3] + glm::vec3(-sx * 0.006f * b, 0.0f, -0.006f * b),
+                              s.medialMalleolus + glm::vec3(0.0f, -0.008f * b, -0.002f * b),
+                              s.plantarAponeurosisInsertion});
+        } else if (baseId == "extensor_hallucis_longus_tendon") {
+            const glm::vec3 A = s.extensorHallucisLongusOrigin;
+            const glm::vec3 B = s.extensorHallucisLongusInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.55f) + glm::vec3(0.0f, 0.0f, 0.006f * b),
+                              s.medialMalleolus + glm::vec3(0.0f, -0.004f * b, 0.020f * b)});
+        } else if (baseId == "extensor_digitorum_longus_tendon") {
+            const glm::vec3 A = s.extensorDigitorumLongusOrigin;
+            const glm::vec3 B = s.extensorDigitorumLongusInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.55f) + glm::vec3(0.0f, 0.0f, 0.006f * b),
+                              s.dorsalFootCenter + glm::vec3(0.0f, 0.006f * b, 0.0f)});
+        } else if (baseId == "extensor_digitorum_brevis_tendon") {
+            const glm::vec3 A = s.extensorDigitorumBrevisOrigin;
+            const glm::vec3 B = s.extensorDigitorumBrevisInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) + glm::vec3(0.0f, 0.004f * b, 0.0f)});
+        }
+    }
+}
+
 }  // namespace
 
 std::vector<TendonDefinition> TendonCatalogue::createDefaultHuman() {
@@ -1187,6 +1343,9 @@ std::vector<TendonDefinition> TendonCatalogue::createDefaultHuman() {
     addFingerTendons(out, restWorld, false);
     refineUpperLimbTendons(out, restWorld,
         CharacterUpperLimbLandmarks::build(
+            skeleton, CharacterAnatomyProfile::defaultHuman()));
+    refineLowerLimbTendons(out, restWorld,
+        CharacterLowerLimbLandmarks::build(
             skeleton, CharacterAnatomyProfile::defaultHuman()));
     return out;
 }

@@ -636,8 +636,8 @@ int main() {
     // ── Ligaments / connective tissue ───────────────────────────────────
     const auto fascia = FasciaCatalogue::createDefaultHuman();
     std::string error;
-    check(FasciaCatalogue::validate(fascia, &error) && fascia.size() == 463u,
-          "fascia/ligament catalogue validates with 463 structures");
+    check(FasciaCatalogue::validate(fascia, &error) && fascia.size() == 491u,
+          "fascia/ligament catalogue validates with 491 structures");
     const char* shoulderLigIds[] = {
         "fascia.sternoclavicular_anterior_ligament.left",
         "fascia.sternoclavicular_posterior_ligament.left",
@@ -1237,8 +1237,8 @@ int main() {
 
     const auto allAnatomy = CharacterAnatomyBuilder::buildAll(skeleton, profile);
     // ── Visualization modes/filters ────────────────────────────────────
-    check(kCharacterVisualizationModeCount == 180u,
-          "visualization mode catalogue grows to 180 modes");
+    check(kCharacterVisualizationModeCount == 201u,
+          "visualization mode catalogue grows to 201 modes");
     std::set<std::string> modeKeys;
     bool shoulderModesRoundTrip = true;
     for (size_t i = 0; i < kCharacterVisualizationModeCount; ++i) {

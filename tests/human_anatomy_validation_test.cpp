@@ -179,7 +179,7 @@ void testValidationScenes() {
         "closeup-muscle-thigh-anterior", "closeup-muscle-hamstrings",
         "closeup-muscle-calf", "closeup-muscle-achilles",
         "closeup-muscle-back-superficial"};
-    bool muscleViewsPresent = catalogue.size() == 209u;
+    bool muscleViewsPresent = catalogue.size() == 224u;
     for (const char* key : muscleViewKeys) {
         const CharacterValidationCamera* camera =
             CharacterAnatomyValidation::findCamera(key);
@@ -194,7 +194,7 @@ void testValidationScenes() {
             muscleViewsPresent = false;
     }
     check(muscleViewsPresent,
-          "dedicated musculature, facial, skeletal, dental, brain and integration validation view catalogue exists (209 views)");
+          "dedicated musculature, facial, skeletal, dental, brain and integration validation view catalogue exists (224 views)");
     const char* facialViewKeys[] = {
         "head-front", "head-left-profile", "head-right-profile",
         "head-three-quarter-left", "head-three-quarter-right", "head-side",

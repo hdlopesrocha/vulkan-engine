@@ -180,7 +180,7 @@ with far plane 200 m (authored `yawDeg 44.4`, `pitchDeg -7.1`).
   `squatting`, `sitting`, `forward-bending`, `head-rotation`, `smile`, `frown`,
   `surprise`, `angry`, `sadness`)
 - `visualizationMode`: `"complete"`
-- `views`: the 209 catalogue views (121 previous views + 7 integration brain/shoulder views + 21 Task 05 vertebral views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic girdle views + 15 Task 04 shoulder-girdle views + 15 Task 08 upper-limb views) with `key`, `displayName`, `position`,
+- `views`: the 224 catalogue views (121 previous views + 7 integration brain/shoulder views + 21 Task 05 vertebral views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic girdle views + 15 Task 04 shoulder-girdle views + 15 Task 08 upper-limb views + 15 Task 09 lower-limb views) with `key`, `displayName`, `position`,
   `target`, `fovDeg`, `focusRegion` and `closeUp`. The original 17 remain
   first in order (`front`, `back`, `left`, `right`, `three-quarter`, `top`,
   `closeup-face`, `closeup-hand-left`, `closeup-hand-right`,
@@ -225,8 +225,8 @@ The validation contract accepts FOV 8--45 deg and target distances
 builds a clean (empty `overlayLayers`, no branding banner) PNG `ImageSequence`
 project with constant `camera.position`/`camera.target`/`camera.fov` tracks:
 
-- empty `viewKey`: 209 frames (`frame_000000.png`..`frame_000208.png`), one per
-  catalogue view in catalogue order, project duration `209/30 s` at 30 FPS;
+- empty `viewKey`: 224 frames (`frame_000000.png`..`frame_000223.png`), one per
+  catalogue view in catalogue order, project duration `224/30 s` at 30 FPS;
 - one catalogue key: 1 frame, duration `1/30 s`; unknown keys return an empty
   project.
 
@@ -268,7 +268,7 @@ VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 \
 `assets/animations/human_walk_4s.vkanim` / `human_walk_in_place_4s.vkanim`
 projects; `VULKAN_ANIMATION_PREVIEW_FRAME=<n>` selects one PNG still.
 
-All 209 validation views in one run (clean PNG stills + manifest + saved
+All 224 validation views in one run (clean PNG stills + manifest + saved
 validation project under `logs/human-anatomy/validation/`):
 
 ```bash
@@ -700,7 +700,7 @@ left superficial vs right deep comparison) and `MuscleContraction`
 
 The validation catalogue appends 34 views after the preserved 87-view baseline,
 plus 7 integration views (`brain-posterior`, `shoulder-front/back/side/three-quarter`,
-`skeleton-shoulder-back/three-quarter`), the 21 Task 05 vertebral views (`vertebral-column-posterior` .. `vertebral-context-posterior`) and the 15 Task 06 thoracic views (`thoracic-cage-anterior/posterior/lateral/oblique`, `thoracic-upper-ribs`, `thoracic-mid-ribs`, `thoracic-lower-ribs`, `thoracic-floating-ribs`, `thoracic-sternum-anterior/lateral`, `thoracic-costochondral`, `thoracic-costovertebral`, `thoracic-costotransverse`, `thoracic-cross-section`, `thoracic-context`) and the 15 Task 07 pelvic views (`pelvic-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `pelvic-acetabular-closeup`, `pelvic-sacroiliac-closeup`, `pelvic-pubic-symphysis-closeup`, `pelvic-obturator-foramina-closeup`, `pelvic-inlet`, `pelvic-outlet`, `pelvic-floor-context`, `pelvic-context`) the 15 Task 04 shoulder views (`shoulder-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `shoulder-glenoid-closeup`, `shoulder-acromioclavicular-closeup`, `shoulder-sternoclavicular-closeup`, `shoulder-coracoid-closeup`, `shoulder-scapulothoracic-cross-section`, `shoulder-rotator-cuff`, `shoulder-context`, `shoulder-scapular-posterior-closeup`) and the 15 Task 08 upper-limb views (`upper-limbs-anterior/posterior/left-lateral/medial/superior/inferior/oblique`, `upper-limb-elbow-closeup`, `upper-limb-wrist-closeup`, `upper-limb-carpal-tunnel`, `upper-limb-palm`, `upper-limb-dorsal-hand`, `upper-limb-thumb`, `upper-limb-finger-joints`, `upper-limb-context`), for 209 total; the authored validation scenes
+`skeleton-shoulder-back/three-quarter`), the 21 Task 05 vertebral views (`vertebral-column-posterior` .. `vertebral-context-posterior`) and the 15 Task 06 thoracic views (`thoracic-cage-anterior/posterior/lateral/oblique`, `thoracic-upper-ribs`, `thoracic-mid-ribs`, `thoracic-lower-ribs`, `thoracic-floating-ribs`, `thoracic-sternum-anterior/lateral`, `thoracic-costochondral`, `thoracic-costovertebral`, `thoracic-costotransverse`, `thoracic-cross-section`, `thoracic-context`) and the 15 Task 07 pelvic views (`pelvic-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `pelvic-acetabular-closeup`, `pelvic-sacroiliac-closeup`, `pelvic-pubic-symphysis-closeup`, `pelvic-obturator-foramina-closeup`, `pelvic-inlet`, `pelvic-outlet`, `pelvic-floor-context`, `pelvic-context`) the 15 Task 04 shoulder views (`shoulder-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `shoulder-glenoid-closeup`, `shoulder-acromioclavicular-closeup`, `shoulder-sternoclavicular-closeup`, `shoulder-coracoid-closeup`, `shoulder-scapulothoracic-cross-section`, `shoulder-rotator-cuff`, `shoulder-context`, `shoulder-scapular-posterior-closeup`) and the 15 Task 08 upper-limb views (`upper-limbs-anterior/posterior/left-lateral/medial/superior/inferior/oblique`, `upper-limb-elbow-closeup`, `upper-limb-wrist-closeup`, `upper-limb-carpal-tunnel`, `upper-limb-palm`, `upper-limb-dorsal-hand`, `upper-limb-thumb`, `upper-limb-finger-joints`, `upper-limb-context`) and the 15 Task 09 lower-limb views (`lower-limbs-anterior/posterior/left-lateral/medial/superior/inferior/oblique`, `lower-limb-hip-closeup`, `lower-limb-knee-closeup`, `lower-limb-ankle-closeup`, `lower-limb-foot-plantar`, `lower-limb-foot-dorsal`, `lower-limb-foot-arch`, `lower-limb-toes-closeup`, `lower-limb-context`), for 224 total; the authored validation scenes
 (`assets/scenes/human-anatomy-validation.vkscene` and
 `assets/scenes/human-character.vkscene`) mirror the complete catalogue:
 `skeleton-head-front/side/three-quarter`, `skeleton-spine-front/side`,
@@ -785,7 +785,7 @@ captures are stored under `logs/human-digestive-system/`.
 ### Task 08 upper limb and hand extension
 Task 04 appends twenty shoulder modes, Task 07 appends fifteen pelvic modes
 and Task 08 appends twenty-two upper-limb modes to reach 180 visualization
-modes: `upper-limbs-complete`, `left-upper-limb`, `right-upper-limb`,
+modes after Task 08 (201 after Task 09): `upper-limbs-complete`, `left-upper-limb`, `right-upper-limb`,
 `humeri`, `radius-ulna`, `elbow-joints`, `radioulnar-joints`, `carpals`,
 `wrist-joints`, `metacarpals`, `phalanges`, `thumb`, `finger-joints`,
 `forearm-flexors`, `forearm-extensors`, `intrinsic-hand-muscles`,
@@ -804,6 +804,29 @@ are `VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE=<left|right|humerus|radius|ulna|for
 The Task 08 dedicated suite is `scripts/test_human_upper_limbs_hands.sh`
 (`tests/human_upper_limbs_hands_test.cpp`), and evidence is stored under
 `logs/human-upper-limbs-hands/`.
+
+### Task 09 lower limb and foot extension
+Task 09 appends twenty-one lower-limb modes to reach 201 visualization modes:
+`lower-limbs-complete`, `left-lower-limb`, `right-lower-limb`, `femora`,
+`patellae-knees`, `tibiae-fibulae`, `ankle-joints`, `tarsal-bones`,
+`metatarsals`, `phalanges-toes`, `hip-joints`, `knee-joints`,
+`ankle-articulation`, `foot-arches`, `foot-plantar`, `foot-dorsal`,
+`lower-limb-ligaments-fascia`, `lower-limb-muscle-attachments`,
+`lower-limb-tendons`, `lower-limb-lod-comparison` and
+`lower-limb-cross-section` (`characterLowerLimbPrimitiveAllowed` in
+`CharacterLowerLimbInspectionFilter.hpp/.cpp`). Capture-only runtime controls
+are `VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ISOLATE=<left|right|femur|patella|tibia|fibula|tarsals|metatarsals|phalanges|foot|hip|knee|ankle|hallux|toe2..toe5|digit-1..5|bone-key|display-name>`,
+`VULKAN_HUMAN_ANATOMY_LOWER_LIMB_SIDE=left|right`,
+`VULKAN_HUMAN_ANATOMY_LOWER_LIMB_DIGIT=<hallux|toe2|toe3|toe4|toe5|1..5>`,
+`VULKAN_HUMAN_ANATOMY_LOWER_LIMB_HIP_CROSS_SECTION=1`,
+`VULKAN_HUMAN_ANATOMY_LOWER_LIMB_KNEE_CROSS_SECTION=1`,
+`VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ANKLE_CROSS_SECTION=1`,
+`VULKAN_HUMAN_ANATOMY_LOWER_LIMB_FOOT_CROSS_SECTION=1`,
+`VULKAN_HUMAN_ANATOMY_LOWER_LIMB_DETAIL=<0.25|0.5|1.0>` and
+`VULKAN_HUMAN_ANATOMY_LOWER_LIMB_MOTION=<comma-separated hip-flexion|hip-extension|hip-abduction|hip-adduction|hip-rotation|knee-flexion|knee-extension|tibial-rotation|ankle-dorsiflexion|ankle-plantarflexion|foot-inversion|foot-eversion|foot-abduction|foot-adduction|toe-flexion|toe-extension|hallux-flexion|standing|walking|squat|sit|toe-off|heel-contact|foot-placement|single-leg|combined>`.
+The Task 09 dedicated suite is `scripts/test_human_lower_limbs_feet.sh`
+(`tests/human_lower_limbs_feet_test.cpp`), and evidence is stored under
+`logs/human-lower-limbs-feet/`.
 
 ### AIB-02 digestive anatomical validation and corrections
 AIB-02 audited the committed Task 15 implementation (baseline commit

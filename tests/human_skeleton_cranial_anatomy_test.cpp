@@ -1381,7 +1381,7 @@ void testVisualizationAndIntegration() {
         modeKeys.insert(characterVisualizationModeKey(mode));
     }
     check(modeKeys.size() == kCharacterVisualizationModeCount &&
-              kCharacterVisualizationModeCount == 180,
+              kCharacterVisualizationModeCount == 201,
           "visualization mode catalogue appends dentition/brain/skeletal "
           "and integrated inspection modes without collisions");
     check(characterVisualizationLayerMask(CharacterVisualizationMode::Dentition) ==
@@ -1429,8 +1429,8 @@ void testVisualizationAndIntegration() {
     CharacterAnatomyValidation::validateProfile(
         CharacterAnatomyProfile::defaultHuman());
     const auto views = CharacterAnatomyValidation::cameraViews();
-    check(views.size() == 209,
-          "validation camera catalogue has 209 views (87 baseline + 34 "
+    check(views.size() == 224,
+          "validation camera catalogue has 224 views (87 baseline + 34 "
           "skeletal/dental/brain + 7 integration views)");
     bool hasNewView = true;
     for (const char* key : {"skeleton-head-front", "skeleton-spine-side",

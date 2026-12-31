@@ -580,6 +580,146 @@ int characterHandDigit(CharacterBoneId bone) {
             return -1;
     }
 }
+bool characterBoneIsFemur(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftFemur ||
+           bone == CharacterBoneId::RightFemur;
+}
+
+bool characterBoneIsPatella(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftPatella ||
+           bone == CharacterBoneId::RightPatella;
+}
+
+bool characterBoneIsTibia(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftTibia ||
+           bone == CharacterBoneId::RightTibia;
+}
+
+bool characterBoneIsFibula(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftFibula ||
+           bone == CharacterBoneId::RightFibula;
+}
+
+bool characterBoneIsTarsal(CharacterBoneId bone) {
+    switch (bone) {
+        case CharacterBoneId::LeftTalus:
+        case CharacterBoneId::LeftCalcaneus:
+        case CharacterBoneId::LeftNavicular:
+        case CharacterBoneId::LeftCuboid:
+        case CharacterBoneId::LeftMedialCuneiform:
+        case CharacterBoneId::LeftIntermediateCuneiform:
+        case CharacterBoneId::LeftLateralCuneiform:
+        case CharacterBoneId::RightTalus:
+        case CharacterBoneId::RightCalcaneus:
+        case CharacterBoneId::RightNavicular:
+        case CharacterBoneId::RightCuboid:
+        case CharacterBoneId::RightMedialCuneiform:
+        case CharacterBoneId::RightIntermediateCuneiform:
+        case CharacterBoneId::RightLateralCuneiform:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool characterBoneIsMetatarsal(CharacterBoneId bone) {
+    const uint32_t v = static_cast<uint32_t>(bone);
+    return v >= static_cast<uint32_t>(CharacterBoneId::LeftMetatarsal1) &&
+           v <= static_cast<uint32_t>(CharacterBoneId::RightMetatarsal5);
+}
+
+bool characterBoneIsFootPhalanx(CharacterBoneId bone) {
+    return characterBoneIsToe(bone);
+}
+
+bool characterBoneIsHalluxBone(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftHalluxProximal ||
+           bone == CharacterBoneId::LeftHalluxDistal ||
+           bone == CharacterBoneId::RightHalluxProximal ||
+           bone == CharacterBoneId::RightHalluxDistal;
+}
+
+bool characterBoneIsLowerLimbLongBone(CharacterBoneId bone) {
+    return characterBoneIsFemur(bone) || characterBoneIsPatella(bone) ||
+           characterBoneIsTibia(bone) || characterBoneIsFibula(bone);
+}
+
+bool characterBoneIsLowerLimbBone(CharacterBoneId bone) {
+    return characterBoneIsLowerLimbLongBone(bone) ||
+           characterBoneIsTarsal(bone) || characterBoneIsMetatarsal(bone) ||
+           characterBoneIsFootPhalanx(bone);
+}
+
+int characterLowerLimbBoneSide(CharacterBoneId bone) {
+    if (!characterBoneIsLowerLimbBone(bone)) return 0;
+    if (characterBoneIsLeft(bone)) return 1;
+    const auto r = [](CharacterBoneId b) {
+        return b == CharacterBoneId::RightFemur ||
+               b == CharacterBoneId::RightPatella ||
+               b == CharacterBoneId::RightTibia ||
+               b == CharacterBoneId::RightFibula ||
+               (static_cast<uint32_t>(b) >=
+                    static_cast<uint32_t>(CharacterBoneId::RightMetatarsal1) &&
+                static_cast<uint32_t>(b) <=
+                    static_cast<uint32_t>(CharacterBoneId::RightMetatarsal5)) ||
+               (static_cast<uint32_t>(b) >=
+                    static_cast<uint32_t>(CharacterBoneId::RightHalluxProximal) &&
+                static_cast<uint32_t>(b) <=
+                    static_cast<uint32_t>(CharacterBoneId::RightToe5Distal));
+    };
+    return r(bone) ? -1 : 0;
+}
+
+int characterFootDigit(CharacterBoneId bone) {
+    switch (bone) {
+        case CharacterBoneId::LeftMetatarsal1:
+        case CharacterBoneId::RightMetatarsal1:
+        case CharacterBoneId::LeftHalluxProximal:
+        case CharacterBoneId::LeftHalluxDistal:
+        case CharacterBoneId::RightHalluxProximal:
+        case CharacterBoneId::RightHalluxDistal:
+            return 0;
+        case CharacterBoneId::LeftMetatarsal2:
+        case CharacterBoneId::RightMetatarsal2:
+        case CharacterBoneId::LeftToe2Proximal:
+        case CharacterBoneId::LeftToe2Middle:
+        case CharacterBoneId::LeftToe2Distal:
+        case CharacterBoneId::RightToe2Proximal:
+        case CharacterBoneId::RightToe2Middle:
+        case CharacterBoneId::RightToe2Distal:
+            return 1;
+        case CharacterBoneId::LeftMetatarsal3:
+        case CharacterBoneId::RightMetatarsal3:
+        case CharacterBoneId::LeftToe3Proximal:
+        case CharacterBoneId::LeftToe3Middle:
+        case CharacterBoneId::LeftToe3Distal:
+        case CharacterBoneId::RightToe3Proximal:
+        case CharacterBoneId::RightToe3Middle:
+        case CharacterBoneId::RightToe3Distal:
+            return 2;
+        case CharacterBoneId::LeftMetatarsal4:
+        case CharacterBoneId::RightMetatarsal4:
+        case CharacterBoneId::LeftToe4Proximal:
+        case CharacterBoneId::LeftToe4Middle:
+        case CharacterBoneId::LeftToe4Distal:
+        case CharacterBoneId::RightToe4Proximal:
+        case CharacterBoneId::RightToe4Middle:
+        case CharacterBoneId::RightToe4Distal:
+            return 3;
+        case CharacterBoneId::LeftMetatarsal5:
+        case CharacterBoneId::RightMetatarsal5:
+        case CharacterBoneId::LeftToe5Proximal:
+        case CharacterBoneId::LeftToe5Middle:
+        case CharacterBoneId::LeftToe5Distal:
+        case CharacterBoneId::RightToe5Proximal:
+        case CharacterBoneId::RightToe5Middle:
+        case CharacterBoneId::RightToe5Distal:
+            return 4;
+        default:
+            return -1;
+    }
+}
+
 
 int characterUpperLimbBoneSide(CharacterBoneId bone) {
     if (!characterBoneIsUpperLimbBone(bone)) return 0;

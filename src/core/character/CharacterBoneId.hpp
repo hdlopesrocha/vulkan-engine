@@ -287,6 +287,18 @@ bool characterBoneIsThumbBone(CharacterBoneId bone);
 bool characterBoneIsUpperLimbBone(CharacterBoneId bone);
 int characterUpperLimbBoneSide(CharacterBoneId bone); // +1 left, -1 right, 0
 int characterHandDigit(CharacterBoneId bone); // 0 thumb, 1 index, 2 middle, 3 ring, 4 little, -1 otherwise
+bool characterBoneIsFemur(CharacterBoneId bone);
+bool characterBoneIsPatella(CharacterBoneId bone);
+bool characterBoneIsTibia(CharacterBoneId bone);
+bool characterBoneIsFibula(CharacterBoneId bone);
+bool characterBoneIsTarsal(CharacterBoneId bone);
+bool characterBoneIsMetatarsal(CharacterBoneId bone);
+bool characterBoneIsFootPhalanx(CharacterBoneId bone);
+bool characterBoneIsHalluxBone(CharacterBoneId bone);
+bool characterBoneIsLowerLimbLongBone(CharacterBoneId bone);
+bool characterBoneIsLowerLimbBone(CharacterBoneId bone);
+int characterLowerLimbBoneSide(CharacterBoneId bone); // +1 left, -1 right, 0 otherwise
+int characterFootDigit(CharacterBoneId bone); // 0 hallux, 1..4 lesser toes, -1 otherwise
 bool characterBoneIsClavicle(CharacterBoneId bone);
 bool characterBoneIsScapula(CharacterBoneId bone);
 bool characterBoneIsShoulderGirdleBone(CharacterBoneId bone);
