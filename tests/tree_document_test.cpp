@@ -1287,16 +1287,24 @@ int main(int argc, char** argv) {
               "author handler restores skeleton/root/feature stats: " +
                   document.treeType);
 
-        check(document.parameters.materials.empty(),
-              "loaded v1/v2 tree leaves semantic binding empty: " +
-                  document.treeType);
+        if (!document.parameters.materials.empty()) {
+            check(document.parameters.materials ==
+                      BotanicalMaterialCatalog::defaultBinding(
+                          document.parameters.species),
+                  "migrated v3 tree binding matches authoritative defaultBinding: " +
+                      document.treeType);
+        } else {
+            check(document.formatVersion == TreeDocument::kFormatVersion,
+                  "legacy loaded tree reports canonical format version: " +
+                      document.treeType);
+        }
         const std::string serialized = document.serialize();
         TreeDocument round;
         check(round.deserialize(serialized, &error) &&
                   round.serialize() == serialized,
               "tree canonical serialization round-trips: " + document.treeType);
-        check(round.parameters.materials.empty(),
-              "v3 canonical round-trip of v2 asset leaves binding empty: " +
+        check(round.parameters.materials == document.parameters.materials,
+              "v3 canonical round-trip preserves asset binding state: " +
                   document.treeType);
 
         const ModelDocument* model = modelLibrary.findByType(document.treeType);

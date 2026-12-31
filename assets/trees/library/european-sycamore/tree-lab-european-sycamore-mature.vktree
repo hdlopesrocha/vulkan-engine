@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-european-sycamore-mature",
     "description": "Authored Tree Lab botanical asset: European Sycamore (Acer pseudoplatanus), Mature, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.acer-pseudoplatanus",
+      "branchBark": "bark.acer-pseudoplatanus",
+      "rootBark": "root-bark.acer-pseudoplatanus",
+      "exposedRoot": "wood.acer-pseudoplatanus",
+      "deadwood": "wood.acer-pseudoplatanus",
+      "detailWood": "wood.acer-pseudoplatanus"
+    }
   },
   "botanical": {
     "species": 22,

@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-cork-oak-mature",
     "description": "Authored Tree Lab botanical asset: Cork Oak (Quercus suber), Mature, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.quercus-suber",
+      "branchBark": "bark.quercus-suber",
+      "rootBark": "root-bark.quercus-suber",
+      "exposedRoot": "wood.quercus-suber",
+      "deadwood": "wood.quercus-suber",
+      "detailWood": "wood.quercus-suber"
+    }
   },
   "botanical": {
     "species": 0,

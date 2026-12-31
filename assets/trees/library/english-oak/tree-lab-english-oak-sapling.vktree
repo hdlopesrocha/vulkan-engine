@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-english-oak-sapling",
     "description": "Authored Tree Lab botanical asset: English Oak (Quercus robur), Sapling, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.quercus-robur",
+      "branchBark": "bark.quercus-robur",
+      "rootBark": "root-bark.quercus-robur",
+      "exposedRoot": "wood.quercus-robur",
+      "deadwood": "wood.quercus-robur",
+      "detailWood": "wood.quercus-robur"
+    }
   },
   "botanical": {
     "species": 2,

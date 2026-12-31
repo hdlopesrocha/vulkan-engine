@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-generic-broadleaf-old",
     "description": "Authored Tree Lab botanical asset: Generic Broadleaf (Broadleaf archetype), Old, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.generic-broadleaf",
+      "branchBark": "bark.generic-broadleaf",
+      "rootBark": "root-bark.generic-broadleaf",
+      "exposedRoot": "wood.generic-broadleaf",
+      "deadwood": "wood.generic-broadleaf",
+      "detailWood": "wood.generic-broadleaf"
+    }
   },
   "botanical": {
     "species": 10,

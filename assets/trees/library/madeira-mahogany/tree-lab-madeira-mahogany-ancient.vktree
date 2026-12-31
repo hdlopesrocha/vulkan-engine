@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-madeira-mahogany-ancient",
     "description": "Authored Tree Lab botanical asset: Madeira Mahogany (Persea indica), Ancient, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.persea-indica",
+      "branchBark": "bark.persea-indica",
+      "rootBark": "root-bark.persea-indica",
+      "exposedRoot": "wood.persea-indica",
+      "deadwood": "wood.persea-indica",
+      "detailWood": "wood.persea-indica"
+    }
   },
   "botanical": {
     "species": 26,

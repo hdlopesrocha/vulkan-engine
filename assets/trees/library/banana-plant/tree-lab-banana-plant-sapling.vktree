@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-banana-plant-sapling",
     "description": "Authored Tree Lab botanical asset: Banana Plant (Musa acuminata), Sapling, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 1,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.musa-acuminata",
+      "branchBark": "bark.musa-acuminata",
+      "rootBark": "root-bark.musa-acuminata",
+      "exposedRoot": "wood.musa-acuminata",
+      "deadwood": "wood.musa-acuminata",
+      "detailWood": "wood.musa-acuminata"
+    }
   },
   "botanical": {
     "species": 24,

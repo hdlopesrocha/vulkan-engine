@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-chestnut-old",
     "description": "Authored Tree Lab botanical asset: Chestnut (Castanea sativa), Old, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.castanea-sativa",
+      "branchBark": "bark.castanea-sativa",
+      "rootBark": "root-bark.castanea-sativa",
+      "exposedRoot": "wood.castanea-sativa",
+      "deadwood": "wood.castanea-sativa",
+      "detailWood": "wood.castanea-sativa"
+    }
   },
   "botanical": {
     "species": 15,

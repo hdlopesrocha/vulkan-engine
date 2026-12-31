@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-european-linden-sapling",
     "description": "Authored Tree Lab botanical asset: European Linden (Tilia europaea), Sapling, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.tilia-europaea",
+      "branchBark": "bark.tilia-europaea",
+      "rootBark": "root-bark.tilia-europaea",
+      "exposedRoot": "wood.tilia-europaea",
+      "deadwood": "wood.tilia-europaea",
+      "detailWood": "wood.tilia-europaea"
+    }
   },
   "botanical": {
     "species": 23,

@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "eucalyptus-mature",
     "description": "Authored Eucalyptus - Mature tree asset for the scene biome forest. v2 snapshot with botanical trunk/roots/foliage metadata; runtime loads it without re-running growth or botanical placement.",
@@ -327,7 +327,15 @@
     "fruitSeason": 2,
     "fruitPersists": true,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.eucalyptus-globulus",
+      "branchBark": "bark.eucalyptus-globulus",
+      "rootBark": "root-bark.eucalyptus-globulus",
+      "exposedRoot": "wood.eucalyptus-globulus",
+      "deadwood": "wood.eucalyptus-globulus",
+      "detailWood": "wood.eucalyptus-globulus"
+    }
   },
   "botanical": {
     "species": 19,

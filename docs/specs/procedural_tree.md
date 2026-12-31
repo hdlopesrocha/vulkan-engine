@@ -196,8 +196,9 @@ trunk-detail segments, botanical summary, impostor data, optional model path)
 and load explicitly v1/v2 and versionless legacy trees transparently with
 neutral defaults and an empty binding; missing tree version means implicit v2.
 The writer emits v3 with all six material strings (empty slots as `""`);
-`.vkfoliage` remains v2 and never overwrites `parameters.materials`. Committed
-v2 production assets are not rewritten. See [tree-document.md](tree-document.md)
+`.vkfoliage` remains v2 and never overwrites `parameters.materials`. The 159
+committed production assets were migrated from v2 to v3 with authoritative
+six-slot bindings while preserving their snapshots, sidecars and models. See [tree-document.md](tree-document.md)
 for schema and `TreeDocument::toModel` details (still legacy material indices). The exporter writes `ModelDocument` v1 with procedural materials,
 branches/deadwood/stubs/trunk details/roots/foliage/flowers/fruits/cavity cuts,
 impostor solids, bounds, `extraFields.tree` metadata and compact per-LOD

@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-portuguese-oak-old",
     "description": "Authored Tree Lab botanical asset: Portuguese Oak (Quercus faginea), Old, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.quercus-faginea",
+      "branchBark": "bark.quercus-faginea",
+      "rootBark": "root-bark.quercus-faginea",
+      "exposedRoot": "wood.quercus-faginea",
+      "deadwood": "wood.quercus-faginea",
+      "detailWood": "wood.quercus-faginea"
+    }
   },
   "botanical": {
     "species": 14,

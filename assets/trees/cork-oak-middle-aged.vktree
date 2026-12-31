@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "cork-oak-middle-aged",
     "description": "Authored Cork Oak - Middle-Aged tree asset for the scene biome forest. v2 snapshot with botanical trunk/roots/foliage metadata; runtime loads it without re-running growth or botanical placement.",
@@ -327,7 +327,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.quercus-suber",
+      "branchBark": "bark.quercus-suber",
+      "rootBark": "root-bark.quercus-suber",
+      "exposedRoot": "wood.quercus-suber",
+      "deadwood": "wood.quercus-suber",
+      "detailWood": "wood.quercus-suber"
+    }
   },
   "botanical": {
     "species": 0,

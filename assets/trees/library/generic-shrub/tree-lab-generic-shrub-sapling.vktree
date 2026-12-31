@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-generic-shrub-sapling",
     "description": "Authored Tree Lab botanical asset: Generic Shrub (Shrub archetype), Sapling, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 1,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.generic-shrub",
+      "branchBark": "bark.generic-shrub",
+      "rootBark": "root-bark.generic-shrub",
+      "exposedRoot": "wood.generic-shrub",
+      "deadwood": "wood.generic-shrub",
+      "detailWood": "wood.generic-shrub"
+    }
   },
   "botanical": {
     "species": 12,

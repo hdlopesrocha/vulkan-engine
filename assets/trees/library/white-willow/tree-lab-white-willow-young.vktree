@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-white-willow-young",
     "description": "Authored Tree Lab botanical asset: White Willow (Salix alba), Young, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 1,
     "fruitPersists": false,
     "featureMatureStage": 1,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.salix-alba",
+      "branchBark": "bark.salix-alba",
+      "rootBark": "root-bark.salix-alba",
+      "exposedRoot": "wood.salix-alba",
+      "deadwood": "wood.salix-alba",
+      "detailWood": "wood.salix-alba"
+    }
   },
   "botanical": {
     "species": 6,

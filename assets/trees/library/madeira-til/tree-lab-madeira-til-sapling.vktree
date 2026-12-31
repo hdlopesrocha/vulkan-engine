@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-madeira-til-sapling",
     "description": "Authored Tree Lab botanical asset: Madeira Til (Ocotea foetens), Sapling, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.ocotea-foetens",
+      "branchBark": "bark.ocotea-foetens",
+      "rootBark": "root-bark.ocotea-foetens",
+      "exposedRoot": "wood.ocotea-foetens",
+      "deadwood": "wood.ocotea-foetens",
+      "detailWood": "wood.ocotea-foetens"
+    }
   },
   "botanical": {
     "species": 27,

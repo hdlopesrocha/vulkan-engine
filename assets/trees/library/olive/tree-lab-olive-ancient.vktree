@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-olive-ancient",
     "description": "Authored Tree Lab botanical asset: Olive (Olea europaea), Ancient, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.olea-europaea",
+      "branchBark": "bark.olea-europaea",
+      "rootBark": "root-bark.olea-europaea",
+      "exposedRoot": "wood.olea-europaea",
+      "deadwood": "wood.olea-europaea",
+      "detailWood": "wood.olea-europaea"
+    }
   },
   "botanical": {
     "species": 9,

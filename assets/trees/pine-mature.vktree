@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "pine-mature",
     "description": "Authored Pine - Mature tree asset for the scene biome forest. v2 snapshot with botanical trunk/roots/foliage metadata; runtime loads it without re-running growth or botanical placement.",
@@ -327,7 +327,15 @@
     "fruitSeason": 2,
     "fruitPersists": true,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.pinus-pinaster",
+      "branchBark": "bark.pinus-pinaster",
+      "rootBark": "root-bark.pinus-pinaster",
+      "exposedRoot": "wood.pinus-pinaster",
+      "deadwood": "wood.pinus-pinaster",
+      "detailWood": "wood.pinus-pinaster"
+    }
   },
   "botanical": {
     "species": 3,

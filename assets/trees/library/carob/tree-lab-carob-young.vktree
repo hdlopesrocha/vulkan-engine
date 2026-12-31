@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-carob-young",
     "description": "Authored Tree Lab botanical asset: Carob (Ceratonia siliqua), Young, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": true,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.ceratonia-siliqua",
+      "branchBark": "bark.ceratonia-siliqua",
+      "rootBark": "root-bark.ceratonia-siliqua",
+      "exposedRoot": "wood.ceratonia-siliqua",
+      "deadwood": "wood.ceratonia-siliqua",
+      "detailWood": "wood.ceratonia-siliqua"
+    }
   },
   "botanical": {
     "species": 16,

@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-fig-ancient",
     "description": "Authored Tree Lab botanical asset: Fig (Ficus carica), Ancient, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.ficus-carica",
+      "branchBark": "bark.ficus-carica",
+      "rootBark": "root-bark.ficus-carica",
+      "exposedRoot": "wood.ficus-carica",
+      "deadwood": "wood.ficus-carica",
+      "detailWood": "wood.ficus-carica"
+    }
   },
   "botanical": {
     "species": 18,

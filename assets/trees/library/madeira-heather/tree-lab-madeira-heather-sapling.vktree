@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-madeira-heather-sapling",
     "description": "Authored Tree Lab botanical asset: Madeira Heather (Erica arborea), Sapling, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 1,
     "fruitPersists": false,
     "featureMatureStage": 1,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.erica-arborea",
+      "branchBark": "bark.erica-arborea",
+      "rootBark": "root-bark.erica-arborea",
+      "exposedRoot": "wood.erica-arborea",
+      "deadwood": "wood.erica-arborea",
+      "detailWood": "wood.erica-arborea"
+    }
   },
   "botanical": {
     "species": 28,

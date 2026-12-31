@@ -654,8 +654,10 @@ instances, build per-layer leaf-card templates and stamp the SDF. The Tree Lab
 (\code{TreeWidget}) imports/exports v3 \code{.vktree} (+ unchanged v2
 \code{.vkfoliage} sidecar; sidecar loading updates foliage only and never
 overwrites semantic materials) and exports \code{.vkmodel} models only using
-legacy material indices. Committed v2 tree/foliage assets remain unchanged
-and load empty-binding until a separate migration task. The cache is thread-safe with cancellation and its build concurrency
+legacy material indices. The 159 committed production tree assets are v3
+with authoritative six-slot bindings migrated from their preserved v2
+snapshots; the 159 foliage sidecars and models remain byte-identical v2/v1
+files and legacy v1/v2 loading still leaves bindings empty. The cache is thread-safe with cancellation and its build concurrency
 is bounded by \code{VULKAN_TREE_BAKE_UNITS}. \code{GlobalTrees} owns the shared
 Main layers; Lisbon, Madeira, Open World and Dynamic Materials create
 scene-local layers with the same ids 3..11, as described in the scenes and

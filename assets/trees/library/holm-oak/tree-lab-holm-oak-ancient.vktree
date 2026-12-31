@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-holm-oak-ancient",
     "description": "Authored Tree Lab botanical asset: Holm Oak (Quercus ilex), Ancient, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": false,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.quercus-ilex",
+      "branchBark": "bark.quercus-ilex",
+      "rootBark": "root-bark.quercus-ilex",
+      "exposedRoot": "wood.quercus-ilex",
+      "deadwood": "wood.quercus-ilex",
+      "detailWood": "wood.quercus-ilex"
+    }
   },
   "botanical": {
     "species": 1,

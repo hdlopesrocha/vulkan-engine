@@ -90,3 +90,22 @@
 - `void clear()`, `bool empty()`, `documents()`, `findByType(treeType)`,
   `findByLayerName(layerName)`.
 - `static std::string findBuiltinDirectory()`; `static std::string resolveDocumentPath(configured)`.
+
+
+## `TreeAssetBindingMigration` (`TreeAssetBindingMigration.hpp`)
+
+- `static int run(std::span<const std::string> arguments, std::ostream& out,
+  std::ostream& err)` — thin CLI engine for explicit v2→v3 `.vktree`
+  migration. Arguments exclude `argv[0]`; supports `--dry-run` / `--apply`,
+  exactly one of `--canonical` / `--validation-library` / `--all`, optional
+  `--root <repoRoot>` and `--manifest <path>` (apply only) and `--help`.
+  Returns `0` on success or idempotent already-migrated no-op, `1` on
+  preflight/apply/verification/rollback failure and `2` on invalid CLI usage.
+  Derives expected bindings only through
+  `BotanicalMaterialCatalog::defaultBinding(species)` (cross-checked against
+  `treebiome::parameters(...)`, `treeSpeciesParameters(...)` and
+  `treeSpecimenParameters(...)`), persists known-but-unavailable canonical
+  identities verbatim without calling `resolve()`, preserves parsed snapshots
+  except top-level `version` and `parameters.materials`, protects
+  `.vkfoliage`/`.vkmodel` bytes, writes deterministic manifests atomically and
+  records recoverable backups/journal for rollback or interrupted execution.

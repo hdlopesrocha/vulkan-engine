@@ -67,8 +67,11 @@ legacy documents to v3 with six empty material strings. Top-level fields:
   `saveToFile()` validates before creating directories/temp files or touching
   the destination. `loadFromFile()` loads the referenced `.vkfoliage` and
   copies only `parameters.foliage`, preserving `parameters.materials`.
-  Existing committed production assets remain v2 until a separate migration
-  task; they load with empty bindings and canonicalize to v3 on save.
+  All 159 committed production assets are now explicit v3 with authoritative
+  six-slot bindings applied from their preserved v2 snapshots by the explicit
+  migration tool (see [assets/trees/README.md](../../assets/trees/README.md));
+  legacy v1/v2/versionless documents still load with empty bindings and
+  canonicalize to v3 on save.
 - `botanical`: summary block (species id/name/Latin, age stage, season, seed,
   variation intensity, bark/root/feature summaries, counts, detail segment
   count). Authoring/validation metadata; deserialization derives authoritative
@@ -161,13 +164,15 @@ operation groups and metadata:
   validate; missing botanical/root/feature/cavity/morphology fields take
   neutral defaults. Versionless tree documents use implicit legacy v2.
   `.vktree` writes v3 canonically (six-string empty binding for legacy
-  upgrades); `.vkfoliage` remains v2. Existing committed v2 assets keep their
-  `treeType`, layer names, family, materials and scene references and are not
-  rewritten by the v3 persistence implementation; regeneration/migration is a
-  separate task. Authored snapshots are regenerated through the
-  generator/exporter pipeline, never hand-edited. `.vkmodel` export still uses
-  legacy material indices (`TreeDocument::toModel()`) and is independent of
-  the semantic binding.
+  upgrades); `.vkfoliage` remains v2. The 159 committed production assets keep
+  their original `treeType`, layer names, family, legacy material fields,
+  descriptions, scene references, geometry/botanical snapshots and byte-exact
+  sidecars/models; only `version` (2→3) and the authoritative six-slot
+  `parameters.materials` differ, applied by the explicit migration tool
+  (`scripts/migrate_tree_asset_semantic_bindings.sh`). Authored snapshots are
+  regenerated through the generator/exporter pipeline, never hand-edited.
+  `.vkmodel` export still uses legacy material indices
+  (`TreeDocument::toModel()`) and is independent of the semantic binding.
 - `TreeDocumentLibrary` recursively discovers canonical assets, validation
   library assets and any additional `.vktree` documents; duplicate `treeType`
   values are rejected.

@@ -1,6 +1,6 @@
 {
   "format": "vulkan-tree",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "name": "tree-lab-maritime-pine-young",
     "description": "Authored Tree Lab botanical asset: Maritime Pine (Pinus pinaster), Young, Summer.",
@@ -326,7 +326,15 @@
     "fruitSeason": 2,
     "fruitPersists": true,
     "featureMatureStage": 2,
-    "variationIntensity": 1
+    "variationIntensity": 1,
+    "materials": {
+      "trunkBark": "bark.pinus-pinaster",
+      "branchBark": "bark.pinus-pinaster",
+      "rootBark": "root-bark.pinus-pinaster",
+      "exposedRoot": "wood.pinus-pinaster",
+      "deadwood": "wood.pinus-pinaster",
+      "detailWood": "wood.pinus-pinaster"
+    }
   },
   "botanical": {
     "species": 3,
