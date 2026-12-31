@@ -396,3 +396,16 @@ bool characterBoneIsToe(CharacterBoneId bone) {
     return value >= static_cast<uint32_t>(CharacterBoneId::LeftHalluxProximal) &&
            value <= static_cast<uint32_t>(CharacterBoneId::RightToe5Distal);
 }
+
+bool characterBoneIsVertebra(CharacterBoneId bone) {
+    const uint32_t v = static_cast<uint32_t>(bone);
+    return (v >= static_cast<uint32_t>(CharacterBoneId::Cervical1) &&
+            v <= static_cast<uint32_t>(CharacterBoneId::Cervical3)) ||
+           (v >= static_cast<uint32_t>(CharacterBoneId::Thoracic1) &&
+            v <= static_cast<uint32_t>(CharacterBoneId::Thoracic3)) ||
+           (v >= static_cast<uint32_t>(CharacterBoneId::Lumbar1) &&
+            v <= static_cast<uint32_t>(CharacterBoneId::Lumbar3)) ||
+           bone == CharacterBoneId::Sacrum ||
+           (v >= static_cast<uint32_t>(CharacterBoneId::Coccyx) &&
+            v <= static_cast<uint32_t>(CharacterBoneId::Lumbar5));
+}

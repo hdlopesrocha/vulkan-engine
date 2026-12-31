@@ -267,3 +267,4 @@ bool characterBoneFromKey(const char* key, CharacterBoneId& out);
 bool characterBoneIsLeft(CharacterBoneId bone);
 bool characterBoneIsFinger(CharacterBoneId bone);
 bool characterBoneIsToe(CharacterBoneId bone);
+bool characterBoneIsVertebra(CharacterBoneId bone);

@@ -522,6 +522,118 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
     const auto restWorld = skeleton.restWorld();
     std::vector<FasciaDefinition> out;
     out.reserve(64);
+    // Task 05 vertebral-column ligament guidance: all spinal ligaments are
+    // authored against the actual calibrated rest column (neutral positions
+    // converted back to the legacy design-space input convention expected by
+    // addStructure*Explicit). This keeps principal ligaments attached to the
+    // reconstructed vertebral bodies, arches, transverse/spinous processes and
+    // sacrum instead of floating generic paths.
+    const float invCalib = 1.0f / CharacterSkeleton::statureScale();
+    const auto design = [&](const glm::vec3& neutral) {
+        return neutral * invCalib;
+    };
+    const std::array<CharacterBoneId, 24> spBones = {
+        CharacterBoneId::Cervical1, CharacterBoneId::Cervical2,
+        CharacterBoneId::Cervical3, CharacterBoneId::Cervical4,
+        CharacterBoneId::Cervical5, CharacterBoneId::Cervical6,
+        CharacterBoneId::Cervical7, CharacterBoneId::Thoracic1,
+        CharacterBoneId::Thoracic2, CharacterBoneId::Thoracic3,
+        CharacterBoneId::Thoracic4, CharacterBoneId::Thoracic5,
+        CharacterBoneId::Thoracic6, CharacterBoneId::Thoracic7,
+        CharacterBoneId::Thoracic8, CharacterBoneId::Thoracic9,
+        CharacterBoneId::Thoracic10, CharacterBoneId::Thoracic11,
+        CharacterBoneId::Thoracic12, CharacterBoneId::Lumbar1,
+        CharacterBoneId::Lumbar2, CharacterBoneId::Lumbar3,
+        CharacterBoneId::Lumbar4, CharacterBoneId::Lumbar5};
+    std::array<glm::vec3, 24> spC{}, spX{}, spY{}, spZ{};
+    for (size_t i = 0; i < spBones.size(); ++i)
+        spC[i] = glm::vec3(restWorld[static_cast<size_t>(spBones[i])][3]);
+    for (size_t i = 0; i < spBones.size(); ++i) {
+        glm::vec3 up = i == 0 ? spC[0] - spC[1]
+                     : (i == 23 ? spC[22] - spC[23]
+                                : spC[i - 1] - spC[i + 1]);
+        up = glm::normalize(up);
+        glm::vec3 ant(0.0f, 0.0f, 1.0f);
+        ant -= up * glm::dot(ant, up);
+        if (glm::length(ant) < 1.0e-4f) ant = glm::vec3(1.0f, 0.0f, 0.0f);
+        ant = glm::normalize(ant);
+        spY[i] = up;
+        spZ[i] = ant;
+        spX[i] = glm::normalize(glm::cross(up, ant));
+    }
+    const std::array<float, 23> spDepth = {
+        0.014f, 0.014f, 0.015f, 0.015f, 0.016f, 0.017f,
+        0.018f, 0.019f, 0.020f, 0.021f, 0.022f, 0.023f,
+        0.024f, 0.025f, 0.026f, 0.027f, 0.028f, 0.029f,
+        0.030f, 0.031f, 0.032f, 0.034f, 0.036f};
+    const std::array<float, 23> spHeight = {
+        0.0155f, 0.0160f, 0.0165f, 0.0165f, 0.0165f, 0.0160f,
+        0.0210f, 0.0215f, 0.0220f, 0.0220f, 0.0225f, 0.0225f,
+        0.0230f, 0.0230f, 0.0235f, 0.0235f, 0.0240f, 0.0240f,
+        0.0215f, 0.0220f, 0.0225f, 0.0225f, 0.0230f};
+    const auto spPoint = [&](size_t i, float lx, float ly, float lz) {
+        return spC[i] + spX[i] * lx + spY[i] * ly + spZ[i] * lz;
+    };
+    const auto spDepthAt = [&](size_t i) {
+        return i == 0 ? 0.016f : spDepth[i - 1];
+    };
+    const auto spCanalR = [&](size_t i) {
+        if (i <= 6) return 0.0060f;
+        if (i <= 18) return 0.0050f;
+        return 0.0068f;
+    };
+    const auto spCanalZ = [&](size_t i) {
+        return -(0.5f * spDepthAt(i) + spCanalR(i) + 0.0012f);
+    };
+    const auto spSpinLen = [&](size_t i) {
+        if (i == 0) return 0.0f;
+        if (i <= 6) {
+            const int li = static_cast<int>(i) - 1;
+            return i == 6 ? 0.029f : 0.017f + 0.001f * static_cast<float>(li);
+        }
+        if (i <= 18) {
+            const int li = static_cast<int>(i) - 7;
+            float len = 0.024f + 0.008f * std::sin(
+                glm::pi<float>() * (static_cast<float>(li) + 0.5f) / 12.0f);
+            if (i == 7) len = 0.027f;
+            if (i == 18) len *= 0.86f;
+            return len;
+        }
+        const float li = static_cast<float>(i - 19);
+        return i == 19 ? 0.025f : (0.021f + 0.003f * li / 4.0f);
+    };
+    const auto spSpinTip = [&](size_t i) {
+        const int li = i <= 6 ? static_cast<int>(i) - 1
+                    : (i <= 18 ? static_cast<int>(i) - 7
+                               : static_cast<int>(i) - 19);
+        float drop = i <= 6
+            ? (-0.004f + 0.0005f * static_cast<float>(li))
+            : (i <= 18
+                   ? (-0.004f - 0.016f * std::sin(
+                          glm::pi<float>() * (static_cast<float>(li) + 0.6f) / 12.5f))
+                   : (-0.0030f - 0.0010f * static_cast<float>(li)));
+        if (i == 6) drop = -0.010f;
+        if (i == 7) drop = -0.005f;
+        if (i == 18 || i == 19) drop *= 0.55f;
+        return spPoint(i, 0.0f, drop,
+                       spCanalZ(i) - 2.0f * spCanalR(i) -
+                           1.30f * (i <= 6 ? 0.0029f
+                                    : (i <= 18 ? 0.0032f : 0.0048f)) -
+                           spSpinLen(i));
+    };
+    const glm::vec3 spSacrumTop = spC[23] - spY[23] *
+        (0.5f * spHeight[22] + 0.0090f);
+    const float spSacrumTilt = glm::radians(36.0f);
+    const glm::vec3 spSacrumApex = spSacrumTop +
+        glm::vec3(0.0f, -0.108f * std::cos(spSacrumTilt),
+                  -0.108f * std::sin(spSacrumTilt));
+    const glm::vec3 spSacrumAxis = glm::normalize(spSacrumTop - spSacrumApex);
+    const auto spSacrumPoint = [&](float t, float lx, float lz) {
+        const glm::vec3 base = glm::mix(spSacrumTop, spSacrumApex, t);
+        const glm::vec3 ant = glm::normalize(
+            glm::vec3(0, 0, 1) - spSacrumAxis * spSacrumAxis.z);
+        return base + glm::cross(spSacrumAxis, ant) * lx + ant * lz;
+    };
 
     // ── Superficial fascia ─────────────────────────────────────────────
     addBilateral(out, "superficial_fascia_thigh", "Superficial Fascia Thigh",
@@ -939,44 +1051,121 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
         "flexor_digitorum_brevis", 0.12f);
     addStructureBilateralExplicit(out, "alar_ligament", "Alar Ligament",
         AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
-        CharacterBoneId::Skull, {0.0100f, 1.6400f, 0.0080f}, CharacterBoneId::Cervical2, {0.0060f, 1.6100f, 0.0100f},
-        {{0.0080f, 1.6250f, 0.0100f}}, 0.0014f, 0.0080f, 1.55f,
+        CharacterBoneId::Skull, design({0.0160f, 1.5980f, 0.0040f}),
+        CharacterBoneId::Cervical2, design({0.0040f, 1.5380f, 0.0090f}),
+        {design({0.0080f, 1.5700f, 0.0070f})}, 0.0014f, 0.0080f, 1.55f,
         true, "Ligament", "ligament", "craniovertebral junction",
         "longus_capitis", 0.12f);
     addStructureBilateralExplicit(out, "atlanto_occipital_ligament", "Atlanto-Occipital Membrane",
         AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
-        CharacterBoneId::Skull, {0.0250f, 1.6400f, -0.0100f}, CharacterBoneId::Cervical1, {0.0250f, 1.6150f, -0.0100f},
-        {{0.0250f, 1.6280f, -0.0100f}}, 0.0014f, 0.0220f, 1.40f,
+        CharacterBoneId::Skull, design({0.0200f, 1.5920f, -0.0060f}),
+        CharacterBoneId::Cervical1, design({0.0220f, 1.5480f, -0.0040f}),
+        {design({0.0210f, 1.5700f, -0.0050f})}, 0.0014f, 0.0220f, 1.40f,
         true, "Ligament", "ligament", "foramen magnum",
         "longus_capitis", 0.12f);
     addStructureBilateralExplicit(out, "atlantoaxial_ligament", "Atlanto-Axial Ligament",
         AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
-        CharacterBoneId::Cervical1, {0.0300f, 1.6100f, -0.0080f}, CharacterBoneId::Cervical2, {0.0300f, 1.5900f, -0.0080f},
-        {{0.0300f, 1.6000f, -0.0080f}}, 0.0014f, 0.0200f, 1.45f,
+        CharacterBoneId::Cervical1, design({0.0200f, 1.5440f, -0.0060f}),
+        CharacterBoneId::Cervical2, design({0.0200f, 1.5220f, -0.0080f}),
+        {design({0.0200f, 1.5330f, -0.0070f})}, 0.0014f, 0.0200f, 1.45f,
         true, "Ligament", "ligament", "atlantoaxial joint",
         "longus_colli", 0.12f);
-    addStructureBilateralExplicit(out, "intertransverse_cervical", "Intertransverse Ligament Cervical",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
-        CharacterBoneId::Cervical2, {0.0280f, 1.5950f, -0.0200f}, CharacterBoneId::Cervical3, {0.0280f, 1.5600f, -0.0200f},
-        {{0.0280f, 1.5780f, -0.0200f}}, 0.0012f, 0.0080f, 1.30f,
-        true, "Ligament", "ligament", "cervical spine",
-        "longus_colli;scalenus_medius", 0.12f);
+    {
+        std::vector<glm::vec3> cervPath;
+        for (size_t i = 1; i <= 6; ++i)
+            cervPath.push_back(design(spPoint(i, 0.0245f, 0.0f,
+                spCanalZ(i) + 0.42f * spDepthAt(i))));
+        addStructureBilateralExplicit(out, "intertransverse_cervical", "Intertransverse Ligament Cervical",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+            CharacterBoneId::Cervical2, cervPath.front(),
+            CharacterBoneId::Cervical7, cervPath.back(),
+            std::vector<glm::vec3>(cervPath.begin() + 1, cervPath.end() - 1),
+            0.0012f, 0.0080f, 1.30f,
+            true, "Ligament", "ligament", "cervical spine",
+            "longus_colli;scalenus_medius", 0.12f);
+        std::vector<glm::vec3> thorPath;
+        for (size_t i = 7; i <= 18; ++i)
+            thorPath.push_back(design(spPoint(i, 0.0320f, 0.0f,
+                spCanalZ(i) - 0.0020f)));
+        addStructureBilateralExplicit(out, "intertransverse_thoracic", "Intertransverse Ligament Thoracic",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+            CharacterBoneId::Thoracic1, thorPath.front(),
+            CharacterBoneId::Thoracic12, thorPath.back(),
+            std::vector<glm::vec3>(thorPath.begin() + 1, thorPath.end() - 1),
+            0.0012f, 0.0080f, 1.30f,
+            true, "Ligament", "ligament", "thoracic spine",
+            "rotatores;multifidus", 0.12f);
+        std::vector<glm::vec3> lumbPath;
+        for (size_t i = 19; i <= 23; ++i)
+            lumbPath.push_back(design(spPoint(i, 0.0430f, 0.0f,
+                spCanalZ(i) - 0.0040f)));
+        addStructureBilateralExplicit(out, "intertransverse_lumbar", "Intertransverse Ligament Lumbar",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Abdomen, restWorld,
+            CharacterBoneId::Lumbar1, lumbPath.front(),
+            CharacterBoneId::Lumbar5, lumbPath.back(),
+            std::vector<glm::vec3>(lumbPath.begin() + 1, lumbPath.end() - 1),
+            0.0013f, 0.0100f, 1.35f,
+            true, "Ligament", "ligament", "lumbar spine",
+            "quadratus_lumborum;multifidus", 0.12f);
+        // Regional facet joint capsules follow the articular pillar line.
+        const auto facetPath = [&](size_t first, size_t last) {
+            std::vector<glm::vec3> path;
+            for (size_t i = first; i <= last; ++i) {
+                const float pedR = i <= 6 ? 0.0031f
+                                 : (i <= 18 ? 0.0030f : 0.0045f);
+                const float px = spCanalR(i) + pedR * 0.85f + 0.0008f;
+                path.push_back(design(spPoint(i, px, 0.0f,
+                    spCanalZ(i) - spCanalR(i) * 0.30f)));
+            }
+            return path;
+        };
+        const auto cervFacet = facetPath(2, 6);
+        addStructureBilateralExplicit(out, "facet_joint_capsule_cervical", "Cervical Facet Joint Capsule",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+            CharacterBoneId::Cervical3, cervFacet.front(),
+            CharacterBoneId::Cervical7, cervFacet.back(),
+            std::vector<glm::vec3>(cervFacet.begin() + 1, cervFacet.end() - 1),
+            0.0012f, 0.0090f, 1.20f,
+            true, "JointCapsule", "capsule", "cervical facet joints",
+            "multifidus;rotatores", 0.12f);
+        const auto thorFacet = facetPath(7, 18);
+        addStructureBilateralExplicit(out, "facet_joint_capsule_thoracic", "Thoracic Facet Joint Capsule",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+            CharacterBoneId::Thoracic1, thorFacet.front(),
+            CharacterBoneId::Thoracic12, thorFacet.back(),
+            std::vector<glm::vec3>(thorFacet.begin() + 1, thorFacet.end() - 1),
+            0.0012f, 0.0090f, 1.20f,
+            true, "JointCapsule", "capsule", "thoracic facet joints",
+            "rotatores;multifidus", 0.12f);
+        const auto lumFacet = facetPath(19, 23);
+        addStructureBilateralExplicit(out, "facet_joint_capsule_lumbar", "Lumbar Facet Joint Capsule",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Abdomen, restWorld,
+            CharacterBoneId::Lumbar1, lumFacet.front(),
+            CharacterBoneId::Lumbar5, lumFacet.back(),
+            std::vector<glm::vec3>(lumFacet.begin() + 1, lumFacet.end() - 1),
+            0.0013f, 0.0100f, 1.25f,
+            true, "JointCapsule", "capsule", "lumbar facet joints",
+            "multifidus;rotatores", 0.12f);
+    }
     addStructureBilateralExplicit(out, "costovertebral_ligament", "Costovertebral Ligament",
         AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::LeftRib1, {0.0550f, 1.4700f, 0.0100f}, CharacterBoneId::Thoracic1, {0.0500f, 1.4900f, -0.0100f},
-        {{0.0530f, 1.4800f, 0.0020f}}, 0.0014f, 0.0120f, 1.45f,
+        CharacterBoneId::LeftRib1, design({0.0220f, 1.3770f, -0.0200f}),
+        CharacterBoneId::Thoracic1, design({0.0140f, 1.3770f, -0.0060f}),
+        {design({0.0180f, 1.3770f, -0.0130f})}, 0.0014f, 0.0120f, 1.45f,
         true, "Ligament", "ligament", "costovertebral joint",
         "intercostales_interni", 0.12f);
     addStructureBilateralExplicit(out, "costotransverse_ligament", "Costotransverse Ligament",
         AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::LeftRib1, {0.0700f, 1.4650f, -0.0050f}, CharacterBoneId::Thoracic1, {0.0650f, 1.4900f, -0.0200f},
-        {{0.0680f, 1.4780f, -0.0120f}}, 0.0013f, 0.0100f, 1.45f,
+        CharacterBoneId::LeftRib1, design({0.0220f, 1.3770f, -0.0200f}),
+        CharacterBoneId::Thoracic1, design({0.0310f, 1.3830f, -0.0160f}),
+        {design({0.0270f, 1.3800f, -0.0180f})}, 0.0013f, 0.0100f, 1.45f,
         true, "Ligament", "ligament", "costotransverse joint",
         "intercostales_externi", 0.12f);
     addStructureBilateralExplicit(out, "radiate_rib_ligament", "Radiate Rib Ligament",
         AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::LeftRib1, {0.0500f, 1.4650f, 0.0180f}, CharacterBoneId::Thoracic1, {0.0350f, 1.4900f, 0.0120f},
-        {{0.0430f, 1.4780f, 0.0150f}}, 0.0014f, 0.0140f, 1.35f,
+        CharacterBoneId::LeftRib1, design({0.0220f, 1.3770f, -0.0190f}),
+        CharacterBoneId::Thoracic1, design({0.0160f, 1.3770f, -0.0280f}),
+        {design({0.0190f, 1.3770f, -0.0240f})}, 0.0014f, 0.0140f, 1.35f,
         true, "Ligament", "ligament", "costovertebral joint",
         "intercostales_interni", 0.12f);
     addStructureBilateralExplicit(out, "acromioclavicular_ligament", "Acromioclavicular Ligament",
@@ -1117,42 +1306,74 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
         {{0.2080f, 0.9420f, 0.0140f}}, 0.0012f, 0.0160f, 1.35f,
         true, "Ligament", "ligament", "carpal tunnel",
         "forearm_flexor_digitorum_profundus", 0.12f);
-    addStructureBilateralExplicit(out, "sacroiliac_anterior_ligament", "Anterior Sacroiliac Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-        CharacterBoneId::Sacrum, {0.0500f, 0.9550f, -0.0300f}, CharacterBoneId::LeftIlium, {0.0700f, 0.9800f, -0.0200f},
-        {{0.0600f, 0.9680f, -0.0250f}}, 0.0018f, 0.0220f, 1.55f,
-        true, "Ligament", "ligament", "sacroiliac joint",
-        "psoas_major", 0.12f);
-    addStructureBilateralExplicit(out, "sacroiliac_posterior_ligament", "Posterior Sacroiliac Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-        CharacterBoneId::Sacrum, {0.0500f, 0.9550f, -0.0650f}, CharacterBoneId::LeftIlium, {0.0800f, 0.9850f, -0.0550f},
-        {{0.0650f, 0.9700f, -0.0600f}}, 0.0018f, 0.0220f, 1.55f,
-        true, "Ligament", "ligament", "sacroiliac joint",
-        "gluteus_maximus", 0.12f);
-    addStructureBilateralExplicit(out, "sacroiliac_interosseous_ligament", "Interosseous Sacroiliac Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-        CharacterBoneId::Sacrum, {0.0450f, 0.9500f, -0.0450f}, CharacterBoneId::LeftIlium, {0.0600f, 0.9750f, -0.0350f},
-        {{0.0530f, 0.9630f, -0.0400f}}, 0.0016f, 0.0180f, 1.60f,
-        true, "Ligament", "ligament", "sacroiliac joint",
-        "iliopsoas", 0.12f);
-    addStructureBilateralExplicit(out, "sacrotuberous_ligament", "Sacrotuberous Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-        CharacterBoneId::Sacrum, {0.0400f, 0.9350f, -0.0700f}, CharacterBoneId::LeftIschium, {0.0450f, 0.8850f, -0.0550f},
-        {{0.0430f, 0.9100f, -0.0630f}}, 0.0020f, 0.0200f, 1.65f,
-        true, "Ligament", "ligament", "greater sciatic foramen",
-        "piriformis;gluteus_maximus", 0.12f);
-    addStructureBilateralExplicit(out, "sacrospinous_ligament", "Sacrospinous Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-        CharacterBoneId::Sacrum, {0.0350f, 0.9150f, -0.0550f}, CharacterBoneId::LeftIschium, {0.0500f, 0.9000f, -0.0400f},
-        {{0.0430f, 0.9080f, -0.0480f}}, 0.0018f, 0.0180f, 1.65f,
-        true, "Ligament", "ligament", "lesser sciatic foramen",
-        "obturator_internus", 0.12f);
-    addStructureBilateralExplicit(out, "iliolumbar_ligament", "Iliolumbar Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-        CharacterBoneId::Lumbar3, {0.0250f, 1.0000f, -0.0650f}, CharacterBoneId::LeftIlium, {0.0600f, 0.9950f, -0.0450f},
-        {{0.0430f, 0.9970f, -0.0550f}}, 0.0018f, 0.0160f, 1.55f,
-        true, "Ligament", "ligament", "lumbosacral junction",
-        "quadratus_lumborum", 0.12f);
+    {
+        const glm::vec3 sacS1 = spSacrumTop;
+        const glm::vec3 iliumRest = glm::vec3(
+            restWorld[static_cast<size_t>(CharacterBoneId::LeftIlium)][3]);
+        const glm::vec3 ischiumRest = glm::vec3(
+            restWorld[static_cast<size_t>(CharacterBoneId::LeftIschium)][3]);
+        const glm::vec3 siA = sacS1 + glm::vec3(0.046f, -0.020f, -0.014f);
+        const glm::vec3 siB = iliumRest + glm::vec3(-0.012f, -0.004f, -0.010f);
+        addStructureBilateralExplicit(out, "sacroiliac_anterior_ligament", "Anterior Sacroiliac Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+            CharacterBoneId::Sacrum, design(siA),
+            CharacterBoneId::LeftIlium, design(siB),
+            {design(glm::mix(siA, siB, 0.5f) +
+                    glm::vec3(0.002f, 0.0f, 0.003f))},
+            0.0018f, 0.0220f, 1.55f,
+            true, "Ligament", "ligament", "sacroiliac joint",
+            "psoas_major", 0.12f);
+        const glm::vec3 sipA = sacS1 + glm::vec3(0.044f, -0.026f, -0.034f);
+        const glm::vec3 sipB = iliumRest + glm::vec3(-0.005f, 0.002f, -0.032f);
+        addStructureBilateralExplicit(out, "sacroiliac_posterior_ligament", "Posterior Sacroiliac Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+            CharacterBoneId::Sacrum, design(sipA),
+            CharacterBoneId::LeftIlium, design(sipB),
+            {design(glm::mix(sipA, sipB, 0.5f))},
+            0.0018f, 0.0220f, 1.55f,
+            true, "Ligament", "ligament", "sacroiliac joint",
+            "gluteus_maximus", 0.12f);
+        const glm::vec3 siiA = sacS1 + glm::vec3(0.041f, -0.028f, -0.024f);
+        const glm::vec3 siiB = iliumRest + glm::vec3(-0.014f, -0.005f, -0.020f);
+        addStructureBilateralExplicit(out, "sacroiliac_interosseous_ligament", "Interosseous Sacroiliac Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+            CharacterBoneId::Sacrum, design(siiA),
+            CharacterBoneId::LeftIlium, design(siiB),
+            {design(glm::mix(siiA, siiB, 0.5f))},
+            0.0016f, 0.0180f, 1.60f,
+            true, "Ligament", "ligament", "sacroiliac joint",
+            "iliopsoas", 0.12f);
+        const glm::vec3 stA = spSacrumPoint(0.82f, 0.028f, -0.012f);
+        const glm::vec3 stB = ischiumRest + glm::vec3(-0.010f, -0.002f, -0.020f);
+        addStructureBilateralExplicit(out, "sacrotuberous_ligament", "Sacrotuberous Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+            CharacterBoneId::Sacrum, design(stA),
+            CharacterBoneId::LeftIschium, design(stB),
+            {design(glm::mix(stA, stB, 0.45f))},
+            0.0020f, 0.0200f, 1.65f,
+            true, "Ligament", "ligament", "greater sciatic foramen",
+            "piriformis;gluteus_maximus", 0.12f);
+        const glm::vec3 ssA = spSacrumPoint(0.86f, 0.024f, -0.014f);
+        const glm::vec3 ssB = ischiumRest + glm::vec3(-0.010f, 0.010f, -0.008f);
+        addStructureBilateralExplicit(out, "sacrospinous_ligament", "Sacrospinous Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+            CharacterBoneId::Sacrum, design(ssA),
+            CharacterBoneId::LeftIschium, design(ssB),
+            {design(glm::mix(ssA, ssB, 0.5f))},
+            0.0018f, 0.0180f, 1.65f,
+            true, "Ligament", "ligament", "lesser sciatic foramen",
+            "obturator_internus", 0.12f);
+        const glm::vec3 ilA = spPoint(23, 0.043f, 0.0f, spCanalZ(23) - 0.004f);
+        const glm::vec3 ilB = iliumRest + glm::vec3(-0.010f, 0.028f, -0.022f);
+        addStructureBilateralExplicit(out, "iliolumbar_ligament", "Iliolumbar Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+            CharacterBoneId::Lumbar5, design(ilA),
+            CharacterBoneId::LeftIlium, design(ilB),
+            {design(glm::mix(ilA, ilB, 0.5f))},
+            0.0018f, 0.0160f, 1.55f,
+            true, "Ligament", "ligament", "lumbosacral junction",
+            "quadratus_lumborum", 0.12f);
+    }
     addStructureBilateralExplicit(out, "inguinal_ligament", "Inguinal Ligament",
         AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
         CharacterBoneId::LeftIlium, {0.1050f, 0.9950f, 0.0250f}, CharacterBoneId::LeftPubis, {0.0250f, 0.9050f, 0.0400f},
@@ -1357,60 +1578,123 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
         {{0.0000f, 1.1700f, 0.0980f}}, 0.0018f, 0.0140f, 1.35f,
         false, "Aponeurosis", "aponeurosis", "anterior abdominal midline",
         "rectus_abdominis;obliques_external", 0.12f);
-    addStructureMidlineExplicit(out, "fascia.all_spine", "Anterior Longitudinal Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::Sacrum, {0.0000f, 0.9600f, -0.0400f}, CharacterBoneId::Cervical1, {0.0000f, 1.6200f, -0.0300f},
-        {{0.0000f, 1.2000f, -0.0400f}, {0.0000f, 1.4300f, -0.0400f}}, 0.0020f, 0.0200f, 1.65f,
-        true, "Ligament", "ligament", "anterior vertebral canal",
-        "longus_colli;iliopsoas", 0.12f);
-    addStructureMidlineExplicit(out, "fascia.pll_spine", "Posterior Longitudinal Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::Sacrum, {0.0000f, 0.9600f, -0.0480f}, CharacterBoneId::Cervical1, {0.0000f, 1.6200f, -0.0380f},
-        {{0.0000f, 1.2000f, -0.0480f}, {0.0000f, 1.4300f, -0.0480f}}, 0.0018f, 0.0140f, 1.65f,
-        true, "Ligament", "ligament", "vertebral canal",
-        "multifidus", 0.12f);
-    addStructureMidlineExplicit(out, "fascia.ligamentum_flavum", "Ligamentum Flavum",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::Sacrum, {0.0000f, 0.9700f, -0.0560f}, CharacterBoneId::Cervical1, {0.0000f, 1.6150f, -0.0460f},
-        {{0.0000f, 1.2000f, -0.0560f}, {0.0000f, 1.4300f, -0.0560f}}, 0.0017f, 0.0220f, 1.60f,
-        true, "Ligament", "ligament", "vertebral canal",
-        "rotatores;multifidus", 0.12f);
-    addStructureMidlineExplicit(out, "fascia.supraspinous_ligament", "Supraspinous Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::Sacrum, {0.0000f, 0.9600f, -0.0660f}, CharacterBoneId::Cervical2, {0.0000f, 1.6000f, -0.0600f},
-        {{0.0000f, 1.2000f, -0.0660f}, {0.0000f, 1.4300f, -0.0660f}}, 0.0018f, 0.0160f, 1.55f,
-        true, "Ligament", "ligament", "posterior spine",
-        "spinalis", 0.12f);
-    addStructureMidlineExplicit(out, "fascia.interspinous_ligament", "Interspinous Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
-        CharacterBoneId::Sacrum, {0.0000f, 0.9700f, -0.0630f}, CharacterBoneId::Cervical2, {0.0000f, 1.6000f, -0.0570f},
-        {{0.0000f, 1.2000f, -0.0630f}, {0.0000f, 1.4300f, -0.0630f}}, 0.0016f, 0.0180f, 1.50f,
-        true, "Ligament", "ligament", "posterior spine",
-        "spinalis", 0.12f);
-    addStructureMidlineExplicit(out, "fascia.nuchal_ligament", "Nuchal Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
-        CharacterBoneId::Skull, {0.0000f, 1.6800f, -0.0400f}, CharacterBoneId::Cervical2, {0.0000f, 1.6000f, -0.0550f},
-        {{0.0000f, 1.6400f, -0.0480f}}, 0.0020f, 0.0240f, 1.50f,
-        true, "Ligament", "ligament", "posterior neck",
-        "trapezius;splenius_capitis", 0.12f);
-    addStructureMidlineExplicit(out, "fascia.transverse_atlas_ligament", "Transverse Ligament of Atlas",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
-        CharacterBoneId::Cervical1, {0.0000f, 1.6050f, -0.0050f}, CharacterBoneId::Cervical1, {0.0000f, 1.6000f, 0.0200f},
-        {{0.0000f, 1.6030f, 0.0080f}}, 0.0018f, 0.0180f, 1.60f,
-        true, "Ligament", "ligament", "craniovertebral junction",
-        "longus_capitis", 0.12f);
-    addStructureMidlineExplicit(out, "fascia.apical_dens_ligament", "Apical Ligament of Dens",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
-        CharacterBoneId::Cervical2, {0.0000f, 1.6100f, 0.0100f}, CharacterBoneId::Skull, {0.0000f, 1.6500f, 0.0100f},
-        {{0.0000f, 1.6300f, 0.0100f}}, 0.0013f, 0.0080f, 1.35f,
-        true, "Ligament", "ligament", "craniovertebral junction",
-        "longus_capitis", 0.12f);
-    addStructureMidlineExplicit(out, "fascia.tectorial_membrane", "Tectorial Membrane",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
-        CharacterBoneId::Cervical2, {0.0000f, 1.5950f, -0.0180f}, CharacterBoneId::Skull, {0.0000f, 1.6500f, -0.0180f},
-        {{0.0000f, 1.6250f, -0.0180f}}, 0.0017f, 0.0220f, 1.50f,
-        true, "Ligament", "membrane", "craniovertebral junction",
-        "longus_colli", 0.12f);
+    {
+        std::vector<glm::vec3> allPath, pllPath, flavumPath, supraPath, interPath;
+        // Sacral origin (S1/S2 anterior and posterior body surfaces).
+        const glm::vec3 sacAnt = spSacrumPoint(0.12f, 0.0f, 0.016f);
+        const glm::vec3 sacPost = spSacrumPoint(0.12f, 0.0f, -0.019f);
+        const glm::vec3 sacCanal = spSacrumPoint(0.12f, 0.0f, -0.024f);
+        allPath.push_back(design(sacAnt));
+        pllPath.push_back(design(sacPost));
+        flavumPath.push_back(design(sacCanal));
+        supraPath.push_back(design(spSacrumPoint(0.10f, 0.0f, -0.030f)));
+        interPath.push_back(design(spSacrumPoint(0.10f, 0.0f, -0.025f)));
+        for (size_t i = 23; i >= 1; --i) {
+            allPath.push_back(design(spPoint(
+                i, 0.0f, 0.0f, 0.5f * spDepthAt(i) + 0.0015f)));
+            pllPath.push_back(design(spPoint(
+                i, 0.0f, 0.0f, -(0.5f * spDepthAt(i) + 0.0012f))));
+            flavumPath.push_back(design(spPoint(
+                i, 0.0f, 0.0f, spCanalZ(i) - spCanalR(i) - 0.0040f)));
+            supraPath.push_back(design(spSpinTip(i)));
+            interPath.push_back(design(spPoint(
+                i, 0.0f, 0.0f, spCanalZ(i) - 2.0f * spCanalR(i) -
+                                    0.45f * spSpinLen(i))));
+        }
+        const glm::vec3 c1Ant = spPoint(0, 0.0f, 0.0f, 0.0190f);
+        const glm::vec3 c1Post = spPoint(0, 0.0f, 0.0f, 0.0115f);
+        allPath.push_back(design(c1Ant));
+        pllPath.push_back(design(c1Post));
+        // ALL, PLL, ligamentum flavum: long regional sweeps.
+        addStructureMidlineExplicit(out, "fascia.all_spine", "Anterior Longitudinal Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+            CharacterBoneId::Sacrum, allPath.front(),
+            CharacterBoneId::Cervical1, allPath.back(),
+            std::vector<glm::vec3>(allPath.begin() + 1, allPath.end() - 1),
+            0.0020f, 0.0200f, 1.65f,
+            true, "Ligament", "ligament", "anterior vertebral bodies",
+            "longus_colli;iliopsoas", 0.12f);
+        addStructureMidlineExplicit(out, "fascia.pll_spine", "Posterior Longitudinal Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+            CharacterBoneId::Sacrum, pllPath.front(),
+            CharacterBoneId::Cervical1, pllPath.back(),
+            std::vector<glm::vec3>(pllPath.begin() + 1, pllPath.end() - 1),
+            0.0018f, 0.0140f, 1.65f,
+            true, "Ligament", "ligament", "posterior vertebral bodies/anterior canal",
+            "multifidus", 0.12f);
+        addStructureMidlineExplicit(out, "fascia.ligamentum_flavum", "Ligamentum Flavum",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+            CharacterBoneId::Sacrum, flavumPath.front(),
+            CharacterBoneId::Cervical2, flavumPath.back(),
+            std::vector<glm::vec3>(flavumPath.begin() + 1, flavumPath.end() - 1),
+            0.0017f, 0.0220f, 1.60f,
+            true, "Ligament", "ligament", "posterior vertebral canal",
+            "rotatores;multifidus", 0.12f);
+        // supraPath order: 0 sacrum, 1..5 L5..L1, 6..17 T12..T1, 18..23 C7..C2.
+        addStructureMidlineExplicit(out, "fascia.supraspinous_ligament", "Supraspinous Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+            CharacterBoneId::Sacrum, supraPath.front(),
+            CharacterBoneId::Cervical7, supraPath[18],
+            std::vector<glm::vec3>(supraPath.begin() + 1, supraPath.begin() + 18),
+            0.0018f, 0.0160f, 1.55f,
+            true, "Ligament", "ligament", "posterior spinous tips",
+            "spinalis", 0.12f);
+        addStructureMidlineExplicit(out, "fascia.interspinous_ligament", "Interspinous Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax, restWorld,
+            CharacterBoneId::Sacrum, interPath.front(),
+            CharacterBoneId::Cervical2, interPath.back(),
+            std::vector<glm::vec3>(interPath.begin() + 1, interPath.end() - 1),
+            0.0016f, 0.0180f, 1.50f,
+            true, "Ligament", "ligament", "posterior interspinous spaces",
+            "spinalis", 0.12f);
+        // Nuchal ligament: external occipital protuberance to C7 spinous process.
+        std::vector<glm::vec3> nuchalPath;
+        const glm::vec3 occiput(0.0f, 1.6420f, -0.0700f);
+        nuchalPath.push_back(design(occiput));
+        for (size_t i = 2; i <= 6; ++i)
+            nuchalPath.push_back(design(spSpinTip(i)));
+        addStructureMidlineExplicit(out, "fascia.nuchal_ligament", "Nuchal Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+            CharacterBoneId::Skull, nuchalPath.front(),
+            CharacterBoneId::Cervical7, nuchalPath.back(),
+            std::vector<glm::vec3>(nuchalPath.begin() + 1, nuchalPath.end() - 1),
+            0.0020f, 0.0240f, 1.50f,
+            true, "Ligament", "ligament", "posterior neck",
+            "trapezius;splenius_capitis", 0.12f);
+        // Craniovertebral ligaments updated against atlas/axis geometry.
+        const glm::vec3 transL = spPoint(0, 0.0100f, 0.0f, 0.0010f);
+        const glm::vec3 transR = spPoint(0, -0.0100f, 0.0f, 0.0010f);
+        addStructureMidlineExplicit(out, "fascia.transverse_atlas_ligament", "Transverse Ligament of Atlas",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+            CharacterBoneId::Cervical1, design(transL),
+            CharacterBoneId::Cervical1, design(transR),
+            {design(spPoint(0, 0.0f, 0.0f, 0.0005f))},
+            0.0018f, 0.0180f, 1.60f,
+            true, "Ligament", "ligament", "craniovertebral junction",
+            "longus_capitis", 0.12f);
+        const glm::vec3 densTip = spC[1] + glm::vec3(0.0f, 0.0070f, 0.0f) +
+                                  spZ[1] * 0.0010f;
+        const glm::vec3 clivus = glm::vec3(0.0f, 1.5920f, 0.0010f);
+        addStructureMidlineExplicit(out, "fascia.apical_dens_ligament", "Apical Ligament of Dens",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+            CharacterBoneId::Cervical2, design(densTip),
+            CharacterBoneId::Skull, design(clivus),
+            {design(glm::mix(densTip, clivus, 0.5f))},
+            0.0013f, 0.0080f, 1.35f,
+            true, "Ligament", "ligament", "craniovertebral junction",
+            "longus_capitis", 0.12f);
+        const glm::vec3 tectorC2 = spPoint(1, 0.0f, 0.0f,
+            -(0.5f * spDepthAt(1) + 0.0020f));
+        const glm::vec3 tectorSkull(0.0f, 1.5950f, -0.0060f);
+        addStructureMidlineExplicit(out, "fascia.tectorial_membrane", "Tectorial Membrane",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Neck, restWorld,
+            CharacterBoneId::Cervical2, design(tectorC2),
+            CharacterBoneId::Skull, design(tectorSkull),
+            {design(glm::mix(tectorC2, tectorSkull, 0.5f))},
+            0.0017f, 0.0220f, 1.50f,
+            true, "Ligament", "membrane", "craniovertebral junction",
+            "longus_colli", 0.12f);
+    }
     addStructureMidlineExplicit(out, "fascia.pretracheal_fascia", "Pretracheal Fascia",
         AnatomicalLayer::FasciaDeep, CharacterRegion::Neck, restWorld,
         CharacterBoneId::Skull, {0.0000f, 1.6000f, 0.0500f}, CharacterBoneId::Sternum, {0.0000f, 1.4700f, 0.0700f},

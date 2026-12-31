@@ -2502,6 +2502,363 @@
           "fovDeg": 28.0,
           "focusRegion": "left-upper-arm",
           "closeUp": true
+        },
+        {
+          "key": "vertebral-column-posterior",
+          "displayName": "Vertebral Column Posterior",
+          "position": [
+            0.0,
+            1.15,
+            -1.15
+          ],
+          "target": [
+            0.0,
+            1.15,
+            -0.02
+          ],
+          "fovDeg": 45.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-column-anterior",
+          "displayName": "Vertebral Column Anterior",
+          "position": [
+            0.0,
+            1.15,
+            1.15
+          ],
+          "target": [
+            0.0,
+            1.15,
+            -0.02
+          ],
+          "fovDeg": 45.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-column-lateral",
+          "displayName": "Vertebral Column Lateral (Sagittal)",
+          "position": [
+            1.15,
+            1.15,
+            0.0
+          ],
+          "target": [
+            0.0,
+            1.15,
+            -0.02
+          ],
+          "fovDeg": 45.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-cervical-front",
+          "displayName": "Cervical Spine Anterior",
+          "position": [
+            0.0,
+            1.495,
+            0.36
+          ],
+          "target": [
+            0.0,
+            1.485,
+            0.005
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "neck",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-cervical-side",
+          "displayName": "Cervical Spine Lateral",
+          "position": [
+            0.36,
+            1.495,
+            0.0
+          ],
+          "target": [
+            0.0,
+            1.485,
+            0.005
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "neck",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-cervical-posterior",
+          "displayName": "Cervical Spine Posterior",
+          "position": [
+            0.0,
+            1.49,
+            -0.36
+          ],
+          "target": [
+            0.0,
+            1.485,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "neck",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-atlas-axis-oblique",
+          "displayName": "Atlas (C1) and Axis (C2) Oblique",
+          "position": [
+            0.17,
+            1.585,
+            0.23
+          ],
+          "target": [
+            0.0,
+            1.53,
+            0.005
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "neck",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-thoracic-front",
+          "displayName": "Thoracic Spine Anterior",
+          "position": [
+            0.0,
+            1.23,
+            0.8
+          ],
+          "target": [
+            0.0,
+            1.23,
+            -0.02
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-thoracic-side",
+          "displayName": "Thoracic Spine Lateral",
+          "position": [
+            0.8,
+            1.23,
+            -0.02
+          ],
+          "target": [
+            0.0,
+            1.23,
+            -0.02
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-thoracic-posterior",
+          "displayName": "Thoracic Spine Posterior",
+          "position": [
+            0.0,
+            1.23,
+            -0.8
+          ],
+          "target": [
+            0.0,
+            1.23,
+            -0.02
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-lumbar-front",
+          "displayName": "Lumbar Spine Anterior",
+          "position": [
+            0.0,
+            1.0,
+            0.5
+          ],
+          "target": [
+            0.0,
+            0.985,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "abdomen",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-lumbar-side",
+          "displayName": "Lumbar Spine Lateral",
+          "position": [
+            0.5,
+            1.0,
+            0.0
+          ],
+          "target": [
+            0.0,
+            0.985,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "abdomen",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-lumbar-posterior",
+          "displayName": "Lumbar Spine Posterior",
+          "position": [
+            0.0,
+            1.0,
+            -0.5
+          ],
+          "target": [
+            0.0,
+            0.985,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "abdomen",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-sacrum-coccyx-posterior",
+          "displayName": "Sacrum and Coccyx Posterior",
+          "position": [
+            0.0,
+            0.86,
+            -0.38
+          ],
+          "target": [
+            0.0,
+            0.86,
+            -0.02
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-sacrum-coccyx-anterior",
+          "displayName": "Sacrum and Coccyx Anterior",
+          "position": [
+            0.0,
+            0.86,
+            0.38
+          ],
+          "target": [
+            0.0,
+            0.86,
+            -0.02
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-sacrum-coccyx-side",
+          "displayName": "Sacrum and Coccyx Lateral",
+          "position": [
+            0.38,
+            0.86,
+            -0.02
+          ],
+          "target": [
+            0.0,
+            0.86,
+            -0.02
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-foramina-oblique",
+          "displayName": "Vertebral Foramina Oblique",
+          "position": [
+            0.42,
+            1.12,
+            0.3
+          ],
+          "target": [
+            0.0,
+            1.12,
+            -0.02
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-axial-cervical",
+          "displayName": "Vertebral Cross-Section Cervical Oblique",
+          "position": [
+            0.16,
+            1.74,
+            0.23
+          ],
+          "target": [
+            0.0,
+            1.5,
+            0.0
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "neck",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-axial-thoracic",
+          "displayName": "Vertebral Cross-Section Thoracic Oblique",
+          "position": [
+            0.16,
+            1.55,
+            0.36
+          ],
+          "target": [
+            0.0,
+            1.23,
+            -0.02
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-axial-lumbar",
+          "displayName": "Vertebral Cross-Section Lumbar Oblique",
+          "position": [
+            0.16,
+            1.26,
+            0.39
+          ],
+          "target": [
+            0.0,
+            0.985,
+            0.0
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "abdomen",
+          "closeUp": true
+        },
+        {
+          "key": "vertebral-context-posterior",
+          "displayName": "Vertebral Column with Thoracic/Pelvic Context",
+          "position": [
+            0.0,
+            1.13,
+            -1.15
+          ],
+          "target": [
+            0.0,
+            1.13,
+            -0.02
+          ],
+          "fovDeg": 45.0,
+          "focusRegion": "thorax",
+          "closeUp": true
         }
       ]
     }

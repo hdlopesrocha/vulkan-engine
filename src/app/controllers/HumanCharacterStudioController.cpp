@@ -4,6 +4,7 @@
 
 #include "src/geometry/character/CharacterSdfModel.hpp"
 #include "src/geometry/character/CharacterDigestiveMucosaFilter.hpp"
+#include "src/geometry/character/CharacterVertebralInspectionFilter.hpp"
 #include "src/geometry/character/CharacterIntersectionDetector.hpp"
 #include "src/core/character/BiomechanicalPoseSolver.hpp"
 #include "src/geometry/character/CharacterSkinGpuSidecar.hpp"
@@ -409,7 +410,8 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               std::vector<DynamicSdfBodyGpu>& bodies,
                               PackedCharacterBodyInfo* outInfo,
                               int inspectedBone = -1,
-                              uint64_t extraLayerMask = 0u) {
+                              uint64_t extraLayerMask = 0u,
+                              int isolatedVertebraBone = -1) {
     if (!instance.initialized()) return false;
     const uint64_t layerMask =
         (profile.effectiveLayerMask() | extraLayerMask) &
@@ -434,10 +436,26 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             !characterVisualizationDigestiveMucosaAllowed(
                 mode, prim.surfaceGroup))
             continue;
+        const bool vertebralMode = characterVisualizationIsVertebralMode(mode);
+        if (vertebralMode &&
+            !characterVertebralPrimitiveAllowed(mode, prim))
+            continue;
+        if (isolatedVertebraBone >= 0 && vertebralMode &&
+            (prim.layer == AnatomicalLayer::Bone ||
+             prim.layer == AnatomicalLayer::LigamentCapsule) &&
+            characterBoneIsVertebra(prim.bone) &&
+            static_cast<int>(prim.bone) != isolatedVertebraBone)
+            continue;
+        if (isolatedVertebraBone >= 0 && vertebralMode &&
+            prim.layer == AnatomicalLayer::LigamentCapsule &&
+            !characterBoneIsVertebra(prim.bone))
+            continue;
         if (!instance.isRegionVisible(prim.region)) continue;
         if (!regionAllowedByVisualization(mode, prim.region)) continue;
         if (!characterVisualizationBoneAllowed(
-                mode, static_cast<uint32_t>(prim.bone)))
+                mode, static_cast<uint32_t>(prim.bone)) &&
+            !(vertebralMode &&
+              prim.layer == AnatomicalLayer::LigamentCapsule))
             continue;
         if (inspectedBone >= 0 &&
             static_cast<uint32_t>(prim.bone) !=
@@ -890,6 +908,33 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             cutaway.subtractive = true;
             visible.push_back(cutaway);
         }
+    } else if (mode == CharacterVisualizationMode::VertebralCanal ||
+               mode == CharacterVisualizationMode::VertebralCrossSection ||
+               mode == CharacterVisualizationMode::VertebralForamina) {
+        // Sagittal hemisection cutaway for the vertebral canal / foramina /
+        // cross-section inspection modes. One cut per spatial mobile bone
+        // group (the sacrum already carries its own 8 foraminal cuts).
+        for (size_t bi = 0; bi < kCharacterBoneCount; ++bi) {
+            const auto bone = static_cast<CharacterBoneId>(bi);
+            if (!characterBoneIsVertebra(bone)) continue;
+            if (bone == CharacterBoneId::Sacrum) continue;
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+            cutaway.center = {0.105f * statureScale, 1.15f * statureScale,
+                              -0.015f * statureScale};
+            cutaway.radii = {0.100f * statureScale, 0.56f * statureScale,
+                             0.17f * statureScale};
+            cutaway.bevel = 0.0015f;
+            cutaway.style = CharacterMaterialStyle::Bone;
+            cutaway.layer = AnatomicalLayer::Bone;
+            cutaway.bone = bone;
+            cutaway.region = characterRegionForBone(bone);
+            cutaway.blendRadius = 0.0012f;
+            cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                static_cast<uint32_t>(bone));
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
     }
     CharacterSdfModel model;
     model.build(visible, profile.morphology.effectiveSurfaceBlendScale());
@@ -1181,6 +1226,27 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
         captureExtraLayerMask_ &= kAllAnatomicalLayersMask;
         std::cout << "[HumanCharacter] capture extra layers mask="
                   << captureExtraLayerMask_ << " env=" << extraEnv << std::endl;
+    }
+    isolatedVertebraBone_ = -1;
+    if (const char* vertebraEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_VERTEBRA_ISOLATE");
+        vertebraEnv && *vertebraEnv) {
+        CharacterBoneId bone = CharacterBoneId::Root;
+        if (!characterBoneFromKey(vertebraEnv, bone)) {
+            for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+                const auto candidate = static_cast<CharacterBoneId>(i);
+                if (characterBoneIsVertebra(candidate) &&
+                    characterBoneDisplayName(candidate) == vertebraEnv) {
+                    bone = candidate;
+                    break;
+                }
+            }
+        }
+        if (characterBoneIsVertebra(bone)) {
+            isolatedVertebraBone_ = static_cast<int>(bone);
+            std::cout << "[HumanCharacter] isolated vertebra bone=\""
+                      << characterBoneKey(bone) << "\"" << std::endl;
+        }
     }
     if (const char* bodyTypeEnv = std::getenv(
             "VULKAN_HUMAN_ANATOMY_BODY_TYPE")) {
@@ -4573,7 +4639,7 @@ void HumanCharacterStudioController::rebuildBodies() {
     appendCharacterFieldBody(character_, profile, character_.pose(),
                              sceneTimeSeconds_, characterWords_, bodies_,
                              &primaryInfo, inspectedBone_,
-                             captureExtraLayerMask_);
+                             captureExtraLayerMask_, isolatedVertebraBone_);
     const CharacterSdfModel& model = primaryInfo.model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;

@@ -189,6 +189,18 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::DigestiveInternalLumens: return "digestive-internal-lumens";
         case CharacterVisualizationMode::DigestiveProcess: return "digestive-process";
         case CharacterVisualizationMode::DigestiveCrossSection: return "digestive-cross-section";
+        case CharacterVisualizationMode::VertebralColumn: return "vertebral-column";
+        case CharacterVisualizationMode::VertebralCervical: return "vertebral-cervical";
+        case CharacterVisualizationMode::VertebralThoracic: return "vertebral-thoracic";
+        case CharacterVisualizationMode::VertebralLumbar: return "vertebral-lumbar";
+        case CharacterVisualizationMode::VertebralSacrumCoccyx: return "vertebral-sacrum-coccyx";
+        case CharacterVisualizationMode::VertebralDiscs: return "vertebral-discs";
+        case CharacterVisualizationMode::VertebralForamina: return "vertebral-foramina";
+        case CharacterVisualizationMode::VertebralCanal: return "vertebral-canal";
+        case CharacterVisualizationMode::FacetJoints: return "facet-joints";
+        case CharacterVisualizationMode::SpinalLigaments: return "spinal-ligaments";
+        case CharacterVisualizationMode::VertebralCrossSection: return "vertebral-cross-section";
+        case CharacterVisualizationMode::VertebralContext: return "vertebral-context";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -364,6 +376,30 @@ const char* characterVisualizationModeDisplayName(
             return "Digestive Process Stages";
         case CharacterVisualizationMode::DigestiveCrossSection:
             return "Digestive Cross-Section";
+        case CharacterVisualizationMode::VertebralColumn:
+            return "Vertebral Column";
+        case CharacterVisualizationMode::VertebralCervical:
+            return "Cervical Vertebrae";
+        case CharacterVisualizationMode::VertebralThoracic:
+            return "Thoracic Vertebrae";
+        case CharacterVisualizationMode::VertebralLumbar:
+            return "Lumbar Vertebrae";
+        case CharacterVisualizationMode::VertebralSacrumCoccyx:
+            return "Sacrum and Coccyx";
+        case CharacterVisualizationMode::VertebralDiscs:
+            return "Intervertebral Discs";
+        case CharacterVisualizationMode::VertebralForamina:
+            return "Vertebral Foramina";
+        case CharacterVisualizationMode::VertebralCanal:
+            return "Vertebral Canal";
+        case CharacterVisualizationMode::FacetJoints:
+            return "Facet Joints and Capsules";
+        case CharacterVisualizationMode::SpinalLigaments:
+            return "Spinal Ligaments";
+        case CharacterVisualizationMode::VertebralCrossSection:
+            return "Vertebral Cross-Section";
+        case CharacterVisualizationMode::VertebralContext:
+            return "Vertebral Column with Thoracic and Pelvic Context";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -651,6 +687,21 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
                    anatomicalLayerBit(AnatomicalLayer::CoronaryArtery) |
                    anatomicalLayerBit(AnatomicalLayer::CoronaryVein) |
                    anatomicalLayerBit(AnatomicalLayer::CirculationFlow);
+        case CharacterVisualizationMode::VertebralColumn:
+        case CharacterVisualizationMode::VertebralCervical:
+        case CharacterVisualizationMode::VertebralThoracic:
+        case CharacterVisualizationMode::VertebralLumbar:
+        case CharacterVisualizationMode::VertebralSacrumCoccyx:
+        case CharacterVisualizationMode::VertebralDiscs:
+        case CharacterVisualizationMode::VertebralForamina:
+        case CharacterVisualizationMode::VertebralCanal:
+        case CharacterVisualizationMode::FacetJoints:
+        case CharacterVisualizationMode::VertebralCrossSection:
+        case CharacterVisualizationMode::VertebralContext:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::SpinalLigaments:
+            return anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
         case CharacterVisualizationMode::Digestive:
         case CharacterVisualizationMode::DigestiveProcess:
             return anatomicalLayerBit(AnatomicalLayer::OralDigestive) |
@@ -811,8 +862,88 @@ bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
                    bone == CharacterBoneId::RightPubis ||
                    bone == CharacterBoneId::LeftFemur ||
                    bone == CharacterBoneId::RightFemur;
+        case CharacterVisualizationMode::VertebralColumn:
+        case CharacterVisualizationMode::VertebralForamina:
+        case CharacterVisualizationMode::VertebralCanal:
+        case CharacterVisualizationMode::FacetJoints:
+        case CharacterVisualizationMode::SpinalLigaments:
+        case CharacterVisualizationMode::VertebralCrossSection:
+            return bone == CharacterBoneId::Spine ||
+                   characterBoneIsVertebra(bone);
+        case CharacterVisualizationMode::VertebralCervical:
+            return (static_cast<uint32_t>(bone) >=
+                        static_cast<uint32_t>(CharacterBoneId::Cervical1) &&
+                    static_cast<uint32_t>(bone) <=
+                        static_cast<uint32_t>(CharacterBoneId::Cervical3)) ||
+                   (static_cast<uint32_t>(bone) >=
+                        static_cast<uint32_t>(CharacterBoneId::Cervical4) &&
+                    static_cast<uint32_t>(bone) <=
+                        static_cast<uint32_t>(CharacterBoneId::Cervical7));
+        case CharacterVisualizationMode::VertebralThoracic:
+            return (static_cast<uint32_t>(bone) >=
+                        static_cast<uint32_t>(CharacterBoneId::Thoracic1) &&
+                    static_cast<uint32_t>(bone) <=
+                        static_cast<uint32_t>(CharacterBoneId::Thoracic3)) ||
+                   (static_cast<uint32_t>(bone) >=
+                        static_cast<uint32_t>(CharacterBoneId::Thoracic4) &&
+                    static_cast<uint32_t>(bone) <=
+                        static_cast<uint32_t>(CharacterBoneId::Thoracic12));
+        case CharacterVisualizationMode::VertebralLumbar:
+            return (static_cast<uint32_t>(bone) >=
+                        static_cast<uint32_t>(CharacterBoneId::Lumbar1) &&
+                    static_cast<uint32_t>(bone) <=
+                        static_cast<uint32_t>(CharacterBoneId::Lumbar3)) ||
+                   (static_cast<uint32_t>(bone) >=
+                        static_cast<uint32_t>(CharacterBoneId::Lumbar4) &&
+                    static_cast<uint32_t>(bone) <=
+                        static_cast<uint32_t>(CharacterBoneId::Lumbar5));
+        case CharacterVisualizationMode::VertebralSacrumCoccyx:
+            return bone == CharacterBoneId::Sacrum ||
+                   bone == CharacterBoneId::Coccyx;
+        case CharacterVisualizationMode::VertebralDiscs:
+            return characterBoneIsVertebra(bone) &&
+                   bone != CharacterBoneId::Coccyx;
+        case CharacterVisualizationMode::VertebralContext:
+            return bone == CharacterBoneId::Spine ||
+                   characterBoneIsVertebra(bone) ||
+                   bone == CharacterBoneId::Sternum ||
+                   bone == CharacterBoneId::LeftRibsUpper ||
+                   bone == CharacterBoneId::LeftRibsLower ||
+                   bone == CharacterBoneId::RightRibsUpper ||
+                   bone == CharacterBoneId::RightRibsLower ||
+                   (static_cast<uint32_t>(bone) >=
+                        static_cast<uint32_t>(CharacterBoneId::LeftRib1) &&
+                    static_cast<uint32_t>(bone) <=
+                        static_cast<uint32_t>(CharacterBoneId::RightRib12)) ||
+                   bone == CharacterBoneId::Pelvis ||
+                   bone == CharacterBoneId::LeftIlium ||
+                   bone == CharacterBoneId::RightIlium ||
+                   bone == CharacterBoneId::LeftIschium ||
+                   bone == CharacterBoneId::RightIschium ||
+                   bone == CharacterBoneId::LeftPubis ||
+                   bone == CharacterBoneId::RightPubis;
         default:
             return true;
+    }
+}
+
+bool characterVisualizationIsVertebralMode(CharacterVisualizationMode mode) {
+    switch (mode) {
+        case CharacterVisualizationMode::VertebralColumn:
+        case CharacterVisualizationMode::VertebralCervical:
+        case CharacterVisualizationMode::VertebralThoracic:
+        case CharacterVisualizationMode::VertebralLumbar:
+        case CharacterVisualizationMode::VertebralSacrumCoccyx:
+        case CharacterVisualizationMode::VertebralDiscs:
+        case CharacterVisualizationMode::VertebralForamina:
+        case CharacterVisualizationMode::VertebralCanal:
+        case CharacterVisualizationMode::FacetJoints:
+        case CharacterVisualizationMode::SpinalLigaments:
+        case CharacterVisualizationMode::VertebralCrossSection:
+        case CharacterVisualizationMode::VertebralContext:
+            return true;
+        default:
+            return false;
     }
 }
 

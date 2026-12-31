@@ -180,7 +180,7 @@ with far plane 200 m (authored `yawDeg 44.4`, `pitchDeg -7.1`).
   `squatting`, `sitting`, `forward-bending`, `head-rotation`, `smile`, `frown`,
   `surprise`, `angry`, `sadness`)
 - `visualizationMode`: `"complete"`
-- `views`: the 128 catalogue views (121 previous views + 7 integration brain/shoulder views) with `key`, `displayName`, `position`,
+- `views`: the 149 catalogue views (121 previous views + 7 integration brain/shoulder views + 21 Task 05 vertebral views) with `key`, `displayName`, `position`,
   `target`, `fovDeg`, `focusRegion` and `closeUp`. The original 17 remain
   first in order (`front`, `back`, `left`, `right`, `three-quarter`, `top`,
   `closeup-face`, `closeup-hand-left`, `closeup-hand-right`,
@@ -225,8 +225,8 @@ The validation contract accepts FOV 8--45 deg and target distances
 builds a clean (empty `overlayLayers`, no branding banner) PNG `ImageSequence`
 project with constant `camera.position`/`camera.target`/`camera.fov` tracks:
 
-- empty `viewKey`: 128 frames (`frame_000000.png`..`frame_000127.png`), one per
-  catalogue view in catalogue order, project duration `128/30 s` at 30 FPS;
+- empty `viewKey`: 149 frames (`frame_000000.png`..`frame_000148.png`), one per
+  catalogue view in catalogue order, project duration `149/30 s` at 30 FPS;
 - one catalogue key: 1 frame, duration `1/30 s`; unknown keys return an empty
   project.
 
@@ -268,7 +268,7 @@ VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 \
 `assets/animations/human_walk_4s.vkanim` / `human_walk_in_place_4s.vkanim`
 projects; `VULKAN_ANIMATION_PREVIEW_FRAME=<n>` selects one PNG still.
 
-All 128 validation views in one run (clean PNG stills + manifest + saved
+All 149 validation views in one run (clean PNG stills + manifest + saved
 validation project under `logs/human-anatomy/validation/`):
 
 ```bash
@@ -426,7 +426,7 @@ The facial-phase 143-frame Maximum-mode evidence lives under
 `VULKAN_HUMAN_ANATOMY_KEY_DIR` override and sweep key-light frames are
 applied after `WeatherSystem::update()` so weather sun writes cannot erase
 them. Earlier baseline/completed anatomy captures remain under
-`logs/human-anatomy-quality-upgrade/`. The current 185-frame sweep (185 = 143 previous frames including the 36 facial expression/asymmetry/combined/lighting frames + 42 appended `biomech_*` articulated movement/joint/gait frames), the 36 pose presets, the seven skin inspection modes and the 128-view catalogue (121 previous views preserved in order + 7 integration views) are defined above; current eye/nail evidence lives under `logs/human-eyelid-eyelash-upgrade/` and `logs/human-nail-anatomy-upgrade/`; the musculature upgrade before/after 68-view and 107-frame Maximum-mode passes are stored under `logs/human-muscle-anatomy-upgrade/before/` and `logs/human-muscle-anatomy-upgrade/after/` (see also the musculature upgrade report `docs/human_muscle_anatomy_upgrade.tex`).
+`logs/human-anatomy-quality-upgrade/`. The current 185-frame sweep (185 = 143 previous frames including the 36 facial expression/asymmetry/combined/lighting frames + 42 appended `biomech_*` articulated movement/joint/gait frames), the 36 pose presets, the seven skin inspection modes and the 149-view catalogue (121 previous views preserved in order + 7 integration views + 21 Task 05 vertebral views) are defined above; the Task 05 vertebral reconstruction adds 12 appended vertebral inspection modes (`vertebral-column` .. `vertebral-context`, 112 total) with capture-only `VULKAN_HUMAN_ANATOMY_VERTEBRA_ISOLATE` single-bone isolation and controller-side sagittal cutaways in the foramina/canal/cross-section modes; current eye/nail evidence lives under `logs/human-eyelid-eyelash-upgrade/` and `logs/human-nail-anatomy-upgrade/`; the musculature upgrade before/after 68-view and 107-frame Maximum-mode passes are stored under `logs/human-muscle-anatomy-upgrade/before/` and `logs/human-muscle-anatomy-upgrade/after/` (see also the musculature upgrade report `docs/human_muscle_anatomy_upgrade.tex`).
 
 ## Facial anatomy and structured facial actions (upgrade)
 
@@ -700,7 +700,7 @@ left superficial vs right deep comparison) and `MuscleContraction`
 
 The validation catalogue appends 34 views after the preserved 87-view baseline,
 plus 7 integration views (`brain-posterior`, `shoulder-front/back/side/three-quarter`,
-`skeleton-shoulder-back/three-quarter`), for 128 total; the authored validation scenes
+`skeleton-shoulder-back/three-quarter`) and the 21 Task 05 vertebral views (`vertebral-column-posterior` .. `vertebral-context-posterior`), for 149 total; the authored validation scenes
 (`assets/scenes/human-anatomy-validation.vkscene` and
 `assets/scenes/human-character.vkscene`) mirror the complete catalogue:
 `skeleton-head-front/side/three-quarter`, `skeleton-spine-front/side`,
@@ -763,7 +763,7 @@ CPU/GPU word parity and performance budgets.
 
 ### Task 15 digestive system extension
 Task 15 appends eighteen digestive/accessory-organ/peritoneum inspection
-modes to reach 100 modes (`digestive`, `digestive-oral-cavity`,
+modes to reach 112 modes (Task 15 `digestive`, `digestive-oral-cavity`,
 `digestive-tongue`, `digestive-teeth`, `digestive-salivary-glands`,
 `digestive-pharynx-esophagus`, `digestive-stomach`,
 `digestive-small-intestine`, `digestive-large-intestine`, `digestive-liver`,

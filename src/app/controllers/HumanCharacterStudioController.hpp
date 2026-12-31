@@ -331,6 +331,14 @@ public:
     uint64_t captureExtraLayerMask() const {
         return captureExtraLayerMask_;
     }
+    // Capture-only isolation of one vertebral bone group (index of a
+    // CharacterBoneId in the vertebral column); -1 disables isolation.
+    void setIsolatedVertebraBone(int boneValue) {
+        isolatedVertebraBone_ = boneValue;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedVertebraBone() const { return isolatedVertebraBone_; }
     bool resetBiomechanicsControls();
     bool clearMuscleActivationOverrides();
     void analyzeSelfIntersections();
@@ -420,6 +428,7 @@ private:
     CharacterInstance character_;
     CharacterAnatomyProfile editProfile_;
     uint64_t captureExtraLayerMask_ = 0u;
+    int isolatedVertebraBone_ = -1;
     std::vector<DynamicSdfBodyGpu> bodies_;
     std::vector<glm::vec4> characterWords_;
     CharacterDiagnostics diagnostics_;

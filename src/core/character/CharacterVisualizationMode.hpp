@@ -116,6 +116,19 @@ enum class CharacterVisualizationMode : uint32_t {
     DigestiveInternalLumens,
     DigestiveProcess,
     DigestiveCrossSection,
+    // Task 05 vertebral column inspection modes.
+    VertebralColumn,
+    VertebralCervical,
+    VertebralThoracic,
+    VertebralLumbar,
+    VertebralSacrumCoccyx,
+    VertebralDiscs,
+    VertebralForamina,
+    VertebralCanal,
+    FacetJoints,
+    SpinalLigaments,
+    VertebralCrossSection,
+    VertebralContext,
     Count
 };
 
@@ -134,6 +147,7 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode);
 // (Skull/Spine/RibCage/ShoulderGirdle/Pelvis); other modes allow every bone.
 bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
                                        uint32_t boneId);
+bool characterVisualizationIsVertebralMode(CharacterVisualizationMode mode);
 uint32_t characterVisualizationSkinInspectionMode(
     CharacterVisualizationMode mode);
 inline bool characterVisualizationShowsLayer(CharacterVisualizationMode mode,

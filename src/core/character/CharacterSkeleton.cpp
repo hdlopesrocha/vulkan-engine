@@ -867,12 +867,12 @@ void CharacterSkeleton::build(const SkeletalMorphology& morphology,
                                     const glm::vec3& fallback) -> glm::vec3 {
         switch (bone) {
             case CharacterBoneId::Cervical1: return {0.0f, 1.541f, 0.004f};
-            case CharacterBoneId::Cervical2: return {0.0f, 1.517f, 0.008f};
-            case CharacterBoneId::Cervical3: return {0.0f, 1.494f, 0.011f};
-            case CharacterBoneId::Cervical4: return {0.0f, 1.471f, 0.013f};
-            case CharacterBoneId::Cervical5: return {0.0f, 1.448f, 0.011f};
-            case CharacterBoneId::Cervical6: return {0.0f, 1.425f, 0.006f};
-            case CharacterBoneId::Cervical7: return {0.0f, 1.402f, 0.000f};
+            case CharacterBoneId::Cervical2: return {0.0f, 1.522f, 0.009f};
+            case CharacterBoneId::Cervical3: return {0.0f, 1.499f, 0.013f};
+            case CharacterBoneId::Cervical4: return {0.0f, 1.476f, 0.015f};
+            case CharacterBoneId::Cervical5: return {0.0f, 1.453f, 0.013f};
+            case CharacterBoneId::Cervical6: return {0.0f, 1.430f, 0.007f};
+            case CharacterBoneId::Cervical7: return {0.0f, 1.407f, 0.000f};
             case CharacterBoneId::Thoracic1: return {0.0f, 1.383f, 0.000f};
             case CharacterBoneId::Thoracic2: return {0.0f, 1.355f, -0.006f};
             case CharacterBoneId::Thoracic3: return {0.0f, 1.327f, -0.013f};
@@ -885,11 +885,11 @@ void CharacterSkeleton::build(const SkeletalMorphology& morphology,
             case CharacterBoneId::Thoracic10: return {0.0f, 1.131f, -0.024f};
             case CharacterBoneId::Thoracic11: return {0.0f, 1.103f, -0.018f};
             case CharacterBoneId::Thoracic12: return {0.0f, 1.075f, -0.011f};
-            case CharacterBoneId::Lumbar1: return {0.0f, 1.065f, 0.004f};
-            case CharacterBoneId::Lumbar2: return {0.0f, 1.035f, 0.011f};
-            case CharacterBoneId::Lumbar3: return {0.0f, 1.005f, 0.015f};
-            case CharacterBoneId::Lumbar4: return {0.0f, 0.975f, 0.014f};
-            case CharacterBoneId::Lumbar5: return {0.0f, 0.945f, 0.009f};
+            case CharacterBoneId::Lumbar1: return {0.0f, 1.045f, -0.003f};
+            case CharacterBoneId::Lumbar2: return {0.0f, 1.015f, 0.004f};
+            case CharacterBoneId::Lumbar3: return {0.0f, 0.985f, 0.010f};
+            case CharacterBoneId::Lumbar4: return {0.0f, 0.955f, 0.011f};
+            case CharacterBoneId::Lumbar5: return {0.0f, 0.925f, 0.007f};
             case CharacterBoneId::Mandible: return {0.0f, 1.598f, 0.018f};
             default: return fallback;
         }
@@ -902,9 +902,7 @@ void CharacterSkeleton::build(const SkeletalMorphology& morphology,
         const glm::vec3 calibrated = entry.calibrated
             ? entry.worldRest
             : calibratedRestPoint(entry.id, entry.worldRest);
-        const glm::vec3 neutral = entry.calibrated
-            ? calibrated
-            : neutralOverride(entry.id, calibrated);
+        const glm::vec3 neutral = neutralOverride(entry.id, calibrated);
         const glm::vec3 morphed = morphology_.warpPointForBone(
             entry.id, neutral, statureMeters_);
         addBoneAt(entry.id, entry.parentEnum, morphed, parentPos,
