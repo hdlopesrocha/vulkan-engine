@@ -29,8 +29,6 @@ void proc3EvaluateCoatingCategory(const ProceduralTextureParamsGpu p, vec3 q, ve
     #include "Worn_Paint.glsl"
     } else if (stadiumSmooth) {
     #include "Stadium_Smooth_Coating.glsl"
-    } else if (stadiumProfile == 151 || p.header.x == 92u) {
-    #include "Plaster_002.glsl"
     } else if (sub == 3 || p.header.x == 13u) {
     #include "Asphalt_001.glsl"
     } else if (sub == 4 || p.header.x == 6u) {
@@ -39,6 +37,8 @@ void proc3EvaluateCoatingCategory(const ProceduralTextureParamsGpu p, vec3 q, ve
     #include "Wall_Plaster_001.glsl"
     } else if (p.header.x == 91u) {
     #include "Plaster_Rough_001.glsl"
+    } else if (p.header.x == 92u) {
+    #include "Plaster_002.glsl"
     } else if (sub == 0 || p.header.x == 93u) {
     #include "Plaster_001.glsl"
         }

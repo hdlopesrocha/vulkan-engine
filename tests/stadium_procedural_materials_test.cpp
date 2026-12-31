@@ -338,6 +338,11 @@ int main() {
                   masonryCategory.find("stadiumProfile == 117") !=
                       std::string::npos,
               "stadium category dispatch selects dedicated recipes");
+        check(coatingCategory.find("stadiumProfile == 151") ==
+                      std::string::npos &&
+                  coatingCategory.find("Linoleum_Floor_001.glsl") !=
+                      std::string::npos,
+              "interior floor profile keeps source subtype-4 floor recipe");
         for (const char* recipeFile : {
                  "shaders/includes/procedural/materials/coating/Stadium_Smooth_Coating.glsl",
                  "shaders/includes/procedural/materials/metal/Stadium_Brushed_Metal.glsl"}) {
