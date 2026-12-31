@@ -432,7 +432,10 @@ dependencies. \code{TreeParameters} owns a six-string
 snapshots; species presets fill the deterministic
 \code{BotanicalMaterialCatalog::defaultBinding(profile.id)} including
 known-but-unavailable identities; legacy \code{treePresetParameters()} stays
-empty; v1/v2 documents do not persist it until document v3). Explicit
+empty; v1/v2 and versionless tree documents load with an empty binding and
+ignore legacy \code{parameters.materials}, while the v3 writer persists all
+six slots and upgrades legacy inputs with six empty strings; committed v2
+production assets remain unchanged until a separate migration). Explicit
 \code{TreeParameters::sameGeometry()}, \code{sameMaterial()} (excluding light)
 and \code{sameLight()} comparisons live in \fpath{TreeParameters.cpp}; full
 \code{operator==} remains complete. \code{treeGenerationConfig()} is retained
@@ -573,9 +576,19 @@ explicitly).
 \subsection{Authored documents, VK Model export and validation library}
 
 \code{FoliageDocument} is version 2 (reads v1 with neutral defaults) and
-\code{TreeDocument} is version 2 (reads v1 transparently) with arrays for
-nodes (dead/broken flags), clusters (age/sun/season/shape/colour), roots,
-features, cavities and trunk-detail segments plus a botanical summary block.
+\code{TreeDocument} is version 3 (reads explicit v1/v2 and versionless legacy
+documents transparently; missing version means implicit legacy v2, never v3).
+The v3 writer always emits \code{parameters.materials} with six required
+string slots (\code{trunkBark}, \code{branchBark}, \code{rootBark},
+\code{exposedRoot}, \code{deadwood}, \code{detailWood}); all-empty strings
+are valid, partial or invalid canonical bindings fail with path-qualified
+errors, and availability is never required. Legacy loads ignore
+\code{materials}, leave the binding empty and canonicalize to v3 empty
+strings. Document validation and \code{saveToFile()} enforce the binding
+before writing, atomically preserving destinations on failure. The document
+also stores arrays for nodes (dead/broken flags), clusters
+(age/sun/season/shape/colour), roots, features, cavities and trunk-detail
+segments plus a botanical summary block.
 \code{TreeDocument::toModel()} emits a \code{ModelDocument} v1 directly usable
 by the existing loader/stamp interpreter with procedural
 bark/bark\_deep/deadwood/root/exposed-root/leaves/leaves\_autumn/flower/fruit
@@ -588,7 +601,9 @@ root/feature/foliage metadata with \code{lods} (\code{full}, \code{medium},
 arrays, counts and bounds). LOD generation is deterministic index selection
 preserving primary silhouette structure; runtime continues to use the existing
 branch SDF/card/impostor LOD while the serialized reduced arrays remain
-available for future runtime selection. \code{TreeExportStats} computes
+available for future runtime selection. \code{toModel()} continues to derive
+model materials from legacy material indices; the v3 semantic binding is not
+interpreted by the model exporter. \code{TreeExportStats} computes
 deterministic counts, memory/GPU estimates, serialized bytes, content hash and
 caller-supplied export/load timings.
 
@@ -636,8 +651,11 @@ runtime restores the \code{TreeHandler} directly without re-running space
 colonization. Generator fallback covers missing assets, species overrides or
 explicit tree overrides. Main, Lisbon, Madeira and Open World then only place
 instances, build per-layer leaf-card templates and stamp the SDF. The Tree Lab
-(\code{TreeWidget}) imports/exports \code{.vktree} (+ v2 \code{.vkfoliage}
-sidecar) and exports \code{.vkmodel} models only. The cache is thread-safe with cancellation and its build concurrency
+(\code{TreeWidget}) imports/exports v3 \code{.vktree} (+ unchanged v2
+\code{.vkfoliage} sidecar; sidecar loading updates foliage only and never
+overwrites semantic materials) and exports \code{.vkmodel} models only using
+legacy material indices. Committed v2 tree/foliage assets remain unchanged
+and load empty-binding until a separate migration task. The cache is thread-safe with cancellation and its build concurrency
 is bounded by \code{VULKAN_TREE_BAKE_UNITS}. \code{GlobalTrees} owns the shared
 Main layers; Lisbon, Madeira, Open World and Dynamic Materials create
 scene-local layers with the same ids 3..11, as described in the scenes and

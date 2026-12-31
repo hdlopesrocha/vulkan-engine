@@ -9,3 +9,6 @@ Lobed/Needle/Compound/Serrated/Palmate/Cordate/Paddle), surface bump, palette
 (serration/tip/curvature/midrib/veins/compound leaflets), orientation/fill
 densities, seasonal density scales + evergreen flag, and wind response. Loaded
 by `FoliageDocument` and referenced by relative path from each `.vktree`.
+These sidecars remain v2 and store no semantic tree-material binding; a v3
+`.vktree` keeps its six-slot `parameters.materials` separate, and loading the
+sidecar populates only `parameters.foliage`.

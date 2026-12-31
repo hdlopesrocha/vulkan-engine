@@ -302,11 +302,19 @@ World-space light emitted from a tree's crown center (disabled by default), buil
 - `TreeHandler` adds `rootSegments()`; `segments()` tags trunk/dead/broken roles;
   `buildGeometry()` includes branches, roots and detail segments in the single
   union; `applyToOctree()` stamps the complete union once.
-- `TreeDocument` v2 (`vulkan-tree`) adds `roots`, `features`, `cavities`,
-  `detailSegments` fields/arrays, `botanical` summary and v2 serialization;
-  `toModel()` emits complete materials/groups/cuts/LOD/stats/extraFields;
-  v1 documents load transparently. `FoliageDocument` v2 adds extended fields
-  and v1 migration. See [`document/API.md`](document/API.md).
+- `TreeDocument` v3 (`vulkan-tree`) persists the six-slot semantic
+  `parameters.materials` object (`trunkBark`, `branchBark`, `rootBark`,
+  `exposedRoot`, `deadwood`, `detailWood`) alongside the v2 fields/arrays
+  (`roots`, `features`, `cavities`, `detailSegments`, `botanical` summary).
+  All six slots are always written as strings; explicit v1/v2 and versionless
+  legacy documents ignore legacy `parameters.materials` and load with an empty
+  binding, then canonicalize to v3 on write; versionless means implicit v2,
+  never v3. `validate()` and `saveToFile()` gate invalid/partial bindings via
+  `BotanicalMaterialCatalog::validateBinding()` without availability checks.
+  `toModel()` still emits complete legacy-index materials/groups/cuts/LOD/
+  stats/extraFields independent of semantic binding; `FoliageDocument` remains
+  v2 with v1 migration. Committed v2 production assets are unchanged. See
+  [`document/API.md`](document/API.md).
 - `scripts/generate_tree_assets.sh` / `tests/tree_asset_generator.cpp` and
   `tests/tree_document_test.cpp --generate-assets|--generate-library|--generate-all`
   provide headless generation of canonical, species-library and validation

@@ -189,12 +189,16 @@ plus a JSON manifest and validation scene descriptor support.
 
 ## Documents, VK Model export and LOD
 
-Authored `.vktree` v2 / `.vkfoliage` v2 documents store the complete
-precomputed snapshot (parameters, skeleton/clusters/roots/features/cavities/
+Authored `.vktree` v3 / `.vkfoliage` v2 documents store the complete
+precomputed snapshot (parameters including six-slot semantic
+`parameters.materials`, skeleton/clusters/roots/features/cavities/
 trunk-detail segments, botanical summary, impostor data, optional model path)
-and load transparently from v1 with neutral defaults. See
-[tree-document.md](tree-document.md) for schema and `TreeDocument::toModel`
-details. The exporter writes `ModelDocument` v1 with procedural materials,
+and load explicitly v1/v2 and versionless legacy trees transparently with
+neutral defaults and an empty binding; missing tree version means implicit v2.
+The writer emits v3 with all six material strings (empty slots as `""`);
+`.vkfoliage` remains v2 and never overwrites `parameters.materials`. Committed
+v2 production assets are not rewritten. See [tree-document.md](tree-document.md)
+for schema and `TreeDocument::toModel` details (still legacy material indices). The exporter writes `ModelDocument` v1 with procedural materials,
 branches/deadwood/stubs/trunk details/roots/foliage/flowers/fruits/cavity cuts,
 impostor solids, bounds, `extraFields.tree` metadata and compact per-LOD
 reduced representations (`full`, `medium`, `coarse`, `impostor` thresholds/

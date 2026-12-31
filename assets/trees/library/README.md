@@ -10,9 +10,11 @@ scripts/generate_tree_assets.sh --validation-library . --stages all --write-mode
 
 Layout:
 
-- `assets/trees/library/<species-slug>/<tree-type>.vktree` — `vulkan-tree` v2
-  authored snapshot (parameters, skeleton/clusters, roots, flowers/fruits,
-  cavities, trunk details, botanical metadata).
+- `assets/trees/library/<species-slug>/<tree-type>.vktree` — committed
+  `vulkan-tree` v2 authored snapshot (parameters, skeleton/clusters, roots,
+  flowers/fruits, cavities, trunk details, botanical metadata). The v3 writer
+  persists six-slot `parameters.materials` (all empty for legacy v2 loads);
+  these committed v2 files are not rewritten in this phase.
 - `assets/trees/library/<species-slug>/foliage/<tree-type>.vkfoliage` —
   `vulkan-foliage` v2 parameter sidecar.
 - `assets/models/trees/library/<species-slug>/<tree-type>.vkmodel` — generated

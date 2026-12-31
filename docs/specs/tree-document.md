@@ -1,4 +1,4 @@
-# Authored Tree Documents (`.vktree` v2, `.vkfoliage` v2)
+# Authored Tree Documents (`.vktree` v3, `.vkfoliage` v2)
 
 Scenes load trees as authored assets instead of running space-colonization or
 botanical placement at load time. The nine canonical biome trees live under
@@ -22,10 +22,15 @@ scales (`springDensityScale`, `autumnDensityScale`, `winterDensityScale`) and
 `evergreen`. `FoliageShape` adds `Compound`, `Serrated`, `Palmate`, `Cordate`
 and `Paddle` after the historical values 0..4.
 
-## `.vktree` (`TreeDocument`, v2)
+## `.vktree` (`TreeDocument`, v3)
 
-`format: "vulkan-tree"`, `version: 2` (v1 documents load transparently;
-optional new fields default to neutral values). Top-level fields:
+`format: "vulkan-tree"`, `version: 3`. Explicit v1/v2 documents and legacy
+documents with no `version` member load transparently; a missing version is
+treated as implicit legacy v2 (never v3), so it does not require the v3
+materials object. v1 optional fields default to neutral values; all legacy
+loads leave `parameters.materials` empty and ignore any `materials` member in
+older-version inputs. The writer always emits version 3 canonically, upgrading
+legacy documents to v3 with six empty material strings. Top-level fields:
 
 - `metadata`, `treeType` (stable key, e.g. `cork-oak-young`), `layerName`
   (matching scene-forest layer names), `family` (`cork-oak`/`eucalyptus`/
@@ -42,7 +47,28 @@ optional new fields default to neutral values). Top-level fields:
   material base, root architecture/mode/depth/spread/density/exposure/flare/
   twist/bias, flower/fruit types/colors/sizes/densities/seasons/maturity/
   persistence, taper/radius scales, variation strengths/intensity, mesh leaf
-  size and light emission fields).
+  size and light emission fields) plus v3 `materials`.
+- `parameters.materials` (v3 required object): exactly six required string
+  properties in canonical writer order — `trunkBark`, `branchBark`, `rootBark`,
+  `exposedRoot`, `deadwood`, `detailWood`. All six empty strings are a valid
+  explicit empty binding; partial bindings are invalid. Populated bindings are
+  validated with `BotanicalMaterialCatalog::validateBinding()` (canonical organ
+  prefix, known species slug, no resolution/availability check); known-but-
+  unavailable identities persist verbatim. Missing properties, wrong JSON
+  types, duplicate properties, extra properties, malformed/variant strings and
+  wrong organ prefixes are rejected with path-qualified errors such as
+  `tree.parameters.materials.trunkBark: ...`. The writer always emits all six
+  strings including empty ones; legacy v1/v2/versionless inputs ignore any
+  `parameters.materials` and load with an empty binding. No default binding is
+  inferred from species/family/legacy material indices.
+- Validation/persistence: `deserialize()` performs schema/version binding
+  validation atomically without mutating the target on failure;
+  `TreeDocument::validate()` also rejects invalid/partial populated bindings;
+  `saveToFile()` validates before creating directories/temp files or touching
+  the destination. `loadFromFile()` loads the referenced `.vkfoliage` and
+  copies only `parameters.foliage`, preserving `parameters.materials`.
+  Existing committed production assets remain v2 until a separate migration
+  task; they load with empty bindings and canonicalize to v3 on save.
 - `botanical`: summary block (species id/name/Latin, age stage, season, seed,
   variation intensity, bark/root/feature summaries, counts, detail segment
   count). Authoring/validation metadata; deserialization derives authoritative
@@ -131,11 +157,17 @@ operation groups and metadata:
 
 ## Compatibility and migration
 
-- v1 `.vktree`/`.vkfoliage` documents load and validate; missing botanical /
-  root / feature / cavity / morphology fields take neutral defaults; all files
-  write as v2 canonically. Existing nine assets keep their `treeType`, layer
-  names, family, materials and scene references; their authored snapshots are
-  regenerated through the generator/exporter pipeline, never hand-edited.
+- Explicit v1/v2 `.vktree` documents and v1/v2 `.vkfoliage` documents load and
+  validate; missing botanical/root/feature/cavity/morphology fields take
+  neutral defaults. Versionless tree documents use implicit legacy v2.
+  `.vktree` writes v3 canonically (six-string empty binding for legacy
+  upgrades); `.vkfoliage` remains v2. Existing committed v2 assets keep their
+  `treeType`, layer names, family, materials and scene references and are not
+  rewritten by the v3 persistence implementation; regeneration/migration is a
+  separate task. Authored snapshots are regenerated through the
+  generator/exporter pipeline, never hand-edited. `.vkmodel` export still uses
+  legacy material indices (`TreeDocument::toModel()`) and is independent of
+  the semantic binding.
 - `TreeDocumentLibrary` recursively discovers canonical assets, validation
   library assets and any additional `.vktree` documents; duplicate `treeType`
   values are rejected.
