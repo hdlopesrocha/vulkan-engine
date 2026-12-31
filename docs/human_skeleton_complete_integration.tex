@@ -1,0 +1,385 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{{\ttfamily\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}\sloppy
+\title{Vulkan Engine --- Complete Human Skeletal System Integration, Anatomical Continuity and Final Validation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},pdftitle={Vulkan Engine -- Complete Human Skeletal System Integration and Final Validation}}
+\begin{document}\maketitle\tableofcontents\newpage
+
+\section{Executive summary and final verdict}
+This report documents TASK 10: preflight, complete skeletal inventory,
+coordinate/continuity audit, SDF/numerical validation, identity/isolation
+audit, articulation verification, morphology matrix, genuine Maximum visual
+inspection, regression/build/docs validation and performance measurement of the
+complete integrated human skeletal system. All preceding skeletal tasks are
+present and verified on current master: skull/craniofacial Tasks 02--03
+(\code{255a3942}, \code{6e3e8eb2}, \code{43052a92}, \code{d92786c9},
+\code{6b5272cf}), shoulder girdle Task 04, vertebral column Task 05, thoracic
+cage Task 06, pelvic girdle Task 07, upper limbs/hands Task 08 and lower
+limbs/feet Task 09. No required skeletal region is missing. Task 10 reproduced
+no integration defect requiring a runtime/geometry correction; all focused and
+existing skeletal/anatomy suites pass without weakening. \textbf{Final verdict:
+TASK 10 --- PASS: Complete Human Skeletal System Integration and Validation.}
+Task 11+ / non-skeletal systems were not started or expanded.
+
+\section{Repository preflight and baseline/reproducibility}
+Actual current master HEAD at preflight was
+\code{6b5272cfed6e112a76ca10049481a9a3e4831ace}; all required Task 02/03
+commits are ancestors (verified with \code{git merge-base --is-ancestor}). The
+shared worktree had only pre-existing unrelated dirty files: six generated
+handbook chart files and \fpath{src/app/controllers/RaymarchBuildResult.hpp}.
+They were preserved untouched and not staged/committed. Task 02/03 reports and
+evidence under \fpath{logs/human-skull-reconstruction/} and
+\fpath{logs/human-skull-validation/} were preserved untouched. Work used the
+isolated worktree \fpath{/tmp/opencode/t03-wt} (branch \code{t10}, created at
+\code{6b5272cf}); the compile-only RaymarchBuildResult dirty prerequisite and
+ignored third-party content were already present in that isolated worktree and
+were not committed. Task 10 source changes are limited to the new focused
+integration test/script and documentation/report; no runtime geometry change
+was required, so the genuine Maximum capture set is the reproducible integrated
+baseline and final evidence for master \code{6b5272cf} (stated explicitly in
+\fpath{logs/human-skeleton-complete-integration/metadata/capture_manifest.json}
+and \fpath{comparisons/README.txt}).
+
+\paragraph{Task 03 craniofacial corrections verified in selected HEAD.}
+Source inspection confirmed: (a) frame-derived vault/basicranial/plate/orbit
+radii no longer receive a second \code{base} scale; (b) \code{faceX} horizontal
+facial-width scaling is present and applied to orbital/facial/zygomatic/
+temporal/mandibular x coordinates; (c) maxilla body posterior extension
+(\code{z radius 0.0180*base}) closes the orbital floor; (d) cribriform/crista
+and palate plates are positioned relative to \code{nasal.y}; (e) exact
+full-token side-suffixed ossicle key lookup (\code{characterBoneFromKey(token)})
+is present before suffix stripping; (f) validation catalogue has 288 views
+(29 Task 02 + 35 Task 03 deep-validation cameras), verified by the updated
+validation tests and Maximum capture camera tracks.
+
+\section{Complete skeletal region inventory}
+All regions were verified against actual source builders and runtime outputs
+(not inferred from task numbers). Neutral 1.75\,m inventory:
+\begin{longtable}{@{}p{4.0cm}p{5.0cm}p{4.0cm}p{3.6cm}@{}}
+\toprule Region / builder & Structures / stable IDs & Primitives / bounds & Notes / limitations \\ \midrule
+Craniofacial \code{CharacterCraniofacialGeometry} & Skull, Mandible, Hyoid, frontal/parietal/temporal/occipital/sphenoid/ethmoid/vomer/zygomatic/maxilla/nasal/lacrimal/palatine/concha + 6 ossicles (30 IDs) & 183 prims; x $\pm0.078$, y 1.507--1.722, z $-0.116$--$0.106$ & 41 CurvedPlate, 30 SweptTube, 31 main + 4 mandible cuts, 10 domains, hard-min \code{kSkullInternal}; stylised smooth surfaces/sutures \\
+Vertebral column \code{CharacterVertebralColumnGeometry} & C1--C7, T1--T12, L1--L5, Sacrum, Coccyx, 23 discs (26 vertebrae + discs) & 702 prims; y 0.787--1.552 & sacrum 8 foraminal cuts; articulated rigid transforms only; no disc soft-tissue FEM \\
+Thoracic cage \code{CharacterThoracicCageGeometry} & 24 ribs, 20 costal cartilages, 3-part sternum, 158 thoracic ligaments; rib/sternum IDs & 357 prims; y 1.041--1.403 & 3 sternum/rib cuts; costal cartilage paths; stylised rib cross-sections; no respiratory deformation \\
+Pelvic girdle \code{CharacterPelvicGirdleGeometry} & bilateral ilium/ischium/pubis + sacrum/coccyx authoritative from Task05; pelvic ligaments & 99 prims; y 0.795--1.057 & concave acetabula/obturator foramina; rigid articulation; no pelvis soft tissue \\
+Shoulder girdle \code{CharacterShoulderGirdleGeometry} & bilateral clavicle/scapula/acromion/coracoid/glenoid, SC/AC/GH discs/ligaments & 86 prims; y 1.290--1.470 & CA/SC/AC relationships; rigid pose transforms; scapulothoracic gliding not a contact solver \\
+Upper limbs/hands \code{CharacterUpperLimbGeometry} & bilateral humerus/radius/ulna, 8 carpals, 5 metacarpals, 14 phalanges/hand (282 at high LOD) & 282 prims; y 0.646--1.411 & 20 humerus/radius/ulna cuts; LOD 268/272/282; rigid bounded articulation; no tendon sliding physics \\
+Lower limbs/feet \code{CharacterLowerLimbGeometry} & bilateral femur/patella/tibia/fibula, 7 tarsals, 5 metatarsals, 14 phalanges/foot (338 bone-only high LOD) & 340 prims (incl. pads); y 0.014--0.922 & 12 cuts; LOD 338/338/338; rigid bounded articulation; no soft-tissue simulation \\
+Dentition \code{CharacterDentitionGeometry} & 32 permanent teeth/roots/layers, gums, alveolar support & 296 prims; y 1.544--1.600 & maxillary owned by Skull/mandibular by Mandible; not redesigned \\
+Brain \code{CharacterBrainGeometry} & hemispheres/lobes/gyri/cerebellum/vermis/brainstem & 45 prims; y 1.601--1.687 & cranial-cavity containment; separate layer \\
+\midrule Combined skeletal \code{CharacterSkeletalGeometry} & all 237 stable bone IDs emitted ($\geq235$ asserted; verified hierarchy count 237) & 2066 prims; full character 5474 & includes legacy joint anchor coverage + regional builders; no duplicate region ownership \\
+\bottomrule
+\end{longtable}
+Stable IDs: 237 unique keys/display names round-trip; all 237 supported by Skeleton mode;
+case-insensitive display names and exact side-suffixed keys resolve (e.g.
+\code{skeleton.ear.malleus.left}, \code{skeleton.spine.cervical.1},
+\code{skeleton.pelvis.ilium.left}). All primitive data are finite and all
+bounding boxes ordered.
+
+\section{Coordinate frames, orientation and proportions}
+One consistent anatomical frame is used: $+X$ anatomical left, $+Y$ superior,
+$+Z$ anterior, origin at ground/root, metres at neutral 1.75\,m stature.
+\code{CharacterSkeleton} supplies the morphed rest hierarchy and
+\code{CharacterSkullFrame} derives cranial/facial anchors from the same
+\code{SkeletalMorphology}/\code{CharacterAnatomyProfile}. Regional geometry is
+generated in morphed rest space and every builder consumes the same skeleton
+and profile. The focused integration matrix passes 12 profiles: neutral
+(symmetric x bounds within 0.01\,m, orbital frame mirror within $10^{-5}$),
+male, female, narrow/broad (cranial/facial width plus shoulder/pelvic scales),
+high/low cranial vault, short 1.50\,m and tall 2.00\,m stature,
+humerus/forearm/femur/tibia length proportions, and asymmetry $\pm1$.
+Per profile: finite primitives/landmarks, valid SDF/BVH, 31/4 skull cuts
+without truncation, full skeleton extents covering standing body, finite world
+matrices, and 237-bone hierarchy. Task 03's stature/facial-width corrections
+keep cranial/facial geometry compatible with the cervical/thoracic context; no
+double scaling or unsupported clamps were found. Bounds at neutral: skeletal
+overall x $\pm0.262$, y 0.014--1.722 (standing head/feet), consistent with
+1.75\,m reference.
+
+\section{Critical anatomical continuity (geometric probes)}
+Explicit integration probes in \code{human_skeleton_complete_integration_test}
+combined with the dedicated regional suites validate:
+\begin{itemize}
+\item \textbf{Craniovertebral:} full-skeleton condyle-to-C1 scan finds a positive
+air band (no penetration; skull/condyle solid above, C1 below);
+\code{restWorld} order Skull $>$ C1 $>$ C2, cervical column above sacrum; Task
+03 deep suite additionally confirms C1 air gap over the 15-profile matrix.
+\item \textbf{Spine/thorax:} vertebral column spans the thoracic cage
+vertical range (0.787--1.552 vs 1.041--1.403); thoracic cage reaches the
+superior pelvic region (thoracolumbar continuity); Task 05/06 suites validate
+C1--L5 chain, 23 discs, costovertebral/costotransverse contacts and 24/20
+rib/cartilage attachments.
+\item \textbf{Thorax/pelvis:} pelvic bounds (y 0.795--1.057) overlap inferior
+thoracic range; Task 07 validates sacroiliac positioning, pubic symphysis,
+acetabula and sacrum/coccyx authority with Task 05; Task 05/07/09 tests validate
+lumbar-to-sacrum and pelvic ring continuity.
+\item \textbf{Shoulder/upper limb:} shoulder bounds overlap superior thorax
+and upper-limb bounds (y 1.290--1.470 vs 0.646--1.411); bilateral humeri present;
+Task 04/08 validate clavicle--acromion/SC/AC and glenoid--humeral-head
+proximity/articulation, elbow/radioulnar/wrist and hand alignment.
+\item \textbf{Pelvis/lower limb:} lower-limb bounds (y 0.014--0.922) overlap
+pelvis; bilateral femora on opposite anatomical sides; Task 07/09 validate
+acetabulum--femoral-head hip clearance, knee/patella, tibiofibular, ankle/talus,
+tarsal/metatarsal/phalangeal alignment.
+\item \textbf{Whole skeleton:} neutral bilateral symmetry, opposite-side
+femora sign, all region bounds finite/ordered, 2066 primitive full-skeletal
+bounds conservative and BVH-contained, no duplicate ownership introduced by
+regional builders (each builder emits its own bone set; skull/facial,
+mandible, hyoid and ossicles remain separate groups).
+\end{itemize}
+These are geometric SDF/bounds/landmark probes and regional articulation
+contracts. They establish plausible proximity/clearance and validated rigid
+articulation; they are not cartilage/ligament contact mechanics, FEM, or
+patient-specific joint-surface proofs. Regional modes intentionally show
+isolated regions (for example lower-limbs-complete omits the pelvis, so the
+hip-closeup capture appears open by design; pelvic context is in the separate
+pelvic/skeleton views).
+
+\section{SDF architecture, CSG capacity/metadata and numerical integrity}
+The system remains analytical SDF only: Ellipsoid, RoundedBox, TaperedCapsule,
+SweptTube, CurvedPlate through \code{CharacterSdfModel}; no Marching Cubes,
+Surface Nets, Dual Contouring, QEF, mesh conversion or BVH/tolerance weakening.
+Measured neutral models:
+\begin{itemize}
+\item \textbf{Skeletal:} 2,066 primitives, 26,554 packed vec4 words (424,864\,B),
+388 domains, 217 surface groups, 1,152 primitive BVH nodes, 775 group BVH nodes,
+capacity 32 cuts/domain, 0 truncated.
+\item \textbf{Full character:} 5,474 primitives, 113,358 packed words
+(1,813,728\,B), 1,823 domains, 1,599 groups, 3,411 primitive nodes, 3,645 group
+nodes, capacity 32, 0 truncated; within 5,500-primitive / 4\,MiB budgets.
+\item \textbf{CSG:} packed \code{(cutStart<<8)|cutCount} metadata inspected on
+every domain; cut range within primitive count, cutCount $\leq32$. Worst known
+domain is Task 02 \code{kSkullBone} at 31/32 cuts (1 spare); mandible 4;
+Task 05 sacrum 8; regional tests confirm documented regional cut counts and zero
+truncation. Explicit 32-cut/33-cut boundary test verifies 32$\to$0 and
+33$\to$1 reported truncation. No capacity increase or new GPU cut evaluator
+kind was introduced.
+\item \textbf{Numerical:} all primitives finite; sign/cavity checks from Task
+03; conservative model bounds contain every primitive bounds; normals finite
+and unit over cranial probes; sampled Lipschitz slopes documented by regional
+suites (max observed 1.162 vertebral, 0.995 lower limb, 0.963 upper limb,
+0.932 thorax, 0.956 shoulder, 0.994 skull; existing bounds/checks pass);
+direct CPU vs packed-word CPU evaluation parity $\leq10^{-4}$ on whole-skeleton
+probes; deterministic primitive vectors and packed words across repeated builds.
+\end{itemize}
+GPU compatibility is the shared packed-word representation consumed by
+\code{RaymarchDynamicSdf.glsl} and validation-clean Maximum GPU captures; no
+direct GPU numeric readback or GPU-assisted validation instrumentation was
+available, so CPU/packed parity is not misrepresented as a numerical GPU
+readback proof.
+
+\section{Bone identity, side lookup, isolation and visualization}
+The integration suite verifies 237 unique stable bone keys and display names,
+case-insensitive display lookup, exact full-token side-suffixed key resolution,
+left/right identity flags, Skeleton mode allowing every bone ID, Skull mode
+allowing ossicles while excluding postcranial bones, and representative
+isolation captures from every region: C1 (\code{skeleton.spine.cervical.1}),
+rib 5, left ilium, left clavicle, left humerus, left femur and left malleus
+(\code{skeleton.ear.malleus.left}). Individual/regional isolation uses existing
+capture-only environment filters; no requested bone was omitted or rendered as
+unfiltered full skeleton (isolation PNGs and capture logs verified). Structures
+not individually isolatable by a dedicated UI control remain selectable via
+existing bone-key/region/side filters or are shown in regional mode; this is
+documented rather than claimed as a new UI feature.
+
+\section{Articulation and pose integration}
+Existing compact articulation helpers were exercised without adding new
+animation/biomechanics architecture:
+upper-limb elbow/forearm/wrist/finger motion, shoulder elevation/flexion/
+abduction, lower-limb hip flexion/abduction, knee flexion, ankle dorsiflexion
+and neutral restoration. Poses are finite and deterministic, transform
+connected child bones, restore neutral cleanly for neutral motions, and keep
+cervical/spine pose matrices finite. Rigid transforms are the implemented
+mechanism; Task 10 does not claim soft-tissue deformation, FEM or full-body IK
+beyond the existing bounded regional helpers. Captures include articulate
+presets \code{arms-raised}, \code{elbow-flexion}, \code{squatting},
+\code{head-rotation} and \code{hip-abduction} in skeleton mode (closed-limb
+poses visually inspected; no new discontinuities or explosions found). Existing
+joint hierarchy/pivots are preserved; no new joint semantics were invented.
+
+\section{Full-body morphology matrix}
+The focused integration test runs 12 sanitized profiles plus neutral:
+neutral, male, female, narrow (cranial/facial 0.88, shoulder 0.90, pelvic 0.92),
+broad (1.12/1.10/1.08), high vault (1.12 height/length), low vault (0.88),
+short 1.50\,m, tall 2.00\,m, limb proportions (humerus 0.92, forearm 1.08,
+femur 0.90, tibia 1.10), asymmetry 1. Each profile checks finite primitives,
+stable IDs/inventory, skull 183/30 and cuts 35 with zero truncation, skeletal
+model/BVH/budget, standing extents, finite world matrices/hierarchy and
+craniofacial landmarks; neutral additionally checks bilateral x symmetry.
+Male/female are also visually captured; all automated profiles pass. No
+parameter ranges were narrowed or silently clamped.
+
+\section{Maximum visual evidence and validation logs}
+Evidence root \fpath{logs/human-skeleton-complete-integration/}; design:
+\fpath{final/} (22 groups, 87 individual 1280x720 PNGs), \fpath{diagnostics/}
+(contact sheets navigation-only derivatives + bench.txt),
+\fpath{metadata/capture_manifest.json} and
+\fpath{metadata/render_timing_summary.json}, \fpath{logs/} (capture/build/
+validation-scan logs), \fpath{comparisons/README.txt} (baseline==final because
+no source correction), \fpath{tests/} (all suite logs).
+Environment: Xwayland \code{:93} DRI3/Present, AMD Radeon Graphics (RADV
+REMBRANDT), Vulkan 1.4, debug object tree, \code{VULKAN_GRAPHICS_QUALITY=maximum},
+profile custom unless noted, scene \fpath{assets/scenes/human-anatomy-validation.vkscene},
+binary \fpath{/tmp/opencode/t03-wt/bin/app} built from master \code{6b5272cf}
+(+ compile-only dirty RaymarchBuildResult prerequisite not committed).
+Groups: \code{skeleton_views} (18: full anterior/posterior/left/right/
+three-quarter/top, skull-cervical-context, head, spine, ribs, pelvis, hands,
+feet, shoulder front/back/three-quarter), \code{skull_views} (8),
+\code{spine_views} (9), \code{thorax_views} (8), \code{pelvis_views} (6),
+\code{shoulder_views} (4), \code{upper_views} (6), \code{lower_views} (7),
+5 pose groups (2 each), 2 profile groups (2 each), 7 isolation groups (1 each).
+Every group has \fpath{config.txt} (mode, exact view list, extra env, profile,
+pose, quality, scene, binary/source head, display), \fpath{render.log},
+\fpath{manifest.json}, \fpath{status.txt}, \fpath{time.txt} and original PNGs.
+All 22 groups returned \code{rc=0}, expected PNG counts (total 87), and all 22
+render logs scanned for Validation Error/VUID/device-loss/failed-frame markers:
+\textbf{0} matches. Contact sheets are explicitly derived navigation composites,
+not simultaneous renders; individual full-res PNGs were inspected for skeleton,
+regional, pose, profile and isolation sets. Visual findings: coherent complete
+skeleton with skull/ossicles, aligned spine/ribs/sternum/pelvis/limbs, articulated
+poses readable, male/female skeleton differences subtle; limitations include
+stylised joints/ossicles, isolated small bones tiny in wide camera frames,
+hip-closeup in lower-limb-only mode appears discontinuous because pelvis is
+intentionally excluded, and some context views include nearby bones/soft-tissue
+occlusion by design of existing cameras/modes.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-skeleton-complete-integration/diagnostics/skeleton_views_contact.png}
+\caption{Derived navigation contact sheet of 18 actual individual final
+Maximum skeleton captures (not a simultaneous render).}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-skeleton-complete-integration/diagnostics/isolation_contact.png}
+\caption{Derived navigation contact sheet of seven individual/regional isolation
+captures (C1, rib 5, left ilium, left clavicle, left humerus, left femur, left
+malleus).}
+\end{figure}
+
+\section{Automated tests and build/docs validation}
+Fresh focused suite:
+\code{bash scripts/test_human_skeleton_complete_integration.sh} compiles
+\fpath{tests/human_skeleton_complete_integration_test.cpp} with
+\code{-O2 -Wall -Wextra} and passes \textbf{167 checks, 0 failures}; it covers
+stable IDs/keys/side lookup/modes, region inventory/bounds, coordinate order
+and craniovertebral air scan, morphology matrix, CSG 32/33 boundary, packed
+metadata, BVH containment, CPU/packed parity, deterministic build/pack, rigged
+articulation and full-anatomy budgets. Existing relevant suites were executed
+fresh; all pass:
+\begin{longtable}{@{}p{6.4cm}r p{6.4cm}@{}}
+\toprule Suite & Checks & Result/log filename \\ \midrule
+human\_skeleton\_complete\_integration\_test & 167 & 0 failures; new Task10 focused suite \\
+human\_skull\_deep\_validation\_test & 1,040 & 0 failures; Task03 \\
+human\_skull\_anatomy\_test & 134 & 0 failures; Task02 \\
+human\_skeleton\_cranial\_anatomy\_test & 729 & 0 failures; 5,474 prims/113,358 words \\
+human\_anatomy\_test & 3,165 & 0 failures \\
+human\_anatomy\_validation\_test & 2,427 & 0 failures; 288-view catalogue \\
+human\_character\_test & 2,050 & 0 failures \\
+human\_upper\_limbs\_hands\_test & 55 & 0 failures \\
+human\_lower\_limbs\_feet\_test & 58 & 0 failures \\
+human\_shoulder\_girdle\_test & 63 & 0 failures \\
+human\_vertebral\_column\_test & 47 & 0 failures \\
+human\_thoracic\_cage\_test & 59 & 0 failures \\
+human\_pelvic\_girdle\_test & 49 & 0 failures \\
+\midrule Total & 10,043 & 0 failures \\ \bottomrule
+\end{longtable}
+Build: fresh \code{make -j8 debug} under \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock}
+returned 0; fresh build logs under \fpath{logs/} show 0 new Task10 warnings
+(Task10 adds only test/script/docs; no unreferenced compiler warnings; earlier
+Task03 full compile had 16 pre-existing unrelated warnings elsewhere, not
+reintroduced by Task10). \code{make docs} was verified in the isolated worktree
+after documentation updates. No existing test was deleted, skipped or weakened.
+
+\section{Performance and memory}
+Equivalent reproducible probe (neutral 1.75\,m, same host/device/config;
+\fpath{diagnostics/bench.txt}, 7-run medians): skeletal build 0.522\,ms, full
+\code{buildAll} 9.85\,ms, skeletal SDF model build 0.543\,ms, skeletal pack
+0.042\,ms, full SDF model build 2.88\,ms, full pack 0.878\,ms, 20k skeletal SDF
+queries 250.3\,ms, 20k full-bone queries 715.8\,ms. Probe process peak RSS
+17,552\,kB. Skeletal model 2,066 prims/26,554 words/388 domains/217
+groups/1,152+775 BVH; full model 5,474/113,358/1,823/1,599/3,411+3,645.
+Maximum capture process peak RSS (\code{skeleton_views} group) 580,052\,kB; logged
+headless render submission timings for 18 frames: P50 2.87\,ms, P95 3.56,
+P99 3.63, max 3.63, mean 2.97; group wall 83\,s including PNG readback/encode
+(not steady-state interactive FPS). GPU device-local memory, GPU-assisted
+validation counters and dedicated steady-state frame distribution were not
+instrumented; no values are fabricated. Comparable Task02/03 historical
+reports used different configurations/evidence; comparisons here are stated
+as Task10 measured values, not merged into a false historical benchmark.
+
+\section{Confirmed defects, corrections and limitations}
+No integration defect requiring correction was reproduced in Task 10; no
+geometry/runtime edits were made. Task 03's corrections remain verified. Known
+limitations: analytical SDF stylisation (smooth joints/ossicles, simplified
+condyles/sutures, no scan-level detail); rigid regional transforms only, no FEM
+or soft-tissue simulation; sacrum/vertebrae/costal cartilage interfaces are
+geometric probes/analytic articulation, not contact mechanics; regional modes
+can omit neighboring bones by design; individual small-bone isolation has
+limited framing; no GPU numeric readback or GPU memory instrumentation; only
+representative morphology profiles were visually captured while 12 profiles
+were validated numerically; no new UI/isolation feature was added. No missing
+skeletal region, broken prerequisite or blocked integration criterion was
+found.
+
+\section{Acceptance matrix}
+\begin{longtable}{@{}p{4.6cm}p{1.5cm}p{9.2cm}@{}}
+\toprule Criterion & Verdict & Evidence summary \\ \midrule
+A Preflight/prerequisites & PASS & HEAD 6b5272cf; Task02/03 ancestors verified; Tasks04--09 source/reports/tests present; dirty preserved; isolated worktree \\
+B Deterministic inventory & PASS & 237 stable IDs; region builders counts/bounds documented; combined skeletal 2,066 primitives; full 5,474 \\
+C Coordinates/proportions & PASS & one +X left/+Y superior/+Z anterior frame; 12-profile matrix; Task03 corrections verified; no double scaling \\
+D Continuity & PASS & craniovertebral air scan, column order, thorax/spine/pelvis/limb bounds overlap, bilateral sides, regional probe suites; proximity vs articulation limitations stated \\
+E SDF/numerical & PASS & analytical primitives only; finite; BVH containment; cuts 32 cap/metadata/truncation tests; normals/Lipschitz/CPU-packed parity \\
+F Identity/isolation & PASS & 237 unique keys/display; exact side-suffix lookup; Skeleton all-bones mode; skull/ossicles; representative 7-group isolations captured \\
+G Articulation & PASS & upper/shoulder/lower limb poses finite/deterministic, connected transforms, neutral restore; rigid-only limitation explicit \\
+H Robustness matrix & PASS & 12 profiles + neutral all pass finite/cuts/bounds/model checks; male/female visually captured \\
+I Visual evidence & PASS & 22 groups/87 genuine Maximum RADV PNGs; 0 validation error lines; configs/logs/manifests; individual/contact inspection \\
+J Regression/build & PASS & 13 suites, 10,043 checks, 0 failures; fresh make -j8 debug; make docs; no test weakening \\
+K Performance & PASS with limits & measured build/pack/query/RSS/capture persisted; GPU memory/steady-state not instrumented and explicitly unavailable \\
+L Documentation & PASS & report LaTeX/PDF; docs/README/API/spec/handbook updated; evidence index; author metadata verified \\
+M Git integrity & PASS & only Task10 test/script/docs/report committed; unrelated dirty preserved; final HEAD recorded; parent pushes \\
+\midrule \textbf{Final verdict} & \textbf{PASS} & \textbf{TASK 10 --- PASS: Complete Human Skeletal System Integration and Validation} \\ \bottomrule
+\end{longtable}
+
+\section{Changed-file and evidence/reproducibility index}
+Task 10 implementation commit: \fpath{tests/human_skeleton_complete_integration_test.cpp}
+(new, 167 checks) and \fpath{scripts/test_human_skeleton_complete_integration.sh}
+(new). Task 10 docs/report commit: this file
+\fpath{docs/human_skeleton_complete_integration.tex}; \fpath{docs/README.md}
+report index; \fpath{scripts/README.md} test runner row;
+\fpath{docs/specs/human-skeletal-cranial-anatomy.md} integration validation
+note; \fpath{docs/handbook/chapters/quality/24-validation-and-testing.tex}
+Task10 test row; relevant rebuilt reference links where required. No source
+geometry, shader, scene, Task02/03 report/evidence, or other regional report
+was modified. Evidence index under \fpath{logs/human-skeleton-complete-integration/}:
+\fpath{final/} (22 groups, 87 PNGs, per-group config/log/manifest/status/time),
+\fpath{diagnostics/} (15+ contact sheets, \code{bench.txt}),
+\fpath{metadata/} (capture manifest + timing summary), \fpath{logs/}
+(final capture log, validation scan, build logs), \fpath{comparisons/README.txt}
+(baseline==final statement), \fpath{tests/} (13 suite logs). Report PDF:
+\fpath{logs/reports/human-skeleton-complete-integration/human_skeleton_complete_integration.pdf}.
+Reproduction: run focused script plus the 12 listed existing runners, fresh
+\code{make -j8 debug}, compile the report twice from repository root, and rerun
+the capture group definitions recorded in each \code{config.txt} under
+\code{VULKAN_GRAPHICS_QUALITY=maximum} on RADV REMBRANDT display \code{:93}.
+Task 10 stops here; no subsequent task was started.
+\end{document}

@@ -249,3 +249,6 @@ combined-field packed words <= 65,536 vec4 (1 MiB) and total primitive
 collection < 2,400.
 
 The 62-layer `visibleLayerMask` is serialized as an exact decimal JSON string because float64 integer precision ends at 53 bits; `fromJson()` still accepts legacy numeric masks.
+
+### Task 10 complete skeletal integration validation
+Task 10 integrates all skeletal region builders on the shared 237-bone rest hierarchy and validates the complete system through `scripts/test_human_skeleton_complete_integration.sh` (`tests/human_skeleton_complete_integration_test.cpp`, 167 checks): deterministic region inventory (craniofacial 183 primitives, vertebral 702, thoracic 357, pelvic 99, shoulder 86, upper limbs 282, lower limbs 340, dentition 296, brain 45; combined skeletal 2,066; full character 5,474 / 113,358 words), craniovertebral and inter-region continuity probes, 12-profile morphology matrix, 32/33-cut truncation metadata, whole-skeleton BVH/CPU-packed parity, full-token side-suffixed isolation (`skeleton.ear.malleus.left`), upper/shoulder/lower-limb articulation, and deterministic build/pack. All 13 skeletal/anatomy suites pass (10,043 checks, 0 failures); genuine Maximum evidence (22 groups, 87 PNGs) is under `logs/human-skeleton-complete-integration/` and the report is `docs/human_skeleton_complete_integration.tex` (TASK 10 PASS).
