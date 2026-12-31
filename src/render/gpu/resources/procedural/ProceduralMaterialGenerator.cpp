@@ -184,12 +184,11 @@ void ProceduralMaterialGenerator::publishMapping(uint32_t base, uint32_t layer) 
     if (brushMap_ && index < brushMap_->size()) (*brushMap_)[index] = image;
     if (materialManager_ && app_ && index < materialManager_->brushMapEntryCount())
         materialManager_->updateBrushMap(index, image, app_);
-    // Appended stadium bases live above the loaded source layer range. Keep
-    // the low brush-map slot in sync as well: the flat compatibility shader
-    // has a fixed-size `BrushMap` view and may fall back to brushMap[base] for
-    // those appended bases; source bases 0..sourceCount-1 keep their loaded
-    // layers untouched.
-    if (base >= sourceCount_) {
+    // Dedicated stadium material bases (199..252) are free low slots, so mirror
+    // their cache layer there as a defensive fallback for shaders with a
+    // bounded BrushMap view. Never touch low entries 113..198: those belong to
+    // terrain mixers, paint/video/extra materials and texture-mixer brushes.
+    if (StadiumMaterialProfiles::validMaterialBase(base)) {
         if (brushMap_ && base < brushMap_->size())
             (*brushMap_)[base] = image;
         if (materialManager_ && app_ && base < materialManager_->brushMapEntryCount())
@@ -871,8 +870,14 @@ bool ProceduralMaterialGenerator::initialize(
         }
     }
     settings_.resize(baseCount_);
-    for (uint32_t i = 0; i < baseCount_; ++i)
+    for (uint32_t i = 0; i < baseCount_; ++i) {
         resetProceduralTextureSettings(i, settings_[i]);
+        // Reserved material slots 113..198 belong to terrain mixers, paint,
+        // video, extra and texture-mixer brushes, never to procedural profiles.
+        if (i >= sourceCount_ &&
+            !StadiumMaterialProfiles::validMaterialBase(i))
+            settings_[i].sdfEnabled = false;
+    }
     baseToSlot_.assign(baseCount_, -1);
     slotBase_.assign(poolLayers_.size(), -1);
     slotLastUse_.assign(poolLayers_.size(), 0);
@@ -921,12 +926,15 @@ bool ProceduralMaterialGenerator::initialize(
     createThumbnailResources(app);
     writeDescriptors(app);
 
-    // Source bases start with their loaded layer as fallback; appended
-    // stadium profiles have no source layer and start at layer 0 until the
-    // scene warm-up assigns their procedural cache slots.
+    // Source bases start with their loaded layer as fallback; the dedicated
+    // stadium material slots 199..252 have no source layer and start at layer
+    // 0 until the scene warm-up assigns their procedural cache slots. The
+    // reserved 113..198 material slots never receive a procedural mapping.
     for (uint32_t base = 0; base < baseCount_; ++base) {
-        const uint32_t fallbackLayer =
-            base < textures_->layerAmount ? base : 0u;
+        if (base >= sourceCount_ &&
+            !StadiumMaterialProfiles::validMaterialBase(base))
+            continue;
+        const uint32_t fallbackLayer = base < sourceCount_ ? base : 0u;
         publishMapping(base, fallbackLayer);
     }
 
@@ -1064,8 +1072,10 @@ int ProceduralMaterialGenerator::assignSlot(VulkanApp* app, uint32_t base) {
         if (oldBase >= 0) {
             baseToSlot_[static_cast<size_t>(oldBase)] = -1;
             pending_[static_cast<size_t>(oldBase)] = false;
-            publishMapping(static_cast<uint32_t>(oldBase),
-                           static_cast<uint32_t>(oldBase));
+            const uint32_t fallbackLayer =
+                static_cast<uint32_t>(oldBase) < sourceCount_
+                    ? static_cast<uint32_t>(oldBase) : 0u;
+            publishMapping(static_cast<uint32_t>(oldBase), fallbackLayer);
         }
         ++stats_.cacheEvictions;
         if (mixLibrary_ && oldBase >= 0)
@@ -1353,8 +1363,11 @@ bool ProceduralMaterialGenerator::generatePreviewNow(VulkanApp* app,
     stats_.previewDispatches++;
     stats_.totalDispatches++;
     const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+    const char* stadiumName =
+        StadiumMaterialProfiles::profileNameForMaterialBase(base);
     std::cout << "[ProceduralMaterials] preview refreshed base=" << base
-              << " name=" << (info ? info->name : "?")
+              << " name=" << ((stadiumName && stadiumName[0])
+                                  ? stadiumName : (info ? info->name : "?"))
               << " layer=" << layer << " dispatches=1" << std::endl;
     return true;
 }
@@ -1564,7 +1577,7 @@ bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base)
         stats_.lastUpdateLatencyMs = elapsedMs(editStamp_);
     const ProceduralTextureInfo* info = proceduralTextureInfo(base);
     const ProceduralTextureEntry* stadium =
-        StadiumMaterialProfiles::entry(base);
+        StadiumMaterialProfiles::entryForMaterialBase(base);
     stats_.lastBase = base;
     stats_.lastFamily = stadium
         ? static_cast<uint32_t>(stadium->family)
@@ -1583,13 +1596,19 @@ void ProceduralMaterialGenerator::logGeneration(uint32_t base, uint32_t slot,
                                                 uint32_t dispatches,
                                                 float previewMs) const {
     const ProceduralTextureInfo* info = proceduralTextureInfo(base);
-    const char* stadiumName = StadiumMaterialProfiles::profileName(base);
+    const ProceduralTextureEntry* stadium =
+        StadiumMaterialProfiles::entryForMaterialBase(base);
+    const char* stadiumName =
+        StadiumMaterialProfiles::profileNameForMaterialBase(base);
+    const uint32_t family = stadium
+        ? static_cast<uint32_t>(stadium->family)
+        : (info ? static_cast<uint32_t>(info->family) : 0u);
     std::cout << "[ProceduralMaterials] generated base=" << base
               << " name=" << ((stadiumName && stadiumName[0])
                                   ? stadiumName : (info ? info->name : "?"))
               << " layer=" << poolLayer(slot)
               << " cacheSlot=" << slot
-              << " family=" << (info ? static_cast<uint32_t>(info->family) : 0u)
+              << " family=" << family
               << " subtype=" << settings_[base].subtype
               << " stages=[" << stats_.lastStageMs[0] << " "
               << stats_.lastStageMs[1] << "] ms preview=" << previewMs
@@ -1677,7 +1696,8 @@ void ProceduralMaterialGenerator::logState(const char* tag, uint32_t base) const
     if (base >= baseCount_) return;
     const int slot = slotForBase(base);
     const ProceduralTextureInfo* info = proceduralTextureInfo(base);
-    const char* stadiumName = StadiumMaterialProfiles::profileName(base);
+    const char* stadiumName =
+        StadiumMaterialProfiles::profileNameForMaterialBase(base);
     std::cout << "[ProceduralMaterials] " << (tag ? tag : "state")
               << " base=" << base
               << " name=" << ((stadiumName && stadiumName[0])

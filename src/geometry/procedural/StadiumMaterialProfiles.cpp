@@ -52,6 +52,11 @@ const ProceduralTextureEntry* StadiumMaterialProfiles::entry(uint32_t slot) {
     return &loaded.entries[index];
 }
 
+const ProceduralTextureEntry* StadiumMaterialProfiles::entryForMaterialBase(
+    uint32_t base) {
+    return entry(profileSlotForMaterialBase(base));
+}
+
 bool StadiumMaterialProfiles::findSlot(std::string_view name, uint32_t& slot) {
     const LoadedProfiles& loaded = loadedProfiles();
     if (!loaded.valid) return false;
@@ -64,8 +69,21 @@ bool StadiumMaterialProfiles::findSlot(std::string_view name, uint32_t& slot) {
     return false;
 }
 
+bool StadiumMaterialProfiles::findMaterialBase(std::string_view name,
+                                               uint32_t& base) {
+    uint32_t slot = 0;
+    if (!findSlot(name, slot)) return false;
+    base = materialBaseForProfileSlot(slot);
+    return validMaterialBase(base);
+}
+
 const char* StadiumMaterialProfiles::profileName(uint32_t slot) {
     const ProceduralTextureEntry* e = entry(slot);
+    return e ? e->name.c_str() : "";
+}
+
+const char* StadiumMaterialProfiles::profileNameForMaterialBase(uint32_t base) {
+    const ProceduralTextureEntry* e = entryForMaterialBase(base);
     return e ? e->name.c_str() : "";
 }
 

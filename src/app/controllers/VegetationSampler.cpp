@@ -55,8 +55,11 @@ bool buildVegetationSamples(
         grassMaskOverride ? *grassMaskOverride : sceneGrassBrushMask();
     const auto isGrassMaterialForScene = [&](int material) {
         if (grass::isGrassMaterial(grassMask, material)) return true;
+        // Procedural brushes carry the MSB flag; compare the base material so
+        // dedicated stadium grass bases (229/230) match regardless of MSB.
+        const int base = brushBaseIndex(material);
         for (uint32_t extra : extraGrassMaterials)
-            if (material == static_cast<int>(extra)) return true;
+            if (base == static_cast<int>(extra)) return true;
         return false;
     };
 

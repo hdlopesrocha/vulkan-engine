@@ -2522,11 +2522,13 @@ ProceduralCompositionTechnique defaultTechnique(F family, uint32_t subtype,
 void resetProceduralTextureSettings(uint32_t baseIndex,
                                     ProceduralTextureSettings& settings) {
     // `.vkprocedural` is the authored source of truth for the catalogue and
-    // every procedural variable. Appended stadium profiles use their own
-    // append-only document and slots 113..157; source indices 0..112 keep the
-    // exact existing catalogue behaviour.
+    // every procedural variable. Stadium material bases 199..252 map one-to-one
+    // to the canonical authored profiles in profile slots 113..166 of
+    // assets/materials/stadium.vkprocedural; source indices 0..112 keep the
+    // exact existing catalogue behaviour and 113..198 stay reserved for the
+    // engine's terrain-mix/paint/video/extra/pattern material slots.
     if (const ProceduralTextureEntry* stadium =
-            StadiumMaterialProfiles::entry(baseIndex)) {
+            StadiumMaterialProfiles::entryForMaterialBase(baseIndex)) {
         settings = stadium->settings;
         return;
     }
@@ -2584,7 +2586,7 @@ ProceduralTextureParamsGpu packProceduralTextureParameters(
     ProceduralTextureParamsGpu g{};
     const ProceduralTextureInfo* info = proceduralTextureInfo(baseIndex);
     const ProceduralTextureEntry* stadium =
-        StadiumMaterialProfiles::entry(baseIndex);
+        StadiumMaterialProfiles::entryForMaterialBase(baseIndex);
     const uint32_t family = stadium
         ? static_cast<uint32_t>(stadium->family)
         : (info ? static_cast<uint32_t>(info->family)

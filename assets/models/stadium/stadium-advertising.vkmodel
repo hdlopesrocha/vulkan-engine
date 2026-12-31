@@ -30,7 +30,7 @@
   },
   "materials": {
     "ledBlue": {
-      "base": 163,
+      "base": 249,
       "procedural": true,
       "hsv": [
         0.0,
@@ -39,7 +39,7 @@
       ]
     },
     "ledCyan": {
-      "base": 164,
+      "base": 250,
       "procedural": true,
       "hsv": [
         0.0,
@@ -48,7 +48,7 @@
       ]
     },
     "ledGreen": {
-      "base": 162,
+      "base": 248,
       "procedural": true,
       "hsv": [
         0.0,
@@ -57,7 +57,7 @@
       ]
     },
     "ledPale": {
-      "base": 133,
+      "base": 219,
       "procedural": true,
       "hsv": [
         0.0,
@@ -66,7 +66,7 @@
       ]
     },
     "ledRibbon0": {
-      "base": 166,
+      "base": 252,
       "procedural": true,
       "hsv": [
         0.0,
@@ -75,7 +75,7 @@
       ]
     },
     "ledRibbon1": {
-      "base": 163,
+      "base": 249,
       "procedural": true,
       "hsv": [
         0.0,
@@ -365,7 +365,7 @@
     },
     "materials": {
       "ledBlue": {
-        "base": 163,
+        "base": 249,
         "procedural": true,
         "hsv": [
           0.0,
@@ -374,7 +374,7 @@
         ]
       },
       "ledCyan": {
-        "base": 164,
+        "base": 250,
         "procedural": true,
         "hsv": [
           0.0,
@@ -383,7 +383,7 @@
         ]
       },
       "ledGreen": {
-        "base": 162,
+        "base": 248,
         "procedural": true,
         "hsv": [
           0.0,
@@ -392,7 +392,7 @@
         ]
       },
       "ledPale": {
-        "base": 133,
+        "base": 219,
         "procedural": true,
         "hsv": [
           0.0,
@@ -401,7 +401,7 @@
         ]
       },
       "ledRibbon0": {
-        "base": 166,
+        "base": 252,
         "procedural": true,
         "hsv": [
           0.0,
@@ -410,7 +410,7 @@
         ]
       },
       "ledRibbon1": {
-        "base": 163,
+        "base": 249,
         "procedural": true,
         "hsv": [
           0.0,
@@ -752,11 +752,11 @@
       }
     ],
     "proceduralMaterialBases": [
-      133,
-      162,
-      163,
-      164,
-      166
+      219,
+      248,
+      249,
+      250,
+      252
     ]
   },
   "operations": [],

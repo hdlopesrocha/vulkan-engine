@@ -29,7 +29,7 @@
   },
   "materials": {
     "darkSteel": {
-      "base": 120,
+      "base": 206,
       "procedural": true,
       "hsv": [
         0.0,
@@ -38,7 +38,7 @@
       ]
     },
     "metal": {
-      "base": 121,
+      "base": 207,
       "procedural": true,
       "hsv": [
         0.0,
@@ -328,7 +328,7 @@
     },
     "materials": {
       "darkSteel": {
-        "base": 120,
+        "base": 206,
         "procedural": true,
         "hsv": [
           0.0,
@@ -337,7 +337,7 @@
         ]
       },
       "metal": {
-        "base": 121,
+        "base": 207,
         "procedural": true,
         "hsv": [
           0.0,
@@ -1218,8 +1218,8 @@
       }
     ],
     "proceduralMaterialBases": [
-      120,
-      121
+      206,
+      207
     ]
   },
   "operations": [],

@@ -31,7 +31,7 @@
   },
   "materials": {
     "concrete": {
-      "base": 113,
+      "base": 199,
       "procedural": true,
       "hsv": [
         0.0,
@@ -40,7 +40,7 @@
       ]
     },
     "darkSteel": {
-      "base": 120,
+      "base": 206,
       "procedural": true,
       "hsv": [
         0.0,
@@ -49,7 +49,7 @@
       ]
     },
     "glass": {
-      "base": 125,
+      "base": 211,
       "procedural": true,
       "hsv": [
         0.0,
@@ -58,7 +58,7 @@
       ]
     },
     "lampHousing": {
-      "base": 157,
+      "base": 243,
       "procedural": true,
       "hsv": [
         0.0,
@@ -67,7 +67,7 @@
       ]
     },
     "lampWarm": {
-      "base": 134,
+      "base": 220,
       "procedural": true,
       "hsv": [
         0.0,
@@ -76,7 +76,7 @@
       ]
     },
     "led": {
-      "base": 133,
+      "base": 219,
       "procedural": true,
       "hsv": [
         0.0,
@@ -85,7 +85,7 @@
       ]
     },
     "ledBlue": {
-      "base": 163,
+      "base": 249,
       "procedural": true,
       "hsv": [
         0.0,
@@ -94,7 +94,7 @@
       ]
     },
     "ledGreen": {
-      "base": 162,
+      "base": 248,
       "procedural": true,
       "hsv": [
         0.0,
@@ -103,7 +103,7 @@
       ]
     },
     "metal": {
-      "base": 121,
+      "base": 207,
       "procedural": true,
       "hsv": [
         0.0,
@@ -112,7 +112,7 @@
       ]
     },
     "paving": {
-      "base": 117,
+      "base": 203,
       "procedural": true,
       "hsv": [
         0.0,
@@ -121,7 +121,7 @@
       ]
     },
     "roofConcrete": {
-      "base": 115,
+      "base": 201,
       "procedural": true,
       "hsv": [
         0.0,
@@ -130,7 +130,7 @@
       ]
     },
     "textLED": {
-      "base": 133,
+      "base": 219,
       "procedural": true,
       "hsv": [
         0.0,
@@ -139,7 +139,7 @@
       ]
     },
     "yellowPaint": {
-      "base": 132,
+      "base": 218,
       "procedural": true,
       "hsv": [
         48.0,
@@ -429,7 +429,7 @@
     },
     "materials": {
       "concrete": {
-        "base": 113,
+        "base": 199,
         "procedural": true,
         "hsv": [
           0.0,
@@ -438,7 +438,7 @@
         ]
       },
       "darkSteel": {
-        "base": 120,
+        "base": 206,
         "procedural": true,
         "hsv": [
           0.0,
@@ -447,7 +447,7 @@
         ]
       },
       "glass": {
-        "base": 125,
+        "base": 211,
         "procedural": true,
         "hsv": [
           0.0,
@@ -456,7 +456,7 @@
         ]
       },
       "lampHousing": {
-        "base": 157,
+        "base": 243,
         "procedural": true,
         "hsv": [
           0.0,
@@ -465,7 +465,7 @@
         ]
       },
       "lampWarm": {
-        "base": 134,
+        "base": 220,
         "procedural": true,
         "hsv": [
           0.0,
@@ -474,7 +474,7 @@
         ]
       },
       "led": {
-        "base": 133,
+        "base": 219,
         "procedural": true,
         "hsv": [
           0.0,
@@ -483,7 +483,7 @@
         ]
       },
       "ledBlue": {
-        "base": 163,
+        "base": 249,
         "procedural": true,
         "hsv": [
           0.0,
@@ -492,7 +492,7 @@
         ]
       },
       "ledGreen": {
-        "base": 162,
+        "base": 248,
         "procedural": true,
         "hsv": [
           0.0,
@@ -501,7 +501,7 @@
         ]
       },
       "metal": {
-        "base": 121,
+        "base": 207,
         "procedural": true,
         "hsv": [
           0.0,
@@ -510,7 +510,7 @@
         ]
       },
       "paving": {
-        "base": 117,
+        "base": 203,
         "procedural": true,
         "hsv": [
           0.0,
@@ -519,7 +519,7 @@
         ]
       },
       "roofConcrete": {
-        "base": 115,
+        "base": 201,
         "procedural": true,
         "hsv": [
           0.0,
@@ -528,7 +528,7 @@
         ]
       },
       "textLED": {
-        "base": 133,
+        "base": 219,
         "procedural": true,
         "hsv": [
           0.0,
@@ -537,7 +537,7 @@
         ]
       },
       "yellowPaint": {
-        "base": 132,
+        "base": 218,
         "procedural": true,
         "hsv": [
           48.0,
@@ -4798,18 +4798,18 @@
       }
     ],
     "proceduralMaterialBases": [
-      113,
-      115,
-      117,
-      120,
-      121,
-      125,
-      132,
-      133,
-      134,
-      157,
-      162,
-      163
+      199,
+      201,
+      203,
+      206,
+      207,
+      211,
+      218,
+      219,
+      220,
+      243,
+      248,
+      249
     ]
   },
   "operations": [],

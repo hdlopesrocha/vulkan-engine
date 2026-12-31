@@ -1610,17 +1610,21 @@ public:
         const size_t mixBrushCount = std::max<size_t>(materialCount, 64);
         const size_t brushMapCount = std::max<size_t>(
             mixBrushCount,
-            kProceduralBrushMapOffset + StadiumMaterialProfiles::kSlotCount);
+            kProceduralBrushMapOffset +
+                StadiumMaterialProfiles::kMaterialSlotLimit);
         brushMap.resize(brushMapCount);
         for (size_t i = 0; i < brushMapCount; ++i) {
             if (i < mixBrushCount)
                 brushMap[i] = BrushImage{ImageType::Image, static_cast<uint32_t>(i)};
             else if (i >= kProceduralBrushMapOffset &&
                      i < kProceduralBrushMapOffset +
-                             StadiumMaterialProfiles::kSlotCount)
+                             StadiumMaterialProfiles::kMaterialSlotLimit) {
+                const uint32_t base = static_cast<uint32_t>(
+                    i - kProceduralBrushMapOffset);
                 brushMap[i] = BrushImage{ImageType::Image,
-                                         static_cast<uint32_t>(i - kProceduralBrushMapOffset)};
-            else
+                                         base < StadiumMaterialProfiles::kSourceCount
+                                             ? base : 0u};
+            } else
                 brushMap[i] = BrushImage{ImageType::Image, 0u};
         }
         // Pattern materials use a valid rock layer for albedo/normal quality;

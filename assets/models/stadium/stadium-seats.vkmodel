@@ -30,7 +30,7 @@
   },
   "materials": {
     "seatBlue": {
-      "base": 128,
+      "base": 214,
       "procedural": true,
       "hsv": [
         0.0,
@@ -39,7 +39,7 @@
       ]
     },
     "seatGold": {
-      "base": 128,
+      "base": 214,
       "procedural": true,
       "hsv": [
         0.0,
@@ -48,7 +48,7 @@
       ]
     },
     "seatRainbow": {
-      "base": 128,
+      "base": 214,
       "procedural": true,
       "hsv": [
         0.0,
@@ -74,7 +74,7 @@
       }
     },
     "seatRed": {
-      "base": 128,
+      "base": 214,
       "procedural": true,
       "hsv": [
         0.0,
@@ -83,7 +83,7 @@
       ]
     },
     "seatWhite": {
-      "base": 128,
+      "base": 214,
       "procedural": true,
       "hsv": [
         0.0,
@@ -373,7 +373,7 @@
     },
     "materials": {
       "seatBlue": {
-        "base": 128,
+        "base": 214,
         "procedural": true,
         "hsv": [
           0.0,
@@ -382,7 +382,7 @@
         ]
       },
       "seatGold": {
-        "base": 128,
+        "base": 214,
         "procedural": true,
         "hsv": [
           0.0,
@@ -391,7 +391,7 @@
         ]
       },
       "seatRainbow": {
-        "base": 128,
+        "base": 214,
         "procedural": true,
         "hsv": [
           0.0,
@@ -417,7 +417,7 @@
         }
       },
       "seatRed": {
-        "base": 128,
+        "base": 214,
         "procedural": true,
         "hsv": [
           0.0,
@@ -426,7 +426,7 @@
         ]
       },
       "seatWhite": {
-        "base": 128,
+        "base": 214,
         "procedural": true,
         "hsv": [
           0.0,
@@ -1118,7 +1118,7 @@
       }
     },
     "proceduralMaterialBases": [
-      128
+      214
     ]
   },
   "operations": [],

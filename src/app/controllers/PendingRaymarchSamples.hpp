@@ -29,9 +29,10 @@ struct PendingRaymarchSamples {
     uint64_t generation = 0;
     bool scoped = false;
     // Optional per-scene grass mask override: the Football Stadium uses
-    // appended material slots 113..166 that overlap legacy terrain-mix mask
+    // dedicated material slots 199..252 outside the legacy terrain-mix mask
     // bits, so its sampler supplies zero legacy bits plus only the dedicated
-    // stadium grass profile slots (143/144). Other scenes keep the default
+    // stadium grass material bases (mapped from profile slots 143/144, i.e.
+    // material bases 229/230). Other scenes keep the default
     // sceneGrassBrushMask().
     bool overrideGrassMask = false;
     std::array<uint64_t, 2> grassMask{{0u, 0u}};

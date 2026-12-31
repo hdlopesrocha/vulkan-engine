@@ -676,8 +676,13 @@ bool ModelDocument::validate(std::string* error,
             if (error && base < 0.0) *error = "material '" + key + "' invalid base";
             return false;
         }
-        if (base >= static_cast<double>(StadiumMaterialProfiles::kSlotCount)) {
-            if (error) *error = "material '" + key + "' base is outside the procedural catalogue";
+        const long long baseInteger = static_cast<long long>(std::llround(base));
+        if (baseInteger < 0 ||
+            !StadiumMaterialProfiles::isSupportedMaterialBase(
+                static_cast<uint32_t>(baseInteger))) {
+            if (error) *error = "material '" + key +
+                                "' base must be a source (0..112) or dedicated "
+                                "stadium material slot (199..252)";
             return false;
         }
 

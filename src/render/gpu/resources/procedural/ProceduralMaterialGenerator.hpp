@@ -41,8 +41,11 @@ struct BrushMap;
 // procedural implementation with subtype selection and per-feature controls.
 class ProceduralMaterialGenerator {
 public:
+    // Source 0..112 plus the dedicated stadium material slots 199..252. The
+    // reserved 113..198 slots stay zero/default so every scene-wide profile
+    // lookup is bounded by kMaterialSlotLimit (253).
     static constexpr uint32_t kBaseMaterialCount =
-        StadiumMaterialProfiles::kSlotCount;
+        StadiumMaterialProfiles::kMaterialSlotLimit;
     static constexpr uint32_t kStageCount = 2;
 
     struct Stats {

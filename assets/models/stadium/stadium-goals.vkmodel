@@ -30,7 +30,7 @@
   },
   "materials": {
     "goalFrame": {
-      "base": 154,
+      "base": 240,
       "procedural": true,
       "hsv": [
         0.0,
@@ -39,7 +39,7 @@
       ]
     },
     "goalNet": {
-      "base": 155,
+      "base": 241,
       "procedural": true,
       "hsv": [
         0.0,
@@ -329,7 +329,7 @@
     },
     "materials": {
       "goalFrame": {
-        "base": 154,
+        "base": 240,
         "procedural": true,
         "hsv": [
           0.0,
@@ -338,7 +338,7 @@
         ]
       },
       "goalNet": {
-        "base": 155,
+        "base": 241,
         "procedural": true,
         "hsv": [
           0.0,
@@ -854,8 +854,8 @@
       }
     ],
     "proceduralMaterialBases": [
-      154,
-      155
+      240,
+      241
     ]
   },
   "operations": [],

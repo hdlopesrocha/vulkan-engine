@@ -231,16 +231,20 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
         mat.invertHeight = true;
         mat.reflectionStrength = mi.reflectionStrength;
     }
-    // Dedicated appended stadium profiles (slots 113..157). Apply physical
-    // optical/material properties here without touching source slots 0..112
-    // or the legacy 99 acrylic override used by other scenes.
-    if (materials.size() > StadiumMaterialProfiles::kSlotCount) {
-        for (uint32_t slot = StadiumMaterialProfiles::kBaseSlot;
-             slot < StadiumMaterialProfiles::kSlotCount; ++slot) {
+    // Dedicated stadium material slots (199..252), mapped one-to-one to the
+    // canonical stadium profiles in slots 113..166. Apply physical
+    // optical/material properties only here so source slots 0..112, terrain
+    // mixers 113..145, paint/video/extra slots 146..198 and the Lab range stay
+    // untouched for every scene.
+    if (materials.size() > StadiumMaterialProfiles::kMaterialSlotLimit) {
+        for (uint32_t base = StadiumMaterialProfiles::kMaterialBase;
+             base < StadiumMaterialProfiles::kMaterialSlotLimit; ++base) {
             const ProceduralTextureEntry* profile =
-                StadiumMaterialProfiles::entry(slot);
+                StadiumMaterialProfiles::entryForMaterialBase(base);
             if (!profile) continue;
-            MaterialProperties& mat = materials[slot];
+            const uint32_t slot =
+                StadiumMaterialProfiles::profileSlotForMaterialBase(base);
+            MaterialProperties& mat = materials[base];
             const auto family = profile->family;
             mat.surfaceMappingMode =
                 isOrganicOrNaturalFamily(family)

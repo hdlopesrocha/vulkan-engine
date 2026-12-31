@@ -690,8 +690,8 @@
     {
       "name": "Stadium_Metal_Polished",
       "baseIndex": 10,
-      "family": 11,
-      "familyId": 11,
+      "family": 10,
+      "familyId": 10,
       "subtype": 0,
       "seed": 310169,
       "primaryColor": [
@@ -758,8 +758,8 @@
     {
       "name": "Stadium_Metal_Chrome",
       "baseIndex": 11,
-      "family": 11,
-      "familyId": 11,
+      "family": 10,
+      "familyId": 10,
       "subtype": 0,
       "seed": 310173,
       "primaryColor": [
@@ -2934,8 +2934,8 @@
     {
       "name": "Stadium_Mirror",
       "baseIndex": 43,
-      "family": 11,
-      "familyId": 11,
+      "family": 10,
+      "familyId": 10,
       "subtype": 0,
       "seed": 310379,
       "primaryColor": [
