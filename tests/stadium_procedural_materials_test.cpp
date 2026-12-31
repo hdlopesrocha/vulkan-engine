@@ -21,6 +21,8 @@
 #include "src/geometry/procedural/ProceduralTextureSettings.hpp"
 #include "src/geometry/procedural/ProceduralTextureFamily.hpp"
 #include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
+#include "src/geometry/materials/MaterialMixLibrary.hpp"
+#include "src/world/scenes/SceneMaterialGroups.hpp"
 #include "src/render/gpu/ubo/ProceduralLighting.hpp"
 #include "src/world/scenes/StadiumWeatherControls.hpp"
 
@@ -65,6 +67,18 @@ int main() {
           "stadium profile slots begin after source catalogue");
     check(StadiumMaterialProfiles::kSlotCount == 167,
           "stadium profile slots end at 166");
+    check(StadiumMaterialProfiles::kMaterialBase == 199,
+          "stadium material bases start at 199 after video/extra slots");
+    check(StadiumMaterialProfiles::kMaterialSlotCount == 54,
+          "stadium material base count matches 54 profiles");
+    check(StadiumMaterialProfiles::kMaterialSlotLimit == 253,
+          "stadium material bases end at 252 before Lab slot 253");
+    check(StadiumMaterialProfiles::materialBaseForProfileSlot(113) == 199 &&
+              StadiumMaterialProfiles::materialBaseForProfileSlot(166) == 252,
+          "profile slot <-> material base mapping endpoints");
+    check(StadiumMaterialProfiles::profileSlotForMaterialBase(199) == 113 &&
+              StadiumMaterialProfiles::profileSlotForMaterialBase(252) == 166,
+          "material base <-> profile slot mapping endpoints");
     std::set<std::string> names;
     std::set<uint32_t> slots;
     for (uint32_t slot = StadiumMaterialProfiles::kBaseSlot;
@@ -76,6 +90,15 @@ int main() {
         check(names.insert(e->name).second, "profile name unique");
         check(e->baseIndex == slot - StadiumMaterialProfiles::kBaseSlot,
               "stadium document baseIndex is append-local");
+        const uint32_t materialBase =
+            StadiumMaterialProfiles::materialBaseForProfileSlot(slot);
+        check(StadiumMaterialProfiles::validMaterialBase(materialBase),
+              "profile maps to dedicated stadium material base");
+        check(StadiumMaterialProfiles::entryForMaterialBase(materialBase) == e,
+              "material base resolves to same profile entry");
+        check(StadiumMaterialProfiles::profileSlotForMaterialBase(materialBase) ==
+                  slot,
+              "material base maps back to canonical profile slot");
         check(e->family != ProceduralTextureFamily::Count, "profile family valid");
         check(proceduralTextureSubtypeCount(e->family) > e->settings.subtype,
               "profile subtype is valid for family");
@@ -94,16 +117,21 @@ int main() {
         check(std::isfinite(reliefM) && reliefM >= 0.0f && reliefM <= 0.05f,
               "stadium physical relief bounded below 5 cm");
         ProceduralTextureSettings loaded;
-        resetProceduralTextureSettings(slot, loaded);
+        resetProceduralTextureSettings(materialBase, loaded);
         check(proceduralTextureSettingsEqual(loaded, s),
-              "resetProceduralTextureSettings reads stadium profile");
+              "resetProceduralTextureSettings reads stadium material base");
         const ProceduralTextureParamsGpu packed =
-            packProceduralTextureParameters(slot, loaded, 1024);
-        check(packed.header.x == slot, "packed header slot");
+            packProceduralTextureParameters(materialBase, loaded, 1024);
+        check(packed.header.x == materialBase,
+              "packed header.x equals material base");
         check(packed.header.y == static_cast<uint32_t>(e->family),
               "packed header family");
+        check(packed.header.z == s.subtype,
+              "packed header subtype matches authored profile");
+        check(packed.header.w == s.seed,
+              "packed header seed matches authored profile");
         const ProceduralTextureParamsGpu packed2 =
-            packProceduralTextureParameters(slot, loaded, 1024);
+            packProceduralTextureParameters(materialBase, loaded, 1024);
         check(std::memcmp(&packed, &packed2, sizeof(packed)) == 0,
               "stadium profile packing is deterministic");
         check(std::isfinite(packed.lipParams.x) && packed.lipParams.x > 0.0f,
@@ -118,6 +146,22 @@ int main() {
         check(source.subtype == 2, "source catalogue index 57 preserved");
         check(!StadiumMaterialProfiles::entry(112),
               "source slot 112 is not a stadium profile");
+        check(!StadiumMaterialProfiles::entryForMaterialBase(112),
+              "source base 112 has no stadium profile alias");
+        check(!StadiumMaterialProfiles::entryForMaterialBase(113),
+              "terrain-mixer base 113 has no stadium profile alias");
+        check(!StadiumMaterialProfiles::validMaterialBase(113) &&
+                  !StadiumMaterialProfiles::validMaterialBase(198),
+              "terrain/paint/video/extra/pattern bases are not stadium bases");
+        check(StadiumMaterialProfiles::isSupportedMaterialBase(0) &&
+                  StadiumMaterialProfiles::isSupportedMaterialBase(112) &&
+                  StadiumMaterialProfiles::isSupportedMaterialBase(199) &&
+                  StadiumMaterialProfiles::isSupportedMaterialBase(252),
+              "supported material base range covers source + dedicated stadium");
+        check(!StadiumMaterialProfiles::isSupportedMaterialBase(113) &&
+                  !StadiumMaterialProfiles::isSupportedMaterialBase(198) &&
+                  !StadiumMaterialProfiles::isSupportedMaterialBase(253),
+              "supported material base range rejects collision/reserved slots");
     }
 
     // ── Model assignments and preserved geometry contracts ────────────────
@@ -149,11 +193,15 @@ int main() {
                 if (!baseNode) continue;
                 const uint32_t base = static_cast<uint32_t>(baseNode->number + 0.5);
                 usedBases.insert(base);
-                check(base < StadiumMaterialProfiles::kSlotCount,
-                      "alias base within source+stadium slots");
-                if (base >= StadiumMaterialProfiles::kBaseSlot)
-                    check(StadiumMaterialProfiles::entry(base) != nullptr,
+                check(StadiumMaterialProfiles::isSupportedMaterialBase(base),
+                      "alias base within source or dedicated stadium material slots");
+                if (StadiumMaterialProfiles::validMaterialBase(base))
+                    check(StadiumMaterialProfiles::entryForMaterialBase(base) !=
+                              nullptr,
                           "alias points to an existing stadium profile");
+                check(base < StadiumMaterialProfiles::kSourceCount ||
+                          StadiumMaterialProfiles::validMaterialBase(base),
+                      "alias never resolves through terrain-mix/video slots");
                 const geojson::Value* hsv = member(value, "hsv");
                 check(hsv && hsv->isArray() && hsv->array.size() == 3,
                       "alias HSV intact");
@@ -186,17 +234,26 @@ int main() {
                       "goal frame/net assignments present in program steps");
             }
         }
-        check(usedBases.size() <= 41u,
-              "stadium active profile set fits the 41-layer procedural cache");
-        check(usedBases.count(125) && usedBases.count(127),
+        check(usedBases.size() == 41u,
+              "stadium active profile set exactly fills the 41-layer procedural cache");
+        const auto usesProfile = [&](uint32_t profileSlot) {
+            return usedBases.count(
+                       StadiumMaterialProfiles::materialBaseForProfileSlot(
+                           profileSlot)) != 0u;
+        };
+        check(usesProfile(125) && usesProfile(127),
               "glass and dedicated acrylic roof profiles are used");
-        check(usedBases.count(128), "moulded polymer seat profile is used");
-        check(usedBases.count(125) && !usedBases.count(19),
+        check(usesProfile(128), "moulded polymer seat profile is used");
+        check(usesProfile(125) && !usedBases.count(19),
               "glass no longer uses metallic source base 19");
-        check(usedBases.count(128) && !usedBases.count(41) && !usedBases.count(16),
+        check(usesProfile(128) && !usedBases.count(41) && !usedBases.count(16),
               "seats no longer use terracotta/crystal bases");
-        check(usedBases.count(154) && usedBases.count(155),
+        check(usesProfile(154) && usesProfile(155),
               "goal frame and net use distinct profiles");
+        for (uint32_t base : usedBases)
+            check(!(base >= StadiumMaterialProfiles::kSourceCount &&
+                    !StadiumMaterialProfiles::validMaterialBase(base)),
+                  "no active base overlaps terrain-mix/paint/video slots");
         // No active material uses an unrelated physical profile sharing.
         const ProceduralTextureEntry* glass = StadiumMaterialProfiles::entry(125);
         const ProceduralTextureEntry* seat = StadiumMaterialProfiles::entry(128);
@@ -209,6 +266,94 @@ int main() {
         check(acrylic && acrylic->settings.metallic == 0.0f &&
                   acrylic->settings.roughness >= 0.10f,
               "roof acrylic is non-metallic optical profile");
+    }
+
+    // ── Material-mix namespace separation (root cause regression check) ──
+    {
+        // The full app material table currently has 287 slots (source 0..112,
+        // mixers 113..145, paint/video/extra 146..151, texture mixers
+        // 152..183, patterns 184..197, video cube 198, stadium 199..252,
+        // Lab 253..286). Stadium material bases must resolve as direct
+        // materials, never through the 33 terrain-mix slots.
+        MaterialMixLibrary mix = buildSceneMaterialMixLibrary(287u, 113u, 33u);
+        for (uint32_t base = StadiumMaterialProfiles::kMaterialBase;
+             base < StadiumMaterialProfiles::kMaterialSlotLimit; ++base) {
+            const MaterialMixReference ref = mix.resolve(base);
+            check(ref.mode == MaterialMixMode::Direct,
+                  "stadium material base resolves directly in MaterialMixLibrary");
+        }
+        for (uint32_t base = 113u; base < 113u + 33u; ++base) {
+            const MaterialMixReference ref = mix.resolve(base);
+            check(ref.mode == MaterialMixMode::TerrainMix,
+                  "terrain-mixer slot remains a TerrainMix");
+        }
+        check(mix.resolve(152u).mode == MaterialMixMode::Direct &&
+                  mix.resolve(198u).mode == MaterialMixMode::Direct &&
+                  mix.resolve(253u).mode == MaterialMixMode::Direct,
+              "texture-mixer/pattern/Lab material slots remain direct");
+        const std::string tableSrc =
+            readFile("src/geometry/materials/SceneMaterialTable.cpp");
+        check(tableSrc.find("StadiumMaterialProfiles::kMaterialBase") !=
+                      std::string::npos &&
+                  tableSrc.find("StadiumMaterialProfiles::kMaterialSlotLimit") !=
+                      std::string::npos &&
+                  tableSrc.find("StadiumMaterialProfiles::kBaseSlot;\n"
+                                "             slot < StadiumMaterialProfiles::kSlotCount") ==
+                      std::string::npos,
+              "material table applies stadium properties only to dedicated slots");
+        const std::string genSrc = readFile(
+            "src/render/gpu/resources/procedural/ProceduralMaterialGenerator.cpp");
+        check(genSrc.find("validMaterialBase(base)") != std::string::npos,
+              "procedural generator mirrors low brushMap only for stadium bases");
+        const std::string shaderSrc = readFile(
+            "shaders/includes/procedural/common/Proc3Math.glsl");
+        check(shaderSrc.find("PROC3_STADIUM_MATERIAL_BASE = 199") !=
+                      std::string::npos &&
+                  shaderSrc.find("PROC3_STADIUM_PROFILE_BASE = 113") !=
+                      std::string::npos &&
+                  shaderSrc.find("proc3StadiumProfileId") != std::string::npos,
+              "shader maps material bases 199..252 to profile IDs 113..166");
+        const std::string sceneSrc = readFile(
+            "shaders/includes/procedural/ProceduralMaterialScene.glsl");
+        check(sceneSrc.find("procGraphIndexValid") != std::string::npos,
+              "live procedural graph lookup is bounds-checked");
+        check(sceneSrc.find("proc3BrushLiveSampleEnabled") != std::string::npos,
+              "graph-less live procedural profiles have baked-layer fallback");
+        const std::string graphSrc = readFile(
+            "shaders/includes/procedural/graph/ProcGraphCommon.glsl");
+        check(graphSrc.find("PROC_GRAPH_DEFINITION_COUNT = 113") !=
+                      std::string::npos &&
+                  graphSrc.find("procGraphIndexValid") != std::string::npos,
+              "graph table bounds constants/helper present");
+        const std::string metalCategory = readFile(
+            "shaders/includes/procedural/materials/metal/Category.glsl");
+        const std::string coatingCategory = readFile(
+            "shaders/includes/procedural/materials/coating/Category.glsl");
+        const std::string masonryCategory = readFile(
+            "shaders/includes/procedural/materials/masonry/Category.glsl");
+        check(metalCategory.find("Stadium_Brushed_Metal.glsl") !=
+                      std::string::npos &&
+                  coatingCategory.find("Stadium_Smooth_Coating.glsl") !=
+                      std::string::npos &&
+                  masonryCategory.find("stadiumProfile == 117") !=
+                      std::string::npos,
+              "stadium category dispatch selects dedicated recipes");
+        for (const char* recipeFile : {
+                 "shaders/includes/procedural/materials/coating/Stadium_Smooth_Coating.glsl",
+                 "shaders/includes/procedural/materials/metal/Stadium_Brushed_Metal.glsl"}) {
+            const std::string text = readFile(recipeFile);
+            check(text.find("recipeA = vec4(") != std::string::npos &&
+                      text.find("recipeD = vec4(") != std::string::npos,
+                  std::string("stadium recipe file has parameters: ") + recipeFile);
+        }
+        for (uint32_t slot : {123u, 124u, 156u}) {
+            const ProceduralTextureEntry* metalProfile =
+                StadiumMaterialProfiles::entry(slot);
+            check(metalProfile &&
+                      metalProfile->family == ProceduralTextureFamily::Metal &&
+                      metalProfile->settings.subtype == 0u,
+                  "polished/chrome/mirror profile authored in Metal family");
+        }
     }
 
     // ── Scene configuration: weather controls + floodlight spots ─────────

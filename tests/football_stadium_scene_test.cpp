@@ -224,14 +224,24 @@ LoadResult runLoad(const SceneDocument& document, bool checkImpostor) {
         bool materialBasesValid = true;
         for (int base : bases) {
             if (base < 0 ||
-                base >= static_cast<int>(StadiumMaterialProfiles::kSlotCount))
+                !StadiumMaterialProfiles::isSupportedMaterialBase(
+                    static_cast<uint32_t>(base)))
                 materialBasesValid = false;
-            if (base >= static_cast<int>(StadiumMaterialProfiles::kBaseSlot) &&
-                !StadiumMaterialProfiles::entry(static_cast<uint32_t>(base)))
+            if (StadiumMaterialProfiles::validMaterialBase(
+                    static_cast<uint32_t>(base)) &&
+                !StadiumMaterialProfiles::entryForMaterialBase(
+                    static_cast<uint32_t>(base)))
                 materialBasesValid = false;
         }
         check(materialBasesValid,
-              "procedural material bases stay inside source + stadium profile tables");
+              "procedural material bases use source or dedicated stadium material slots");
+        bool allDedicatedStadium = true;
+        for (int base : bases)
+            if (!StadiumMaterialProfiles::validMaterialBase(
+                    static_cast<uint32_t>(base)))
+                allDedicatedStadium = false;
+        check(allDedicatedStadium,
+              "stadium model programs use dedicated material slots 199..252");
     }
     return result;
 }
