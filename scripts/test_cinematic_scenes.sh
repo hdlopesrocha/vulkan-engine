@@ -49,6 +49,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party/Vulkan-
     src/geometry/procedural/ProceduralTextureQualityTier.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/StadiumMaterialProfiles.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
     src/core/io/DocumentJson.cpp \

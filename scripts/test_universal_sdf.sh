@@ -17,6 +17,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. \
     src/geometry/procedural/ProceduralCoordinateSpace.cpp \
     src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/StadiumMaterialProfiles.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
     src/core/io/DocumentJson.cpp \
@@ -64,6 +65,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/procedural/ProceduralCoordinateSpace.cpp \
     src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/StadiumMaterialProfiles.cpp \
     src/geometry/procedural/ProceduralTextureDocument.cpp \
     $(pkg-config --cflags --libs vulkan) -o "$LIP_BIN"
 "$LIP_BIN" bin/shaders/computation/procedural/ProceduralSdfValidation.comp.spv \

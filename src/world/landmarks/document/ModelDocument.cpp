@@ -11,6 +11,7 @@
 #include "src/core/io/JsonWriter.hpp"
 #include "src/core/types/BrushIndex.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
 #include "src/core/math/geometry/Transformation.hpp"
 #include "src/geometry/brushes/brush/SimpleBrush.hpp"
 #include "src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.hpp"
@@ -675,10 +676,11 @@ bool ModelDocument::validate(std::string* error,
             if (error && base < 0.0) *error = "material '" + key + "' invalid base";
             return false;
         }
-        if (base >= static_cast<double>(kProceduralTextureBaseCount)) {
+        if (base >= static_cast<double>(StadiumMaterialProfiles::kSlotCount)) {
             if (error) *error = "material '" + key + "' base is outside the procedural catalogue";
             return false;
         }
+
         const geojson::Value* procedural = documentJsonMember(value, "procedural");
         if (!procedural || procedural->type != geojson::Value::Type::Bool ||
             !procedural->boolean) {

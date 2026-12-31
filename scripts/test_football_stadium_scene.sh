@@ -76,6 +76,15 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/geometry/brushes/brush/SimpleBrush.cpp \
     src/geometry/brushes/brush/ContourRainbowBrushPainter.cpp \
     src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.cpp \
+    src/geometry/procedural/StadiumMaterialProfiles.cpp \
+    src/geometry/procedural/ProceduralTextureDocument.cpp \
+    src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/ProceduralTextureCatalog.cpp \
+    src/geometry/procedural/ProceduralTextureFamily.cpp \
+    src/geometry/procedural/ProceduralSdfBounds.cpp \
+    src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
+    src/geometry/procedural/ProceduralCompositionTechnique.cpp \
+    src/geometry/procedural/ProceduralCoordinateSpace.cpp \
     $SDF_SRCS $OCTREE_SRCS $TERRAIN_SRCS $MATH_SRCS $GEOM_SRCS \
     $CORE_MEMORY_SRCS \
     src/core/animation/AnimationAsset.cpp \

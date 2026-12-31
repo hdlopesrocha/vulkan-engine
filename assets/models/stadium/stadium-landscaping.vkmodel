@@ -30,206 +30,26 @@
     "defaultTile": 1.0
   },
   "materials": {
-    "grass": {
-      "base": 3,
+    "asphaltLot": {
+      "base": 118,
       "procedural": true,
       "hsv": [
         0.0,
         0.5,
-        0.52
-      ]
-    },
-    "grassAlt": {
-      "base": 63,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.45,
-        0.46
-      ]
-    },
-    "grassDeep": {
-      "base": 64,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.52,
-        0.38
-      ]
-    },
-    "concrete": {
-      "base": 12,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.42,
-        0.48
-      ]
-    },
-    "paving": {
-      "base": 57,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.36,
-        0.52
-      ]
-    },
-    "asphalt": {
-      "base": 13,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.45,
-        0.4
-      ]
-    },
-    "white": {
-      "base": 93,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.0,
-        0.57
-      ]
-    },
-    "metal": {
-      "base": 19,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.15,
-        0.62
-      ]
-    },
-    "darkSteel": {
-      "base": 19,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.5,
-        0.62
-      ]
-    },
-    "darkSteelTint": {
-      "base": 19,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.5,
-        0.22
-      ]
-    },
-    "glass": {
-      "base": 19,
-      "procedural": true,
-      "hsv": [
-        210.0,
-        0.72,
-        0.4
-      ]
-    },
-    "led": {
-      "base": 94,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.5,
-        0.3
-      ]
-    },
-    "ledGreen": {
-      "base": 94,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.5,
-        0.32
-      ]
-    },
-    "ledBlue": {
-      "base": 94,
-      "procedural": true,
-      "hsv": [
-        200.0,
-        0.5,
-        0.32
-      ]
-    },
-    "ledPale": {
-      "base": 94,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.0,
-        0.42
-      ]
-    },
-    "ledCyan": {
-      "base": 94,
-      "procedural": true,
-      "hsv": [
-        160.0,
-        0.6,
-        0.34
-      ]
-    },
-    "ledRibbon0": {
-      "base": 94,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.5,
-        0.34
-      ]
-    },
-    "ledRibbon1": {
-      "base": 94,
-      "procedural": true,
-      "hsv": [
-        200.0,
-        0.5,
-        0.34
-      ]
-    },
-    "seatRed": {
-      "base": 41,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.8,
         0.5
       ]
     },
-    "seatBlue": {
-      "base": 16,
+    "asphaltRoad": {
+      "base": 118,
       "procedural": true,
       "hsv": [
         0.0,
-        0.48,
-        0.34
-      ]
-    },
-    "seatWhite": {
-      "base": 93,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.0,
+        0.5,
         0.5
-      ]
-    },
-    "seatGold": {
-      "base": 16,
-      "procedural": true,
-      "hsv": [
-        200.0,
-        0.6,
-        0.48
       ]
     },
     "bark": {
-      "base": 29,
+      "base": 138,
       "procedural": true,
       "hsv": [
         0.0,
@@ -237,112 +57,355 @@
         0.5
       ]
     },
-    "foliage": {
-      "base": 64,
+    "barkDark": {
+      "base": 139,
       "procedural": true,
       "hsv": [
         0.0,
-        0.58,
-        0.43
+        0.5,
+        0.5
       ]
     },
-    "foliageAlt": {
-      "base": 64,
+    "concrete": {
+      "base": 113,
       "procedural": true,
       "hsv": [
         0.0,
-        0.52,
-        0.38
+        0.5,
+        0.5
       ]
     },
-    "flowerRed": {
-      "base": 16,
+    "coniferDeep": {
+      "base": 141,
       "procedural": true,
       "hsv": [
         0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "darkSteel": {
+      "base": 120,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "doorSteel": {
+      "base": 120,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "fernBright": {
+      "base": 142,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "flowerBlue": {
+      "base": 145,
+      "procedural": true,
+      "hsv": [
+        220.0,
+        0.55,
+        0.55
+      ]
+    },
+    "flowerGreen": {
+      "base": 145,
+      "procedural": true,
+      "hsv": [
+        120.0,
         0.75,
         0.55
       ]
     },
-    "flowerBlue": {
-      "base": 16,
+    "flowerRed": {
+      "base": 145,
       "procedural": true,
       "hsv": [
-        200.0,
-        0.7,
-        0.55
+        0.0,
+        0.5,
+        0.5
       ]
     },
     "flowerWhite": {
-      "base": 16,
+      "base": 145,
       "procedural": true,
       "hsv": [
         0.0,
-        0.0,
-        0.62
-      ]
-    },
-    "flowerGreen": {
-      "base": 16,
-      "procedural": true,
-      "hsv": [
-        120.0,
-        0.55,
-        0.45
-      ]
-    },
-    "textLED": {
-      "base": 93,
-      "procedural": true,
-      "hsv": [
-        0.0,
-        0.0,
-        0.72
-      ]
-    },
-    "yellowPaint": {
-      "base": 16,
-      "procedural": true,
-      "hsv": [
-        200.0,
-        0.72,
-        0.52
-      ]
-    },
-    "acrylic": {
-      "base": 99,
-      "procedural": true,
-      "hsv": [
-        200.0,
-        0.18,
-        0.78
-      ]
-    },
-    "lampWarm": {
-      "base": 94,
-      "procedural": true,
-      "hsv": [
-        42.0,
-        0.12,
+        0.01,
         0.95
       ]
     },
-    "lampHousing": {
-      "base": 19,
+    "foliage": {
+      "base": 140,
       "procedural": true,
       "hsv": [
         0.0,
-        0.45,
-        0.28
+        0.5,
+        0.5
       ]
     },
-    "roofConcrete": {
-      "base": 12,
+    "foliageAlt": {
+      "base": 142,
       "procedural": true,
       "hsv": [
         0.0,
-        0.42,
-        0.54
+        0.5,
+        0.5
+      ]
+    },
+    "foliageDeep": {
+      "base": 141,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "foliageWarm": {
+      "base": 142,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "glassClear": {
+      "base": 126,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "grassDeep": {
+      "base": 143,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "grassDry": {
+      "base": 144,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "hazardYellow": {
+      "base": 132,
+      "procedural": true,
+      "hsv": [
+        48.0,
+        0.5,
+        0.72
+      ]
+    },
+    "kerbConcrete": {
+      "base": 116,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "lampHousing": {
+      "base": 157,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "lampWarm": {
+      "base": 134,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "metal": {
+      "base": 121,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "roadBlue": {
+      "base": 132,
+      "procedural": true,
+      "hsv": [
+        220.0,
+        0.48,
+        0.45
+      ]
+    },
+    "roadWhite": {
+      "base": 132,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.01,
+        0.78
+      ]
+    },
+    "roadYellow": {
+      "base": 132,
+      "procedural": true,
+      "hsv": [
+        48.0,
+        0.5,
+        0.72
+      ]
+    },
+    "rockDark": {
+      "base": 147,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "rockGrey": {
+      "base": 147,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "screenBlue": {
+      "base": 163,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "sidewalkConcrete": {
+      "base": 117,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "signBg": {
+      "base": 120,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "signBlue": {
+      "base": 163,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "signGreen": {
+      "base": 162,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "signPole": {
+      "base": 121,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "signRed": {
+      "base": 166,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "signWhite": {
+      "base": 132,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.01,
+        0.78
+      ]
+    },
+    "soilDark": {
+      "base": 146,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "trailPaving": {
+      "base": 117,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "trailWood": {
+      "base": 137,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
+    },
+    "woodFinish": {
+      "base": 135,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
       ]
     }
   },
@@ -647,206 +710,26 @@
       ]
     },
     "materials": {
-      "grass": {
-        "base": 3,
+      "asphaltLot": {
+        "base": 118,
         "procedural": true,
         "hsv": [
           0.0,
           0.5,
-          0.52
-        ]
-      },
-      "grassAlt": {
-        "base": 63,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.45,
-          0.46
-        ]
-      },
-      "grassDeep": {
-        "base": 64,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.52,
-          0.38
-        ]
-      },
-      "concrete": {
-        "base": 12,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.42,
-          0.48
-        ]
-      },
-      "paving": {
-        "base": 57,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.36,
-          0.52
-        ]
-      },
-      "asphalt": {
-        "base": 13,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.45,
-          0.4
-        ]
-      },
-      "white": {
-        "base": 93,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.0,
-          0.57
-        ]
-      },
-      "metal": {
-        "base": 19,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.15,
-          0.62
-        ]
-      },
-      "darkSteel": {
-        "base": 19,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.5,
-          0.62
-        ]
-      },
-      "darkSteelTint": {
-        "base": 19,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.5,
-          0.22
-        ]
-      },
-      "glass": {
-        "base": 19,
-        "procedural": true,
-        "hsv": [
-          210.0,
-          0.72,
-          0.4
-        ]
-      },
-      "led": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.5,
-          0.3
-        ]
-      },
-      "ledGreen": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.5,
-          0.32
-        ]
-      },
-      "ledBlue": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.5,
-          0.32
-        ]
-      },
-      "ledPale": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.0,
-          0.42
-        ]
-      },
-      "ledCyan": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          160.0,
-          0.6,
-          0.34
-        ]
-      },
-      "ledRibbon0": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.5,
-          0.34
-        ]
-      },
-      "ledRibbon1": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.5,
-          0.34
-        ]
-      },
-      "seatRed": {
-        "base": 41,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.8,
           0.5
         ]
       },
-      "seatBlue": {
-        "base": 16,
+      "asphaltRoad": {
+        "base": 118,
         "procedural": true,
         "hsv": [
           0.0,
-          0.48,
-          0.34
-        ]
-      },
-      "seatWhite": {
-        "base": 93,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.0,
+          0.5,
           0.5
-        ]
-      },
-      "seatGold": {
-        "base": 16,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.6,
-          0.48
         ]
       },
       "bark": {
-        "base": 29,
+        "base": 138,
         "procedural": true,
         "hsv": [
           0.0,
@@ -854,571 +737,355 @@
           0.5
         ]
       },
-      "foliage": {
-        "base": 64,
+      "barkDark": {
+        "base": 139,
         "procedural": true,
         "hsv": [
           0.0,
-          0.58,
-          0.43
+          0.5,
+          0.5
         ]
       },
-      "foliageAlt": {
-        "base": 64,
+      "concrete": {
+        "base": 113,
         "procedural": true,
         "hsv": [
           0.0,
-          0.52,
-          0.38
+          0.5,
+          0.5
         ]
       },
-      "flowerRed": {
-        "base": 16,
+      "coniferDeep": {
+        "base": 141,
         "procedural": true,
         "hsv": [
           0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "darkSteel": {
+        "base": 120,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "doorSteel": {
+        "base": 120,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "fernBright": {
+        "base": 142,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "flowerBlue": {
+        "base": 145,
+        "procedural": true,
+        "hsv": [
+          220.0,
+          0.55,
+          0.55
+        ]
+      },
+      "flowerGreen": {
+        "base": 145,
+        "procedural": true,
+        "hsv": [
+          120.0,
           0.75,
           0.55
         ]
       },
-      "flowerBlue": {
-        "base": 16,
+      "flowerRed": {
+        "base": 145,
         "procedural": true,
         "hsv": [
-          200.0,
-          0.7,
-          0.55
+          0.0,
+          0.5,
+          0.5
         ]
       },
       "flowerWhite": {
-        "base": 16,
+        "base": 145,
         "procedural": true,
         "hsv": [
           0.0,
-          0.0,
-          0.62
-        ]
-      },
-      "flowerGreen": {
-        "base": 16,
-        "procedural": true,
-        "hsv": [
-          120.0,
-          0.55,
-          0.45
-        ]
-      },
-      "textLED": {
-        "base": 93,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.0,
-          0.72
-        ]
-      },
-      "yellowPaint": {
-        "base": 16,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.72,
-          0.52
-        ]
-      },
-      "acrylic": {
-        "base": 99,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.18,
-          0.78
-        ]
-      },
-      "lampWarm": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          42.0,
-          0.12,
+          0.01,
           0.95
         ]
       },
-      "lampHousing": {
-        "base": 19,
+      "foliage": {
+        "base": 140,
         "procedural": true,
         "hsv": [
           0.0,
-          0.45,
-          0.28
+          0.5,
+          0.5
         ]
       },
-      "roofConcrete": {
-        "base": 12,
+      "foliageAlt": {
+        "base": 142,
         "procedural": true,
         "hsv": [
           0.0,
-          0.42,
-          0.54
-        ]
-      },
-      "asphaltRoad": {
-        "base": 13,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.12,
-          0.28
-        ]
-      },
-      "asphaltLot": {
-        "base": 13,
-        "procedural": true,
-        "hsv": [
-          205.0,
-          0.1,
-          0.32
-        ]
-      },
-      "sidewalkConcrete": {
-        "base": 57,
-        "procedural": true,
-        "hsv": [
-          40.0,
-          0.14,
-          0.56
-        ]
-      },
-      "kerbConcrete": {
-        "base": 12,
-        "procedural": true,
-        "hsv": [
-          30.0,
-          0.16,
-          0.54
-        ]
-      },
-      "roadWhite": {
-        "base": 93,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.0,
-          0.72
-        ]
-      },
-      "roadYellow": {
-        "base": 16,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.72,
-          0.58
-        ]
-      },
-      "roadBlue": {
-        "base": 16,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.62,
-          0.48
-        ]
-      },
-      "trailPaving": {
-        "base": 57,
-        "procedural": true,
-        "hsv": [
-          60.0,
-          0.22,
-          0.42
-        ]
-      },
-      "soilDark": {
-        "base": 29,
-        "procedural": true,
-        "hsv": [
-          25.0,
-          0.42,
-          0.26
-        ]
-      },
-      "rockGrey": {
-        "base": 12,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.1,
-          0.46
-        ]
-      },
-      "rockDark": {
-        "base": 12,
-        "procedural": true,
-        "hsv": [
-          210.0,
-          0.14,
-          0.34
-        ]
-      },
-      "barkDark": {
-        "base": 29,
-        "procedural": true,
-        "hsv": [
-          25.0,
-          0.48,
-          0.38
+          0.5,
+          0.5
         ]
       },
       "foliageDeep": {
-        "base": 64,
+        "base": 141,
         "procedural": true,
         "hsv": [
           0.0,
-          0.62,
-          0.28
+          0.5,
+          0.5
         ]
       },
       "foliageWarm": {
-        "base": 64,
-        "procedural": true,
-        "hsv": [
-          45.0,
-          0.55,
-          0.4
-        ]
-      },
-      "coniferDeep": {
-        "base": 64,
+        "base": 142,
         "procedural": true,
         "hsv": [
           0.0,
-          0.58,
-          0.24
-        ]
-      },
-      "fernBright": {
-        "base": 64,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.55,
-          0.42
-        ]
-      },
-      "grassDry": {
-        "base": 63,
-        "procedural": true,
-        "hsv": [
-          45.0,
-          0.48,
-          0.42
-        ]
-      },
-      "trailWood": {
-        "base": 29,
-        "procedural": true,
-        "hsv": [
-          30.0,
-          0.36,
-          0.38
-        ]
-      },
-      "signPole": {
-        "base": 19,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.12,
-          0.46
-        ]
-      },
-      "signBg": {
-        "base": 19,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.3,
-          0.38
-        ]
-      },
-      "signBlue": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          210.0,
-          0.55,
-          0.42
-        ]
-      },
-      "signGreen": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          145.0,
-          0.55,
-          0.38
-        ]
-      },
-      "signRed": {
-        "base": 41,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.72,
-          0.48
-        ]
-      },
-      "signWhite": {
-        "base": 93,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.0,
-          0.72
+          0.5,
+          0.5
         ]
       },
       "glassClear": {
-        "base": 19,
+        "base": 126,
         "procedural": true,
         "hsv": [
-          205.0,
-          0.28,
-          0.52
+          0.0,
+          0.5,
+          0.5
         ]
       },
-      "doorSteel": {
-        "base": 19,
+      "grassDeep": {
+        "base": 143,
         "procedural": true,
         "hsv": [
-          200.0,
-          0.1,
-          0.44
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "grassDry": {
+        "base": 144,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
         ]
       },
       "hazardYellow": {
-        "base": 16,
+        "base": 132,
         "procedural": true,
         "hsv": [
-          200.0,
-          0.7,
-          0.55
-        ]
-      },
-      "screenBlue": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          210.0,
-          0.55,
-          0.42
-        ]
-      },
-      "interiorWall": {
-        "base": 93,
-        "procedural": true,
-        "hsv": [
-          35.0,
-          0.06,
-          0.62
-        ]
-      },
-      "featureWall": {
-        "base": 12,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.06,
-          0.58
-        ]
-      },
-      "floorTile": {
-        "base": 57,
-        "procedural": true,
-        "hsv": [
-          210.0,
-          0.12,
-          0.48
-        ]
-      },
-      "ceramicFloor": {
-        "base": 57,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.16,
-          0.56
-        ]
-      },
-      "ceramicWall": {
-        "base": 93,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.08,
-          0.66
-        ]
-      },
-      "ceilingPanel": {
-        "base": 93,
-        "procedural": true,
-        "hsv": [
-          40.0,
-          0.04,
-          0.68
-        ]
-      },
-      "woodFinish": {
-        "base": 29,
-        "procedural": true,
-        "hsv": [
-          30.0,
-          0.34,
-          0.46
-        ]
-      },
-      "woodDark": {
-        "base": 29,
-        "procedural": true,
-        "hsv": [
-          25.0,
-          0.42,
-          0.34
-        ]
-      },
-      "stainless": {
-        "base": 99,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.06,
-          0.62
-        ]
-      },
-      "chrome": {
-        "base": 99,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.02,
-          0.74
-        ]
-      },
-      "ceramic": {
-        "base": 93,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.03,
-          0.78
-        ]
-      },
-      "mirror": {
-        "base": 19,
-        "procedural": true,
-        "hsv": [
-          205.0,
-          0.1,
+          48.0,
+          0.5,
           0.72
         ]
       },
-      "fabricBlue": {
-        "base": 16,
-        "procedural": true,
-        "hsv": [
-          210.0,
-          0.42,
-          0.4
-        ]
-      },
-      "fabricTeal": {
-        "base": 16,
-        "procedural": true,
-        "hsv": [
-          180.0,
-          0.42,
-          0.36
-        ]
-      },
-      "fabricRed": {
-        "base": 41,
+      "kerbConcrete": {
+        "base": 116,
         "procedural": true,
         "hsv": [
           0.0,
-          0.45,
-          0.42
-        ]
-      },
-      "fabricGrey": {
-        "base": 57,
-        "procedural": true,
-        "hsv": [
-          200.0,
-          0.08,
-          0.38
-        ]
-      },
-      "doorWood": {
-        "base": 29,
-        "procedural": true,
-        "hsv": [
-          25.0,
-          0.38,
-          0.38
-        ]
-      },
-      "fireRed": {
-        "base": 41,
-        "procedural": true,
-        "hsv": [
-          0.0,
-          0.82,
-          0.52
-        ]
-      },
-      "screenAmber": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          40.0,
-          0.55,
-          0.44
-        ]
-      },
-      "menuLED": {
-        "base": 94,
-        "procedural": true,
-        "hsv": [
-          40.0,
-          0.2,
-          0.62
-        ]
-      },
-      "plantGreen": {
-        "base": 64,
-        "procedural": true,
-        "hsv": [
-          110.0,
           0.5,
-          0.38
+          0.5
         ]
       },
-      "potStone": {
-        "base": 12,
+      "lampHousing": {
+        "base": 157,
         "procedural": true,
         "hsv": [
-          20.0,
-          0.12,
-          0.46
+          0.0,
+          0.5,
+          0.5
         ]
       },
-      "accessBlue": {
-        "base": 16,
+      "lampWarm": {
+        "base": 134,
         "procedural": true,
         "hsv": [
-          200.0,
-          0.55,
-          0.42
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "metal": {
+        "base": 121,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "roadBlue": {
+        "base": 132,
+        "procedural": true,
+        "hsv": [
+          220.0,
+          0.48,
+          0.45
+        ]
+      },
+      "roadWhite": {
+        "base": 132,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.01,
+          0.78
+        ]
+      },
+      "roadYellow": {
+        "base": 132,
+        "procedural": true,
+        "hsv": [
+          48.0,
+          0.5,
+          0.72
+        ]
+      },
+      "rockDark": {
+        "base": 147,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "rockGrey": {
+        "base": 147,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "screenBlue": {
+        "base": 163,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "sidewalkConcrete": {
+        "base": 117,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "signBg": {
+        "base": 120,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "signBlue": {
+        "base": 163,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "signGreen": {
+        "base": 162,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "signPole": {
+        "base": 121,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "signRed": {
+        "base": 166,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "signWhite": {
+        "base": 132,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.01,
+          0.78
+        ]
+      },
+      "soilDark": {
+        "base": 146,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "trailPaving": {
+        "base": 117,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "trailWood": {
+        "base": 137,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "woodFinish": {
+        "base": 135,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
         ]
       }
     },
@@ -21535,6 +21202,33 @@
           0.55
         ]
       }
+    ],
+    "proceduralMaterialBases": [
+      113,
+      116,
+      117,
+      118,
+      120,
+      121,
+      126,
+      132,
+      134,
+      135,
+      137,
+      138,
+      139,
+      140,
+      141,
+      142,
+      143,
+      144,
+      145,
+      146,
+      147,
+      157,
+      162,
+      163,
+      166
     ]
   },
   "operations": [],

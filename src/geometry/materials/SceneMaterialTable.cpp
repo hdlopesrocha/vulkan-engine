@@ -11,6 +11,7 @@
 #include "src/geometry/materials/MixerSetDocument.hpp"
 #include "src/geometry/materials/TextureSetDocument.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
 #include "src/core/types/SecondarySdfPattern.hpp"
 
 namespace {
@@ -229,6 +230,124 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
         mat.tessHeightScale = mi.tessHeightScale;
         mat.invertHeight = true;
         mat.reflectionStrength = mi.reflectionStrength;
+    }
+    // Dedicated appended stadium profiles (slots 113..157). Apply physical
+    // optical/material properties here without touching source slots 0..112
+    // or the legacy 99 acrylic override used by other scenes.
+    if (materials.size() > StadiumMaterialProfiles::kSlotCount) {
+        for (uint32_t slot = StadiumMaterialProfiles::kBaseSlot;
+             slot < StadiumMaterialProfiles::kSlotCount; ++slot) {
+            const ProceduralTextureEntry* profile =
+                StadiumMaterialProfiles::entry(slot);
+            if (!profile) continue;
+            MaterialProperties& mat = materials[slot];
+            const auto family = profile->family;
+            mat.surfaceMappingMode =
+                isOrganicOrNaturalFamily(family)
+                    ? SurfaceMappingMode::SdfSurfaceFollowing
+                    : SurfaceMappingMode::Triplanar;
+            mat.mappingMode = false;
+            mat.tessLevel = 1.0f;
+            mat.tessMinLevel = 1.0f;
+            mat.tessMaxLevel = 1.0f;
+            mat.tessHeightScale = 0.0f;
+            mat.ambientFactor = 0.40f;
+            mat.specularStrength = 0.50f;
+            mat.shininess = 32.0f;
+            mat.roughnessFactor = 1.0f;
+            mat.aoFactor = 1.0f;
+            mat.useAO = true;
+            mat.surfaceOpacity = 1.0f;
+            mat.reflectionStrength = 0.0f;
+            switch (slot) {
+                case 119u: // painted steel
+                    mat.roughnessFactor = 0.94f; mat.specularStrength = 0.52f;
+                    mat.shininess = 28.0f; mat.reflectionStrength = 0.16f;
+                    break;
+                case 120u: // dark painted steel
+                    mat.roughnessFactor = 0.96f; mat.specularStrength = 0.48f;
+                    mat.shininess = 24.0f; mat.reflectionStrength = 0.14f;
+                    break;
+                case 121u: // galvanised steel / structural metal
+                    mat.roughnessFactor = 0.88f; mat.specularStrength = 0.67f;
+                    mat.shininess = 48.0f; mat.reflectionStrength = 0.46f;
+                    break;
+                case 122u: // weathered exterior metal
+                    mat.roughnessFactor = 0.96f; mat.specularStrength = 0.46f;
+                    mat.shininess = 20.0f; mat.reflectionStrength = 0.26f;
+                    break;
+                case 123u: // polished stainless / handrail
+                    mat.roughnessFactor = 0.78f; mat.specularStrength = 0.82f;
+                    mat.shininess = 84.0f; mat.reflectionStrength = 0.72f;
+                    break;
+                case 124u: // chrome
+                    mat.roughnessFactor = 0.62f; mat.specularStrength = 0.90f;
+                    mat.shininess = 120.0f; mat.reflectionStrength = 0.90f;
+                    break;
+                case 125u: // architectural glass
+                    mat.surfaceOpacity = 0.50f; mat.roughnessFactor = 0.82f;
+                    mat.specularStrength = 0.78f; mat.shininess = 72.0f;
+                    mat.reflectionStrength = 0.78f;
+                    break;
+                case 126u: // clear glazing
+                    mat.surfaceOpacity = 0.36f; mat.roughnessFactor = 0.76f;
+                    mat.specularStrength = 0.74f; mat.shininess = 78.0f;
+                    mat.reflectionStrength = 0.62f;
+                    break;
+                case 127u: // acrylic roof panels (dedicated roof profile)
+                    mat.surfaceOpacity = 0.78f; mat.roughnessFactor = 0.78f;
+                    mat.specularStrength = 0.72f; mat.shininess = 60.0f;
+                    mat.reflectionStrength = 0.52f;
+                    break;
+                case 128u: // moulded polymer seats
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.44f;
+                    mat.shininess = 22.0f; mat.reflectionStrength = 0.10f;
+                    break;
+                case 133u: case 162u: case 163u: case 164u: case 165u:
+                case 166u: // LED display pixels (neutral + colour variants)
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.42f;
+                    mat.shininess = 28.0f; mat.reflectionStrength = 0.06f;
+                    break;
+                case 134u: // visible lamp emitter
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.46f;
+                    mat.shininess = 34.0f; mat.reflectionStrength = 0.08f;
+                    break;
+                case 149u: // glazed ceramic wall
+                    mat.roughnessFactor = 0.84f; mat.specularStrength = 0.62f;
+                    mat.shininess = 50.0f; mat.reflectionStrength = 0.20f;
+                    break;
+                case 150u: // ceramic floor
+                    mat.roughnessFactor = 0.88f; mat.specularStrength = 0.58f;
+                    mat.shininess = 44.0f; mat.reflectionStrength = 0.26f;
+                    break;
+                case 151u: // interior tiled/polished floor
+                    mat.roughnessFactor = 0.86f; mat.specularStrength = 0.58f;
+                    mat.shininess = 46.0f; mat.reflectionStrength = 0.22f;
+                    break;
+                case 154u: // painted goal frame
+                    mat.roughnessFactor = 0.92f; mat.specularStrength = 0.56f;
+                    mat.shininess = 34.0f; mat.reflectionStrength = 0.16f;
+                    break;
+                case 155u: // goal net fibre
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.30f;
+                    mat.shininess = 16.0f; mat.reflectionStrength = 0.02f;
+                    break;
+                case 156u: // mirror
+                    mat.roughnessFactor = 0.50f; mat.specularStrength = 0.94f;
+                    mat.shininess = 140.0f; mat.reflectionStrength = 0.95f;
+                    break;
+                case 157u: // lamp/floodlight housing
+                    mat.roughnessFactor = 0.94f; mat.specularStrength = 0.52f;
+                    mat.shininess = 28.0f; mat.reflectionStrength = 0.18f;
+                    break;
+                case 135u: case 136u: case 137u: // finished / weathered wood
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.46f;
+                    mat.shininess = 28.0f; mat.reflectionStrength = 0.06f;
+                    break;
+                default:
+                    break;
+            }
+        }
     }
     // The source 99 (Metal_Panels_009) procedural profile is authored as the
     // stadium acrylic roof: translucent panel plates with strong seam/bump

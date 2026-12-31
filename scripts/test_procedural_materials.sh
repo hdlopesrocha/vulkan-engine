@@ -40,6 +40,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/procedural/ProceduralTextureFamily.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/StadiumMaterialProfiles.cpp \
     src/geometry/procedural/ProceduralTextureDocument.cpp \
     src/geometry/procedural/ProceduralMaterialRecipeCatalog.cpp \
     -o "$CPU_BIN"
@@ -63,6 +64,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/procedural/ProceduralTextureFamily.cpp \
     src/geometry/procedural/ProceduralSdfBounds.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/StadiumMaterialProfiles.cpp \
     src/geometry/procedural/ProceduralTextureDocument.cpp \
     src/geometry/procedural/ProceduralMaterialRecipeCatalog.cpp \
     -o "$DISP_BIN"

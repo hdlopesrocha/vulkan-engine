@@ -9,6 +9,7 @@
 #include "src/geometry/procedural/ProceduralDisplacementEncoding.hpp"
 #include "src/geometry/procedural/ProceduralTextureDocument.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
 #include "src/geometry/procedural/ProceduralTextureFamily.hpp"
 
 namespace {
@@ -2521,8 +2522,14 @@ ProceduralCompositionTechnique defaultTechnique(F family, uint32_t subtype,
 void resetProceduralTextureSettings(uint32_t baseIndex,
                                     ProceduralTextureSettings& settings) {
     // `.vkprocedural` is the authored source of truth for the catalogue and
-    // every procedural variable. Fall back to the compiled family defaults
-    // only when the asset cannot be loaded.
+    // every procedural variable. Appended stadium profiles use their own
+    // append-only document and slots 113..157; source indices 0..112 keep the
+    // exact existing catalogue behaviour.
+    if (const ProceduralTextureEntry* stadium =
+            StadiumMaterialProfiles::entry(baseIndex)) {
+        settings = stadium->settings;
+        return;
+    }
     const ProceduralTextureDocument& document = ProceduralTextureDocument::builtin();
     if (const ProceduralTextureEntry* entry = document.find(baseIndex)) {
         settings = entry->settings;
@@ -2576,9 +2583,12 @@ ProceduralTextureParamsGpu packProceduralTextureParameters(
     uint32_t resolution, const ProceduralSdfSettings* quality) {
     ProceduralTextureParamsGpu g{};
     const ProceduralTextureInfo* info = proceduralTextureInfo(baseIndex);
-    const uint32_t family = info
-        ? static_cast<uint32_t>(info->family)
-        : static_cast<uint32_t>(ProceduralTextureFamily::Ground);
+    const ProceduralTextureEntry* stadium =
+        StadiumMaterialProfiles::entry(baseIndex);
+    const uint32_t family = stadium
+        ? static_cast<uint32_t>(stadium->family)
+        : (info ? static_cast<uint32_t>(info->family)
+                : static_cast<uint32_t>(ProceduralTextureFamily::Ground));
     g.header = glm::uvec4(baseIndex, family, s.subtype, s.seed);
     g.colorA = glm::vec4(s.primaryColor, s.colorVariation);
     g.colorB = glm::vec4(s.secondaryColor, s.secondaryMix);

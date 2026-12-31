@@ -131,3 +131,28 @@ recipe applies expanded subtype defaults and a deterministic seed derived from
 the target base profile and recipe index. Out-of-range indices return false.
 The catalogue is validation/test-covered in `tests/procedural_displacement_test.cpp`
 (ids unique, every `shaderFile` exists, recipe applies subtype + SDF enabled).
+
+## Stadium material profiles (`StadiumMaterialProfiles.hpp/.cpp`)
+
+```cpp
+class StadiumMaterialProfiles {
+public:
+    static constexpr uint32_t kBaseSlot = 113;
+    static constexpr uint32_t kProfileCount = 54;
+    static constexpr uint32_t kSlotCount = kBaseSlot + kProfileCount; // 167
+    static bool validSlot(uint32_t slot);
+    static const ProceduralTextureEntry* entry(uint32_t slot);
+    static bool findSlot(std::string_view name, uint32_t& slot);
+    static const char* profileName(uint32_t slot);
+    static bool available();
+};
+```
+
+Loads `assets/materials/stadium.vkprocedural` once through
+`ProceduralTextureDocument::resolvePath()`; returns authored entries for slots
+113--166 (names `Stadium_Concrete_Cast` ... `Stadium_LED_Red`).
+`resetProceduralTextureSettings(base, settings)` prefers this entry when
+`validSlot(base)` is true, and `packProceduralTextureParameters()` takes the
+family from the same entry before writing the unchanged 288-byte
+`ProceduralTextureParamsGpu` record (`header.x = base`, 113--166). Missing or
+malformed documents leave source behaviour unchanged and log to stderr.

@@ -40,6 +40,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/procedural/ProceduralCoordinateSpace.cpp \
     src/geometry/procedural/ProceduralDisplacementEncoding.cpp \
     src/geometry/procedural/ProceduralTextureSettings.cpp \
+    src/geometry/procedural/StadiumMaterialProfiles.cpp \
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
     src/core/io/DocumentJson.cpp \

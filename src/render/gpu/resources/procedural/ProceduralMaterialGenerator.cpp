@@ -15,6 +15,7 @@
 #include <backends/imgui_impl_vulkan.h>
 
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
 #include "src/geometry/procedural/ProceduralTextureFamily.hpp"
 #include "src/render/gpu/core/PipelineCompileLock.hpp"
 #include "src/render/gpu/core/VulkanApp.hpp"
@@ -183,6 +184,17 @@ void ProceduralMaterialGenerator::publishMapping(uint32_t base, uint32_t layer) 
     if (brushMap_ && index < brushMap_->size()) (*brushMap_)[index] = image;
     if (materialManager_ && app_ && index < materialManager_->brushMapEntryCount())
         materialManager_->updateBrushMap(index, image, app_);
+    // Appended stadium bases live above the loaded source layer range. Keep
+    // the low brush-map slot in sync as well: the flat compatibility shader
+    // has a fixed-size `BrushMap` view and may fall back to brushMap[base] for
+    // those appended bases; source bases 0..sourceCount-1 keep their loaded
+    // layers untouched.
+    if (base >= sourceCount_) {
+        if (brushMap_ && base < brushMap_->size())
+            (*brushMap_)[base] = image;
+        if (materialManager_ && app_ && base < materialManager_->brushMapEntryCount())
+            materialManager_->updateBrushMap(base, image, app_);
+    }
 }
 
 namespace {
@@ -849,7 +861,7 @@ bool ProceduralMaterialGenerator::initialize(
     mixLibrary_ = mixLibrary;
     brushMap_ = brushMap;
     sourceCount_ = sourceCount;
-    baseCount_ = std::min(kBaseMaterialCount, sourceCount_);
+    baseCount_ = kBaseMaterialCount;
     poolLayers_ = poolLayers;
     for (uint32_t layer : poolLayers_) {
         if (layer >= textures_->layerAmount) {
@@ -909,9 +921,14 @@ bool ProceduralMaterialGenerator::initialize(
     createThumbnailResources(app);
     writeDescriptors(app);
 
-    // Every base starts with its loaded source layer as the fallback mapping.
-    for (uint32_t base = 0; base < baseCount_; ++base)
-        publishMapping(base, base);
+    // Source bases start with their loaded layer as fallback; appended
+    // stadium profiles have no source layer and start at layer 0 until the
+    // scene warm-up assigns their procedural cache slots.
+    for (uint32_t base = 0; base < baseCount_; ++base) {
+        const uint32_t fallbackLayer =
+            base < textures_->layerAmount ? base : 0u;
+        publishMapping(base, fallbackLayer);
+    }
 
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(app->getPhysicalDevice(), &props);
@@ -1546,8 +1563,12 @@ bool ProceduralMaterialGenerator::generateBaseNow(VulkanApp* app, uint32_t base)
     if (editStamp_.time_since_epoch().count() != 0)
         stats_.lastUpdateLatencyMs = elapsedMs(editStamp_);
     const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+    const ProceduralTextureEntry* stadium =
+        StadiumMaterialProfiles::entry(base);
     stats_.lastBase = base;
-    stats_.lastFamily = info ? static_cast<uint32_t>(info->family) : 0u;
+    stats_.lastFamily = stadium
+        ? static_cast<uint32_t>(stadium->family)
+        : (info ? static_cast<uint32_t>(info->family) : 0u);
     stats_.lastSubtype = s.subtype;
     stats_.assignedSlots = 0;
     for (int sb : slotBase_) if (sb >= 0) ++stats_.assignedSlots;
@@ -1562,8 +1583,10 @@ void ProceduralMaterialGenerator::logGeneration(uint32_t base, uint32_t slot,
                                                 uint32_t dispatches,
                                                 float previewMs) const {
     const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+    const char* stadiumName = StadiumMaterialProfiles::profileName(base);
     std::cout << "[ProceduralMaterials] generated base=" << base
-              << " name=" << (info ? info->name : "?")
+              << " name=" << ((stadiumName && stadiumName[0])
+                                  ? stadiumName : (info ? info->name : "?"))
               << " layer=" << poolLayer(slot)
               << " cacheSlot=" << slot
               << " family=" << (info ? static_cast<uint32_t>(info->family) : 0u)
@@ -1654,9 +1677,11 @@ void ProceduralMaterialGenerator::logState(const char* tag, uint32_t base) const
     if (base >= baseCount_) return;
     const int slot = slotForBase(base);
     const ProceduralTextureInfo* info = proceduralTextureInfo(base);
+    const char* stadiumName = StadiumMaterialProfiles::profileName(base);
     std::cout << "[ProceduralMaterials] " << (tag ? tag : "state")
               << " base=" << base
-              << " name=" << (info ? info->name : "?")
+              << " name=" << ((stadiumName && stadiumName[0])
+                                  ? stadiumName : (info ? info->name : "?"))
               << " slot=" << slot
               << " layer=" << (slot >= 0 ? poolLayer(static_cast<uint32_t>(slot))
                                         : base)

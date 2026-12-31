@@ -20,5 +20,6 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     src/geometry/materials/MixerSetDocument.cpp \
     src/geometry/materials/TextureSetDocument.cpp \
     src/geometry/procedural/ProceduralTextureDocument.cpp \
+    src/geometry/procedural/StadiumMaterialProfiles.cpp \
     -Wl,--gc-sections -o "$BIN"
 "$BIN"

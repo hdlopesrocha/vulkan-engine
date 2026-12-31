@@ -21,3 +21,9 @@ Lab state (`lab/`). No Vulkan calls live here; GPU dispatch lives in
 | `ProceduralMaterialRecipe*`, `ProceduralMaterialRecipeCatalog*` | Curated procedural material recipe model (id/name/category/family/subtype/base profile/shader file/newSubtype flag), 112-entry catalogue (all 48 expanded subtypes + 64 curated existing-profile recipes) and `applyProceduralMaterialRecipe()` application to editable settings. |
 | `gpu_types/` | std430 layout mirrors shared with shaders. |
 | `lab/` | `ProceduralTextureLabState`, presets, composition math, distribution/noise/shape settings and `LabGpuPack`. |
+
+## Football Stadium appended profiles
+
+| Path | Contents |
+|---|---|
+| `StadiumMaterialProfiles.hpp/.cpp` | Append-only loader for `assets/materials/stadium.vkprocedural`: 54 authored stadium profiles at base slots 113--166 (`kBaseSlot=113`, `kProfileCount=54`, `kSlotCount=167`), `entry()`, `findSlot()`, `profileName()`, `available()`. `resetProceduralTextureSettings()` and `packProceduralTextureParameters()` resolve these slots from the stadium document while source indices 0--112 remain driven by `scene.vkprocedural`. |

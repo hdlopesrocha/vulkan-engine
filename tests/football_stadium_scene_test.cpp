@@ -32,6 +32,7 @@
 #include "src/world/scenes/program/SceneProgramScene.hpp"
 #include "src/world/landmarks/document/ModelDocument.hpp"
 #include "src/world/landmarks/document/ModelDocumentLibrary.hpp"
+#include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
 
 namespace {
 
@@ -222,10 +223,15 @@ LoadResult runLoad(const SceneDocument& document, bool checkImpostor) {
               "model programs declare reusable procedural material bases");
         bool materialBasesValid = true;
         for (int base : bases) {
-            if (base < 0 || base >= 113) materialBasesValid = false;
+            if (base < 0 ||
+                base >= static_cast<int>(StadiumMaterialProfiles::kSlotCount))
+                materialBasesValid = false;
+            if (base >= static_cast<int>(StadiumMaterialProfiles::kBaseSlot) &&
+                !StadiumMaterialProfiles::entry(static_cast<uint32_t>(base)))
+                materialBasesValid = false;
         }
         check(materialBasesValid,
-              "procedural material bases stay inside the source table");
+              "procedural material bases stay inside source + stadium profile tables");
     }
     return result;
 }

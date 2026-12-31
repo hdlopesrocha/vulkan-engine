@@ -8,6 +8,7 @@
 #include <vulkan/vulkan.h>
 
 #include "src/geometry/procedural/ProceduralTextureSettings.hpp"
+#include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
 #include "src/core/types/BrushIndex.hpp"
 #include "src/core/types/ProceduralSdfSettings.hpp"
 #include "src/render/gpu/resources/Buffer.hpp"
@@ -40,7 +41,8 @@ struct BrushMap;
 // procedural implementation with subtype selection and per-feature controls.
 class ProceduralMaterialGenerator {
 public:
-    static constexpr uint32_t kBaseMaterialCount = 113;
+    static constexpr uint32_t kBaseMaterialCount =
+        StadiumMaterialProfiles::kSlotCount;
     static constexpr uint32_t kStageCount = 2;
 
     struct Stats {
