@@ -1,0 +1,558 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\title{Live Stadium Material Fidelity Validation and Optical Response Correction --- Phase 1 Audit}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\sloppy
+\maketitle
+\tableofcontents
+
+\section{Scope and baseline}
+This audit was written before any implementation change for the live stadium
+material fidelity task. The working repository is on \code{master} at
+\code{239d2989} (\code{stadium: fix isolation report material table layout}),
+which includes the previous live RADV isolation commits \code{067516d4}
+(compact live-stadium module), \code{01f4e579} (live validation harness and
+pipeline tests), \code{455f1fbb} (audit/final isolation report) and
+\code{239d2989}; later unrelated commits from the shared worktree include
+\code{61f0722e}, \code{8a5e9987}, \code{e66f9f5b}, \code{5cbce6bb} and
+\code{210b4b70}. The shared working tree contains unrelated in-progress changes
+from Task~05 anatomy and Phase~6B Task~F GPU streaming (including
+\code{MyApp.cpp/.hpp}, \code{OctreeRaymarchRenderer.cpp/.hpp}, character and
+progressive files); they are inspected only as context and are never staged,
+modified or reverted by this task.
+
+The prior live RADV work established that the full 1,854,024-byte procedural
+solid-shade module crashes RADV Mesa 25.2.8 inside
+\code{vkCreateGraphicsPipelines}; \code{ProceduralShadeMode} selects the
+compact live-stadium module (\code{OctreeRaymarchShadeStadium.frag.spv},
+1,359,236 bytes) only for Football Stadium on RADV Mesa 25.2.8. That module is
+not a flat/baked substitute: it compiles out unused dynamic-SDF / Surface
+Effects / Graph interpreter paths and executes
+\code{proc3ApplyStadiumLiveOverlay} live over the generated procedural cache
+for dedicated stadium bases 199--252 / canonical profile slots 113--166.
+
+\section{Environment and current live mode policy}
+\begin{tabularx}{\linewidth}{L{4.3cm}Y}
+\toprule
+Component & Queried value \\
+\midrule
+Host / GPU & Linux 6.8.0-155-generic x86\_64; AMD Ryzen 9 6900HX 16 threads, 27\,GiB RAM; RADV Rembrandt (vendor \code{0x1002}, device \code{0x1681}), Vulkan API 1.4.318 \\
+Driver & \code{driverName=radv}, \code{driverInfo=Mesa 25.2.8-0ubuntu0.24.04.5}; ACO backend \\
+Live module selection & \code{ProceduralShadeMode::StadiumCompact} iff active scene is \code{scenes::kFootballStadiumType} and driver strings match \code{radv} + \code{Mesa 25.2.8}; all other scenes/drivers use \code{Full} \\
+Live module & \fpath{bin/shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv}, compiled with \code{-DOCTREE_NO_LEGACY_PROCEDURAL=1 -DOCTREE_STADIUM_COMPACT_SHADE=1}; SHA-256 \code{82480102b13737fd4bbcbe1d92612d54b044152e55096d5293defa8e13902754} \\
+Flat compatibility & \code{OctreeRaymarchShadeFlat.frag.spv}, 1,591,668 B, SHA-256 \code{1773ae3f8f7ca8857e69e3cb82c537c018edd0026d6ce33e68db0338d70b0a40}; only explicit fallback (\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} or genuine live failure \code{fallback=flat}) \\
+Full procedural module & \code{OctreeRaymarchShade.frag.spv}, 1,854,024 B, SHA-256 \code{d2e01ae049fca06e1ba130ff85103cf5b511d1e4e08b0e295fbb69fc6fdf58cd}; must remain unaffected for other scenes/drivers \\
+Live contract & \code{VULKAN_DISABLE_PROCEDURAL_SHADING} unset; compile log \code{(procedural, compact-stadium)}; adoption log \code{live mode=compact-stadium}; selection log \code{shade=procedural live_mode=compact-stadium}; validation-clean; no flat fallback accepted as live evidence \\
+\bottomrule
+\end{tabularx}
+
+The current live shading entry paths inspected are:
+\fpath{shaders/includes/solid/MaterialMixSample.glsl}
+(\code{proc3ApplyStadiumLiveOverlay}),
+\fpath{shaders/includes/procedural/common/Proc3Stadium.glsl}
+(\code{proc3StadiumMicroHeight}, \code{proc3StadiumApplyWeathering},
+\code{proc3StadiumLedEmission}, optical/metal/material classification),
+\fpath{shaders/includes/procedural/common/Proc3Appearance.glsl} (profile
+appearance reference for the full path),
+\fpath{shaders/includes/solid/SolidSurface.glsl}
+(\code{shadeSolidSurface}, direct/environment lighting, ACES-bound output
+path), \fpath{shaders/includes/lighting/SceneLighting.glsl}
+(\code{sceneDirectionalSpotLiveGain}, \code{sceneDirectionalSpotFactor},
+\code{sceneReflectionMix}), \fpath{src/render/gpu/ubo/LightingUpload.cpp}
+(spot record scaling), \fpath{src/geometry/materials/SceneMaterialTable.cpp}
+(dedicated stadium modal/material properties) and
+\fpath{src/app/MyApp.hpp} (\code{fillLightingUniform} call with
+\code{spotNightFactor}). \fpath{OctreeRaymarchRenderer.cpp} in the shared
+working tree has unrelated Task~F streaming edits; the live module selection
+and adoption logic from the prior isolation work was inspected in the
+committed code and the built binary strings.
+
+\section{Stadium profile/base mapping and material properties}
+The preserved stadium contract is unchanged: canonical profile slots
+113--166, dedicated material/brush bases 199--252, mapping
+\code{profileSlot = 113 + (materialBase - 199)}, 253-record GPU procedural
+table, 288-byte \code{ProceduralTextureParamsGpu} records, 129 aliases over
+41 active bases, nine stadium model assets, grass mask restricted to bases
+229/230, category/family dispatch and profile 151
+\code{Linoleum\_Floor\_001}. The dedicated material table overrides
+(\fpath{SceneMaterialTable.cpp}) set optical properties only for bases
+199--252:
+\begin{itemize}
+\item Profile 127 / base 213 (\code{Stadium\_Acrylic\_Roof}): family 10,
+  subtype 0, primary/secondary colours $(0.42,0.5,0.55)/(0.56,0.63,0.67)$,
+  roughness 0.15, metallic 0.0, shininess 0.52, glaze 0.5, micro detail
+  0.44, roughness variation 0.14; material table \code{surfaceOpacity=0.78},
+  \code{roughnessFactor=0.78}, \code{specularStrength=0.72},
+  \code{shininess=60}, \code{reflectionStrength=0.52}.
+\item Profiles 125/126 / bases 211/212 (architectural/clear glass):
+  roughness 0.065/0.035, metallic 0, opacity 0.50/0.36, reflection
+  strength 0.78/0.62.
+\item Metal profiles: 119/120 painted (metallic 0.18/0.12, roughness
+  0.46/0.52), 121 galvanised (0.86, 0.43), 122 weathered (0.55, 0.68),
+  123 polished (0.94, 0.22), 124 chrome (1.0, 0.06), 154 goal frame (0.10),
+  156 mirror (1.0, 0.08), 157 lamp housing (0.38, 0.58); material table
+  reflection strengths range 0.14--0.95.
+\item Polymer seats base 214 / profile 128: metallic 0, roughness 0.46,
+  opacity 1, reflection strength 0.10; interior floor profile 151 / base 237:
+  metallic 0, roughness 0.42, reflection strength 0.22; LED display/colour
+  profiles 133/162--166: non-metal, dark housing mix in the compact overlay,
+  emissive helper output; lamp 134 uses warm emitter output.
+\end{itemize}
+The compact overlay currently reads the live 288-byte record and computes
+\code{q = proc3CoordinateTransform(p, worldPos, proc3WorldScale(uvScale,
+contributionScale))}, \code{qPixel = pixelWorld * proc3CoordinateWorldScale(p, ws)},
+microgeometry, optical clamps, weathering and LED emission; its output
+channels feed the existing \code{CornerMix}/SolidSurface PBR path. Notably,
+the overlay receives the flat-path sampled \code{metallic} input (which is
+zero because flat modules compile out live Proc3 sampling), and only forces
+non-metal profiles to zero --- a source-level defect candidate documented in
+Section~\ref{sec:defects}.
+
+\section{Controlled baseline captures and manifests}
+The controlled live baseline is the prior live-procedural validation set:
+\fpath{logs/stadium-live-procedural-validation/renders/day/} and
+\fpath{.../night/} (copied without modification to
+\fpath{logs/stadium-live-material-fidelity/baseline/day/} and
+\fpath{.../night/}; original evidence is preserved). Both sessions used the
+debug Maximum headless app (1280$\times$720) with
+\code{VULKAN\_DISABLE\_PROCEDURAL\_SHADING} explicitly unset, day look
+\code{VULKAN\_TIME=Afternoon}, \code{VULKAN\_WEATHER=PartlyCloudy},
+\code{VULKAN\_CLOUDS=1}, \code{VULKAN\_SIM\_PAUSED=1}; night look
+\code{VULKAN\_TIME=Night}, \code{VULKAN\_WEATHER=Clear},
+\code{VULKAN\_MOONLIGHT=1}, \code{VULKAN\_MOONLIGHT\_INTENSITY=1.5},
+\code{VULKAN\_MOON=135,38}, \code{VULKAN\_CLOUDS=1},
+\code{VULKAN\_SIM\_PAUSED=1}; scene
+\code{assets/scenes/football-stadium.vkscene}. The server logs prove compile
+and adoption of the live compact-stadium module: day compiled in 105,512\,ms
+and night used the shared pipeline cache (9\,ms); both adopted
+\code{live mode=compact-stadium}, selected
+\code{shade=procedural live_mode=compact-stadium}, produced live renders with
+no validation/VUID/device-loss markers, and were validation-clean. Every
+manifest view records camera ID/position/target/FOV, resolution, lighting and
+weather configuration, active pipeline mode, timestamp, bytes, SHA-256 and
+renderer log reference; session/probe JSON records the adoption/variant
+lines and \code{flat_env_unset=true}.
+
+The 28-camera set covers the required material families: aerial/stadium shell
+(\code{01},\code{02}), facades/entrances/concourse/interior
+(\code{03}--\code{08},\code{27}), parking/roads/forest/landscaping
+(\code{09}--\code{12}), bowl/seating/LOD (\code{13}--\code{17}), pitch/goal
+(\code{18},\code{19}), LED/scoreboard/advertising (\code{20},\code{21}),
+glazing/acrylic roof/concrete-steel bowl/rail/interior (\code{22}--\code{27})
+and floodlit corner (\code{28}). All 28 day and 28 night PNGs were opened in
+contact sheets (\fpath{baseline/day/_contact_all.png},
+\fpath{.../_contact_closeups.png}, and night equivalents) and representative
+key views were inspected at full resolution. A diagnostic baseline session
+(\fpath{logs/stadium-live-material-fidelity/diagnostics/baseline_night_debug/})
+additionally captures in-session live night debug views (Albedo, Roughness,
+ReflectionColor, Fresnel, ShadingNormal, AmbientOcclusion, SurfaceWetness,
+HeightMap) and an extra roof-edge camera to isolate material versus lighting
+terms; its manifest and logs are preserved separately.
+
+\section{Material-by-material baseline visual assessment}
+\subsection{Quantitative summary}
+The metrics below were computed from the actual baseline PNGs
+(\fpath{logs/stadium-live-material-fidelity/diagnostics/baseline_metrics.json};
+brightness in 0--255 luma; $\ge 200$ fraction; mean luminance gradient as a
+detail/aliasing proxy). The earlier flat-compatibility captures at the same
+cameras (\fpath{logs/stadium-material-correction/renders/}) are included only
+as a compatibility reference; they are not live procedural evidence and use
+the flat module's 0.08 spot compatibility scale.
+
+\begin{longtable}{L{3.6cm}L{1.6cm}L{2.2cm}L{2.2cm}L{3.4cm}}
+\caption{Representative baseline day/night live metrics and flat-reference
+comparison (D = day, N = night).}\label{tab:baseline-metrics}\\
+\toprule
+Camera/material & View & Live luma (std) & Flat luma (std) & Difference / finding \\
+\midrule
+\endfirsthead
+\toprule
+Camera/material & View & Live luma (std) & Flat luma (std) & Difference / finding \\
+\midrule
+\endhead
+\code{24_close_roof_acrylic_rim} & D & 163.0 (24.5) & 162.1 (26.3) & diff 3.17; day detail preserved, panels/tints readable \\
+\code{24_close_roof_acrylic_rim} & N & 219.6 (5.3) & 143.9 (24.3) & \textbf{diff 75.34}; 99.0\% $\ge 200$, 92.6\% $\ge 210$, p95=223, gradient 0.357 vs day 3.06: washed-out roof-rim highlight \\
+\code{23_close_roof_acrylic_inside} & D/N & 155.1 (41.4) / 103.6 (86.1) & 155.1 (41.3) / 93.4 (75.4) & diff 5.31 / 12.42; inside roof remains detailed/dark at night \\
+\code{25_close_concrete_steel_bowl} & D/N & 165.4 (47.1) / 159.3 (78.8) & 163.9 (47.8) / 140.4 (73.6) & diff 8.73 / 21.16; concrete/steel distinct, night brighter with detail \\
+\code{26_close_rail_upper_walkway} & D/N & 177.9 (40.8) / 202.5 (35.0) & 177.4 (39.1) / 176.5 (41.5) & diff 3.58 / 26.81; metal rail/walkway bright but not washed out \\
+\code{04_main_access_hall} & D/N & 206.7 (30.2) / 201.1 (39.8) & 204.3 (35.3) / 195.4 (45.0) & diff 5.26 / 10.97; repeated ceiling/wall patterns; bright interior \\
+\code{07_cafeteria_interior} & D/N & 199.4 (24.8) / 199.9 (28.7) & 197.4 (25.8) / 190.8 (31.3) & diff 3.49 / 10.82; linoleum floor/walls readable \\
+\code{27_close_interior_floor_wall} & D/N & 179.6 (41.1) / 173.8 (68.7) & 180.6 (40.3) / 154.4 (64.6) & diff 1.95 / 20.49; profile-151 floor and wall panel patterns \\
+\code{22_close_vip_glass_facade} & D/N & 193.7 (40.7) / 189.1 (46.7) & 193.4 (41.0) / 179.3 (51.2) & diff 2.95 / 13.16; translucent glazing/detail \\
+\code{21_close_advertising_led} & D/N & 146.5 (52.9) / 141.2 (88.1) & 140.6 (54.6) / 119.9 (80.9) & diff 17.30 / 27.02; LED display bright/emissive; largest day diff \\
+\code{20_close_scoreboard_led} & D/N & 194.1 (23.4) / 198.1 (32.2) & 191.3 (23.4) / 174.4 (31.3) & diff 4.55 / 23.87; roof/upper-stand framing; LED/roof detail \\
+\code{12_forest_trail} & D/N & 127.7 (41.4) / 59.0 (38.4) & 124.0 (39.6) / 56.5 (30.8) & diff 10.45 / 11.67; repeated ground/trail pattern \\
+\code{09_parking_east_empty} & D/N & 167.7 (38.7) / 100.5 (69.2) & 168.0 (38.5) / 103.3 (71.0) & diff 9.46 / 8.26; parking/paving markings/grass strips \\
+\code{19_close_pitch_goal_side} & D/N & 140.5 (49.9) / 125.3 (87.8) & 138.7 (50.1) / 106.1 (74.2) & diff 10.97 / 21.34; grass/pitch/goal/net distinct \\
+\code{13_bowl_rainbow_overview} & D/N & 149.5 (41.2) / 126.4 (75.7) & 149.2 (41.4) / 113.2 (65.9) & diff 3.52 / 16.48; rainbow seating/roof/pitch \\
+\bottomrule
+\end{longtable}
+
+\subsection{Visual observations by material family}
+\begin{itemize}
+\item \textbf{Acrylic roof}. Day views \code{01}, \code{23}, \code{24} show
+  blue-grey translucent panel bands with repeated oval/panel motif and
+  readable seams/roof structure; day live/flat difference is small (mean
+  3.17/255 for \code{24}). At night \code{23} remains dark/detailed, but
+  \code{24\_close\_roof\_acrylic\_rim} is almost uniformly washed out
+  (mean luma 219.6, std 5.3, 99.0\% pixels $\ge 200$, gradient 0.357 vs day
+  3.06), compared with flat night baseline mean 143.9/std 24.3. The live
+  night roof rim is 56.7 luma brighter than the same live camera in day,
+  while flat night is 18.1 luma darker than flat day; this is a night-specific
+  live optical/illumination defect, not merely a global exposure shift (other
+  live night views are 8--27 mean diff vs flat, not 75). The acrylic panel
+  pattern/edges disappear under the broad bright region; highlights do not
+  preserve detail.
+\item \textbf{Concrete/structural metal/paving/asphalt}. Concrete walls,
+  columns, steps, ceiling panels and bowl ribs remain distinct from grass and
+  metal; metal rails/poles/turnstiles/frames read as grey/steel, paving/asphalt
+  has white stall/road/dash markings. Night views are brighter than flat
+  (live spot path active) but preserve texture/detail; \code{04} shows
+  repeated lozenge/camouflage blotches on walls/ceiling and dot/perforated
+  ceiling panels; \code{25} shows repeated roof/rib patterns and dense speckle
+  in the live-vs-flat difference image; \code{26} rail/walkway is bright
+  (mean 202.5) but still detailed.
+\item \textbf{Glass/glazing}. \code{22} and \code{04} show translucent glass
+  with reflections/interior content and distinct metal mullions; no opaque
+  concrete/grass substitution. Night \code{22} is brighter than flat
+  (mean 189 vs 179) but preserves detail.
+\item \textbf{Polymer seating}. \code{13}--\code{17} show continuous rainbow
+  seating bands, concrete steps and rails; near/far LOD views preserve seat
+  placement/colour identity. Night live means are higher than flat by
+  14--23 luma with high variance (detail retained), no washout.
+\item \textbf{Interior linoleum/profile 151 and finishes}. \code{07} and
+  \code{27} show the profile-151 tiled/paving floor, wood tables, teal
+  chairs, plaster/panel walls and ceiling; no profile reassignment to
+  concrete/roof/grass. Repeated wall/ceiling patterns and polka-dot panels are
+  the same cache patterns as the flat reference; live adds fine speckle.
+\item \textbf{Painted surfaces and signage}. Entrance/concourse paint and
+  parking/road markings remain legible (\code{03},\code{04},\code{09},
+  \code{10}); no obvious paint-to-grass/roof category confusion.
+\item \textbf{LED displays/lamps/emissive}. \code{21} shows a bright blue
+  advertising display at the pitch edge at night; \code{20} frames the roof
+  and upper stand rather than a readable scoreboard face; LED/lamp profiles
+  emit distinctly from reflective highlights, though pixel-grid aliasing at
+  distance is a candidate (Section~\ref{sec:defects}). Day
+  \code{21\_close\_advertising\_led} has the largest live/flat difference
+  (17.30 mean), consistent with live overlay/emission.
+\item \textbf{Grass/pitch/landscaping}. \code{18},\code{19},\code{28} show
+  green striped turf with white markings and goal frame/net; \code{12} shows
+  trees, foliage, soil/rock and a repeated trail/ground pattern; parking
+  divider strips contain authored landscaping grass strips, while hard
+  concrete/asphalt/roof/metal/glass remain free of grass mottling.
+\end{itemize}
+
+\section{Identified defects, origin classification and evidence}
+\label{sec:defects}
+\begin{longtable}{L{2.2cm}L{2.4cm}L{5.0cm}L{2.6cm}}
+\caption{Defect classification against the task's origin taxonomy (status
+before correction; debug-session results are recorded in
+Section~\ref{sec:diagnostics}).}\label{tab:defects}\\
+\toprule
+Defect & Evidence / reproducible setup & Classification and analysis & Planned action \\
+\midrule
+\endfirsthead
+\toprule
+Defect & Evidence / reproducible setup & Classification and analysis & Planned action \\
+\midrule
+\endhead
+D1 Acrylic roof night washout & Live night camera \code{24} (fixed camera
+(70,21,52)$\to$(82,23,74), FOV 52, Night/Clear/moonlight 1.5, Maximum
+1280$\times$720), live \code{19\_close\_roof\_acrylic\_rim} mean 219.6,
+std 5.3, 99\% $\ge 200$, gradient 0.357; day same camera mean 163.0, std
+24.5, gradient 3.06; flat night mean 143.9, std 24.3; live-vs-flat mean abs
+diff 75.34 (largest of 28). & Not albedo-only (day matches flat within 3.2
+and inspection shows panels/tints); candidate contributors: roughness/specular
+/reflection mix; transparency/opacity (slot 127 material table opacity 0.78);
+Fresnel/grazing; direct/introduced live floodlight spot path (full 2.8
+intensity vs flat 0.08 compatibility scaling, cone active at night) plus
+ACKS exposure; or profile optical clamps (compact overlay forces metallic 0,
+roughness $\le$0.22). Must separate material optical response from
+global lighting/exposure with debug views; no global exposure/specular clamp. & Diagnose with live
+Albedo/Roughness/ReflectionColor/Fresnel/ShadingNormal/HeightMap/Wetness debug
+views; implement compact-scoped acrylic optical/transmission correction only
+if material-origin confirmed; otherwise document lighting/exposure limitation
+and narrow non-global fix where justified. \\
+D2a Repeated cache-layer patterns & Day/night \code{04} wall/ceiling
+camo/dot panels, \code{27} wall/ceiling repeat, \code{23}/\code{24} roof
+panel ovals, \code{12} trail rows, \code{09} parking strips; patterns exist
+in flat reference too (day diff in \code{27} 1.95, \code{07} 3.49,
+\code{04} 5.26). & Profile recipe lattice/feature placement baked into the
+2D procedural cache layer + triplanar/UV sampling scale; texture-coordinate /
+cache-generation issue shared by flat/live, not introduced solely by the
+compact overlay (the generated cache is the intentional base layer of the
+compact path). Broadly rewriting cache/mapping would risk the preserved
+coordinate/LOD architecture. & Classify/document as base-cache/UV
+architecture limitation; do not remove profile detail globally; verify live
+micro filtering separately (D2b). \\
+D2b Live micro/normal aliasing & Live-vs-flat difference images (\code{04},
+\code{25}, \code{09}, \code{12}, etc.) show dense pixel-scale speckle on
+grass/concrete/roof that is absent/weaker in flat reference; live compact
+overlay feeds high-frequency \code{proc3StadiumMicroHeight} (up to 230
+cycles/q; concrete 92/46/170, asphalt 118/210/58, optical 190/74; soil/rock/
+interior/LED terms partly unfiltered) into \code{procHeight}; screen-space
+dFdx/dFdy bump in \code{RaymarchShadeBody.glsl} amplifies above-Nyquist
+content; \code{procNoiseOctaveBudget} keeps full amplitude to
+\code{freq*qPixel=0.707} (above 0.5 Nyquist) and only zeroes by 1.414;
+LED pixel \code{cells} uses the same permissive budget. & Shader microgeometry/
+normal filtering/LOD/derivatives aliasing in the compact-live path; not a
+profile-index or cache-only issue. & Add compact-only strict Nyquist fade
+(full detail below low threshold, smooth zero at/below Nyquist) to stadium
+micro/weathering/LED waves; preserve near detail and coordinate/LOD
+architecture; verify multi-distance/LOD pattern metrics and visual inspection. \\
+D3 Metal profile metallic lost & Source audit of
+\code{MaterialMixSample.glsl}: compact overlay begins with flat-path
+\code{metallic} input (always 0 because \code{p3=false} for compact), then
+\code{if (!proc3StadiumIsMetal(id)) s.metallic = 0;} leaves metal profiles at
+0. Profiles 119--124/154/156/157 author metallic 0.10--1.00 (e.g., chrome
+1.0, polished 0.94, galvanised 0.86). & Incorrect live profile-dispatch /
+metalness application in compact overlay; full path applies
+\code{p.surfaceA.z*(1-0.35*p.surfaceA.w)} in \code{Proc3Appearance.glsl}.
+Flat compatibility cannot encode metallic (no metallic texture), but the
+compact live path should. & Apply profile metallic in compact overlay using
+the same formula/scaling as \code{Proc3Appearance}; preserve non-metal zero;
+add CPU/static/shader validation and visually inspect metal rails/frames
+day/night. \\
+D4 Live night lighting/exposure interaction & All live night views are
+brighter than flat (mean luma differences roughly $+10$ to $+27$ on many
+views; roof rim $+75$), while day live/flat deltas are small (mostly
+$1.7$--$11$ mean abs diff, means $+1$--$+3$). Scene authors live floodlights
+fully at night (\code{spotNightFactor}=1; live \code{sceneDirectionalSpotLiveGain}
+reconstructs full 2.8 intensity vs flat 0.08 compatibility scale); ACES
+exposure 0.75 unchanged. & Lighting/exposure/material-response interaction,
+not a global scene exposure change to apply blindly. Other night views retain
+detail; roof rim is the extreme outlier. Need debug views to separate direct
+floodlight/reflection/albedo; avoid changing entire stadium lighting setup or
+global exposure/specular clamp merely to compensate one material. & Record
+debug evidence; if confirmed global lighting defect, document limitation or
+make only narrow evidence-backed correction; otherwise fix material response
+(D1/D3) and preserve scene lighting. \\
+D5 LED emission vs highlights & Night \code{21} blue advertising display
+emits distinctly; \code{20} camera framing shows roof/stand; LED pixel grid
+uses high \code{cells} frequency and permissive Nyquist budget; day \code{21}
+diff 17.3. & Emission semantics are active and distinct; residual aliasing is
+covered by D2b strict filtering; no evidence for emission-intensity clipping
+separate from D1. & Keep LED emission, apply strict pixel-grid fade in
+compact path; verify night/day captures and pixel/highlight analysis. \\
+D6 Interior/profile151 and other finishes & \code{07}/\code{27} show
+profile-151 linoleum tiled floor, wood tables, teal chairs, plaster/panel
+walls/ceilings; no category confusion; repeated wall pattern inherited;
+live adds minor speckle. & No assignment defect identified; residual is
+D2a/D2b/exposure brightness. & No profile/mapping change; validate after
+compact filter/metallic fixes. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Source-level acrylic/lighting path notes}
+\begin{itemize}
+\item \code{Proc3Stadium.glsl} optical class covers profile ids 125--127
+  (\code{proc3StadiumIsOptical}); compact overlay forces \code{metallic=0}
+  and \code{roughness = min(roughness,0.22)}. Acrylic profile 127 has
+  roughness 0.15/metallic 0/glaze 0.5 and material table opacity 0.78,
+  roughnessFactor 0.78, shininess 60, reflectionStrength 0.52; generated cache
+  \code{Metal_Panels_009} supplies panel pattern/albedo/normal/roughness/AO.
+\item Weathering default controls in the scene (enabled, intensity 0.55,
+  dust 0.38, dirt 0.35, moisture 0.32, rain 0.28, sun 0.42, oxidation 0.35,
+  scratches 0.30, wear 0.38) are applied by the compact overlay; for optical
+  id 127 the rain/dirt/oxidation factors are already reduced in
+  \code{proc3StadiumApplyWeathering}. Wetness enters \code{CornerMix.wet}
+  and can lower roughness/raise reflection at night; debug \code{SurfaceWetness}
+  will quantify.
+\item Live floodlight path: \code{LightingUpload.cpp} stores spot UBO color
+  at \code{spotLightFactor * kSpotFlatCompatibilityScale} (0.08) and packs
+  fixture position/cone; flat module ignores spot encoding (compiled out),
+  while live \code{SolidSurface.glsl}/\code{RaymarchShadeBody.glsl} multiply
+  by \code{sceneDirectionalSpotLiveGain() = 12.5} and
+  \code{sceneDirectionalSpotFactor()} (cone 72/72/74$^\circ$, 35\% softness),
+  with \code{spotNightFactor} from first sun elevation. This intentionally
+  makes live night floodlighting much stronger than the flat compatibility
+  baseline; it explains the broad live night brightening and is a primary
+  candidate for amplifying the acrylic roof response. It is not evidence for
+  changing global lighting without isolating material terms.
+\item Environment reflection uses \code{sceneReflectionMix()} in live vs the
+  simpler flat Fresnel factor; both depend on roughness/reflectionStrength
+  from the material sample. Debug \code{ReflectionColor}/\code{Fresnel} will
+  show its contribution at the roof rim.
+\end{itemize}
+
+\section{Controlled diagnostics plan and early debug evidence}
+\label{sec:diagnostics}
+The baseline diagnostic session
+(\fpath{logs/stadium-live-material-fidelity/diagnostics/run_baseline_night_debug.sh})
+runs the existing live night compact-stadium module on the Football Stadium
+with the same fixed cameras plus an extra roof-edge camera and switches
+\code{debug.set} modes in-session via the agent WebSocket API. It captures
+Albedo, Roughness, ReflectionColor, Fresnel, ShadingNormal, AmbientOcclusion,
+SurfaceWetness and HeightMap for \code{24}/\code{23}/ticket/LED and normal
+renders for roof rim/inside/roof-edge/ticket/rail/LED/interior. This is
+diagnostic only (no production change) and is written under
+\fpath{logs/stadium-live-material-fidelity/diagnostics/baseline_night_debug/}
+with its own live adoption/validation evidence.
+The diagnostic session completed live (probe adoption line
+\code{proc3 shading pipeline adopted (live mode=compact-stadium, module=...,
+handle=0x104890000010489)}, selection \code{shade=procedural
+live_mode=compact-stadium}, no validation errors; manifest
+\fpath{.../baseline_night_debug/debug_manifest.json}). It captured seven normal
+targeted views and in-session Albedo/Roughness/Fresnel debug images for roof
+rim, roof inside, ticket facade and advertising LED (the script's remaining
+enum-style mode labels did not match the API's display names; ReflectionColor/
+ShadingNormal/HeightMap/SurfaceWetness were therefore not captured in this
+session and this limitation is recorded rather than hidden). Key debug
+measurements at the night roof-rim camera:
+\begin{itemize}
+\item \textbf{Albedo debug}: mean luma 156.8, std 19.9, p5/50/95 =
+  130.7/149.4/188.9 --- the acrylic panel pattern, band tint and panel
+  variation are present and detailed; the material albedo is not a uniform
+  white surface.
+\item \textbf{Roughness debug}: mean 123.8, std 12.3, p5/50/95 =
+  101/128/138 (display-encoded proxy) --- low-roughness optical response with
+  visible spatial structure, consistent with profile roughness 0.15 and the
+  optical clamp.
+\item \textbf{Fresnel debug}: mean 153.0, std 21.8, p5/50/95 =
+  133/136/181 --- the environment-reflection mix factor is around half
+  ($\sim$0.5 display-encoded) and spatially varying, not a uniform mirror.
+\item \textbf{Normal final render}: mean 219.6, std 5.3, gradient 0.357,
+  99\% $\ge 200$, max 223 (output ceiling) --- severe final-shading
+  compression/washout despite detailed albedo/roughness/Fresnel inputs.
+\end{itemize}
+The debug evidence shows the material inputs and micro detail are not
+collapsed to white; the loss of detail occurs in the final lighting/optical
+composition. Because the roof rim is 56.7 luma brighter at night than the same
+live camera by day, while most other live night views preserve detail and are
+only 8--27 mean-abs-diff from the flat reference, the actionable defect is the
+acrylic roof's opaque-diffuse-dominated response under the live floodlight
+illumination (high diffuse albedo multiplied by the full live spot radiance;
+the flat compatibility module intentionally evaluates spots at 0.08 scale and
+was never the live lighting contract). We will correct the compact-live
+acrylic roof optical/transmission response (lower opaque diffuse reflectance,
+retain tint/panel pattern, preserve/raise Fresnel/sky reflection and optical
+roughness semantics) mapped from the profile's optical controls, and validate
+it against the debug/normal day and night captures; this avoids global
+exposure or lighting changes. The floodlight approximation/no-native-spot and
+ACES ceiling remain documented architectural limitations, and if final
+validation shows scene-wide overexposure beyond the material response it will
+be reported as such rather than hidden. The compact metallic defect (D3) and
+strict Nyquist filter (D2b) are independent source-evidenced corrections.
+
+\section{Correction plan and measurable acceptance criteria}
+\label{sec:plan}
+Implementation starts only after this audit is written and diagnostics are
+recorded. All shader changes will be scoped to the compact live-stadium branch
+(\code{OCTREE_STADIUM_COMPACT_SHADE}) or compact overlay so the full
+procedural module and flat compatibility SPIR-V remain byte-identical
+(preservation invariant); no global exposure/lighting/scene-light change will
+be made unless diagnostic evidence proves a scene-wide defect and a narrow
+evidence-backed correction is unavoidable.
+
+\begin{enumerate}
+\item \textbf{Acrylic roof optical response (D1).} Use debug evidence to
+  isolate albedo/roughness/specular/Fresnel/reflection/wetness/direct
+  floodlight contributions. Implement a compact-scoped physical acrylic roof
+  response: preserve panel tint/panel pattern and daytime translucency, keep
+  roughness low/grazing Fresnel credible, avoid broad opaque diffuse washout
+  under night floodlights (e.g., controlled translucent diffuse/opacity
+  balance and/or reflection weighting driven by profile parameters), and never
+  simply lower global exposure or clamp specular globally. Acceptance:
+  night \code{24} no longer approaches the 223 output ceiling (fraction
+  $\ge 200$ substantially below baseline 99\%; mean luma reduced toward the
+  day/flat plausible range while retaining std/gradient detail substantially
+  above baseline 5.3/0.36; panel seams/ovals/highlights visible); day
+  \code{24} preserves panel tint, transparency/reflection and detail within a
+  documented tolerance of baseline (no global darkening); roof looks distinct
+  from opaque polymer/metal/glass and credible across cameras
+  \code{01}/\code{23}/\code{24}/\code{25}/\code{28}.
+\item \textbf{Compact metallic profile response (D3).} Set compact overlay
+  metallic from live profile \code{surfaceA.z}/\code{surfaceA.w} with the
+  same scaling as \code{Proc3Appearance.glsl}; only metal-class stadium ids
+  receive non-zero metallic; preserve optical/polymer/paint/LED = 0 and
+  weathering oxidation/dust behavior. Acceptance: source/SPIR-V checks that
+  metallic is read and applied; metal cameras \code{26}/\code{03}/\code{25}
+  day/night show metal/steel response distinct from concrete with preserved
+  detail; non-metal profile values unchanged.
+\item \textbf{Strict Nyquist micro/normal and LED filtering (D2b/D5).} Add a
+  compact-only detail-fade helper with full amplitude below a low-frequency
+  knee and smooth zero at/below Nyquist (0.5 cycles per pixel, not the current
+  0.707--1.414 band), apply consistently to every stadium micro wave (including
+  soil/rock/interior/LED/wood/vegetation terms currently missing fades) and
+  weathering/LED pixel-grid frequencies; keep bump amplitude tied to the
+  filtered height so screen-space derivatives cannot amplify above-Nyquist
+  content. Preserve near-camera detail and coordinate/LOD architecture; no
+  global removal of procedural detail. Acceptance: quantitative multi-distance
+  pattern/high-frequency metrics on representative close-up/distant ROIs
+  (e.g., \code{12}, \code{09}, \code{25}, \code{04}, \code{21}, seat LOD
+  views) show reduced live-only pixel-scale speckle/alias without loss of
+  broad pattern identity near camera; final visual inspection shows stable
+  patterns across near/far LOD and brick/roof/seat views; no temporal flicker
+  (test two successive frames/search for difference instability if captured).
+\item \textbf{Exposure/lighting check (D4).} Keep ACES exposure 0.75 and the
+  authored light collection unless debug/controlled comparisons prove a
+  scene-wide lighting defect; do not compensate per-material brightness to
+  hide global exposure. If the floodlight live gain/cone is implicated as a
+  global defect, document the evidence and limitation and apply only a narrow
+  non-global fix if justified; otherwise preserve lighting and correct
+  material optical/transmission response. Acceptance: night concrete, metal,
+  seats, glazing and pitch retain visibility/contrast; LED emission remains
+  distinct from reflective highlights; no global exposure reduction.
+\item \textbf{Regression tests.} Add targeted contracts for compact acrylic
+  optical bounds/transmission-independent invariants, day/night response
+  invariants (bounded albedo/roughness/reflection/emission), profile metallic
+  mapping for all 253-record/lookup bounds, strict Nyquist fade monotonicity
+  and zero-at-Nyquist, compact shader variant selection/full-flat hash
+  preservation, live adoption/fallback distinction, LOD/camera-distance
+  stability and invalid material-table indexing guards; run all existing
+  suites and SPIR-V validation, \code{make -j8 debug}, \code{make docs}.
+\item \textbf{Live validation after correction.} Run fresh Maximum
+  1280$\times$720 live day/night captures (existing 28 cameras) under
+  \fpath{logs/stadium-live-material-fidelity/renders/day/} and
+  \fpath{.../night/} with explicit compile/adoption/selection proof
+  (\code{VULKAN_DISABLE_PROCEDURAL_SHADING} unset, no fallback=flat,
+  validation-clean), manifests with all required fields, before/after diff
+  and ROI/highlight metrics, and actual visual inspection of changed and
+  unchanged representative views.
+\end{enumerate}
+
+\section{Accepted evidence limitations and non-goals}
+\begin{itemize}
+\item Flat compatibility captures are not live evidence; live day/night
+  captures require the RADV compact-stadium module to be compiled/adopted and
+  selected, and every metric uses the live baseline/after captures.
+\item The base-cache repeated patterns (D2a) are shared with the flat path;
+  this task will not re-author all 54 profile recipes or replace the 2D cache
+  slice/triplanar mapping architecture. Corrections target the compact live
+  overlay/micro filter and any concrete material bug; remaining pattern
+  repetition is documented with evidence.
+\item The exact ACES/tone-map ceiling (outputs observed peaking near 223 in
+  the night roof-rim image) and live directional-spot approximation (no native
+  spot light; only NW bank casts shadows) remain architectural limitations.
+  Any correction must preserve the fixed light record layout, authored scene
+  light collection/geometry and all stadium mapping/table/placement
+  invariants.
+\end{itemize}
+
+\end{document}

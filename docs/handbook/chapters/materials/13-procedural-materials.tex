@@ -738,9 +738,12 @@ Football Stadium + RADV Mesa 25.2.8 only (\code{ProceduralShadeMode}): same
 source as full procedural, with dynamic-SDF, Surface-Effects/Graph runtime and
 generic Graph interpreter compiled out and a live \code{Proc3Stadium} overlay
 (\code{proc3ApplyStadiumLiveOverlay}) over the generated cache layer for bases
-199--252 / profiles 113--166. Compiled module is 1,359,236~B, below the RADV
+199--252 / profiles 113--166. Compiled module is about 1.36~MB, below the RADV
 ACO cold-compile cliff; logs identify \code{live mode=compact-stadium}. Never
-used as a flat fallback. \\
+used as a flat fallback. The compact path includes
+\code{Proc3StadiumCompact.glsl} (strict half-Nyquist fade, live-profile
+metallic, translucent acrylic roof optical response driven by profile glaze)
+while full/flat SPIR-V stays byte-identical. \\
 Flat water shade / opt-in procedural water shade & default flat; full only
 with \code{VULKAN_PROCEDURAL_WATER=1} & The flat water module samples baked
 procedural arrays for secondary solid hits by default and now compiles.
@@ -1076,7 +1079,7 @@ IDs for category dispatch; two stadium-specific recipes
 (\code{Stadium_Smooth_Coating}, \code{Stadium_Brushed_Metal}) cover glass,
 polymer, paint, fabric, net, lamp, flower, polished/chrome/mirror surfaces,
 while profile 117 uses \code{Pavement_006} and profile 151 keeps the
-subtype-4 \code{Linoleum_Floor_001} floor recipe. \code{Proc3Stadium.glsl} adds material-specific
+subtype-4 \code{Linoleum_Floor_001} floor recipe. \code{Proc3Stadium.glsl} (and its compact-live variant \code{Proc3StadiumCompact.glsl}) adds material-specific
 microgeometry, geometry-aware weathering packed into the unused
 \code{surfaceRuntime.y/z/w} words, optical clamps and LED emission on the live
 procedural path; it is compiled out of \code{OCTREE_NO_PROCEDURAL_SDF} so the

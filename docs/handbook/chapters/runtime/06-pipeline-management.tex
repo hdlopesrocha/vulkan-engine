@@ -271,10 +271,10 @@ crashes the driver compiler (SIGSEGV inside
 \code{vkCreateGraphicsPipelines}; the identical SPIR-V compiles on llvmpipe).
 For the Football Stadium scene a scene- and driver-scoped compact live variant
 (\code{ProceduralShadeMode::StadiumCompact},
-\code{OctreeRaymarchShadeStadium.frag.spv}, 1,359,236 bytes) compiles out the
+\code{OctreeRaymarchShadeStadium.frag.spv}, about 1.36 MB) compiles out the
 unused dynamic-SDF/Surface-Effects/Graph runtime while preserving the live
-\code{Proc3Stadium} overlay (microgeometry, weathering, optical clamps and LED
-emission) and compiles below the driver cliff; it is advertised in logs as
+\code{Proc3StadiumCompact} overlay (microgeometry, weathering, optical clamps,
+live-profile metallic, translucent acrylic response and LED emission) and compiles below the driver cliff; it is advertised in logs as
 \code{live mode=compact-stadium}. Other scenes and drivers keep the full
 procedural module, and \code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} remains an
 explicit flat compatibility fallback (\code{fallback=flat}) with the

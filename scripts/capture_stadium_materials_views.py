@@ -51,6 +51,47 @@ EXTRA_VIEWS = [
 ]
 
 
+DEFAULT_EXPOSURE_TONE_MAPPING = {
+    "tone_mapper": "ACES",
+    "cinematic_tone_mapping": {"enabled": True, "exposure": 0.75},
+    "clouds_exposure": 1.05,
+    "source": "assets/scenes/football-stadium.vkscene authored values (no env override)",
+    "note": "Post-process ACES tone mapping with scene cinematicToneMapping exposure 0.75",
+}
+
+# Relevant canonical stadium bases/profile slots per fixed camera for the
+# live material-fidelity manifests (bases 199..252 -> profiles 113..166).
+VIEW_RELEVANT_PROFILES = {
+    "aerial_southeast": [("acrylic_roof", 213, 127), ("grass", 229, 143), ("grass_dry", 230, 144), ("concrete", 199, 113), ("paving", 203, 117), ("asphalt", 204, 118)],
+    "aerial_site_overview": [("acrylic_roof", 213, 127), ("grass", 229, 143), ("asphalt", 204, 118), ("concrete", 199, 113)],
+    "main_entrance_south": [("concrete", 199, 113), ("roof_concrete", 201, 115), ("acrylic_roof", 213, 127), ("glass", 211, 125), ("metal", 207, 121), ("paint", 218, 132)],
+    "main_access_hall": [("concrete", 199, 113), ("paving", 203, 117), ("glass", 211, 125), ("metal_dark", 206, 120), ("sign_led", 219, 133), ("paint", 218, 132)],
+    "ticket_facade": [("concrete", 199, 113), ("roof_concrete", 201, 115), ("glass", 211, 125), ("metal_dark", 206, 120)],
+    "concourse_south_ring": [("concrete", 199, 113), ("wall", 238, 152), ("ceiling", 239, 153), ("paving", 203, 117), ("metal", 207, 121)],
+    "cafeteria_interior": [("linoleum_floor", 237, 151), ("wall", 238, 152), ("ceiling", 239, 153), ("wood", 221, 135), ("polymer_seat", 214, 128), ("glass", 212, 126)],
+    "vip_l2_panoramic_pitch": [("glass", 211, 125), ("acrylic_roof", 213, 127), ("polymer_seat", 214, 128), ("grass", 229, 143), ("concrete", 199, 113)],
+    "parking_east_empty": [("asphalt", 204, 118), ("paving", 203, 117), ("paint", 218, 132), ("grass", 229, 143), ("foliage", 226, 140)],
+    "parking_road_junction": [("asphalt", 204, 118), ("paint_red", 218, 132), ("grass", 229, 143), ("soil", 232, 146)],
+    "forest_edge_parking_roads": [("asphalt", 204, 118), ("paving", 203, 117), ("grass", 229, 143), ("bark", 224, 138), ("foliage", 226, 140)],
+    "forest_trail": [("grass", 229, 143), ("grass_dry", 230, 144), ("soil", 232, 146), ("rock", 233, 147), ("bark", 224, 138), ("foliage", 226, 140)],
+    "bowl_rainbow_overview": [("polymer_seat", 214, 128), ("grass", 229, 143), ("concrete", 199, 113), ("acrylic_roof", 213, 127)],
+    "bowl_rainbow_south": [("polymer_seat", 214, 128), ("concrete", 199, 113), ("metal", 207, 121), ("grass", 229, 143)],
+    "bowl_rainbow_corner_se": [("polymer_seat", 214, 128), ("concrete", 199, 113), ("acrylic_roof", 213, 127), ("grass", 229, 143)],
+    "seat_lod_near_transition": [("polymer_seat", 214, 128), ("concrete", 199, 113), ("metal", 207, 121), ("goal_frame", 240, 154), ("goal_net", 241, 155)],
+    "seat_lod_far_transition": [("polymer_seat", 214, 128), ("concrete", 199, 113), ("goal_frame", 240, 154), ("goal_net", 241, 155)],
+    "close_pitch_goal_net": [("grass", 229, 143), ("goal_frame", 240, 154), ("goal_net", 241, 155), ("polymer_seat", 214, 128), ("concrete", 199, 113)],
+    "close_pitch_goal_side": [("grass", 229, 143), ("goal_frame", 240, 154), ("goal_net", 241, 155), ("polymer_seat", 214, 128), ("concrete", 199, 113)],
+    "close_scoreboard_led": [("acrylic_roof", 213, 127), ("polymer_seat", 214, 128), ("concrete", 199, 113), ("sign_led", 219, 133), ("lamp", 220, 134)],
+    "close_advertising_led": [("sign_led", 219, 133), ("led_green", 248, 162), ("led_blue", 249, 163), ("led_cyan", 250, 164), ("led_amber", 251, 165), ("led_red", 252, 166), ("grass", 229, 143), ("polymer_seat", 214, 128)],
+    "close_vip_glass_facade": [("glass_arch", 211, 125), ("glass_clear", 212, 126), ("metal", 207, 121), ("acrylic_roof", 213, 127)],
+    "close_roof_acrylic_inside": [("acrylic_roof", 213, 127), ("roof_concrete", 201, 115), ("polymer_seat", 214, 128), ("grass", 229, 143)],
+    "close_roof_acrylic_rim": [("acrylic_roof", 213, 127), ("metal", 207, 121), ("concrete", 199, 113)],
+    "close_concrete_steel_bowl": [("concrete", 199, 113), ("roof_concrete", 201, 115), ("metal_galvanised", 207, 121), ("metal_polished", 209, 123), ("polymer_seat", 214, 128)],
+    "close_rail_upper_walkway": [("metal_polished", 209, 123), ("metal_chrome", 210, 124), ("polymer_seat", 214, 128), ("concrete", 199, 113)],
+    "close_interior_floor_wall": [("linoleum_floor", 237, 151), ("wall", 238, 152), ("ceiling", 239, 153), ("wood", 221, 135), ("polymer_seat", 214, 128), ("ceramic_floor", 236, 150)],
+    "pitch_floodlit_corner": [("grass", 229, 143), ("polymer_seat", 214, 128), ("acrylic_roof", 213, 127), ("lamp", 220, 134)],
+}
+
 def utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -125,6 +166,9 @@ def main() -> int:
     lighting_config = metadata.get("lighting_weather_config", {})
     if args.lighting_config_json:
         lighting_config = json.loads(args.lighting_config_json)
+    exposure_config = metadata.get("exposure_tone_mapping",
+                                   DEFAULT_EXPOSURE_TONE_MAPPING)
+    relevant_profiles = metadata.get("relevant_profiles", VIEW_RELEVANT_PROFILES)
     state = base.wait_ready(base_url, args.wait, args.server_pid)
     print(f"[{args.mode}] scene ready: {state.get('scene', {}).get('name')}",
           flush=True)
@@ -172,6 +216,11 @@ def main() -> int:
             "scene_path": metadata.get("scene_path",
                                        "assets/scenes/football-stadium.vkscene"),
             "lighting_weather_config": lighting_config,
+            "exposure_tone_mapping": exposure_config,
+            "pipeline_requested": metadata.get(
+                "pipeline_requested",
+                "live procedural shading (VULKAN_DISABLE_PROCEDURAL_SHADING unset)"),
+            "probe_evidence_ref": metadata.get("probe_json_ref", ""),
             "active_pipeline_mode": pipeline_mode,
             "live_procedural": bool(args.require_live_procedural and live_info
                                     and live_info.get("pipeline_ready")),
@@ -204,7 +253,15 @@ def main() -> int:
             "file": os.path.basename(path),
             "resolution": resolution,
             "lighting_weather_config": lighting_config,
+            "exposure_tone_mapping": exposure_config,
             "active_pipeline_mode": pipeline_mode,
+            "live_adoption_line": (live_info.get("adoption_line", "")
+                                   if live_info else ""),
+            "probe_evidence_ref": metadata.get("probe_json_ref", ""),
+            "relevant_material_profiles": [
+                {"material": m, "material_base": b, "profile_slot": p}
+                for (m, b, p) in relevant_profiles.get(name, [])
+            ],
             "timestamp_utc": timestamp_utc,
             "renderer_log": renderer_log,
             **info,

@@ -204,6 +204,14 @@ Proc3Sample proc3EvaluateFieldsLodScene(const ProceduralTextureParamsGpu p,
     vec3 worldNormal, uvec4 surfaceRuntime);
 ```
 
+Under `OCTREE_STADIUM_COMPACT_SHADE` `Proc3Math.glsl` includes
+`common/Proc3StadiumCompact.glsl` instead of `common/Proc3Stadium.glsl`; it
+keeps the same constants/functions and adds `proc3StadiumDetailFade`
+(full <=0.20 cycles/pixel, zero at 0.50), `proc3StadiumCompactAcrylicOptical`
+(profile 127 translucent roof diffuse/opacity/reflection response) and
+`proc3StadiumCompactMetallic` (live profile metallic for metal ids). Full and
+flat modules still include the original `Proc3Stadium.glsl` and remain
+byte-identical to the pre-correction sources.
 `Proc3WeatherControls` decodes `surfaceRuntime.y/z/w` as packed eight-bit
 intensity controls (dust/dirt/moisture/rain, sun/oxidation/scratches/wear,
 intensity/variation/enabled); zero words select subtle defaults and bit 1 of

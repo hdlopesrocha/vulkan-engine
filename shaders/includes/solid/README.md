@@ -35,4 +35,9 @@ Terrain rendering helpers for the octree raymarch path. Triplanar sampling, hier
   profiles and the Lab still evaluate live. The flat/baked compatibility
   variant (`OCTREE_NO_PROCEDURAL_SDF`) retains the original two-argument
   evaluation and samples only the generated texture arrays; it does not include
-  `Proc3Stadium` or modify its cached SPIR-V.
+  `Proc3Stadium` or modify its cached SPIR-V. Under
+  `OCTREE_STADIUM_COMPACT_SHADE` the overlay receives the sampled albedo
+  alpha as `inout float opacity`, applies live-profile metallic to metal
+  stadium ids (mirroring `Proc3Appearance.glsl`), and gives profile 127 its
+  profile-glaze-driven translucent acrylic optical response; the full/flat
+  variants compile out this overlay branch.

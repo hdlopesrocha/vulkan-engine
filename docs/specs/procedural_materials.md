@@ -356,6 +356,19 @@ live job genuinely fails, in which case the log explicitly includes
 manual flat compatibility switch. The flat solid-shade SPIR-V stays
 byte-identical to the previous cached baseline.
 
+The compact live path includes `Proc3StadiumCompact.glsl` in place of the
+shared `Proc3Stadium.glsl` (full and flat modules still include the original,
+keeping their SPIR-V byte-identical): it adds a strict Nyquist fade
+(`proc3StadiumDetailFade`, full <=0.20 cycles/pixel and zero at 0.50) for all
+stadium micro/weathering/LED waves, applies live-profile metallic
+(`proc3StadiumCompactMetallic`, `surfaceA.z*(1-0.35*surfaceA.w)`) to metal
+profiles, and gives profile 127 a translucent acrylic optical response
+(`proc3StadiumCompactAcrylicOptical`: `glaze`-driven diffuse/opacity reduction
+`mix(1,0.18,glaze)` / `mix(1,0.34,glaze)` plus reflectionStrength floor
+`mix(0.52,0.84,glaze)`) so night floodlighting does not wash out roof detail
+while day transparency/Fresnel reflection and tint are preserved. No global
+exposure, scene lighting or profile/table mapping changes are made.
+
 `ProceduralMaterialScene.glsl` bridges brush indices and the world-space
 profile table (set 0 binding 45), computing `q = worldPos * proc3WorldScale`,
 `proc3ReliefMeters()` and the fallback scalar helpers. The octree raymarcher
@@ -945,7 +958,7 @@ bounds-check every `definitionGraphs[113]` / `entryGraphs[8]` lookup; under
 `OCTREE_NO_LEGACY_PROCEDURAL` graph-less stadium brushes fall back to their
 generated cache layer in `MaterialMixSample.glsl` instead of returning a
 neutral sample. For Football Stadium on RADV Mesa 25.2.8 the compact
-live-stadium module (`OctreeRaymarchShadeStadium.frag.spv`, 1,359,236 B)
+live-stadium module (`OctreeRaymarchShadeStadium.frag.spv`, about 1.36 MB)
 keeps live `Proc3Stadium` microgeometry/weathering/optical/LED evaluation via
 `proc3ApplyStadiumLiveOverlay` over that cache layer and compiles below the
 driver failure; unaffected drivers/scenes keep the full module. The live

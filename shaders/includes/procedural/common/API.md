@@ -52,3 +52,31 @@
 
 ### `Proc3Composition.glsl`
 - `proc3ReliefOfFields`, `proc3ReliefField`, `proc3ComponentWeights`, `proc3LipschitzBound`, `proc3FamilySd`, `procMaterial3DSolidWorld`, `procMaterial3DSolidLipschitzWorld`, `procMaterial3DShiftWorld`, `procMaterial3DShiftLipschitzWorld`, `procMaterial3DShiftField`, `procMaterial3DField`, `procMaterial3DHeight`, `proc3ApplyProfileAppearance` composition in `proc3EvaluateFieldsLod` (applies `f.materialStyle` roughness/AO/contrast/emissive modulation and returns `Proc3Sample.emissive`), `procEvaluateMaterial3DLod`, `procEvaluateMaterial3D`.
+
+
+### `Proc3StadiumCompact.glsl` (compact live-stadium variant only; included when `OCTREE_STADIUM_COMPACT_SHADE` is defined)
+
+Included by `Proc3Math.glsl` in place of `Proc3Stadium.glsl` for the
+`OctreeRaymarchShadeStadium.frag.spv` module; the full procedural module and
+flat compatibility module still include the original `Proc3Stadium.glsl` so
+their SPIR-V stays byte-identical.
+
+- `float proc3StadiumDetailFade(float frequency, float qPixel)` — strict
+  Nyquist detail filter: 1.0 through `0.20` cycles/pixel, smooth fade to 0.0 at
+  `0.50` cycles/pixel (`qPixel <= 1e-7` keeps full detail); replaces the shared
+  log2 octave budget's 0.707..1.414 above-Nyquist passband for stadium micro,
+  weathering and LED pixel-grid waves.
+- `void proc3StadiumCompactAcrylicOptical(const ProceduralTextureParamsGpu p, inout vec3 albedo, inout float opacity, inout float reflectionStrength)` —
+  translucent acrylic roof (profile 127): `albedo *= mix(1.0, 0.18, glaze)`,
+  `opacity *= mix(1.0, 0.34, glaze)`, `reflectionStrength = max(reflectionStrength, mix(0.52, 0.84, glaze))` where `glaze = clamp(p.surfaceB.w,0,1)`;
+  preserves tint/panel detail and day transparency/reflection while preventing
+  opaque diffuse washout under night floodlighting, without global exposure or
+  light changes.
+- `float proc3StadiumCompactMetallic(const ProceduralTextureParamsGpu p)` —
+  `clamp(p.surfaceA.z,0,1) * (1 - 0.35*clamp(p.surfaceA.w,0,1))`, mirrors
+  `Proc3Appearance.glsl` for compact live metal profiles because the flat cache
+  has no metallic texture channel.
+- Compact `proc3StadiumMicroHeight`, `proc3StadiumApplyWeathering` and
+  `proc3StadiumLedEmission` use `proc3StadiumDetailFade` for every wave
+  including soil/rock/interior/LED terms and LED pixel grid/cell emission
+  (no `procNoiseOctaveBudget` above-Nyquist passband).

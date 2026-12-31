@@ -118,7 +118,7 @@ void proc3ApplyStadiumLiveOverlay(
         inout vec3 albedo, inout float roughness, inout float metallic,
         inout float ao, inout float wet, inout float water,
         inout float reflectionStrength, inout vec3 emissive,
-        inout float height) {
+        inout float height, inout float opacity) {
     if (!brushIsValid(material) || !proc3BrushEnabled(material)) return;
     const ProceduralTextureParamsGpu p = proc3BrushParams(material);
     if (!proc3StadiumMaterialSlot(p)) return;
@@ -150,10 +150,17 @@ void proc3ApplyStadiumLiveOverlay(
                         clamp(p.surfaceB.z, 0.0, 1.0), 0.02, 1.0);
     s.ao = clamp(s.ao * (1.0 - max(-micro, 0.0) * 0.08 *
                          clamp(p.surfaceB.x, 0.0, 1.0)), 0.10, 1.0);
-    if (!proc3StadiumIsMetal(id)) s.metallic = 0.0;
+    if (proc3StadiumIsMetal(id)) {
+        s.metallic = mix(s.metallic, proc3StadiumCompactMetallic(p), 0.70);
+    } else {
+        s.metallic = 0.0;
+    }
     if (proc3StadiumIsOptical(id)) {
         s.metallic = 0.0;
         s.roughness = clamp(min(s.roughness, 0.22), 0.02, 1.0);
+        if (id == PROC3_ST_ACRYLIC_ROOF)
+            proc3StadiumCompactAcrylicOptical(p, s.albedo, opacity,
+                                              reflectionStrength);
     }
     if (proc3StadiumIsLed(id)) {
         s.metallic = 0.0;
@@ -481,7 +488,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
             m, pos, normalize(surfaceN), uvScale, s, effectPixelWorld,
             ubo.surfaceRuntime, sampleAlbedo, sampleRough, sampleMetal,
             sampleAo, sampleWet, sampleWater, sampleRefl, sampleEmissive,
-            sampleHeight);
+            sampleHeight, albedoAlpha.a);
         procHeightAccum += clamp(sampleHeight, 0.0, 1.0) * cw;
         albedoAlpha.rgb = sampleAlbedo;
 #endif

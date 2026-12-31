@@ -39,6 +39,13 @@ run_mode() {
   "scene_path": "assets/scenes/football-stadium.vkscene",
   "flat_compatibility_env": "unset",
   "lighting_weather_config": ${config},
+  "exposure_tone_mapping": {
+    "tone_mapper": "ACES",
+    "cinematic_tone_mapping": {"enabled": true, "exposure": 0.75},
+    "clouds_exposure": 1.05,
+    "source": "assets/scenes/football-stadium.vkscene authored values (no env override)"
+  },
+  "probe_json_ref": "${probe_out}/probe.json",
   "pipeline_requested": "live procedural shading (VULKAN_DISABLE_PROCEDURAL_SHADING unset)"
 }
 EOF
