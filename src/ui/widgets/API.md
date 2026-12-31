@@ -15,6 +15,12 @@
 - `renderMenu()` — top-level `Panels` menu with one category submenu per non-empty `WidgetCategory`.
 - `renderMenuItems()` — categorized entries for embedding in an existing menu.
 
+### `VehicleLabWidget` (`VehicleLabWidget.hpp`)
+
+- `using FocusCallback = std::function<void(const glm::vec3& target, float radius)>`; `using ViewCallback = std::function<void(const glm::vec3& position, const glm::vec3& target)>`.
+- `explicit VehicleLabWidget(VehicleLabController* controller = nullptr, FocusCallback focusCallback = {}, ViewCallback viewCallback = {})` — Scene-category **Vehicle Lab** panel with nine non-tabbed sections selected by `Section` (`Overview`, `Hierarchy`, `Component & Transform`, `Materials & Paint`, `Inspection Modes & Views`, `Interaction & Animation`, `Vehicle Library`, `Vehicle Creator`, `Component Library`). All edits call the controller; paint editing exposes Hue/Saturation/Value sliders, Reset Active To Definition calls `VehicleLabController::resetActiveToDefinition()`, and the complete-vehicle restore button only restores visibility/interactions.
+- `void render() override`; `void setStatus(const std::string& status)`; `void setSection(int section)` — clamps the active section to `0..8` (used by headless/UI capture control).
+
 ### Input helpers (`components/InputHelpers.hpp`, `ImGuiComponents` namespace)
 `CheckboxField`, `SliderFloatField`, `SliderFloat2Field`, `SliderFloat3Field`,
 `SliderFloat4Field`, `SliderIntField`, `SliderInt2Field`, `SliderInt3Field`,

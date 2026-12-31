@@ -26,3 +26,15 @@ runtime lives in `src/app/controllers/VehicleLabController` and
 The built-in data lives in `assets/models/vehicles/builtin/*.vkvehicle`,
 `assets/models/vehicles/parts/*.vkpart` and `assets/scenes/vehicle-lab.vkscene`,
 generated deterministically by `scripts/generate_vehicle_lab.py`.
+
+## Runtime validation and capture
+
+`scripts/test_vehicle_lab.sh` is the CPU contract suite (geometry compiler,
+hierarchy/transforms, inspection modes, interactions, octree stamping,
+libraries, parts, creator and scenario control). The reproducible Maximum-mode
+runtime capture is `scripts/capture_vehicle_lab_validation.sh`, which drives a
+single hidden-window agent-server session through the narrow `vehicle.scenario`
+control and writes 1280x720 PNGs plus `manifest.tsv`/`manifest.json` under
+`logs/vehicle-lab-validation/`. The consolidated evidence, per-phase verdicts
+and preserved limitations are in
+`docs/vehicle_lab_runtime_validation_closure.tex`.

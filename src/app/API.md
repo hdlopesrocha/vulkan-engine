@@ -358,3 +358,25 @@ published revision instead of stage boundaries),
 summary with mean/median/p95/max, warmup after stage publication, then clean
 exit). `VULKAN_TASK_H_FRAME_TRACE=1` opts into one `[Task H Frame]` production
 GpuProfiler sample per ready frame for camera/publication stress profiling.
+
+## Vehicle Lab runtime integration
+
+`MyApp` owns `VehicleLabController vehicleLabController_` and the
+`VehicleLabWidget` panel. `MyApp::syncVehicleLabRuntime(float)` configures the
+controller from `sceneConfiguration.vehicle`/`vehicleLibrary` on scene entry,
+ticks interaction state, and calls `stampVehicleLabLayer()` whenever the
+controller revision changes; stamping rebuilds only the scene layer named
+`Vehicle` through `VehicleOctreeStamper`, sizes the octree root cube from the
+placed world bounds of every instance (including preview instances), ensures
+procedural material bases, marks the raymarch layer dirty and logs the stamped
+component count. `applyVehicleLabView(position, target)` sets the live camera;
+`focusVehicleLabSelected` frames the selected component bounds.
+
+`MyApp::applyVehicleLabScenario(const std::string&, std::string*)` applies a
+semicolon-separated scenario through `VehicleLabController::applyScenario`,
+handling `view=<preset>` via `viewPresetPose`/`applyVehicleLabView` and
+`widgetsection=<0..8>` via `VehicleLabWidget::setSection`. It is called once at
+startup when `VULKAN_VEHICLE_LAB_SCENARIO` is set, and from the
+`AgentController` WebSocket command `vehicle.scenario`
+(`AgentContext::applyVehicleScenario`). Validation capture uses this command
+through `scripts/agent_client.py` / `scripts/capture_vehicle_lab_validation.sh`.

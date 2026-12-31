@@ -267,3 +267,14 @@ public:
     static bool configNumber(const geojson::Value&, const std::string&, float&);
 };
 ```
+
+
+## Validation
+
+`VehicleLabController` and `VehicleLabWidget` are documented in
+`src/app/controllers/API.md` and `src/ui/widgets/API.md`. The CPU contract is
+`tests/vehicle_lab_test.cpp` via `scripts/test_vehicle_lab.sh`; the repeatable
+Maximum-quality capture harness is
+`scripts/capture_vehicle_lab_validation.sh` (agent command
+`vehicle.scenario`). Validation evidence and per-phase closure status live in
+`docs/vehicle_lab_runtime_validation_closure.tex`.
