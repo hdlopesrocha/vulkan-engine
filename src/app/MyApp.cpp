@@ -11391,6 +11391,16 @@ bool MyApp::bindChunkResidency(LocalScene& scene) {
     chunkResidencyGate_ = std::move(gate);
     manager->setExternalConsumerGate(chunkResidencyGate_.get());
     manager->addListener(chunkResidencyGate_.get());
+    {
+        ProgressiveResidencyCoordinatorConfig coordinatorConfig;
+        coordinatorConfig.pollManagerCompletions = false;
+        progressiveResidencyCoordinator_ =
+            std::make_unique<ProgressiveResidencyCoordinator>(
+                *manager, ++progressiveResidencyBindingSerial_,
+                [&scene]() { return scene.chunkContentEpoch(); },
+                coordinatorConfig);
+        (void)progressiveResidencyCoordinator_->bind();
+    }
     if (!residencyGateBindingLogged_) {
         residencyGateBindingLogged_ = true;
         std::cout << "[residency] renderer/world gate bound to active LocalScene"
@@ -11402,6 +11412,10 @@ bool MyApp::bindChunkResidency(LocalScene& scene) {
 void MyApp::unbindChunkResidency() {
     if (chunkResidencyGate_ == nullptr && coordinatedResidencyManager_ == nullptr)
         return;
+    if (progressiveResidencyCoordinator_ != nullptr) {
+        progressiveResidencyCoordinator_->unbind();
+        progressiveResidencyCoordinator_.reset();
+    }
     ChunkResidencyManager* manager = coordinatedResidencyManager_;
     app::RendererChunkQuiescenceGate* gate = chunkResidencyGate_.get();
     if (manager != nullptr) {
@@ -11451,6 +11465,9 @@ void MyApp::pumpChunkResidency() {
     }
     if (local->chunkResidency() != nullptr) {
         (void)local->pollChunkResidency();
+    }
+    if (progressiveResidencyCoordinator_ != nullptr) {
+        (void)progressiveResidencyCoordinator_->pump();
     }
     consumeChunkResidencyInvalidations();
 }

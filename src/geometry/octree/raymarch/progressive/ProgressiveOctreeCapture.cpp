@@ -47,6 +47,88 @@ struct CapturedSlot {
     ProgressiveNodeRecord record;
 };
 
+ProgressiveStatus finishCapturedChildren(
+    const WorkIdentity& parentIdentity, const BoundingCube& parentCube,
+    const std::array<WorkIdentity, 8>& childIdentities,
+    const std::array<CapturedSlot, 8>& captured,
+    const std::array<float, 8>& parentSdf,
+    ProgressiveChildGroup& outGroup,
+    std::vector<ProgressiveNode>& outExactChildren,
+    ProgressiveDiagnostic* diagnostic) {
+    outGroup = ProgressiveChildGroup{};
+    outGroup.parent = parentIdentity;
+    outGroup.expanded = true;
+    outExactChildren.clear();
+    for (std::size_t slot = 0; slot < 8; ++slot) {
+        const CapturedSlot& child = captured[slot];
+        if (child.present) {
+            if (child.type == SpaceType::Surface) {
+                const WorkIdentity& childIdentity = childIdentities[slot];
+                MortonCode expectedMorton;
+                if (!childIdentity.valid() ||
+                    !parentIdentity.mortonCode().tryChild(
+                        static_cast<std::uint8_t>(slot), expectedMorton) ||
+                    childIdentity.mortonCode() != expectedMorton ||
+                    childIdentity.layerId() != parentIdentity.layerId()) {
+                    setDiagnostic(diagnostic,
+                                  ProgressiveStatus::InvalidChildMorton,
+                                  childIdentity,
+                                  static_cast<std::int32_t>(slot));
+                    return ProgressiveStatus::InvalidChildMorton;
+                }
+                ProgressiveDiagnostic recordDiagnostic;
+                const ProgressiveStatus recordStatus =
+                    child.record.validate(&recordDiagnostic);
+                if (recordStatus != ProgressiveStatus::Ok) {
+                    if (diagnostic) *diagnostic = recordDiagnostic;
+                    return recordStatus;
+                }
+                if (child.record.cubeSize !=
+                    parentCube.getLengthX() * 0.5f) {
+                    setDiagnostic(diagnostic,
+                                  ProgressiveStatus::NonDyadicChildBounds,
+                                  childIdentity,
+                                  static_cast<std::int32_t>(slot));
+                    return ProgressiveStatus::NonDyadicChildBounds;
+                }
+                outGroup.slotReadiness[slot] =
+                    RefinementReadiness::ExactSurface;
+                outGroup.slotChild[slot] = childIdentity;
+                outExactChildren.push_back(
+                    ProgressiveNode{childIdentity, child.record});
+            } else if (child.type == SpaceType::Empty) {
+                outGroup.slotReadiness[slot] =
+                    RefinementReadiness::ExactNonSurfaceEmpty;
+            } else if (child.type == SpaceType::Solid) {
+                outGroup.slotReadiness[slot] =
+                    RefinementReadiness::ExactNonSurfaceSolid;
+            } else {
+                setDiagnostic(diagnostic, ProgressiveStatus::InvalidChildData,
+                              parentIdentity,
+                              static_cast<std::int32_t>(slot));
+                return ProgressiveStatus::InvalidChildData;
+            }
+            continue;
+        }
+        float childSdf[8] = {};
+        SDF::getChildSDF(parentSdf.data(), static_cast<unsigned>(slot),
+                         childSdf);
+        const SpaceType derived = SDF::eval(childSdf);
+        if (derived == SpaceType::Surface) {
+            outGroup.slotReadiness[slot] =
+                RefinementReadiness::KnownUnavailableSurface;
+        } else if (derived == SpaceType::Solid) {
+            outGroup.slotReadiness[slot] =
+                RefinementReadiness::ExactNonSurfaceSolid;
+        } else {
+            outGroup.slotReadiness[slot] =
+                RefinementReadiness::ExactNonSurfaceEmpty;
+        }
+    }
+    setDiagnostic(diagnostic, ProgressiveStatus::Ok, parentIdentity);
+    return ProgressiveStatus::Ok;
+}
+
 }  // namespace
 
 ProgressiveStatus ProgressiveOctreeCapture::captureNodeRecord(
@@ -156,82 +238,78 @@ ProgressiveStatus ProgressiveOctreeCapture::captureDirectChildren(
 
     // Copies above were made under a short shared lock; all remaining
     // classification/validation works only on copied values.
-    outGroup = ProgressiveChildGroup{};
-    outGroup.parent = parentIdentity;
-    outGroup.expanded = true;
-    outExactChildren.clear();
+    return finishCapturedChildren(parentIdentity, parentCube, childIdentities,
+                                  captured, parentSdf, outGroup,
+                                  outExactChildren, diagnostic);
+}
 
-    for (std::size_t slot = 0; slot < 8; ++slot) {
-        const CapturedSlot& child = captured[slot];
-        if (child.present) {
-            if (child.type == SpaceType::Surface) {
-                const WorkIdentity& childIdentity = childIdentities[slot];
-                MortonCode expectedMorton;
-                if (!childIdentity.valid() ||
-                    !parentIdentity.mortonCode().tryChild(
-                        static_cast<std::uint8_t>(slot), expectedMorton) ||
-                    childIdentity.mortonCode() != expectedMorton ||
-                    childIdentity.layerId() != parentIdentity.layerId()) {
-                    setDiagnostic(diagnostic,
-                                  ProgressiveStatus::InvalidChildMorton,
-                                  childIdentity,
-                                  static_cast<std::int32_t>(slot));
-                    return ProgressiveStatus::InvalidChildMorton;
-                }
-                ProgressiveDiagnostic recordDiagnostic;
-                const ProgressiveStatus recordStatus =
-                    child.record.validate(&recordDiagnostic);
-                if (recordStatus != ProgressiveStatus::Ok) {
-                    if (diagnostic) *diagnostic = recordDiagnostic;
-                    return recordStatus;
-                }
-                if (child.record.cubeSize !=
-                    parentCube.getLengthX() * 0.5f) {
-                    setDiagnostic(diagnostic,
-                                  ProgressiveStatus::NonDyadicChildBounds,
-                                  childIdentity,
-                                  static_cast<std::int32_t>(slot));
-                    return ProgressiveStatus::NonDyadicChildBounds;
-                }
-                outGroup.slotReadiness[slot] =
-                    RefinementReadiness::ExactSurface;
-                outGroup.slotChild[slot] = childIdentity;
-                outExactChildren.push_back(
-                    ProgressiveNode{childIdentity, child.record});
-            } else if (child.type == SpaceType::Empty) {
-                outGroup.slotReadiness[slot] =
-                    RefinementReadiness::ExactNonSurfaceEmpty;
-            } else if (child.type == SpaceType::Solid) {
-                outGroup.slotReadiness[slot] =
-                    RefinementReadiness::ExactNonSurfaceSolid;
-            } else {
-                setDiagnostic(diagnostic, ProgressiveStatus::InvalidChildData,
-                              parentIdentity,
-                              static_cast<std::int32_t>(slot));
-                return ProgressiveStatus::InvalidChildData;
-            }
-            continue;
+ProgressiveStatus ProgressiveOctreeCapture::captureDirectChildrenAtPath(
+    const Octree& tree, const std::vector<std::uint8_t>& parentPath,
+    const WorkIdentity& parentIdentity,
+    const std::array<WorkIdentity, 8>& childIdentities,
+    const ProgressiveSourceIdentity& expectedSource,
+    ProgressiveChildGroup& outGroup,
+    std::vector<ProgressiveNode>& outExactChildren,
+    ProgressiveDiagnostic* diagnostic) {
+    if (!parentIdentity.valid() || parentIdentity.mortonCode().depth() >=
+                                       MortonCode::kMaxDepth) {
+        setDiagnostic(diagnostic, ProgressiveStatus::ParentNotExpandable,
+                      parentIdentity);
+        return ProgressiveStatus::ParentNotExpandable;
+    }
+    std::array<CapturedSlot, 8> captured{};
+    std::array<float, 8> parentSdf{};
+    BoundingCube parentCube;
+    {
+        std::shared_lock<std::shared_mutex> lock(tree.treeMutex);
+        if (tree.structureGeneration() != expectedSource.treeGeneration) {
+            setDiagnostic(diagnostic, ProgressiveStatus::StaleSource,
+                          parentIdentity);
+            return ProgressiveStatus::StaleSource;
         }
-
-        // Absent child block: the source contract has no stored classification.
-        // Classify via the exact parent lattice interpolation used by the
-        // existing builder's missing-surface diagnostic; a crossing slot is a
-        // known surface with unavailable source record (retains parent
-        // fallback), while a non-crossing slot is an exact non-surface.
-        float childSdf[8] = {};
-        SDF::getChildSDF(parentSdf.data(), static_cast<unsigned>(slot), childSdf);
-        const SpaceType derived = SDF::eval(childSdf);
-        if (derived == SpaceType::Surface) {
-            outGroup.slotReadiness[slot] =
-                RefinementReadiness::KnownUnavailableSurface;
-        } else if (derived == SpaceType::Solid) {
-            outGroup.slotReadiness[slot] =
-                RefinementReadiness::ExactNonSurfaceSolid;
-        } else {
-            outGroup.slotReadiness[slot] =
-                RefinementReadiness::ExactNonSurfaceEmpty;
+        if (tree.root == nullptr || tree.allocator == nullptr) {
+            setDiagnostic(diagnostic, ProgressiveStatus::StaleSource,
+                          parentIdentity);
+            return ProgressiveStatus::StaleSource;
+        }
+        parentCube = static_cast<const BoundingCube&>(tree);
+        const OctreeNode* parent = tree.root;
+        for (std::uint8_t slot : parentPath) {
+            if (slot > 7u || parent == nullptr || parent->isLeaf()) {
+                setDiagnostic(diagnostic, ProgressiveStatus::MissingNode,
+                              parentIdentity);
+                return ProgressiveStatus::MissingNode;
+            }
+            OctreeNode* children[8] = {};
+            parent->getChildren(*tree.allocator, children);
+            parent = children[slot];
+            parentCube = parentCube.getChild(static_cast<int>(slot));
+        }
+        if (parent == nullptr) {
+            setDiagnostic(diagnostic, ProgressiveStatus::MissingNode,
+                          parentIdentity);
+            return ProgressiveStatus::MissingNode;
+        }
+        if (parent->isLeaf()) {
+            setDiagnostic(diagnostic, ProgressiveStatus::ParentNotExpandable,
+                          parentIdentity);
+            return ProgressiveStatus::ParentNotExpandable;
+        }
+        const float* sdf = parent->sdfData();
+        for (std::size_t i = 0; i < 8; ++i) parentSdf[i] = sdf[i];
+        OctreeNode* children[8] = {};
+        parent->getChildren(*tree.allocator, children);
+        for (std::size_t slot = 0; slot < 8; ++slot) {
+            OctreeNode* child = children[slot];
+            if (child == nullptr) continue;
+            captured[slot].present = true;
+            captured[slot].type = child->getType();
+            const BoundingCube childCube =
+                parentCube.getChild(static_cast<int>(slot));
+            captured[slot].record = copyRecordUnlocked(*child, childCube);
         }
     }
-    setDiagnostic(diagnostic, ProgressiveStatus::Ok, parentIdentity);
-    return ProgressiveStatus::Ok;
+    return finishCapturedChildren(parentIdentity, parentCube, childIdentities,
+                                  captured, parentSdf, outGroup,
+                                  outExactChildren, diagnostic);
 }

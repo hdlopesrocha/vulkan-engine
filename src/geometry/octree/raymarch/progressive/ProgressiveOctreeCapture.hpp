@@ -40,4 +40,16 @@ public:
         ProgressiveChildGroup& outGroup,
         std::vector<ProgressiveNode>& outExactChildren,
         ProgressiveDiagnostic* diagnostic = nullptr);
+
+    // Path-based capture under one short shared tree lock: walks parentPath
+    // (CUBE_CORNERS child slots from the tree root) and captures the parent's
+    // direct children without retaining any tree/node pointer across the lock.
+    static ProgressiveStatus captureDirectChildrenAtPath(
+        const Octree& tree, const std::vector<std::uint8_t>& parentPath,
+        const WorkIdentity& parentIdentity,
+        const std::array<WorkIdentity, 8>& childIdentities,
+        const ProgressiveSourceIdentity& expectedSource,
+        ProgressiveChildGroup& outGroup,
+        std::vector<ProgressiveNode>& outExactChildren,
+        ProgressiveDiagnostic* diagnostic = nullptr);
 };

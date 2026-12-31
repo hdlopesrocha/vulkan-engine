@@ -173,6 +173,7 @@
 #include "src/app/controllers/BrushSdfFactory.hpp"
 #include "src/app/controllers/BrushUndoHistory.hpp"
 #include "src/app/controllers/RendererChunkQuiescenceGate.hpp"
+#include "src/app/controllers/progressive/ProgressiveResidencyCoordinator.hpp"
 #include "src/app/controllers/SceneMaterialOverrides.hpp"
 #include "src/app/controllers/AnimationStudioController.hpp"
 #include "src/app/controllers/BrickTextRuntime.hpp"
@@ -481,6 +482,9 @@ public:
     const Scene* raymarchBuildScene_ = nullptr;
     // Phase 5 production gate provider and host coordination state.
     std::unique_ptr<app::RendererChunkQuiescenceGate> chunkResidencyGate_;
+    std::unique_ptr<ProgressiveResidencyCoordinator>
+        progressiveResidencyCoordinator_;
+    std::uint64_t progressiveResidencyBindingSerial_ = 0u;
     LocalScene* coordinatedResidencyScene_ = nullptr;
     ChunkResidencyManager* coordinatedResidencyManager_ = nullptr;
     std::atomic<std::uint32_t> layerDispatchInFlight_{0};
