@@ -1,0 +1,790 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.7cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Human Anatomy Integration Baseline (Tasks 11--15)}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Human Anatomy Integration Baseline (Tasks 11-15)}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Baseline summary and acceptance status}
+\label{sec:summary}
+
+This report records the AIB-01 integration baseline for the five human anatomy
+systems already present in the repository before skeletal reconstruction:
+Task 11 (muscular), Task 12 (tendons, ligaments, aponeuroses and fascia),
+Task 13 (skin, subcutaneous fat and integumentary), Task 14 (cardiopulmonary
+and major vascular) and Task 15 (digestive and accessory organs).  The task is
+an audit, measurement and evidence-capture baseline; no anatomical system,
+skeleton, shader, renderer, residency path, Morton index or tree material was
+modified.  Previous Task 11--15 evidence directories were preserved untouched.
+
+The baseline commit is \code{54b67ebb0a3375ac3200084369a1f52eb2ecb431} (the detached worktree HEAD
+used for build and capture; the shared master branch advanced to later
+unrelated agent commits during the task, which are not part of this baseline).  The baseline was built and
+captured from a clean detached worktree at that commit.  Two compile-only
+prerequisites were required because the current shared-workspace tree contains
+two unrelated build fixes not present in the committed files: the four-field
+\code{RaymarchBuildResult} header state present in the shared working tree
+(\code{contentEpoch}/\code{sceneIdentity}, omitted from the commit while
+\code{MyApp.cpp} already referenced them) and a missing
+\texttt{\#include <algorithm>} needed by g++ 13 for \code{std::clamp} in
+\code{src/world/lighting/DirectionalLight.cpp}.  Both were applied only inside
+the temporary build worktree and are documented in the manifest; neither
+changes anatomy, shader or renderer logic and neither is committed.  Unrelated
+dirty Stadium/procedural-material files in the shared working tree were not
+included in the baseline.  Raw per-group \fpath{config.txt} files record the
+shared main HEAD at process start, which advanced due to unrelated concurrent
+agent commits during the long batch; every capture binary and every
+\fpath{capture_metadata.json} record stays fixed at the detached worktree
+commit \code{54b67ebb}.
+
+\begin{table}[h!]
+\centering
+\caption{Baseline provenance and acceptance checks. [S] static/git evidence,
+[M] measured runtime/test evidence.}
+\small
+\begin{tabular}{p{4.7cm}p{10.3cm}}
+\toprule
+Item & Baseline value \\
+\midrule
+Baseline commit & \fpath{54b67ebb0a3375ac3200084369a1f52eb2ecb431} (contains Tasks 11--15 commits below) \\
+Task 11 commit & \fpath{ff8a92e1} --- complete human muscular system reconstruction \\
+Task 12 commit & \fpath{7cfa88d5} --- complete tendon/ligament/aponeurosis/fascia reconstruction \\
+Task 13 commit & \fpath{4ba18019} --- complete integumentary/adipose reconstruction \\
+Task 14 commit & \fpath{afa85b57} --- complete cardiopulmonary/vascular reconstruction \\
+Task 15 commit & \fpath{79f7b53d} --- complete digestive system reconstruction \\
+Build & \fpath{make} \fpath{-j8} \fpath{debug} in clean detached worktree; g++ 13.3.0 \fpath{-std=c++23}; 0 compiler warnings [M] \\
+GPU / Vulkan & AMD Radeon Graphics (RADV REMBRANDT), Vulkan 1.4.318, driver 25.2.8 / Mesa RADV 06402008; integrated GPU; debug validation layers enabled [S] \\
+Capture mode & \fpath{VULKAN_GRAPHICS_QUALITY=maximum}, 1280$\times$720 PNG, \fpath{human_anatomy_validation} autotest, profile \fpath{custom}, neutral studio scene [M] \\
+Evidence directory & \fpath{logs/human-anatomy-integration-baseline/} [M] \\
+Report artifacts & \fpath{docs/reports/human_anatomy_integration_baseline.tex} and deterministic \fpath{docs/reports/human_anatomy_integration_baseline_manifest.json} [S] \\
+Acceptance & All five systems inventoried; cross-system dependency manifest generated; reproducible runtime/scenarios recorded; genuine Maximum screenshots produced; tests and validation logs captured; report compiled; no unrelated changes committed \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Repository implementation audit}
+\label{sec:audit}
+
+\paragraph{Shared architecture.}
+The actual implementation is an analytic signed-distance-field (SDF) character
+system with no triangle meshes or Marching Cubes/Dual Contouring/Surface Nets.
+\code{CharacterSkeleton} supplies 237 stable bone identifiers and 36 granular
+\code{CharacterRegion}s.  \code{CharacterAnatomyBuilder} emits
+\code{CharacterPrimitive} records (ellipsoids, capsules, rounded boxes,
+swept tubes and curved plates) across the \code{AnatomicalLayer} schema;
+\code{CharacterAnatomyDeformer} performs incremental region rebuilds and poses;
+\code{CharacterSdfModel}/\code{CharacterSdfPackedField} build the shared
+ordered smooth-union combined field and pack GPU words; the single
+\code{DynamicSdfBodyGpu} \code{kCharacterField} record renders the character
+through \code{OctreeRaymarchTrace/Shade} and the dynamic-SDF path.
+\code{HumanCharacterStudioController} filters layers by visualization mode,
+region and isolation; \code{HumanCharacterStudioWidget} owns the 26-section
+Studio UI (including the appended Digestive section); the validation project
+supports 128 authored camera views, 36 pose presets and headless environment
+overrides.
+
+\footnotesize
+\begin{longtable}{p{1.2cm}p{2.2cm}p{4.7cm}p{2.1cm}p{3.0cm}}
+\caption{Implementation paths for Tasks 11--15. [S] source/git inspection.}
+\label{tab:impl}\\
+\toprule
+Task & Core catalogue / profile & SDF / controller / UI / headless paths & Layers, modes, styles & Automated contract \\
+\midrule
+\endfirsthead
+\toprule
+Task & Core catalogue / profile & SDF / controller / UI / headless paths & Layers, modes, styles & Automated contract \\
+\midrule
+\endhead
+Task 11 & \fpath{MuscleCatalogue} (358), \fpath{MuscleDefinition}, \fpath{MuscleCompartment}, \fpath{MuscleArchitecture}, \fpath{MuscleAttachmentType} & \fpath{CharacterAnatomyBuilder::buildDynamicMuscles}; \fpath{CharacterAnatomyDeformer} muscle activation/contour; \fpath{HumanCharacterStudioController} activation; UI Muscle Editor; sweep/pose overrides & 1 muscle layer; 5 appended Task 11 modes; 1 muscle material style & \fpath{tests/human_muscular_system_test.cpp} (36 checks) \\
+Task 12 & \fpath{TendonCatalogue} (150), \fpath{FasciaCatalogue} (282), \fpath{AnatomicalPassageCatalogue} (11), \fpath{ConnectiveTissueClass} & \fpath{CharacterAnatomyBuilder::buildDynamicTendons}/\fpath{buildDynamicFascia} (tendons/fascia/ligaments, curved plates/cords); \fpath{ConnectiveAttachments/Isolation} controller; UI Tendon/Fascia Editor; \fpath{VULKAN_HUMAN_ANATOMY_ISOLATE} & 4 connective layers (tendon, superficial/deep fascia, ligament/capsule); 8 appended Task 12 modes & \fpath{tests/human_connective_tissue_test.cpp} (26 checks) \\
+Task 13 & \fpath{AdiposeCompartmentCatalogue} (33), \fpath{SkinAppendageCatalogue} (42), \fpath{FatDistribution}, \fpath{SkinParameters}, \fpath{SkinRegionModifiers} & \fpath{CharacterAnatomyBuilder::buildStaticFatLayer}/\fpath{buildDeepAdiposeLayer}/\fpath{buildStaticSkinLayer}/\fpath{buildStaticSkinAppendages} (adipose/septa/dermis/epidermis/appendages); \fpath{SkinCrossSection} controller cutaway; \fpath{SkinGpuSidecar} 212 words; UI Fat/Skin Editors; \fpath{VULKAN_HUMAN_ANATOMY_BODY_TYPE} & 10 appended layers (31 after Task 13; 62 total now); 8 appended Task 13 modes; existing skin/fat palette & \fpath{tests/human_integumentary_system_test.cpp} (33 checks) \\
+Task 14 & \fpath{CardiopulmonaryCatalogue} (216), \fpath{CardiopulmonaryProfile}, \fpath{CardiopulmonaryStructureKind} & \fpath{CharacterAnatomyBuilder::buildCardiopulmonarySystem} (heart/lungs/airway/vessels); \fpath{CardiopulmonaryCrossSection} controller cutaways/isolation; UI/Task 14 controls; \fpath{VULKAN_HUMAN_ANATOMY_CARDIAC/RESPIRATORY/ALVEOLAR/FLOW/ISOLATE} & 18 appended layers (49 after Task 14); 20 appended Task 14 modes; 19 styles 35--53 & \fpath{tests/human_cardiopulmonary_system_test.cpp} (39 checks) \\
+Task 15 & \fpath{DigestiveCatalogue} (171), \fpath{DigestiveProfile}, \fpath{DigestiveStructureKind}, \fpath{DigestiveStructure} & \fpath{CharacterAnatomyBuilder::buildDigestiveSystem} (tract/accessory/peritoneum/mucosa/flow); \fpath{DigestiveCrossSection} controller cutaways/isolation; UI Section 26; \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE/LOD/SPEED/DISTENSION/STAGE/ISOLATE} & 13 appended layers (62 total); 18 appended Task 15 modes (100 total); 10 styles 54--63 (64 total) & \fpath{tests/human_digestive_system_test.cpp} (37 checks) \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Schema counts.}
+The live enums contain \textbf{62} \code{AnatomicalLayer} entries,
+\textbf{64} \code{CharacterMaterialStyle} entries and \textbf{100}
+\code{CharacterVisualizationMode} entries (stable keys round-trip).  The
+validation scene authors \textbf{128} camera views, \textbf{36} pose presets,
+and 36 character regions.  Task 11 appended 5 modes, Task 12 appended 8 modes,
+Task 13 appended 10 layers and 8 modes, Task 14 appended 18 layers, 20 modes
+and 19 material styles (35--53), and Task 15 appended 13 layers, 18 modes and
+10 styles (54--63).  The full layer/style/mode key tables are in the
+machine-readable manifest.
+
+\section{Structured per-system inventories}
+\label{sec:inventory}
+
+\subsection{Muscular system (Task 11)}
+\code{MuscleCatalogue::createDefaultHuman()} defines \textbf{358}
+individually identified muscles: \textbf{178 bilateral pairs} plus
+\textbf{2 midline} entries (\code{muscle.diaphragm}, \code{muscle.procerus}).
+The builder emits one swept-tube SDF primitive per muscle (358 primitives,
+360,800 packed bytes in the dedicated muscle model); all 358 carry explicit
+origin/insertion bone IDs and local attachment points, an associated-bone and
+joint list, depth layer, compartment/group, architecture, attachment types,
+fiber direction and route.  Depth distribution is 123 superficial (0), 106
+intermediate (1) and 129 deep (2); architecture is 131 parallel-strap, 77
+convergent, 74 fusiform, 42 unipennate, 18 bipennate, 12 multipennate, 2
+circular and 2 sphincter.  Regions cover head/face, neck, thorax, back,
+shoulder/upper limb, forearm/hand digits, abdominal wall, pelvis/gluteal,
+thigh, leg and foot digits across 41 compartments (manifest lists all).
+
+\begin{table}[h!]
+\centering
+\caption{Muscle inventory by \code{CharacterRegion} (358 entries; bilateral
+regions mirror left/right). [S] probe of \code{MuscleCatalogue}.}
+\small
+\begin{tabular}{lrlr}
+\toprule
+Region & Count & Region & Count \\
+\midrule
+\fpath{abdomen} & 14 & \fpath{nose} & 2 \\
+\fpath{face} & 35 & \fpath{pelvis} & 18 \\
+\fpath{left-eye} & 1 & \fpath{right-eye} & 1 \\
+\fpath{left-foot} & 12 & \fpath{right-foot} & 12 \\
+\fpath{left-forearm} & 20 & \fpath{right-forearm} & 20 \\
+\fpath{left-index-finger} & 3 & \fpath{right-index-finger} & 3 \\
+\fpath{left-little-finger} & 6 & \fpath{right-little-finger} & 6 \\
+\fpath{left-lower-leg} & 13 & \fpath{right-lower-leg} & 13 \\
+\fpath{left-middle-finger} & 2 & \fpath{right-middle-finger} & 2 \\
+\fpath{left-ring-finger} & 3 & \fpath{right-ring-finger} & 3 \\
+\fpath{left-thigh} & 20 & \fpath{right-thigh} & 20 \\
+\fpath{left-thumb} & 4 & \fpath{right-thumb} & 4 \\
+\fpath{left-upper-arm} & 14 & \fpath{right-upper-arm} & 14 \\
+\fpath{mouth} & 2 & \fpath{thorax} & 55 \\
+\fpath{neck} & 36 &  &  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Muscle attachment tissue types are: origin 267 direct-muscular, 37
+aponeurosis, 36 tendon, 18 mixed; insertion 174 tendon, 172 direct-muscular,
+10 aponeurosis, 2 mixed.  Deformation is kinematic: each muscle primitive is
+built along its explicit route, shortened/bulged by activation and pennation,
+and follows its owning bone frames; superficial muscle bellies displace the
+body skin contour, and articulation coupling adds joint-fold response.
+The Task 11 suite checks 36 contracts including bilateral mirror symmetry,
+route/attachment following, joint crossing, tendon continuity, Lipschitz/SDF
+parity and measured CPU build/model/pack/deformer/query timings.  The
+baseline confirms 14 modes touch the muscle layer, including the five dedicated
+Task 11 modes (\code{intermediate-muscles}, \code{muscle-origins-insertions},
+\code{muscle-fibers}, \code{muscle-left-right}, \code{muscle-contraction}).
+
+\subsection{Connective tissue (Task 12)}
+\code{TendonCatalogue} defines \textbf{150} tendons (all
+\code{layer.tendon}); \code{FasciaCatalogue} defines \textbf{282}
+fascia/ligament/aponeurosis/septum/retinaculum/sheath/capsule structures across
+classes: 170 ligaments, 49 deep-fascia, 18 aponeuroses, 18 intermuscular septa,
+12 joint capsules, 6 tendon sheaths, 5 superficial-fascia and 4 retinacula.
+By layer: 179 \code{layer.ligament.capsule}, 82 \code{layer.fascia.deep}, 21
+\code{layer.fascia.superficial}, plus 150 tendons --- 858 connective SDF
+primitives total (162 tendon, 278 fascia, 418 ligament/capsule).  The catalogue
+also defines \textbf{11} anatomical passages used by clearance tests:
+\code{passage.carpal_tunnel}, \code{cubital_tunnel},
+\code{flexor_retinaculum}, \code{extensor_retinaculum}, \code{axillary},
+\code{inguinal_canal}, \code{femoral_triangle}, \code{adductor_canal},
+\code{popliteal_fossa}, \code{tarsal_tunnel} and
+\code{plantar_passages}.  Each tendon/fascia record stores side, attachment
+description, associated bones/muscles, fibre orientation, geometry kind
+(cord/flattened cord/flat tendon/ligament bundle/sheet/aponeurosis) and
+deformation behaviour.  The baseline confirms 18 modes touch connective
+layers; 8 dedicated Task 12 modes cover ligament, aponeurosis, deep/superficial
+fascia, attachment markers, left/right comparison and isolation.
+
+\subsection{Integumentary and adipose system (Task 13)}
+Task 13 appended 10 strata to the 21-layer foundation (31 at Task 13; 62 now):
+\code{layer.fat.deep.subcutaneous}, \code{layer.fat.septum}, dermis
+papillary/reticular, epidermal basale/spinosum/granulosum/lucidum/corneum and
+\code{layer.skin.appendage}. \code{AdiposeCompartmentCatalogue} defines
+\textbf{33} regional compartments covering head/scalp/face, neck, thorax/
+breast, abdomen/flanks/lumbar, pelvis/gluteal/hip and bilateral upper limb/
+forearm/hand/thigh/knee/lower leg/ankle/foot; each has superficial/deep
+factors, septa density/orientation, compression response, boundaries and
+fascia references.  \code{SkinAppendageCatalogue} defines \textbf{42}
+appendage descriptors in six classes: 21 hair follicles, 3 sebaceous glands,
+8 eccrine glands, 2 apocrine glands, 4 nail beds and 4 nail folds.  The Task 13
+contract layer subset contains 693 primitives: 32 subcutaneous fat, 31 deep
+subcutaneous fat, 66 septa, 328 epidermis, 58 dermis shells, 12 papillary + 12
+reticular dermis, 52 epidermal strata (including 4 lucidum pads) and 102
+appendages.  Overall integumentary-related layer families (including
+visceral/facial fat, hair and nails) total 705 + 172 = 877 primitives.
+
+\subsection{Cardiopulmonary and vascular system (Task 14)}
+\code{CardiopulmonaryCatalogue} defines \textbf{216} structures in 20
+functional kinds with explicit parent/inlet/outlet connectivity: 6 heart
+chambers/auricles, 3 wall layers, 6 valves, 16 support/septum/trabeculae/
+papillary/chordae entries, 6 conduction entries, 9 coronary arteries, 4
+coronary veins, 6 lung lobes, 3 fissures, 2 trachea entries, 30 bronchi, 10
+bronchioles, 15 alveolar structures, 7 alveolar capillaries, 9 pleura/
+pericardium entries, 10 pulmonary arteries, 6 pulmonary veins, 34 systemic
+arteries, 32 systemic veins and 2 systemic capillaries.  Eighteen appended
+layers and 388 cardiopulmonary/vascular primitives (378 non-flow primitives +
+10 circulation-flow markers) cover heart 136, lungs/airway 150, pulmonary
+vessels 26, systemic arteries 34, systemic veins 32 and flow 10.  The 20
+Task 14 modes cover heart-only/external/chambers/valves/layers/conduction,
+coronary arteries/veins/circulation, pulmonary circulation, systemic
+arteries/veins, lungs/lobes/bronchial tree/alveoli, pleura/pericardium,
+cross-section and circulation.  Deterministic profile controls drive cardiac
+phase/contraction/valve excursion, respiratory expansion, flow speed/pulse
+density and alveolar LOD; geometry is anchored per structure in the catalogue
+(157 chest, 13 pelvis, 9 spine, 7 neck, 12 shoulders and 18 other limb vessel
+anchors = 216).
+
+\subsection{Digestive system (Task 15)}
+\code{DigestiveCatalogue} defines \textbf{171} structures in 44 kinds with
+explicit parent/inlet/outlet continuity: 32 teeth, 12 salivary ducts, 8 flow
+stages, 7 oesophageal segments, 6 salivary glands, 6 small-intestinal segments,
+6 mesenteries, 5 stomach regions, 5 large-intestinal segments, 5 pancreas
+regions, 5 peritoneal spaces, 4 mouth structures, 4 tongue regions, 4
+pharyngeal constrictors, 4 sphincters, 4 liver lobes, 4 bile ducts, 4 omenta,
+3 palates, 3 pharynx regions, 3 stomach curvatures, 3 taeniae, 3 gallbladder
+regions plus gingiva, folds, flexures, sphincters, appendix, haustra,
+epiploic appendage, hepatic lobule and peritoneal membranes.  Thirteen appended
+layers and 241 SDF primitives implement it: oral 32, upper tract 28, small
+intestine 9, large intestine 37, liver/biliary 18, pancreas 7, peritoneum 27
+(24 mesentery + 3 parietal/visceral), mucosa 73 and flow 10.  Eighteen modes
+cover complete/oral/tongue/teeth/salivary/pharynx-oesophagus/stomach/small/
+large/liver/biliary/pancreas/peritoneum/tract-only/accessory/internal-lumens/
+process-stage/cross-section.  \code{DigestiveProfile} serializes process
+enable/speed/phase/stage flags, detail LOD (0.25--1) and distension (0.5--1.5);
+the studio adds the 26th section, and headless overrides control phase, LOD,
+speed, distension, stage and isolated structure.  Bone anchors are skull (23),
+mandible (39), hyoid (12), chest (5), lumbar1 (86) and pelvis (6).
+
+\subsection{SDF primitive partition}
+The default full-body build emits \textbf{3,922} primitives, matching the
+Task 13--15 contract totals.  The partition below is derived from the live
+\code{CharacterPrimitive::layer} values in the probe; the Task 13 contract
+subset (693) excludes visceral/facial fat and hair/nails, as does the Task 14
+non-flow subset (378).
+
+\begin{table}[h!]
+\centering
+\caption{Default 1.75\,m build SDF primitive partition by system/layer family. [M/S]}
+\small
+\begin{tabular}{p{9.8cm}rr}
+\toprule
+Family & Primitives & Share of 3,922 \\
+\midrule
+Skeletal (bone) & 854 & 21.8\% \\
+Muscular & 358 & 9.1\% \\
+Connective (tendon/fascia/ligament) & 858 & 21.9\% \\
+\quad tendon / fascia / ligament-capsule & 162 / 278 / 418 & \\
+Integumentary-related (Task 13 subset 693 + hair/nails 172 + visceral/facial 12) & 877 & 22.4\% \\
+Cardiopulmonary/vascular (388; 378 excluding 10 flow markers) & 388 & 9.9\% \\
+Digestive (241) & 241 & 6.1\% \\
+Other (brain 45, eyes 6, teeth/dental 295) & 346 & 8.8\% \\
+\midrule
+Total & 3,922 & 100\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Runtime and capture methodology}
+\label{sec:method}
+
+All captures were rendered by the real Vulkan Engine headless validation path:
+\code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation},
+\code{VULKAN_HUMAN_ANATOMY_PROFILE=custom}, explicit
+\code{VULKAN_HUMAN_ANATOMY_MODE}, view list, and optional pose/cardiopulmonary/
+digestive overrides, with \code{VULKAN_ANIMATION_OUTPUT} pointing at each
+scenario directory.  The scene is \fpath{assets/scenes/human-anatomy-validation.vkscene}
+(neutral studio key/fill/rim/bounce lights, clouds disabled, 1.75\,m average
+adult, 128 authored views, 36 poses).  Every run uses the same 1280$\times$720
+PNG \code{ImageSequence} settings, the same neutral studio lighting, and the
+same camera catalogue; only the documented per-scenario mode/view/env overrides
+change.  Debug validation layers are enabled by the debug build.  The renderer
+selected the flat trace/flat shade variant with default exact optimization
+flags (483) and the 1024-step primary budget.
+
+\begin{table}[h!]
+\centering
+\caption{Representative validation cameras used by the baseline (full 128-view
+catalogue is embedded in the manifest; per-screenshot camera transforms are in
+capture\_metadata.json). [S]}
+\footnotesize
+\begin{tabular}{p{4.2cm}p{3.4cm}ccc}
+\toprule
+View key & Role & Position (x,y,z) & Target (x,y,z) & FOV \\
+\midrule
+\fpath{front} & Full-body anterior & (0.00, 1.00, 3.20) & (0.00, 0.95, 0.00) & 35 \\
+\fpath{back} & Full-body posterior & (0.00, 1.00, -3.20) & (0.00, 0.95, 0.00) & 35 \\
+\fpath{left} & Left lateral & (3.20, 1.00, 0.00) & (0.00, 0.95, 0.00) & 35 \\
+\fpath{three-quarter} & Oblique full-body & (2.25, 1.35, 2.30) & (0.00, 0.95, 0.00) & 36 \\
+\fpath{closeup-torso} & Thoracic/abdominal close-up & (0.06, 1.20, 0.80) & (0.00, 1.12, 0.03) & 30 \\
+\fpath{closeup-muscle-chest} & Thoracic musculature & (0.22, 1.43, 0.62) & (0.075, 1.40, 0.07) & 24 \\
+\fpath{closeup-muscle-abdomen} & Abdominal wall & (0.28, 1.17, 0.62) & (0.055, 1.15, 0.075) & 24 \\
+\fpath{closeup-muscle-shoulder-girdle} & Shoulder girdle & (0.42, 1.50, 0.40) & (0.145, 1.455, -0.005) & 24 \\
+\fpath{closeup-muscle-thigh-anterior} & Quadriceps & (0.31, 0.75, 0.57) & (0.085, 0.73, 0.025) & 24 \\
+\fpath{closeup-muscle-calf} & Gastrocnemius/soleus & (0.36, 0.36, -0.44) & (0.085, 0.34, -0.025) & 24 \\
+\fpath{closeup-muscle-achilles} & Achilles tendon & (0.42, 0.20, -0.38) & (0.09, 0.17, -0.045) & 22 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Scenario coverage and runtime layer limitation.}
+The engine exposes 100 mutually exclusive visualization modes with fixed layer
+masks; there is no headless or UI mode that unions arbitrary tissue layers.
+In particular, no single mode renders all five systems together, or
+simultaneously renders skeleton+muscle+connective fascia/ligament,
+skeleton+muscle+integument, or cardiopulmonary+digestive.  This is a measured
+baseline limitation, not a capture omission.  The baseline therefore captures
+every required scenario as the closest genuine Maximum mode capture, plus
+matched-camera pairs and clearly labelled derived plates (composited from real
+engine frames) for the unsupported unions.  The task deliberately did not add
+a new mode or modify the anatomy/renderer code.
+
+\footnotesize
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{p{2.4cm}p{2.2cm}p{1.1cm}p{8.3cm}}
+\caption{Capture scenario manifest (all in Maximum quality; full per-view
+metadata and paths in capture\_metadata.json). [M]}\label{tab:captures}\\
+\toprule
+Scenario & Mode & Frames & Views / overrides \\
+\midrule
+\endfirsthead
+\toprule
+Scenario & Mode & Frames & Views / overrides \\
+\midrule
+\endhead
+\fpath{adipose_only} & \fpath{adipose-only} & 5 & \fpath{front,back,left,three-quarter,closeup-torso} \\
+\fpath{cardio_isolate_lung} & \fpath{lungs-only} & 2 & \fpath{front,closeup-muscle-chest}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_CARDIO_ISOLATE=lung.right.upper} \\
+\fpath{cardio_isolate_lv} & \fpath{heart-chambers} & 2 & \fpath{front,closeup-muscle-chest}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_CARDIO_ISOLATE=heart.chamber.lv} \\
+\fpath{cardiopulmonary_context} & \fpath{cardiopulmonary} & 7 & \fpath{front,back,left,right,three-quarter,closeup-muscle-chest,closeup-torso} \\
+\fpath{cardiopulmonary_cross_section} & \fpath{cardiopulmonary-cross-section} & 5 & \fpath{front,left,three-quarter,closeup-muscle-chest,closeup-torso} \\
+\fpath{cardiopulmonary_motion_peak} & \fpath{cardiopulmonary} & 2 & \fpath{front,closeup-muscle-chest}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_CARDIAC_PHASE=0.5} \fpath{VULKAN_HUMAN_ANATOMY_RESPIRATORY_PHASE=0.5} \\
+\fpath{combined_cardio} & \fpath{cardiopulmonary} & 3 & \fpath{front,left,closeup-torso} \\
+\fpath{combined_digestive} & \fpath{digestive} & 3 & \fpath{front,left,closeup-torso} \\
+\fpath{connective_attachments} & \fpath{connective-attachments} & 6 & \fpath{front,back,left,three-quarter,closeup-shoulder-left,closeup-torso} \\
+\fpath{connective_isolation_achilles} & \fpath{connective-isolation} & 4 & \fpath{front,left,closeup-leg-left,closeup-muscle-achilles}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_ISOLATE=tendon.achilles.left} \\
+\fpath{deep_adipose} & \fpath{deep-adipose} & 4 & \fpath{front,left,three-quarter,closeup-torso} \\
+\fpath{digestive_accessory} & \fpath{digestive-accessory-organs} & 3 & \fpath{front,left,three-quarter} \\
+\fpath{digestive_context} & \fpath{digestive} & 8 & \fpath{front,back,left,right,three-quarter,closeup-muscle-abdomen,closeup-torso,closeup-muscle-chest} \\
+\fpath{digestive_cross_section} & \fpath{digestive-cross-section} & 5 & \fpath{front,left,three-quarter,closeup-muscle-abdomen,closeup-torso} \\
+\fpath{digestive_internal_lumens} & \fpath{digestive-internal-lumens} & 4 & \fpath{front,left,closeup-muscle-abdomen,closeup-torso} \\
+\fpath{digestive_isolate_liver} & \fpath{digestive-liver} & 2 & \fpath{front,closeup-muscle-abdomen}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_ISOLATE=liver.right_lobe} \\
+\fpath{digestive_isolate_stomach} & \fpath{digestive-stomach} & 2 & \fpath{front,closeup-muscle-abdomen}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_ISOLATE=stomach.body} \\
+\fpath{digestive_process_gastric} & \fpath{digestive-process} & 2 & \fpath{front,closeup-muscle-abdomen}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE=0.38} \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_STAGE=gastric} \\
+\fpath{digestive_process_intestinal} & \fpath{digestive-process} & 2 & \fpath{front,closeup-muscle-abdomen}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE=0.62} \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_STAGE=intestinal} \\
+\fpath{digestive_tract_only} & \fpath{digestive-tract-only} & 4 & \fpath{front,back,left,three-quarter} \\
+\fpath{full_body_complete} & \fpath{complete} & 5 & \fpath{front,back,left,right,three-quarter} \\
+\fpath{heart_chambers} & \fpath{heart-chambers} & 3 & \fpath{front,left,closeup-muscle-chest} \\
+\fpath{lungs_only} & \fpath{lungs-only} & 4 & \fpath{front,back,left,closeup-muscle-chest} \\
+\fpath{pose_arms_raised_muscles} & \fpath{muscles-skeleton} & 3 & \fpath{front,left,three-quarter}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_POSE=arms-raised} \\
+\fpath{pose_arms_raised_skin} & \fpath{complete} & 3 & \fpath{front,three-quarter,closeup-torso}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_POSE=arms-raised} \\
+\fpath{pose_elbow_flexion_muscles} & \fpath{muscles-skeleton} & 3 & \fpath{front,left,closeup-muscle-upper-arm}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_POSE=elbow-flexion} \\
+\fpath{pose_squatting_muscles} & \fpath{muscles-skeleton} & 3 & \fpath{front,left,three-quarter}  \fpath{|} \fpath{VULKAN_HUMAN_ANATOMY_POSE=squatting} \\
+\fpath{skeleton_muscular} & \fpath{muscles-skeleton} & 10 & \fpath{front,back,left,right,three-quarter,muscle-anterior-full,closeup-muscle-shoulder-girdle,closeup-muscle-upper-arm,closeup-muscle-thigh-anterior,closeup-muscle-calf} \\
+\fpath{skeleton_regional} & \fpath{skeleton} & 7 & \fpath{skeleton-spine-front,skeleton-spine-side,skeleton-ribs-front,skeleton-shoulder-front,skeleton-pelvis-front,skeleton-hand-left,skeleton-foot-left} \\
+\fpath{skin_appendages} & \fpath{skin-appendages} & 5 & \fpath{front,left,closeup-hand-dorsal-left,closeup-nail-finger-left,closeup-foot-dorsal-left} \\
+\fpath{skin_cross_section} & \fpath{skin-cross-section} & 5 & \fpath{front,left,three-quarter,closeup-torso,closeup-muscle-abdomen} \\
+\fpath{skin_muscles} & \fpath{skin-muscles} & 6 & \fpath{front,back,left,three-quarter,closeup-torso,closeup-muscle-abdomen} \\
+\fpath{skin_only} & \fpath{skin-only} & 8 & \fpath{front,back,left,right,three-quarter,closeup-skin-cheek,closeup-hand-dorsal-left,closeup-foot-dorsal-left} \\
+\fpath{skin_skeleton} & \fpath{skin-skeleton} & 4 & \fpath{front,left,three-quarter,closeup-torso} \\
+\fpath{systemic_arteries} & \fpath{systemic-arteries} & 4 & \fpath{front,back,left,three-quarter} \\
+\bottomrule
+\end{longtable}
+
+\section{Visual evidence}
+\label{sec:visual}
+
+All screenshots below are genuine engine PNG output from the scenario batch
+and live under \fpath{logs/human-anatomy-integration-baseline/captures/}.
+Every frame has an entry in \fpath{capture_metadata.json} with scenario,
+camera position/target/FOV/focus, enabled layer keys/systems, extra env,
+runtime config, commit, path, PNG size/sha256 and known limitation.  The
+derived plates (named \code{plates/}) are labelled composites assembled from
+real engine frames; they are not single runtime draws.
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/full_body_complete/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/full_body_complete/frame_000002.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/full_body_complete/frame_000004.png}
+\caption{Integumentary external surface (\code{complete} mode): anterior,
+left lateral and three-quarter full-body Maximum renders.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/plates/five_system_coverage_front.png}
+\caption{Derived five-system coverage plate (front camera): five real
+separate mode renders assembled to summarize the five systems.  No single
+runtime mode draws all five simultaneously (baseline limitation).}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/skeleton_muscular/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/skeleton_muscular/frame_000001.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/skeleton_muscular/frame_000006.png}
+\caption{Musculoskeletal baseline (\code{muscles-skeleton}): anterior full body,
+posterior full body and shoulder-girdle close-up.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/plates/skeleton_muscles_connective.png}
+\caption{Derived skeleton+muscle+connective plate: real
+\code{muscles-skeleton} front, \code{connective-attachments} front and isolated
+Achilles tendon.  Connective mode and skeletal/muscle mode are separate
+runtime modes in this baseline.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/plates/skeleton_muscles_integumentary.png}
+\caption{Derived skeleton/muscle/integumentary plate: real
+SkinMuscles anterior cutaway, SkinSkeleton anterior cutaway and arms-raised
+skin pose.  No single mode draws skeleton+muscle+all integumentary layers.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/skin_only/frame_000004.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/adipose_only/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/skin_cross_section/frame_000003.png}
+\caption{Integumentary/adipose inspection: skin-only three-quarter, adipose-only
+front and skin/fat cross-section cutaway.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/cardiopulmonary_context/frame_000004.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/heart_chambers/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/cardiopulmonary_cross_section/frame_000003.png}
+\caption{Cardiopulmonary baseline: complete cardiopulmonary/vascular
+three-quarter, heart chambers/endocardium front and cardiopulmonary
+cross-section close-up.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/digestive_context/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/digestive_accessory/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/captures/digestive_cross_section/frame_000003.png}
+\caption{Digestive baseline: complete digestive/accessory/peritoneum front,
+accessory organs front and digestive cross-section abdominal close-up.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/plates/combined_cardiopulmonary_digestive.png}
+\caption{Derived matched-camera cardiopulmonary+digestive plate (real separate
+front/torso captures from \code{combined-cardio} and
+\code{combined-digestive}); no combined runtime union mode exists.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/plates/poses_plate.png}
+\caption{Representative articulated poses in musculoskeletal mode: arms-raised,
+elbow-flexion and squatting.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-anatomy-integration-baseline/plates/axial_context_plate.png}
+\caption{Axial context: skeletal spine front, cardiopulmonary thoracic
+close-up and digestive abdominal close-up.}
+\end{figure}
+
+\section{Quantitative baseline}
+\label{sec:metrics}
+
+\subsection{Automated CPU suites}
+The eight fresh runs executed in the baseline worktree are below.  All
+reported 0 failures; logs are in \fpath{logs/human-anatomy-integration-baseline/tests/}.
+
+\begin{table}[h!]
+\centering
+\caption{Executed CPU contract suites (fresh baseline run). [M]}
+\footnotesize
+\begin{tabular}{p{3.7cm}p{1.8cm}p{1.4cm}p{7.1cm}}
+\toprule
+Suite & Task & Checks / failures & Benchmark / evidence \\
+\midrule
+\fpath{human_muscular_system} & Task 11 & 36/0 & \fpath{muscles=358} \fpath{musclePrimitives=358} \fpath{packedWords=22550} \fpath{packedBytes=360800} \fpath{fullWords=91354} \fpath{fullBytes=1461664} \fpath{catalogueAvgMs=2.81518} \fpath{buildAllAvgMs=21.7771} \fpath{muscleModelMs=1.28877} \fpath{packMs=0.0935} \fpath{deformerUpdateMs=25.1049} \fpath{sdfQueryUs=19.8331} \fpath{probes=33} \\
+\fpath{human_connective_tissue} & Task 12 & 26/0 & \fpath{tendons=150} \fpath{fasciaLigaments=282} \fpath{connectivePrimitives=858} \fpath{tendonPrims=162} \fpath{fasciaPrims=278} \fpath{ligamentPrims=418} \fpath{packedWords=17762} \fpath{packedBytes=284192} \fpath{fullWords=91384} \fpath{fullBytes=1462144} \fpath{catalogueAvgMs=1.95195} \fpath{buildAllAvgMs=14.628} \fpath{connectiveModel...} \\
+\fpath{human_integumentary_system} & Task 13 & 33/0 & \fpath{totalPrimitives=3922} \fpath{skinAdiposePrimitives=693} \fpath{deepFat=31} \fpath{septa=66} \fpath{dermisPap=12} \fpath{dermisRet=12} \fpath{epidermisStrata=52} \fpath{appendages=102} \fpath{skinFieldWords=15123} \fpath{skinFieldBytes=241968} \fpath{fullWords=91384} \fpath{fullBytes=1462144} \fpath{buildAllAvgMs=25.8347} \fpath{skinModelMs...} \\
+\fpath{human_cardiopulmonary_system} & Task 14 & 39/0 & \fpath{totalPrimitives=3922} \fpath{cardiopulmonaryPrimitives=378} \fpath{heart=136} \fpath{lungs=150} \fpath{pulmonaryVessels=26} \fpath{systemicArteries=34} \fpath{systemicVeins=32} \fpath{flowMarkers=10} \fpath{cpWords=9338} \fpath{cpBytes=149408} \fpath{fullWords=91354} \fpath{fullBytes=1461664} \fpath{buildAllAvgMs=30.2183} \fpath{cpModelMs=...} \\
+\fpath{human_digestive_system} & Task 15 & 37/0 & \fpath{totalPrimitives=3922} \fpath{digestivePrimitives=241} \fpath{oral=32} \fpath{upperTract=28} \fpath{smallIntestine=9} \fpath{largeIntestine=37} \fpath{liverBiliary=18} \fpath{pancreas=7} \fpath{peritoneum=24} \fpath{mucosa=73} \fpath{flow=10} \fpath{digWords=5227} \fpath{digBytes=83632} \fpath{buildAllAvgMs=31.1039} \fpath{digModelMs=0.459465} \fpath{packM...} \\
+\fpath{human_anatomy_validation} & Shared validation & 1147/0 & -- \\
+\fpath{human_anatomy} & Shared anatomy & 2745/0 & -- \\
+\fpath{human_skeleton_cranial_anatomy} & Shared skeleton & 628/0 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{CPU timings and packed-field memory.}
+The per-system benchmark lines (host/clock-sensitive, [M]) are:
+
+\begin{table}[h!]
+\centering
+\caption{Measured CPU timings and packed fields from the fresh suite logs [M].
+\code{buildAllAvgMs} covers the full 3,922-primitive posed build average;
+\code{sdfQueryUs} is the suite's probe query timing; timings come from an
+isolated sequential rerun of the compiled test binaries (the parallel suite
+run was also 0-failure) and remain host/clock-sensitive on the shared host.}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Suite & \fpath{buildAllAvgMs} & modelMs & packMs & deformerMs & sdfQueryUs & packedWords/bytes & fullWords/bytes \\
+\midrule
+Task 11 & 21.7771 & 1.28877 & 0.0935 & 25.1049 & 19.8331 & 22550/360800 & 91354/1461664 \\
+Task 12 & 14.628 & 0.648369 & 0.068302 & 39.8121 & 24.5841 & 17762/284192 & 91384/1462144 \\
+Task 13 & 25.8347 & 0.863062 & 0.03655 & 32.3624 & 78.8548 & 15123/241968 & 91384/1462144 \\
+Task 14 & 30.2183 & 0.724736 & 0.053793 & 33.5553 & 24.2408 & 9338/149408 & 91354/1461664 \\
+Task 15 & 31.1039 & 0.459465 & 0.04655 & 11.5701 & 7.65521 & 5227/83632 & ?/? \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Maximum capture metrics}
+The baseline batch produced \textbf{148 PNG frames in 35 capture groups}. Validation scan found \textbf{0 validation errors/VUID/device-loss lines} across all render logs. Per-frame manifest \code{renderSeconds} (all 148 frames) had min 2.752\,ms, P50 4.729\,ms, P95 6.710\,ms, P99 7.200\,ms, max 7.455\,ms; the logged \code{lastRender} samples (120) had P50 4.754\,ms, P95 6.811\,ms, P99 7.237\,ms. Process wall time per scenario: median 32.0\,s, max 94.0\,s. Process maximum RSS (GNU time): median 579356\,KB, max 588192\,KB. Engine texture-array memory: 3067 / 4160 MB used in the 1024$^2$ x 156-layer x 5-map main array (74\% layers; albedo/normal/bump/roughness/AO 832 MB allocated each) plus the 4\,MiB character-field word budget/sidecar. Primary march step budget logged as 1024 (default 1024); exact optimization flags 483; trace=flat shade=flat.
+Normal split-frame captures do not expose per-pixel raymarch step histograms; the reliable step configuration is the logged 1024 primary-step budget and 483 exact flags. A dedicated \code{VULKAN_VISIBILITY_STATS=1} diagnostic run exited rc=1 with an X-connection failure and no frames (preserved under \fpath{logs/human-anatomy-integration-baseline/diagnostics/ray_stats_complete_failed/}); no visibility counters are claimed.
+
+\subsection{GPU/CPU memory and validation notes}
+No invented VRAM values are reported: the headless debug runner prints the
+engine texture-array allocation (above) and does not print a process-isolated
+GPU VRAM total; host \code{mem_info_vram_used} is shared with other active agents
+and is not a clean per-baseline delta.  CPU memory is the GNU time maximum RSS
+per app process recorded in each \code{time.txt}.  All capture render logs were
+scanned for \code{Validation Error}, \code{VUID-}, \code{VK_ERROR_DEVICE_LOST}, \code{device lost}
+and failed-frame markers; all are clean.  Validation layers are enabled by the
+debug build; \code{VULKAN_GPU_ASSISTED=1} was not requested for the batch because
+it is a debugging-only instrumentation path and would change runtime cost.
+
+\section{Cross-system anatomical dependency manifest}
+\label{sec:dependencies}
+
+The structured dependency manifest is generated from the live catalogues and
+recorded in \fpath{docs/reports/human_anatomy_integration_baseline_manifest.json}
+(\code{dependencies} array; 46 records including per-system/per-region entries).
+Every record records source/dependent system, subset, structure count and stable
+IDs, referenced bones, expected relationship, automated validation, available
+visual evidence and known limitation.  The matrix below counts catalogue
+structures whose origin/insertion/associated/primary bone fields touch each
+skeletal region (structures may count in more than one overlapping category,
+e.g. shoulder is also in upper limb; integumentary rows count adipose +
+appendage descriptors mapped by \code{CharacterRegion::bone}).
+
+\begin{table}[h!]
+\centering
+\caption{Dependency matrix: number of catalogue structures with bone/region references per skeletal area. [S]}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{p{3.9cm}rrrrrrrr}
+\toprule
+System / subset & cerv. & thor. & lumb. & pelvis & shldr & upper & lower & skull \\
+\midrule
+muscular / muscles & 18 & 67 & 11 & 64 & 50 & 144 & 108 & 67 \\
+connective / tendons & 6 & 12 & 2 & 26 & 16 & 80 & 52 & 10 \\
+connective / fascia & 17 & 40 & 4 & 60 & 42 & 90 & 128 & 16 \\
+integumentary / adipose+appendages & -- & 8 & 6 & 4 & 4 & 20 & 22 & -- \\
+cardiopulmonary / cardiopulmonary & -- & 157 & 9 & 13 & 12 & 18 & 12 & -- \\
+digestive / digestive & -- & 5 & 86 & 6 & -- & -- & -- & 74 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{p{2.4cm}p{1.2cm}p{3.9cm}p{3.0cm}p{2.6cm}}
+\caption{Required cross-system dependency records (special areas affected by
+skeletal reconstruction). [S/M]}\label{tab:deps}\\
+\toprule
+Area / record & Count & Structure / bone references & Automated validation & Visual evidence / limitation \\
+\midrule
+\endfirsthead
+\toprule
+Area / record & Count & Structure / bone references & Automated validation & Visual evidence / limitation \\
+\midrule
+\endhead
+\fpath{dep.muscular.cervical_column} & 18 & \fpath{skeleton.spine.cervical.2,} \fpath{skeleton.spine.cervical.3,} \fpath{skeleton.spine.cervical.4,} \fpath{skeleton.spine.cervical.5} & \fpath{human_muscular_system_test.cpp} \fpath{(bone} \fpath{refs/attachment} \fpath{follow/joint} \fpath{crossing;} \fpath{36} \fpath{checks)} & \fpath{skeleton_muscular,} \fpath{pose_arms_raised_muscles,} \fpath{pose_elbow_flexion_muscles,} \fpath{pose_squatting_muscles}; \fpath{Origin/insertion} \fpath{and} \fpath{attachment} \fpath{footprints} \fpath{follow} \fpath{owning} \fpath{bone} \fpath{frames;} \fpath{kinematic} \fpath{contraction} \fpath{model} \fpath{not} \fpath{finite-element} \fpath{force} \fpath{output.} \\
+\fpath{dep.connective.tendons.cervical_column} & 6 & \fpath{skeleton.spine.cervical.2,} \fpath{skeleton.spine.cervical.3,} \fpath{skeleton.spine.cervical.5} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{no} \fpath{material} \fpath{failure/tear} \fpath{simulation.} \\
+\fpath{dep.connective.fascia.cervical_column} & 17 & \fpath{skeleton.spine.cervical.1,} \fpath{skeleton.spine.cervical.2,} \fpath{skeleton.spine.cervical.3} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{broad} \fpath{fascia} \fpath{sheets} \fpath{are} \fpath{procedural} \fpath{approximations.} \\
+\fpath{dep.muscular.thoracic_cage} & 67 & \fpath{skeleton.ribs.left.1,} \fpath{skeleton.ribs.left.2,} \fpath{skeleton.ribs.left.lower,} \fpath{skeleton.ribs.left.upper,} \fpath{skeleton.ribs.right.1,} \fpath{skeleton.ribs.right.2} & \fpath{human_muscular_system_test.cpp} \fpath{(bone} \fpath{refs/attachment} \fpath{follow/joint} \fpath{crossing;} \fpath{36} \fpath{checks)} & \fpath{skeleton_muscular,} \fpath{pose_arms_raised_muscles,} \fpath{pose_elbow_flexion_muscles,} \fpath{pose_squatting_muscles}; \fpath{Origin/insertion} \fpath{and} \fpath{attachment} \fpath{footprints} \fpath{follow} \fpath{owning} \fpath{bone} \fpath{frames;} \fpath{kinematic} \fpath{contraction} \fpath{model} \fpath{not} \fpath{finite-element} \fpath{force} \fpath{output.} \\
+\fpath{dep.connective.tendons.thoracic_cage} & 12 & \fpath{skeleton.ribs.left.1,} \fpath{skeleton.ribs.left.lower,} \fpath{skeleton.ribs.right.1,} \fpath{skeleton.spine.thoracic.2,} \fpath{skeleton.sternum} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{no} \fpath{material} \fpath{failure/tear} \fpath{simulation.} \\
+\fpath{dep.connective.fascia.thoracic_cage} & 40 & \fpath{skeleton.chest,} \fpath{skeleton.ribs.left.1,} \fpath{skeleton.ribs.left.lower,} \fpath{skeleton.ribs.left.upper,} \fpath{skeleton.ribs.right.1,} \fpath{skeleton.spine.thoracic.1} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{broad} \fpath{fascia} \fpath{sheets} \fpath{are} \fpath{procedural} \fpath{approximations.} \\
+\fpath{dep.cardiopulmonary.thoracic_cage_placement} & 157 & \fpath{skeleton.chest} & \fpath{tests/human_cardiopulmonary_system_test.cpp} \fpath{(thoracic} \fpath{placement} \fpath{bounds,} \fpath{deterministic} \fpath{motion,} \fpath{SDF} \fpath{parity/Lipschitz;} \fpath{39} \fpath{checks)} & \fpath{cardiopulmonary_context,} \fpath{heart_chambers,} \fpath{lungs_only,} \fpath{systemic_arteries}; \fpath{Most} \fpath{cardiopulmonary} \fpath{structures} \fpath{use} \fpath{the} \fpath{single} \fpath{chest} \fpath{bone} \fpath{anchor} \fpath{rather} \fpath{than} \fpath{individual} \fpath{ribs/thoracic} \fpath{vertebrae;} \fpath{no} \fpath{chest-wall} \fpath{contact,} \fpath{rib} \fpath{fracture} \fpath{or} \fpath{diaphrag} \\
+\fpath{dep.muscular.pelvis_pelvic_floor} & 64 & \fpath{skeleton.pelvis,} \fpath{skeleton.pelvis.ilium.left,} \fpath{skeleton.pelvis.ilium.right,} \fpath{skeleton.pelvis.ischium.left,} \fpath{skeleton.pelvis.ischium.right,} \fpath{skeleton.pelvis.pubis.left} & \fpath{human_muscular_system_test.cpp} \fpath{(bone} \fpath{refs/attachment} \fpath{follow/joint} \fpath{crossing;} \fpath{36} \fpath{checks)} & \fpath{skeleton_muscular,} \fpath{pose_arms_raised_muscles,} \fpath{pose_elbow_flexion_muscles,} \fpath{pose_squatting_muscles}; \fpath{Origin/insertion} \fpath{and} \fpath{attachment} \fpath{footprints} \fpath{follow} \fpath{owning} \fpath{bone} \fpath{frames;} \fpath{kinematic} \fpath{contraction} \fpath{model} \fpath{not} \fpath{finite-element} \fpath{force} \fpath{output.} \\
+\fpath{dep.connective.tendons.pelvis_pelvic_floor} & 26 & \fpath{skeleton.pelvis,} \fpath{skeleton.pelvis.ilium.left,} \fpath{skeleton.pelvis.ilium.right,} \fpath{skeleton.pelvis.ischium.left,} \fpath{skeleton.pelvis.ischium.right,} \fpath{skeleton.spine.sacrum} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{no} \fpath{material} \fpath{failure/tear} \fpath{simulation.} \\
+\fpath{dep.connective.fascia.pelvis_pelvic_floor} & 60 & \fpath{skeleton.pelvis,} \fpath{skeleton.pelvis.ilium.left,} \fpath{skeleton.pelvis.ilium.right,} \fpath{skeleton.pelvis.ischium.left,} \fpath{skeleton.pelvis.ischium.right,} \fpath{skeleton.pelvis.pubis.left} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{broad} \fpath{fascia} \fpath{sheets} \fpath{are} \fpath{procedural} \fpath{approximations.} \\
+\fpath{dep.muscular.shoulder_girdle} & 50 & \fpath{skeleton.arm.left.clavicle,} \fpath{skeleton.arm.left.scapula,} \fpath{skeleton.arm.right.clavicle,} \fpath{skeleton.arm.right.scapula} & \fpath{human_muscular_system_test.cpp} \fpath{(bone} \fpath{refs/attachment} \fpath{follow/joint} \fpath{crossing;} \fpath{36} \fpath{checks)} & \fpath{skeleton_muscular,} \fpath{pose_arms_raised_muscles,} \fpath{pose_elbow_flexion_muscles,} \fpath{pose_squatting_muscles}; \fpath{Origin/insertion} \fpath{and} \fpath{attachment} \fpath{footprints} \fpath{follow} \fpath{owning} \fpath{bone} \fpath{frames;} \fpath{kinematic} \fpath{contraction} \fpath{model} \fpath{not} \fpath{finite-element} \fpath{force} \fpath{output.} \\
+\fpath{dep.connective.tendons.shoulder_girdle} & 16 & \fpath{skeleton.arm.left.clavicle,} \fpath{skeleton.arm.left.scapula,} \fpath{skeleton.arm.right.clavicle,} \fpath{skeleton.arm.right.scapula} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{no} \fpath{material} \fpath{failure/tear} \fpath{simulation.} \\
+\fpath{dep.connective.fascia.shoulder_girdle} & 42 & \fpath{skeleton.arm.left.clavicle,} \fpath{skeleton.arm.left.scapula,} \fpath{skeleton.arm.left.shoulder,} \fpath{skeleton.arm.right.clavicle,} \fpath{skeleton.arm.right.scapula,} \fpath{skeleton.arm.right.shoulder} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{broad} \fpath{fascia} \fpath{sheets} \fpath{are} \fpath{procedural} \fpath{approximations.} \\
+\fpath{dep.muscular.upper_limb} & 144 & \fpath{skeleton.arm.left.clavicle,} \fpath{skeleton.arm.left.humerus,} \fpath{skeleton.arm.left.radius,} \fpath{skeleton.arm.left.scapula,} \fpath{skeleton.arm.left.ulna,} \fpath{skeleton.arm.right.clavicle} & \fpath{human_muscular_system_test.cpp} \fpath{(bone} \fpath{refs/attachment} \fpath{follow/joint} \fpath{crossing;} \fpath{36} \fpath{checks)} & \fpath{skeleton_muscular,} \fpath{pose_arms_raised_muscles,} \fpath{pose_elbow_flexion_muscles,} \fpath{pose_squatting_muscles}; \fpath{Origin/insertion} \fpath{and} \fpath{attachment} \fpath{footprints} \fpath{follow} \fpath{owning} \fpath{bone} \fpath{frames;} \fpath{kinematic} \fpath{contraction} \fpath{model} \fpath{not} \fpath{finite-element} \fpath{force} \fpath{output.} \\
+\fpath{dep.muscular.lower_limb} & 108 & \fpath{skeleton.foot.left.calcaneus,} \fpath{skeleton.leg.left.femur,} \fpath{skeleton.leg.left.fibula,} \fpath{skeleton.leg.left.hallux.distal,} \fpath{skeleton.leg.left.hallux.proximal,} \fpath{skeleton.leg.left.metatarsal.1} & \fpath{human_muscular_system_test.cpp} \fpath{(bone} \fpath{refs/attachment} \fpath{follow/joint} \fpath{crossing;} \fpath{36} \fpath{checks)} & \fpath{skeleton_muscular,} \fpath{pose_arms_raised_muscles,} \fpath{pose_elbow_flexion_muscles,} \fpath{pose_squatting_muscles}; \fpath{Origin/insertion} \fpath{and} \fpath{attachment} \fpath{footprints} \fpath{follow} \fpath{owning} \fpath{bone} \fpath{frames;} \fpath{kinematic} \fpath{contraction} \fpath{model} \fpath{not} \fpath{finite-element} \fpath{force} \fpath{output.} \\
+\fpath{dep.connective.tendons.upper_limb} & 80 & \fpath{skeleton.arm.left.clavicle,} \fpath{skeleton.arm.left.humerus,} \fpath{skeleton.arm.left.radius,} \fpath{skeleton.arm.left.scapula,} \fpath{skeleton.arm.left.ulna,} \fpath{skeleton.arm.right.clavicle} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{no} \fpath{material} \fpath{failure/tear} \fpath{simulation.} \\
+\fpath{dep.connective.fascia.upper_limb} & 90 & \fpath{skeleton.arm.left.clavicle,} \fpath{skeleton.arm.left.elbow,} \fpath{skeleton.arm.left.humerus,} \fpath{skeleton.arm.left.radius,} \fpath{skeleton.arm.left.scapula,} \fpath{skeleton.arm.left.shoulder} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{broad} \fpath{fascia} \fpath{sheets} \fpath{are} \fpath{procedural} \fpath{approximations.} \\
+\fpath{dep.connective.tendons.lower_limb} & 52 & \fpath{skeleton.foot.left.calcaneus,} \fpath{skeleton.foot.right.calcaneus,} \fpath{skeleton.leg.left.femur,} \fpath{skeleton.leg.left.fibula,} \fpath{skeleton.leg.left.hallux.distal,} \fpath{skeleton.leg.left.metatarsal.1} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{no} \fpath{material} \fpath{failure/tear} \fpath{simulation.} \\
+\fpath{dep.connective.fascia.lower_limb} & 128 & \fpath{skeleton.foot.left.calcaneus,} \fpath{skeleton.foot.left.cuboid,} \fpath{skeleton.foot.left.medialcuneiform,} \fpath{skeleton.foot.left.navicular,} \fpath{skeleton.foot.left.talus,} \fpath{skeleton.foot.right.calcaneus} & \fpath{human_connective_tissue_test.cpp} \fpath{(attachment/muscle} \fpath{refs,} \fpath{mirror,} \fpath{passage} \fpath{clearance,} \fpath{follow;} \fpath{26} \fpath{checks)} & \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Attachment} \fpath{metadata} \fpath{and} \fpath{kinematic} \fpath{deformation} \fpath{follow;} \fpath{broad} \fpath{fascia} \fpath{sheets} \fpath{are} \fpath{procedural} \fpath{approximations.} \\
+\fpath{dep.muscular.diaphragm_respiration} & 1 & \fpath{skeleton.spine.lumbar.3,} \fpath{skeleton.sternum} & \fpath{tests/human_muscular_system_test.cpp} \fpath{(diaphragm} \fpath{route/attachment/joint} \fpath{metadata);} \fpath{tests/human_cardiopulmonary_system_test.cpp} \fpath{(respiratory} \fpath{expansion} \fpath{phase);} \fpath{tests/human_digestive_s} & \fpath{skeleton_muscular,} \fpath{cardiopulmonary_context,} \fpath{digestive_context,} \fpath{cardiopulmonary_motion_peak}; \fpath{Cardiopulmonary} \fpath{respiratory} \fpath{expansion} \fpath{is} \fpath{profile-driven} \fpath{(breathingRateHz/respiratoryPhaseOffset/expansionScale)} \fpath{and} \fpath{is} \fpath{not} \fpath{mechanically} \fpath{coupled} \fpath{to} \fpath{the} \fpath{diaphragm} \\
+\fpath{dep.integumentary.thoracic_cage} & 8 & \fpath{skeleton.chest} & \fpath{tests/human_integumentary_system_test.cpp} \fpath{(regional} \fpath{controls,} \fpath{body-preserving} \fpath{bone} \fpath{geometry,} \fpath{posed} \fpath{deformation,} \fpath{SDF} \fpath{parity;} \fpath{33} \fpath{checks);} \fpath{tests/human_anatomy_test.cpp} \fpath{(multilayer} \fpath{int} & \fpath{full_body_complete,} \fpath{skin_only,} \fpath{adipose_only,} \fpath{deep_adipose}; \fpath{Kinematic} \fpath{bone-driven} \fpath{deformation} \fpath{and} \fpath{muscle} \fpath{contour/blending,} \fpath{not} \fpath{soft-body/finite-element} \fpath{jiggle;} \fpath{facial/cranial} \fpath{skin} \fpath{follows} \fpath{head} \fpath{anchor} \fpath{in} \fpath{this} \fpath{baseline.} \\
+\fpath{dep.integumentary.pelvis_pelvic_floor} & 4 & \fpath{skeleton.pelvis} & \fpath{tests/human_integumentary_system_test.cpp} \fpath{(regional} \fpath{controls,} \fpath{body-preserving} \fpath{bone} \fpath{geometry,} \fpath{posed} \fpath{deformation,} \fpath{SDF} \fpath{parity;} \fpath{33} \fpath{checks);} \fpath{tests/human_anatomy_test.cpp} \fpath{(multilayer} \fpath{int} & \fpath{full_body_complete,} \fpath{skin_only,} \fpath{adipose_only,} \fpath{deep_adipose}; \fpath{Kinematic} \fpath{bone-driven} \fpath{deformation} \fpath{and} \fpath{muscle} \fpath{contour/blending,} \fpath{not} \fpath{soft-body/finite-element} \fpath{jiggle;} \fpath{facial/cranial} \fpath{skin} \fpath{follows} \fpath{head} \fpath{anchor} \fpath{in} \fpath{this} \fpath{baseline.} \\
+\fpath{dep.integumentary.upper_limb} & 20 & \fpath{skeleton.arm.left.elbow,} \fpath{skeleton.arm.left.shoulder,} \fpath{skeleton.arm.left.wrist,} \fpath{skeleton.arm.right.elbow,} \fpath{skeleton.arm.right.shoulder,} \fpath{skeleton.arm.right.wrist} & \fpath{tests/human_integumentary_system_test.cpp} \fpath{(regional} \fpath{controls,} \fpath{body-preserving} \fpath{bone} \fpath{geometry,} \fpath{posed} \fpath{deformation,} \fpath{SDF} \fpath{parity;} \fpath{33} \fpath{checks);} \fpath{tests/human_anatomy_test.cpp} \fpath{(multilayer} \fpath{int} & \fpath{full_body_complete,} \fpath{skin_only,} \fpath{adipose_only,} \fpath{deep_adipose}; \fpath{Kinematic} \fpath{bone-driven} \fpath{deformation} \fpath{and} \fpath{muscle} \fpath{contour/blending,} \fpath{not} \fpath{soft-body/finite-element} \fpath{jiggle;} \fpath{facial/cranial} \fpath{skin} \fpath{follows} \fpath{head} \fpath{anchor} \fpath{in} \fpath{this} \fpath{baseline.} \\
+\fpath{dep.integumentary.lower_limb} & 22 & \fpath{skeleton.leg.left.ankle,} \fpath{skeleton.leg.left.hip,} \fpath{skeleton.leg.left.knee,} \fpath{skeleton.leg.right.ankle,} \fpath{skeleton.leg.right.hip,} \fpath{skeleton.leg.right.knee} & \fpath{tests/human_integumentary_system_test.cpp} \fpath{(regional} \fpath{controls,} \fpath{body-preserving} \fpath{bone} \fpath{geometry,} \fpath{posed} \fpath{deformation,} \fpath{SDF} \fpath{parity;} \fpath{33} \fpath{checks);} \fpath{tests/human_anatomy_test.cpp} \fpath{(multilayer} \fpath{int} & \fpath{full_body_complete,} \fpath{skin_only,} \fpath{adipose_only,} \fpath{deep_adipose}; \fpath{Kinematic} \fpath{bone-driven} \fpath{deformation} \fpath{and} \fpath{muscle} \fpath{contour/blending,} \fpath{not} \fpath{soft-body/finite-element} \fpath{jiggle;} \fpath{facial/cranial} \fpath{skin} \fpath{follows} \fpath{head} \fpath{anchor} \fpath{in} \fpath{this} \fpath{baseline.} \\
+\fpath{dep.integumentary.fascia_references} & 33 & \fpath{--} & \fpath{tests/human_integumentary_system_test.cpp} \fpath{(non-empty} \fpath{fascia} \fpath{references} \fpath{and} \fpath{regional} \fpath{superficial/deep/septa} \fpath{differentiation)} & \fpath{adipose_only,} \fpath{deep_adipose,} \fpath{skin_cross_section,} \fpath{connective_attachments}; \fpath{associatedFascia} \fpath{values} \fpath{are} \fpath{short} \fpath{names} \fpath{(for} \fpath{example} \fpath{epicranial_aponeurosis)} \fpath{rather} \fpath{than} \fpath{resolved} \fpath{stable} \fpath{fascia} \fpath{catalogue} \fpath{IDs} \fpath{or} \fpath{side-qualified} \fpath{references;} \fpath{no} \fpath{a} \\
+\fpath{dep.muscular.tendon_continuity} & 150 & \fpath{skeleton.arm.left.clavicle,} \fpath{skeleton.arm.left.humerus,} \fpath{skeleton.arm.left.radius,} \fpath{skeleton.arm.left.scapula,} \fpath{skeleton.arm.left.ulna,} \fpath{skeleton.arm.right.clavicle} & \fpath{tests/human_connective_tissue_test.cpp} \fpath{(muscle} \fpath{refs} \fpath{valid,} \fpath{tendon} \fpath{attachment} \fpath{endpoints,} \fpath{joint} \fpath{deformation} \fpath{follow,} \fpath{passage} \fpath{clearance;} \fpath{26} \fpath{checks);} \fpath{tests/human_muscular_system_test.cp} & \fpath{skeleton_muscular,} \fpath{connective_attachments,} \fpath{connective_isolation_achilles,} \fpath{skin_muscles}; \fpath{Muscle} \fpath{and} \fpath{tendon} \fpath{primitives} \fpath{follow} \fpath{compatible} \fpath{kinematic} \fpath{paths;} \fpath{no} \fpath{force-dependent} \fpath{tendon} \fpath{strain/slack} \fpath{dynamics} \fpath{or} \fpath{myotendinous} \fpath{damage.} \\
+\fpath{dep.digestive.axial_pelvis} & 171 & \fpath{skeleton.chest,} \fpath{skeleton.hyoid,} \fpath{skeleton.mandible,} \fpath{skeleton.pelvis,} \fpath{skeleton.skull,} \fpath{skeleton.spine.lumbar.1} & \fpath{tests/human_digestive_system_test.cpp} \fpath{(right/left/superior/inferior/oral/abdominal/pelvic} \fpath{placement,} \fpath{body-envelope} \fpath{containment,} \fpath{organ} \fpath{relationships,} \fpath{LOD/distension/process,} \fpath{SDF} \fpath{par} & \fpath{digestive_context,} \fpath{digestive_cross_section,} \fpath{digestive_tract_only,} \fpath{digestive_accessory}; \fpath{Coarse} \fpath{single-bone} \fpath{anchors} \fpath{(86} \fpath{structures} \fpath{on} \fpath{lumbar1,} \fpath{39} \fpath{mandible,} \fpath{23} \fpath{skull,} \fpath{12} \fpath{hyoid,} \fpath{6} \fpath{pelvis,} \fpath{5} \fpath{chest);} \fpath{no} \fpath{mechanical} \fpath{coupling} \fpath{to} \fpath{diaphragm,} \fpath{abdominal} \fpath{wall,}  \\
+\fpath{dep.skeletal.regional_inspection} & 237 & \fpath{--} & \fpath{tests/human_anatomy_test.cpp} \fpath{(skeleton/probe/validation} \fpath{contract);} \fpath{tests/human_anatomy_validation_test.cpp} \fpath{(view/camera/pose} \fpath{contract;} \fpath{1,147} \fpath{checks);} \fpath{tests/human_skeleton_cranial_a} & \fpath{skeleton_regional,} \fpath{skeleton_muscular,} \fpath{connective_attachments,} \fpath{cardiopulmonary_context}; \fpath{Tasks} \fpath{02-10} \fpath{skeletal} \fpath{reconstructions} \fpath{are} \fpath{not} \fpath{implemented} \fpath{in} \fpath{this} \fpath{repository;} \fpath{the} \fpath{calibrated} \fpath{1.75} \fpath{m} \fpath{stylised} \fpath{skeleton} \fpath{is} \fpath{the} \fpath{dependency} \fpath{reference} \fpath{and} \fpath{has} \fpath{237} \fpath{IDs} \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Interpretation of required areas.}
+\begin{itemize}
+\item \textbf{Vertebral column/cervical:} 18 muscles, 6 tendons and 17
+fascia/ligament entries reference cervical vertebrae; these include longus
+capitis/colli, scalenes, levator scapulae, splenius and the anterior/posterior
+longitudinal ligaments.  Task 11/12 validate bone IDs, routes, mirror
+consistency and attachment following, but the future Task 05 vertebral
+reconstruction must preserve the current stable \code{CharacterBoneId}s and
+re-run these contracts.
+\item \textbf{Thoracic vertebrae/ribs and cardiopulmonary:} 67 muscles, 12
+tendons and 40 fascia/ligament entries reference the thoracic cage across 12
+rib/sternum/thoracic keys; 157 of 216 cardiopulmonary structures use the
+single \code{skeleton.chest} anchor (plus 13 pelvis, 9 spine, 7 neck and
+limb-vessel anchors).  Cardiopulmonary tests validate containment, motion and
+SDF parity, not rib-level contact or pleural pressure; the manifest records
+this coarse-anchor limitation explicitly.
+\item \textbf{Pelvis/pelvic floor:} 64 muscles, 26 tendons and 60
+fascia/ligament structures reference pelvis/sacrum/ilium/ischium/pubis; pelvic
+fascia and the pelvic floor are represented by named fascia entries but the
+pelvic floor musculature is part of the same 358-muscle catalogue; no
+additional floor constraint solver exists.
+\item \textbf{Scapulae/shoulder:} 50 muscles and 42 fascia/ligament entries
+reference the scapula/clavicle girdle, with 16 shoulder-girdle tendons; the
+rotator cuff, deltoid and pectoral attachments are explicit bone-local paths.
+\item \textbf{Limb bones/attachments:} 144 muscles and 80 tendons touch upper
+limb bones; 108 muscles and 52 tendons touch lower limb bones; corresponding
+fascia/ligament counts are 90/128; the Achilles tendon is isolated in a
+baseline capture to make the distal attachment chain reviewable.
+\item \textbf{Bone-driven skin deformation:} integumentary/adipose entries map
+through \code{CharacterRegion::bone} and the builder transforms static skin,
+fat, dermis, epidermal strata, appendages, hair/nails through the owning bone
+delta after muscle-skin contour adaptation and soft-tissue blending; the
+Task 13 test checks body-type changes do not alter bone geometry, and shared
+tests check posed fold/compliance behavior.  The limitation is kinematic
+(skinned) deformation rather than finite-element/jiggle physics, and adipose
+fascia references are short names rather than resolved catalogue IDs.
+\end{itemize}
+
+\section{Known limitations and baseline gaps}
+\label{sec:limitations}
+
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{No arbitrary tissue-union mode:} the 100-mode visualization
+system uses fixed layer masks.  The requested all-five-system, combined
+cardiopulmonary+digestive, skeleton+muscle+connective and
+skeleton+muscle+integumentary unions cannot be rendered in one frame by
+existing runtime controls; baseline supplies separate genuine captures and
+labelled derived plates.  This is the primary integration limitation that
+future reconstruction work may need to address separately.
+\item \textbf{Context framing vs simultaneous context layers:} the
+cardiopulmonary and digestive captures use thoracic/abdominal/torso cameras
+for anatomical location context, but their modes exclude the thoracic skeleton,
+abdominal wall, diaphragm and skin; ``context'' in this baseline means
+anatomically calibrated framing and neighbouring camera coverage, not a
+simultaneous wall render.
+\item \textbf{Coarse skeletal anchors:} cardiopulmonary and digestive
+structures use 16/6 coarse bone anchors respectively (mostly chest/lumbar1),
+and musculoskeletal/connective attachments use 139 distinct bone keys of the
+237 available IDs.  No rib-level contact, diaphragm-abdominal pressure, pelvic
+floor support or soft-tissue tearing is simulated.
+\item \textbf{Stylised anatomy:} the skeleton is the calibrated 1.75\,m
+analytic baseline; Tasks 02--10 skeletal reconstructions and Task 16 are not
+present in this repository.  The new baseline records what actually exists
+and does not claim those missing reconstructions.
+\item \textbf{Metrics scope:} CPU timings are host/clock-sensitive and the host
+is shared with other active agents; GPU render times are engine manifest
+render times and logged lastRender values, not a clean isolated GPU benchmark.
+No per-anatomy ray-step histogram is emitted by normal split frames; texture
+array memory is the exact engine allocation report, not a total board VRAM
+delta.  Capture geometry/cameras/config are deterministic, while timings and
+RSS are measurements and therefore live in logs/report rather than the
+deterministic manifest.
+\item \textbf{Process stages are illustrative:} Task 14 cardiac/respiratory and
+Task 15 digestive stages are deterministic kinematic markers driven by profile
+controls, not physiological fluid/structure simulations.
+\end{enumerate}
+
+\section{Reproduction procedure}
+\label{sec:reproduce}
+
+\begin{enumerate}[leftmargin=1.4em]
+\item Check out the baseline commit \code{54b67ebb0a3375ac3200084369a1f52eb2ecb431} in a clean
+detached worktree; include the two compile-only prerequisites documented in
+Section~\ref{sec:summary} only if building the current HEAD without the shared
+workspace's uncommitted fixes.
+\item Build with \code{make -j8 debug} under the shared GPU/build lock.  Confirm
+the build contains no warnings and the validation layer is active.
+\item Run the eight CPU contract scripts from the worktree (or copy their
+source lists) and save logs under
+\fpath{logs/human-anatomy-integration-baseline/tests/}.
+\item Run the capture batch from the worktree binary with
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, the environment in Section~4, and the
+scenario rows in Table~\ref{tab:captures}; each scenario writes
+\code{render.log}, \code{manifest.json}, \code{time.txt} and frames into its
+own directory.  Preserve the existing Task 11--15 evidence directories.
+\item Run the parser against \fpath{captures/*} to regenerate
+\fpath{capture_metadata.json} and \fpath{capture_metrics.txt}; regenerate the
+derived plates from the named real frames; verify every PNG is 1280$\times$720
+and no log contains validation errors.
+\item Regenerate/compare against the committed manifest with a JSON-aware
+diff; compile this report with three \code{pdflatex} passes under
+\fpath{logs/reports/human-anatomy-integration-baseline/} and verify author
+metadata and the absence of email addresses.
+\end{enumerate}
+
+\section{Baseline acceptance status}
+\label{sec:acceptance}
+
+All AIB-01 acceptance criteria are satisfied for the committed baseline:
+the five systems have implementation-backed inventories generated from the
+live catalogues; dependency records cover the skeletal areas called out in the
+task; runtime/scenario configuration is reproducible and recorded; genuine
+Maximum screenshots exist for the required scenario families (with the
+single-frame layer-union limitation explicitly documented); measured CPU/GPU
+timings, memory, validation and test results are recorded; the deterministic
+manifest is committed alongside the report; the LaTeX report is compiled; and
+no previous Task 11--15 report or evidence directory was overwritten.
+AIB-02, Task 05 and Task 16 were not started.
+
+\end{document}
