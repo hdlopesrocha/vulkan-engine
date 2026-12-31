@@ -1,0 +1,1106 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible}
+
+\title{Botanical Tree Document v3: Semantic Material Binding\\
+Persistence Specification}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+
+\section{Scope, baseline and evidence}
+\label{sec:scope}
+
+This is a read-only implementation specification for introducing
+\code{.vktree} format version~3 so that
+\code{tree::TreeParameters::materials} (a \code{BotanicalMaterialBinding})
+persists with the authored tree document. Verified baseline:
+\code{master} commit \code{ebb9c895} (``botanical: test and document tree
+parameter dependency separation''), which is the committed Task~24 result.
+The source files audited for this specification match that commit. No source,
+test, asset, shader or existing document was modified by this task.
+
+Evidence labels follow the repository report convention:
+\begin{itemize}[nosep]
+  \item \textbf{[C]} verified in the current source or committed asset at the
+        cited path/symbol.
+  \item \textbf{[D]} design decision specified here for the future
+        implementation, not yet implemented.
+  \item \textbf{[E]} verification target; never a measured result.
+\end{itemize}
+
+The audited implementation includes
+\fpath{src/world/trees/document/TreeDocument.hpp/.cpp},
+\fpath{FoliageDocument.hpp/.cpp},
+\fpath{TreeDocumentLibrary.hpp/.cpp},
+\fpath{src/world/trees/TreeParameters.hpp/.cpp},
+\fpath{TreeHandler.hpp}, \fpath{TreeExportStats.cpp},
+\fpath{TreeParametersValidator.hpp/.cpp},
+\fpath{src/world/botanical/BotanicalMaterialBinding.hpp/.cpp},
+\fpath{BotanicalMaterialCatalog.hpp/.cpp},
+\fpath{tests/tree_document_test.cpp},
+\fpath{tests/tree_botanical_test.cpp},
+\fpath{tests/tree_asset_generator.cpp},
+\fpath{scripts/test_tree_documents.sh},
+\fpath{scripts/generate_tree_assets.sh}, the producers in
+\fpath{src/world/trees/TreeBiomeCatalog.hpp},
+\fpath{src/world/trees/TreeValidationCatalog.cpp},
+\fpath{src/ui/widgets/TreeWidget.cpp}, and every committed
+\code{.vktree}/\code{.vkfoliage} under \fpath{assets/trees/}.
+
+%=============================================================================
+\section{Audited current implementation}
+\label{sec:current}
+%=============================================================================
+
+\subsection{\code{TreeDocument} format and version detection}
+\label{sec:current-version}
+
+\begin{enumerate}[nosep]
+  \item \textbf{[C] Format and version constants.}
+        \code{TreeDocument::kFormatVersion} is \code{2} and
+        \code{kFormatIdentifier} is \code{"vulkan-tree"}
+        (\fpath{TreeDocument.hpp:30--32}); the instance member
+        \code{formatVersion} defaults to \code{kFormatVersion}
+        (\fpath{TreeDocument.hpp:37}). \code{serialize()} writes
+        \code{"format": "vulkan-tree"} and
+        \code{"version": kFormatVersion} from the constant, not from the
+        instance field (\fpath{TreeDocument.cpp:848--849}).
+  \item \textbf{[C] Version parsing and rejection.}
+        \code{deserialize()} initializes \code{double version =
+        kFormatVersion} (\fpath{TreeDocument.cpp:1023}), then replaces it from
+        a present top-level \code{version} member. A supplied version must be
+        a finite integer $\ge 1$, otherwise it fails with
+        \code{"tree version is invalid"} (\fpath{TreeDocument.cpp:1024--1031}).
+        Values greater than \code{kFormatVersion} fail with
+        \code{"tree version N is newer than supported (max 2)"}
+        (\fpath{TreeDocument.cpp:1032--1038}). The parsed \code{version} is a
+        local variable; \code{loaded.formatVersion} is never assigned from it,
+        so accepted older documents remain canonical current-version objects
+        (currently 2).
+  \item \textbf{[C] Missing \code{version}.}
+        Because the local defaults to \code{kFormatVersion}, a document
+        without a \code{version} member is currently treated as the current
+        version (2). This is the critical compatibility hazard for v3: if the
+        constant becomes 3, the same expression would classify legacy
+        versionless documents as v3 and require a v3 \code{materials} object.
+  \item \textbf{[C] v1 compatibility.}
+        All accepted versions below the current one are treated as legacy
+        inputs. \code{parametersFromJson()} requires 48 top-level parameter
+        values (including four nested object blocks) and treats 55 newer
+        fields as optional, leaving their \code{TreeParameters} defaults when
+        absent. Skeleton nodes accept 7 or 9 values; v2 cluster fields
+        (\code{ageTint}, \code{sunTint}, \code{season}, \code{leafShape},
+        \code{color}) and the \code{roots}, \code{features}, \code{cavities}
+        and \code{detailSegments} arrays are optional. The \code{botanical}
+        summary is emitted by the writer and ignored by the reader.
+  \item \textbf{[C] Atomic assignment and validation split.}
+        \code{deserialize()} parses into a local \code{TreeDocument loaded}
+        and assigns \code{*this = std::move(loaded)} only at the end
+        (\fpath{TreeDocument.cpp:1277--1279}), so a parse failure leaves the
+        existing target unchanged. \code{deserialize()} does \emph{not} call
+        \code{validate()}; \code{loadFromFile()} calls it after resolving and
+        loading the foliage sidecar (\fpath{TreeDocument.cpp:1358--1363}).
+  \item \textbf{[C] Document validation boundary.}
+        \code{TreeDocument::validate()} checks canonical
+        \code{formatVersion == kFormatVersion}, metadata strings, positive
+        \code{worldHeight}, procedural material base indices, required
+        \code{foliagePath}, loaded sidecar (\code{hasFoliage}), skeleton node
+        finiteness/acyclicity/minimum size, cluster validity, root
+        connectivity, feature/cavity/detail geometry and enum ranges
+        (\fpath{TreeDocument.cpp:741--844}). It never validates
+        \code{parameters} with \code{TreeParametersValidator} and never
+        validates \code{parameters.materials}. It is not called by
+        \code{serialize()} or \code{saveToFile()}.
+\end{enumerate}
+
+\subsection{\code{parametersToJson()} / \code{parametersFromJson()} boundary}
+\label{sec:current-parameters}
+
+\begin{itemize}[nosep]
+  \item \textbf{[C] Inline boundary.} \code{parametersToJson()} emits 103
+        top-level members of \code{TreeParameters}: species/age/LOD/season,
+        crown/distribution, growth/environment/branching, trunk, bark, roots,
+        features, taper/radii, variation, \code{meshMinSize} and light fields
+        (\fpath{TreeDocument.cpp:464--574}). It emits \emph{no}
+        \code{FoliageParameters} members and no \code{materials} member.
+        In \code{serialize()}, \code{params.foliage} is assigned from the
+        loaded sidecar if present (\fpath{TreeDocument.cpp:870--872}), but
+        \code{parametersToJson()} ignores foliage, so foliage is externally
+        represented only by the sidecar.
+  \item \textbf{[C] Parsing behavior.} \code{parametersFromJson()} requires
+        \code{parameters} to be an object, reads the current required numeric,
+        boolean, enum, vec2/vec3 and nested object fields, applies the 55
+        optional-field defaults listed above, and performs type/finiteness
+        checks for those parsed members. It does not reject unknown extra
+        members of \code{parameters}; in particular, any
+        \code{parameters.materials} member present in a current v2 document is
+        ignored, not parsed, and \code{loaded.parameters.materials} remains
+        default-empty.
+  \item \textbf{[C] \code{TreeParameters::materials}.}
+        \code{TreeParameters} owns \code{BotanicalMaterialBinding materials}
+        default-empty (\fpath{TreeParameters.hpp:154--159}), with six
+        \code{std::string} slots: \code{trunkBark}, \code{branchBark},
+        \code{rootBark}, \code{exposedRoot}, \code{deadwood},
+        \code{detailWood} (\fpath{BotanicalMaterialBinding.hpp}). Empty means
+        no semantic binding. \code{TreeParametersValidator::validate()}
+        accepts empty and otherwise calls
+        \code{BotanicalMaterialCatalog::validateBinding()}, without resolving
+        availability and without rewriting keys
+        (\fpath{TreeParametersValidator.cpp:105--112}).
+  \item \textbf{[C] Binding validation semantics.}
+        \code{BotanicalMaterialCatalog::validateBinding()} returns true for an
+        all-empty binding, rejects partial bindings with
+        \code{"binding must populate all six slots or be entirely empty"},
+        and otherwise validates every slot with \code{validateSlotId()}
+        using \code{isCanonicalId()} (canonical organ grammar plus known
+        species slug) and expected organ
+        (\code{bark} for trunk/branch, \code{root-bark} for root bark,
+        \code{wood} for exposed root/deadwood/detail wood)
+        (\fpath{BotanicalMaterialCatalog.cpp:532--560, 234--258, 87--143}).
+        It does not call \code{resolve()} and does not require material
+        availability; known-but-unavailable canonical identities validate.
+  \item \textbf{[C] Committed v2 documents.} Every one of the 159 committed
+        \code{.vktree} files is \code{format:"vulkan-tree", version:2} and
+        has no \code{parameters.materials} member. Every one of the 159
+        \code{.vkfoliage} files is \code{format:"vulkan-foliage", version:2}.
+        The 159 tree documents consist of 9 canonical biome assets and 150
+        validation-library assets (30 species $\times$ 5 stages).
+\end{itemize}
+
+\subsection{Sidecar loading and handler flow}
+\label{sec:current-flow}
+
+\begin{itemize}[nosep]
+  \item \textbf{[C] \code{FoliageDocument}.}
+        \code{FoliageDocument::kFormatVersion} is \code{2}; its schema is the
+        \code{foliage} object with all placement, appearance, palette,
+        morphology, seasonal density and wind-response fields
+        (\fpath{FoliageDocument.cpp:145--220}). Missing \code{version}
+        defaults to \code{kFormatVersion} (2); explicit v1 loads with the
+        optional v2 fields at their neutral defaults; versions greater than 2
+        are rejected; \code{formatVersion != kFormatVersion} fails validation
+        (\fpath{FoliageDocument.cpp:236--249, 333, 338--386}). The sidecar
+        has no materials object or semantic binding.
+  \item \textbf{[C] \code{TreeDocument::loadFromFile()}.} It reads and
+        deserializes the tree JSON, resolves the relative \code{foliage} path
+        against the current directory, then the tree directory, then the
+        tree directory's parent, loads the referenced \code{FoliageDocument},
+        sets \code{hasFoliage = true}, assigns
+        \code{loaded.parameters.foliage = loaded.foliage.parameters}, sets
+        \code{sourcePath}, calls \code{validate()}, and atomically replaces
+        \code{*this} (\fpath{TreeDocument.cpp:1323--1365}). It never assigns
+        \code{parameters.materials}, so a future v3 binding survives sidecar
+        loading provided the assignment remains limited to
+        \code{parameters.foliage}.
+  \item \textbf{[C] \code{fromHandler()}.} It copies
+        \code{doc.parameters = handler.params} (which now includes
+        \code{materials}), copies foliage, skeleton/root/feature/cavity/detail
+        arrays, creates a \code{FoliageDocument} with
+        \code{handler.params.foliage}, sets \code{hasFoliage = true}, and
+        leaves \code{formatVersion} at the current default
+        (\fpath{TreeDocument.cpp:2019--2055}). An empty handler binding stays
+        empty in the captured document; a populated binding is retained in
+        memory today but dropped by v2 serialization because
+        \code{parametersToJson()} omits it.
+  \item \textbf{[C] \code{applyToHandler()} / \code{buildHandler()}.} They
+        assign \code{handler.params = parameters}, overwrite only
+        \code{handler.params.foliage} from the loaded sidecar when
+        \code{hasFoliage}, copy the authored skeleton arrays into the
+        generator and recompute stats without running the generator or
+        botanical passes (\fpath{TreeDocument.cpp:1367--1400}). Thus a
+        restored handler preserves \code{parameters.materials} if it is
+        present in the document.
+  \item \textbf{[C] \code{TreeDocumentLibrary}.} \code{loadDirectory()} scans
+        recursively for \code{.vktree} in sorted path order, calls
+        \code{loadFromFile()} for each, rejects duplicate \code{treeType},
+        and assigns the local vector only after all files succeed;
+        \code{loadBuiltins()} locates \code{assets/trees} (or
+        \code{VULKAN_TREE_LIBRARY}) and requires a non-empty library
+        (\fpath{TreeDocumentLibrary.cpp:76--130}). It has no version-specific
+        logic and will accept valid mixed v1/v2/v3 directories automatically.
+  \item \textbf{[C] \code{toModel()}.} It still selects legacy procedural
+        material bases arithmetically: bark from \code{trunkMaterial} or
+        \code{parameters.barkMaterialBase}, deep/deadwood from
+        \code{barkMaterialBase}, roots = deep + 2, exposed roots = deep + 3,
+        leaves from \code{foliage.parameters.materialIndex} or 3, flowers = 3,
+        fruits = leaf + 1; all model materials are procedural and named
+        \code{bark}, \code{bark_deep}, \code{deadwood}, \code{roots},
+        \code{exposedRoots}, \code{leaves}, \code{leaves_autumn}, \code{flowers},
+        \code{fruits} (\fpath{TreeDocument.cpp:1418--1450}). Semantic
+        \code{materials} is not read by \code{toModel()}.
+  \item \textbf{[C] Producers using \code{fromHandler()}.}
+        \fpath{tests/tree_document_test.cpp:67,171},
+        \fpath{tests/tree_botanical_test.cpp:676},
+        \fpath{tests/tree_asset_generator.cpp:159,205}, and
+        \fpath{src/ui/widgets/TreeWidget.cpp:1515,1572} capture handler
+        parameters into \code{TreeDocument}; all source parameters now carry
+        default bindings from species presets or explicit user parameters.
+        \fpath{TreeWidget.cpp:1553--1560} currently labels export output as
+        ``v2 tree/foliage documents'', which is a copy-only update for the
+        future implementation.
+\end{itemize}
+
+\subsection{Existing tests and fixtures}
+\label{sec:current-tests}
+
+\begin{itemize}[nosep]
+  \item \textbf{[C] \code{tests/tree_document_test.cpp}.} Loads all 159
+        committed builtins via \code{TreeDocumentLibrary::loadBuiltins()},
+        validates each document and sidecar, builds a handler, checks
+        \code{parameters.materials.empty()} for every loaded v1/v2 asset,
+        performs canonical serialize/deserialize round-trips, checks
+        \code{TreeDocument::toModel()} format/material metadata, and tests
+        filesystem export/import of a sidecar + tree. Task~24 added an
+        in-memory \code{fromHandler()} binding test that currently asserts v2
+        serialization drops the binding and leaves the parsed document empty
+        (\fpath{tests/tree_document_test.cpp:347--366}).
+  \item \textbf{[C] \code{tests/tree_botanical_test.cpp}.} Builds a rich
+        Olive specimen, checks \code{fromHandler()}, v2 round-trip,
+        \code{buildHandler()}, saved tree/foliage reload, \code{toModel()}
+        export and deterministic hash; constructs v1 fixture JSON by deleting
+        v2 optional fields and reducing node arrays to 7 entries, checks
+        neutral defaults and \code{validate()}; separately checks foliage v1
+        migration and canonical v2 serialization
+        (\fpath{tests/tree_botanical_test.cpp:667--840}).
+  \item \textbf{[C] \code{scripts/test_tree_documents.sh}.} Compiles
+        \code{TreeDocument}, \code{FoliageDocument},
+        \code{TreeDocumentLibrary}, \code{BotanicalMaterialBinding},
+        \code{BotanicalMaterialCatalog}, and Task~24's
+        \code{TreeParameters.cpp}/\code{BotanicalBarkMaterial.cpp} into the
+        CPU document test. There are no committed v1 or v3 fixture files and
+        no versionless fixture; the current v1 test constructs inline JSON.
+  \item \textbf{[C] Asset generators.}
+        \code{TreeDocument::fromHandler()} in
+        \fpath{tests/tree_document_test.cpp} and
+        \fpath{tests/tree_asset_generator.cpp} write canonical and library
+        assets with the current writer; all committed outputs are v2 because
+        \code{kFormatVersion} is currently 2. \code{TreeBiomeCatalog} derives
+        the canonical nine from \code{treeSpeciesParameters(CorkOak/
+        Eucalyptus/MaritimePine, stage, seed)} plus forest-LOD overrides;
+        \code{TreeValidationCatalog}/\code{treeSpecimenParameters} derive the
+        150 library assets from all 30 species $\times$ 5 stages. Both source
+        paths produce non-empty deterministic default bindings in memory
+        after Task~24, but the v2 writer does not persist them.
+\end{itemize}
+
+%=============================================================================
+\section{v3 JSON schema}
+\label{sec:schema}
+%=============================================================================
+
+\paragraph{Design decision [D]: binding location and shape.}
+The semantic binding is stored inside \code{parameters} as an object member
+named \code{materials}. \code{tree.parameters.materials} is mandatory for an
+explicit v3 document. It must be a JSON object with exactly these six required
+string properties, in the following writer order:
+
+\begin{lstlisting}
+{
+  "parameters": {
+    "materials": {
+      "trunkBark": "bark.quercus-suber",
+      "branchBark": "bark.quercus-suber",
+      "rootBark": "root-bark.quercus-suber",
+      "exposedRoot": "wood.quercus-suber",
+      "deadwood": "wood.quercus-suber",
+      "detailWood": "wood.quercus-suber"
+    }
+  }
+}
+\end{lstlisting}
+
+The example illustrates the schema only; it is not a universal species
+assignment and must not be used as a fallback. The exact mapping is:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{7.0cm}Yl@{}}
+\toprule
+JSON property path & \code{BotanicalMaterialBinding} field & Required organ prefix \\
+\midrule
+\fpath{tree.parameters.materials.trunkBark} & \code{trunkBark} & \code{bark.} \\
+\fpath{tree.parameters.materials.branchBark} & \code{branchBark} & \code{bark.} \\
+\fpath{tree.parameters.materials.rootBark} & \code{rootBark} & \code{root-bark.} \\
+\fpath{tree.parameters.materials.exposedRoot} & \code{exposedRoot} & \code{wood.} \\
+\fpath{tree.parameters.materials.deadwood} & \code{deadwood} & \code{wood.} \\
+\fpath{tree.parameters.materials.detailWood} & \code{detailWood} & \code{wood.} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Writer rules}
+
+\begin{enumerate}[nosep]
+  \item \textbf{[D] Always emit the object and all six properties.} The current
+        v3 writer (\code{TreeDocument::serialize()}) emits
+        \code{parameters.materials} with all six keys as JSON strings, in the
+        fixed order above, including when the binding is empty or when the
+        document was constructed in memory. Every slot is emitted as a string
+        even when its value is \code{""}.
+  \item \textbf{[D] Exact values.} Values are written verbatim from the six
+        \code{BotanicalMaterialBinding} members. No trimming, case folding,
+        suffix stripping, organ rewriting, default binding insertion,
+        catalog lookup, resolution or fallback is performed.
+  \item \textbf{[D] Canonical output.} The writer always writes current
+        \code{version: 3}, regardless of the input version, and emits the
+        v3 materials object for all documents (including upgraded legacy
+        documents whose binding is empty). Existing v2 fields and the
+        external foliage path remain in their current positions/schema.
+\end{enumerate}
+
+\subsection{Empty, partial and invalid value rules}
+
+\begin{itemize}[nosep]
+  \item \textbf{[D] All six empty strings are valid.} An object containing
+        exactly \code{trunkBark=""}, \code{branchBark=""}, \code{rootBark=""},
+        \code{exposedRoot=""}, \code{deadwood=""}, \code{detailWood=""}
+        represents the explicit empty/legacy-compatible binding and parses to
+        an empty \code{BotanicalMaterialBinding}. It does not trigger species
+        inference or preset defaults.
+  \item \textbf{[D] Partial bindings are invalid.} If at least one slot is
+        non-empty and at least one slot is empty, deserialization fails.
+        This includes objects with some missing properties and objects with
+        all six properties present but one or more empty strings.
+  \item \textbf{[D] Populated bindings are validated with
+        \code{BotanicalMaterialCatalog::validateBinding()}.} All six slots
+        must be non-empty canonical \code{organ.species-slug} strings with the
+        required organ prefix and a known catalog species slug. The codec
+        must call \code{validateBinding()} only; it must not call
+        \code{resolve()}, inspect material domains, or require availability.
+        Known-but-unavailable canonical keys (for example
+        \code{bark.fagus-sylvatica}) remain valid and are preserved exactly.
+  \item \textbf{[D] Missing properties and wrong types are invalid.}
+        All six material-slot properties are not optional in v3; missing
+        any one, any non-string value (number, boolean, null, array, object),
+        or an extra property under \code{materials} must fail.
+  \item \textbf{[D] Additional properties under \code{materials} are
+        rejected.} The v3 schema says ``exactly these six required string
+        properties''. Any other member key is an error naming its path. This
+        strictness applies only to \code{parameters.materials}; existing
+        tolerance of unknown unrelated members elsewhere in \code{parameters}
+        is unchanged.
+  \item \textbf{[D] Malformed strings are invalid.} Grammar/prefix/species
+        errors are rejected through \code{validateBinding()}:
+        uppercase characters, invalid characters, missing dot, extra dot or
+        variant suffix (e.g. \code{bark.quercus-suber.alt}), unknown species
+        slug, wrong organ prefix, empty slot in a partial binding, leading/
+        trailing/double hyphens, or non-canonical organ names.
+\end{itemize}
+
+\subsection{Error reporting contract}
+
+All messages are returned through \code{TreeDocument::deserialize()}'s
+\code{std::string* error} output; the failed call returns \code{false}.
+Messages must include the JSON context path. The recommended exact grammar is:
+
+\begin{longtable}{@{}p{4.3cm}p{5.2cm}p{5.8cm}@{}}
+\caption{Required v3 material error contexts.}\\
+\toprule
+Condition & Error prefix/path & Detail \\
+\midrule
+\endfirsthead
+\toprule
+Condition & Error prefix/path & Detail \\
+\endhead
+Malformed JSON & \fpath{JSON parse error: ...} & Existing parser diagnostic. \\
+Missing \code{materials} in v3 & \fpath{tree.parameters.materials} & \fpath{missing required object for tree version 3}. \\
+\code{materials} wrong JSON type & \fpath{tree.parameters.materials} & \fpath{must be an object}. \\
+Missing required slot & \fpath{tree.parameters.materials.<slot>} & \fpath{missing required string property}. \\
+Non-string slot & \fpath{tree.parameters.materials.<slot>} & \fpath{must be a string}. \\
+Unknown extra property & \fpath{tree.parameters.materials.<key>} & \fpath{unknown material slot property}. \\
+Partial binding (all six present) & \fpath{tree.parameters.materials.<firstEmptySlot>} & \fpath{binding must populate all six slots or be entirely empty}; first empty in fixed slot order. \\
+Invalid canonical slot/organ/unknown slug/grammar & \fpath{tree.parameters.materials.<slot>} & Catalog \code{validateBinding()} detail, e.g. \fpath{semantic id contains invalid character} or \fpath{must use organ 'root-bark', got 'wood'}. \\
+Missing \code{parameters} object & \fpath{tree.parameters} & Existing \fpath{must be an object}. \\
+Future version & \fpath{tree version N is newer than supported (max 3)} & Reject before payload parsing. \\
+Invalid version type/range & \fpath{tree version is invalid} & Non-finite, non-integer or $<1$. \\
+\bottomrule
+\end{longtable}
+
+For catalog errors, call
+\code{BotanicalMaterialCatalog::validateBinding()} with the parsed binding
+and a local catalog error string. If it fails, ensure the emitted message
+starts with \code{tree.parameters.materials}, a dot, and the offending slot
+(the catalog error currently starts with the slot name for slot-specific
+failures), and append the catalog detail; for the catalog's generic
+partial-binding message use the first empty slot in the fixed order above.
+This yields a deterministic, path-qualified diagnostic without duplicating
+catalog rules.
+
+%=============================================================================
+\section{Version-aware backward compatibility}
+\label{sec:versioning}
+%=============================================================================
+
+\subsection{Version matrix}
+
+\begin{longtable}{@{}p{2.4cm}p{4.7cm}p{4.2cm}p{4.1cm}@{}}
+\caption{Required version behavior for \code{TreeDocument}.}\\
+\toprule
+Effective input & Binding requirement & Resulting semantic binding & Canonical output / notes \\
+\midrule
+\endfirsthead
+\toprule
+Effective input & Binding requirement & Resulting semantic binding & Canonical output / notes \\
+\endhead
+Explicit v1 & No v3 requirement; ignore any \code{parameters.materials} member & Empty (all six slots \code{""} in memory/on write) & Accepted; existing v1 defaults unchanged; serialize writes v3 + six empty strings. \\
+Explicit v2 & No v3 requirement; ignore any \code{parameters.materials} member & Empty & Accepted; existing fields preserved; serialize writes v3 + six empty strings. \\
+Missing \code{version} & Treated as legacy implicit v2, \textbf{not} v3; ignore any \code{materials} member & Empty & Accepted; v3 mandatory materials requirement must not apply; serialize writes v3 + six empty strings. \\
+Explicit v3 & Mandatory complete six-string object; all-empty valid; populated validated by \code{validateBinding()} without resolution & Exact six persisted strings (or empty if all six empty) & Accepted only if valid; canonical serialize writes v3 with exact same strings. \\
+Future $>3$ & None; reject before payload parse & Unchanged target & Fails with existing ``newer than supported (max 3)'' style message; no mutation. \\
+Invalid ($<1$, non-integer, non-number) & None; reject & Unchanged target & Existing \code{"tree version is invalid"}. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Critical versionless compatibility rule}
+
+\textbf{[D] A missing \code{version} must use an explicit legacy default
+version 2, never \code{kFormatVersion}.} The current expression
+\code{double version = kFormatVersion;} must not remain when the constant
+changes to 3, because that would classify every old versionless document as
+v3 and force a missing \code{materials} object error. The future
+implementation must define a named legacy constant (for example
+\code{constexpr int kLegacyImplicitFormatVersion = 2;} in
+\fpath{TreeDocument.cpp}, private/anonymous unless a public test constant is
+desired) and initialize the effective version as:
+
+\begin{lstlisting}
+int effectiveVersion = kLegacyImplicitFormatVersion; // 2 for missing version
+if (const geojson::Value* v = documentJsonMember(root, "version")) {
+    // validate finite integer >= 1
+    effectiveVersion = static_cast<int>(v->number);
+}
+if (effectiveVersion > TreeDocument::kFormatVersion) { /* reject */ }
+\end{lstlisting}
+
+The parsed effective version is used only for version-gated parsing. After a
+successful parse, the in-memory document represents the current canonical
+format (\code{formatVersion = kFormatVersion = 3}); this preserves the
+existing canonical-upgrade behavior. A versionless legacy document therefore
+loads with an empty binding, does not require \code{materials}, and writes as
+version 3 with a complete all-empty materials object on its next save.
+
+\subsection{Legacy handling of a v3-only property}
+
+\textbf{[D] Version-gating policy for \code{parameters.materials} in legacy
+inputs.} For explicit v1, explicit v2 and versionless (implicit v2) documents,
+the reader must ignore \code{parameters.materials} completely. It must not
+parse it into authority, validate it, infer values from it, or use it to
+populate the binding; the loaded binding remains empty. Ignoring it is
+consistent with the existing \code{parametersFromJson()} policy of ignoring
+unknown parameter members, and keeps legacy documents loadable even if they
+carry an unrelated/forward-authored field. The ignored field is not preserved
+when the legacy document is re-serialized (the canonical upgrade writes v3
+with six empty strings); no warning channel exists in the current API, so no
+diagnostic is emitted for ignored legacy material data. Explicit v3 documents
+take the strict required-object path described in Section~\ref{sec:schema}.
+
+No legacy compatibility path may call
+\code{BotanicalMaterialCatalog::defaultBinding()}, inspect
+\code{parameters.species}, \code{family}, \code{treeType},
+\code{trunkMaterial}, \code{placementMaterials}, \code{barkMaterialBase} or
+\code{foliage.materialIndex} to synthesize semantic identities. Legacy
+indices and all existing parameter values must remain exactly as loaded.
+
+\subsection{Future version rejection and canonical upgrade}
+
+\begin{itemize}[nosep]
+  \item \textbf{[D]} Explicit versions greater than 3 are rejected before
+        parsing payload with the current message style, now reporting
+        \code{max 3}; existing target document state is unchanged because
+        \code{deserialize()} already parses into a local object and assigns at
+        the end.
+  \item \textbf{[D]} Explicit v1/v2 documents remain accepted; their
+        semantic binding is empty; re-serialization emits v3 with the complete
+        empty-material object. This is the same canonical-upgrade pattern as
+        current v1$\to$v2 behavior.
+  \item \textbf{[D]} The writer emits \code{version: 3}; the in-memory
+        \code{TreeDocument::formatVersion} defaults to \code{kFormatVersion}
+        and \code{validate()} continues to require the canonical current
+        version. The source version used for gating is local to
+        \code{deserialize()} and does not become the persistent output
+        version.
+\end{itemize}
+
+%=============================================================================
+\section{Validation responsibilities}
+\label{sec:validation}
+%=============================================================================
+
+\begin{enumerate}[nosep]
+  \item \textbf{[D] JSON structure and version-specific requirements belong in
+        \code{TreeDocument.cpp} codec.} A local
+        \code{materialsFromJson()} helper (anonymous namespace) checks v3
+        presence, exact object shape, six required string properties, no
+        extra properties, then calls
+        \code{BotanicalMaterialCatalog::validateBinding()}. It must not call
+        \code{resolve()}, \code{toOctreeBrush()}, or any availability check.
+        It must not consult \code{TreeParametersValidator::validate()} for
+        the six strings because that validator also applies unrelated broad
+        constraints to other fields and is not the semantic identity gate.
+  \item \textbf{[D] Structural checks precede semantic checks.} First establish
+        that \code{materials} is present and an object; then verify each of
+        the six required members exists and is a string; then reject extra
+        members; then validate empty/partial/populated binding and canonical
+        slot values. This ensures wrong-type/missing-property errors report
+        exact JSON paths before catalog diagnostics.
+  \item \textbf{[D] All-empty distinction.} The codec must distinguish
+        ``object with six empty strings'' (valid empty binding) from
+        ``object with a subset of keys'' (missing-property error) and from
+        ``object with six keys but mixed empty/non-empty values'' (invalid
+        partial binding). An empty JSON string is legal only when all six
+        values are empty.
+  \item \textbf{[D] \code{TreeDocument::validate()} must reject invalid
+        non-empty bindings.} Add a binding validation call (always valid for
+        empty, or guarded by \code{!parameters.materials.empty()}) using
+        \code{BotanicalMaterialCatalog::validateBinding()} and return
+        \code{false} with a \code{tree.parameters.materials...} path error.
+        This catches programmatically constructed documents, including a
+        handler captured with an invalid partial binding, even when \code{deserialize()}
+        is not involved. It must not require availability and must not alter
+        strings.
+  \item \textbf{[D] Codec validation is not deferred solely to
+        \code{loadFromFile()}.} Current \code{deserialize()} does not call
+        \code{validate()}, and callers can use \code{deserialize()} directly
+        (tests and library code). Therefore v3 binding validation must happen
+        inside \code{parametersFromJson()}/\code{materialsFromJson()} during
+        \code{deserialize()} itself, as well as in document-level
+        \code{validate()}. Failed deserialization must continue to leave the
+        existing \code{TreeDocument} untouched (local parse + final move
+        assignment).
+  \item \textbf{[D] Writer guard.} \code{serialize()} has no error return and
+        must always emit the six-key object; it writes the six member strings
+        verbatim. \code{saveToFile()} should validate the document (at minimum
+        \code{BotanicalMaterialCatalog::validateBinding()} and the existing
+        \code{validate()} invariants before replacing the target) so an
+        in-memory partial binding cannot be written as an invalid v3 file;
+        current save call sites construct complete documents via
+        \code{fromHandler()} or loaded documents and must remain behaviorally
+        compatible. Failed validation must not create/truncate the target.
+  \item \textbf{[D] No broad semantic availability validation.} Identity
+        validity (\code{validateBinding}) and availability
+        (\code{BotanicalMaterialCatalog::resolve}) remain separate.
+        Known-but-unavailable identities pass document validation, persist
+        verbatim, and may be reported unavailable only by the later
+        preflight/stamping/material-resolution path. No fallback or
+        substitution policy is introduced in the document codec or
+        validator.
+  \item \textbf{[D] Do not change existing parameter validator semantics.}
+        \code{TreeParametersValidator::validate()} already accepts empty and
+        validates non-empty bindings; document codec calls the catalog
+        directly for its v3 schema gate. No change to
+        \code{TreeParametersValidator} is required for Task~25 implementation.
+\end{enumerate}
+
+%=============================================================================
+\section{\code{.vkfoliage} relationship and compatibility boundary}
+\label{sec:foliage}
+%=============================================================================
+
+\begin{itemize}[nosep]
+  \item \textbf{[C] Current content.} \code{FoliageDocument} stores only
+        \code{tree::FoliageParameters} plus metadata, format/version and
+        source path. It has no \code{BotanicalMaterialBinding} or six
+        wood/bark slots; its \fpath{.vkfoliage} schema includes
+        \code{materialIndex} but no semantic tree-body material identity.
+  \item \textbf{[D] Keep \code{FoliageDocument::kFormatVersion = 2}.} The
+        sidecar schema and version remain unchanged in Task~25
+        implementation. Its v1 compatibility behavior (optional v2 fields
+        defaulting to neutral values, v1 accepted, future $>2$ rejected,
+        canonical writer emits v2) remains exactly as audited. No
+        \code{materials} member is added to \code{.vkfoliage}, and no
+        duplicate semantic slot is introduced.
+  \item \textbf{[D] Ownership.} The six slots describe tree wood/bark
+        structure (trunk bark, branch bark, root bark, exposed root,
+        deadwood, detail wood) and belong to the \code{.vktree} document
+        because they are tree-instance parameters and must travel with the
+        tree snapshot. Leaves/foliage are a separate subsystem and its
+        material index/palette stays in the sidecar.
+  \item \textbf{[D] Sidecar loading must not overwrite binding.} In
+        \code{loadFromFile()}, only \code{loaded.parameters.foliage =
+        loaded.foliage.parameters}, \code{loaded.hasFoliage = true}, and
+        \code{loaded.foliagePath}/source path handling may occur after tree
+        deserialization. Never assign the whole \code{loaded.parameters}
+        from sidecar data or reset \code{materials}. A v3 tree with valid
+        binding plus valid sidecar must preserve both exact binding and
+        foliage; sidecar v1/v2 loading continues unchanged.
+  \item \textbf{[D] Failure atomicity.} If mutable state is later added
+        around sidecar loading, retain the existing local \code{loaded}
+        object and final move so a failed tree parse or sidecar load leaves
+        the caller's document and binding untouched.
+\end{itemize}
+
+%=============================================================================
+\section{Persistence flow and migration boundaries}
+\label{sec:persistence}
+%=============================================================================
+
+\subsection{End-to-end flow}
+
+\begin{enumerate}[nosep]
+  \item \textbf{[C/D] Source handler to document.} A producer obtains a
+        \code{TreeHandler} whose \code{params.materials} may be empty (legacy
+        generator/default, or explicit empty) or populated from a species
+        default/explicit override. \code{TreeDocument::fromHandler()} copies
+        \code{handler.params} verbatim into \code{doc.parameters}; with the
+        v3 writer it must preserve \code{materials} unchanged (no species
+        inference; empty stays empty).
+  \item \textbf{[D] Document serialize/save.} \code{serialize()} emits
+        \code{format:"vulkan-tree"}, \code{version:3}, all existing fields
+        unchanged, and \code{parameters.materials} with all six strings.
+        \code{saveToFile()} validates and writes the tree atomically using
+        its existing temp+rename path. The separate sidecar is still written
+        by \code{FoliageDocument} as v2; tree export code must save both
+        files with the existing relative path.
+  \item \textbf{[D] Load/restore.} \code{loadFromFile()} / \code{deserialize()}
+        parse the v3 materials object and validate it; then
+        \code{loadFromFile()} loads only foliage from the v2 sidecar;
+        \code{validate()} accepts valid binding (including known-unavailable)
+        and rejects invalid non-empty binding. \code{buildHandler()} /
+        \code{applyToHandler()} restore \code{handler.params.materials} plus
+        \code{handler.params.foliage} without running generation. A save/reload
+        round-trip preserves all six strings exactly and all legacy fields
+        unchanged.
+  \item \textbf{[D] Library.} \code{TreeDocumentLibrary::loadDirectory()}
+        needs no version-specific code: it calls \code{loadFromFile()} for
+        each sorted \code{.vktree}, so valid v1, v2 and v3 fixtures coexist.
+        Duplicate \code{treeType} rejection and all-or-nothing local loading
+        behavior remain unchanged. \code{loadBuiltins()} will continue to
+        load existing v2 assets with empty bindings until a separate asset
+        migration changes them.
+\end{enumerate}
+
+\subsection{Committed asset inventory and migration classification}
+
+The repository contains 159 \code{.vktree} files and 159 \code{.vkfoliage}
+files; all are explicitly version 2, all have matching expected format
+identifiers, none is missing \code{version}, and none contains
+\code{parameters.materials} (verified by scanning every file). There are no
+v1 or v3 \code{.vktree}/\code{.vkfoliage} files committed today.
+
+\begin{longtable}{@{}p{2.8cm}p{3.0cm}p{4.3cm}p{4.2cm}@{}}
+\caption{Committed asset inventory and future migration classification.}\\
+\toprule
+Asset class & Count & Current origin / persistence status & Future migration recommendation \\
+\midrule
+\endfirsthead
+\toprule
+Asset class & Count & Current origin / persistence status & Future migration recommendation \\
+\endhead
+Canonical biome trees & 9 \fpath{.vktree} + 9 \fpath{.vkfoliage} &
+\fpath{assets/trees/<type>.vktree} and \fpath{assets/trees/foliage/}; generated from
+\fpath{treebiome::parameters(Family, generation)} (species default profiles plus
+forest-LOD overrides) through \fpath{TreeDocument::fromHandler()}. All are v2,
+empty on disk. & Separately regenerable from authoritative presets/producers
+after v3 writer lands; deterministic species defaults can be assigned from the
+same authoritative preset path (never inferred ad hoc in the loader). Preserve
+known-unavailable keys and revalidate output; do not hand-edit. \\
+Species validation library & 150 \fpath{.vktree} + 150 \fpath{.vkfoliage} &
+\fpath{assets/trees/library/<species-slug>/...} in 30 species directories
+$\times$ 5 stages; generated from \fpath{TreeValidationCatalog} entries via
+\fpath{treeSpecimenParameters()} and \fpath{TreeDocument::fromHandler()}. All are
+v2, empty on disk. & Separately regenerable from authoritative species/stage
+presets and catalogue entries; preserve all canonical default identities
+including known-but-unavailable species keys verbatim. Prefer a rebuild with
+the updated exporter or provenance-aware migration tool, not loader inference. \\
+Other authored or legacy trees & 0 committed today; external/user files may be
+v1/v2/versionless or future v3 & \fpath{TreeWidget} import/export, user
+documents, fixtures, future custom assets. Existing files have no persisted
+semantic binding. & Do not infer semantic identity from species, family,
+\fpath{trunkMaterial}, \fpath{barkMaterialBase}, \fpath{foliage.materialIndex}
+or slot heuristics. Leave legacy binding empty on upgrade; require explicit
+author override/selection for populated v3 bindings. Native v3 authors write
+exact six-string bindings through the v3 writer. \\
+All \fpath{.vkfoliage} & 159 sidecars (9 canonical + 150 library) & v2 only;
+complete \fpath{FoliageParameters}; no semantic wood/bark binding; v1
+compatibility unchanged. & No migration required for Task~25; keep v2 schema
+and do not add duplicate binding fields. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Future asset migration recommendation [D]}
+
+Production assets must not be rewritten or regenerated during Task~25
+implementation. In a separate explicit asset-migration task:
+\begin{enumerate}[nosep]
+  \item First land and test the v3 document codec, writer, validator and
+        UI/export path while keeping existing assets v2. Existing v2 assets
+        remain fully loadable and canonicalize to v3 empty-binding documents
+        if saved.
+  \item For the 9 canonical and 150 library assets, whose provenance is the
+        committed species/preset generator pipeline, regenerate only through
+        the updated authoritative exporter or an explicit provenance-aware
+        migration tool. The authoritative source is the species preset
+        path (\code{treeSpeciesParameters}/\code{treeSpecimenParameters}),
+        not a heuristic applied to arbitrary v2 JSON. Preserve exact known-
+        unavailable canonical strings; never substitute fallbacks. Check
+        whether regeneration changes authored snapshots/LOD budgets before
+        choosing regenerate vs document-only provenance migration; artifact
+        regeneration is a separate reviewable task.
+  \item For arbitrary authored/legacy trees, never infer semantic identities.
+        Load them with empty binding and provide an explicit authoring
+        migration choice if/when users want v3 semantic data. Keep v1/v2
+        import support indefinitely per the version matrix.
+  \item Leave all \code{.vkfoliage} files at v2 unless a future separate
+        foliage task changes their schema (this task does not).
+\end{enumerate}
+
+\subsection{\code{TreeDocument::toModel()} remains legacy}
+
+\textbf{[C]} \code{toModel()} continues to derive model materials from the
+legacy integer fields and arithmetic offsets described in
+Section~\ref{sec:current-flow}. It does not read \code{parameters.materials}
+and must not be broadened to semantic \code{.vkmodel} resolution in the v3
+persistence implementation. Tests must verify that adding/removing a valid v3
+binding does not alter \code{toModel()} output for the same legacy document
+fields; semantic model resolution remains deferred.
+
+%=============================================================================
+\section{Required future test matrix}
+\label{sec:tests}
+%=============================================================================
+
+The following concrete tests are required for the later implementation.
+Fixtures should be inline JSON derived from known-good documents and
+temporary filesystem directories; do not depend only on the committed built-in
+library, because it currently provides neither explicit v1 nor explicit v3
+documents.
+
+\begin{longtable}{@{}p{0.7cm}p{3.0cm}p{12.2cm}@{}}
+\caption{v3 persistence test matrix. All assertions are CPU/deterministic
+[E].}\\
+\toprule
+\# & Area & Required assertions \\
+\midrule
+\endfirsthead
+\toprule
+\# & Area & Required assertions \\
+\endhead
+1 & Explicit v1 load & A valid explicit \code{version:1} document (existing
+v1-shaped fixture with v2 optional botanical/root/feature fields removed)
+deserializes and validates; all six \code{parameters.materials} slots are
+empty; v1 defaults, legacy material indices and skeleton fields match the
+pre-v3 expectations. \\
+2 & Explicit v2 load & Every committed v2 asset and a focused v2 fixture loads
+successfully; all six binding slots are empty; legacy fields/skeleton
+unchanged; v2 \code{parameters.materials} if deliberately injected is
+ignored and not authoritative. \\
+3 & Missing version & Removing \code{version} from a v2 document loads as
+legacy implicit v2 (not v3), succeeds without \code{parameters.materials},
+and leaves all six slots empty; injecting \code{materials} into this
+versionless document still leaves binding empty; canonical serialize writes
+\code{version:3} with all six empty strings. \\
+4 & Legacy no-inference & v1/v2/versionless documents with species-prefixed
+data, non-default \code{trunkMaterial}/\code{barkMaterialBase}/
+\code{foliage.materialIndex} and family fields never acquire
+\code{defaultBinding()} or any inferred key; all legacy values preserved. \\
+5 & Canonical upgrade & Loading an explicit v1 or v2 document then calling
+\code{serialize()} emits \code{version:3}, format \code{vulkan-tree}, exactly
+six material strings all \code{""}, and all old fields unchanged; deserializing
+that output yields empty binding and stable second round-trip (except expected
+canonical formatting). \\
+6 & Valid populated v3 & Six non-empty valid canonical identities (including
+different valid slot identities and organs) round-trip exactly and
+independently; changing one slot in the source changes only that slot after
+load/save; string ordering/value is preserved verbatim. \\
+7 & Valid empty v3 & A v3 document with \code{materials} containing all six
+empty strings deserializes and validates with \code{materials.empty()},
+serializes back with all six empty strings, and does not fill species
+defaults. \\
+8 & Known-unavailable & Valid canonical keys for known-but-unavailable
+identities (e.g. \code{bark.fagus-sylvatica} in bark slots with valid
+matching known species/wood defaults elsewhere) survive load, validate, save
+and reload verbatim; no resolve call, no fallback/substitution and no
+availability error. \\
+9 & Handler capture/restore & \code{fromHandler()} with a handler whose
+\code{params.materials} is populated produces a document whose
+\code{parameters.materials} equals the handler binding; with an empty handler
+binding it stays empty. Serialize/reload and \code{buildHandler()} /
+\code{applyToHandler()} preserve the exact six slots and legacy params. A
+v3 save/reload of a handler-restored document preserves binding. \\
+10 & Missing object/property & For v3: missing \code{parameters.materials},
+non-object \code{materials}, and each of the six missing slot properties
+individually fail with error containing \code{tree.parameters.materials} and
+the exact missing slot path; target document remains unchanged. \\
+11 & Wrong property types & For v3: each slot given a number, boolean, null,
+array or object fails with \code{tree.parameters.materials.<slot>} and
+\code{must be a string}; wrong-type \code{materials} fails with
+\code{tree.parameters.materials}. Additional unknown property under
+\code{materials} fails with \code{tree.parameters.materials.<name>} path. \\
+12 & Partial binding & Six keys present but one or more empty while another
+is non-empty fails for every empty position, with deterministic first-empty
+slot path and partial-binding message; no species/default filling occurs. \\
+13 & Semantic invalidity & Wrong organ prefix in each slot, unknown species
+slug, uppercase/invalid character, missing dot, extra dot/variant suffix
+(\code{bark.quercus-suber.alt}), malformed slug/hyphen forms all fail through
+\code{validateBinding()} with slot-qualified path; known valid identities for
+the corresponding organ still pass. \\
+14 & Direct validate guard & A manually constructed \code{TreeDocument} with
+partial/invalid non-empty \code{parameters.materials} fails
+\code{validate()} even if never deserialized; valid populated and empty
+bindings pass; \code{saveToFile()} refuses invalid binding without creating
+or replacing target. \\
+15 & Malformed JSON / version errors & Invalid JSON, wrong \code{format},
+non-integer/zero/negative version, string version and future version
+\code{4} (and a larger integer) fail with descriptive errors; future error
+reports max 3; pre-existing target document binding and fields are untouched
+after every failure. \\
+16 & Sidecar preserve & A v3 tree with populated binding and a valid v2
+sidecar loads through \code{loadFromFile()}: tree binding is exact, sidecar
+foliage parameters populate \code{parameters.foliage}, and sidecar fields do
+not overwrite any of the six slots. A v1 sidecar still loads with neutral v2
+defaults. Missing/invalid sidecar fails load atomically and leaves target
+unchanged. \\
+17 & \code{.vkfoliage} boundary & Construct/load v1 and v2 sidecars: their
+schema/version remains 2; no materials object is required or emitted;
+existing v1 optional-default checks and canonical v2 rewrite checks remain
+passing. \\
+18 & Library mixed versions & A temporary directory with valid explicit v1,
+v2 and v3 fixtures (and matching sidecars) loads all documents; v1/v2 bindings
+are empty and v3 binding exact; duplicate \code{treeType} still rejects;
+invalid document still rejects with existing error behavior; lookups still
+work. Use focused fixtures, not only builtins. \\
+19 & Legacy builtins & Existing 159 v2 assets still load, validate, return
+empty bindings and keep all previous counts/skeleton/statistics; after the
+code change they canonicalize to v3 empty-binding JSON when reserialized
+without changing sidecar content. \\
+20 & \code{toModel()} stability & For identical legacy fields, adding or
+removing a valid v3 semantic binding does not change
+\code{TreeDocument::toModel()} output/materials/statistics/content hash;
+legacy arithmetic material bases and all existing model tests remain
+unchanged. \\
+\bottomrule
+\end{longtable}
+
+%=============================================================================
+\section{Exact future implementation plan}
+\label{sec:plan}
+%=============================================================================
+
+\subsection{Production files and API changes [D]}
+
+\begin{longtable}{@{}p{5.5cm}p{10.4cm}@{}}
+\caption{Recommended future implementation surface for v3 persistence.}\\
+\toprule
+File & Exact change \\
+\midrule
+\endfirsthead
+\toprule
+File & Exact change \\
+\endhead
+\fpath{src/world/trees/document/TreeDocument.hpp} &
+Change \code{static constexpr int kFormatVersion = 2;} to \code{3}; update
+header comment/documentation from v2 to v3 persistence semantics. No new
+public material API is required; existing
+\code{TreeParameters::materials}, \code{TreeHandler}, \code{serialize()},
+\code{deserialize()}, \code{saveToFile()}, \code{loadFromFile()},
+\code{buildHandler()}, \code{applyToHandler()}, \code{fromHandler()} signatures
+stay source-compatible. (Optional public constant for legacy implicit version
+is not required; keep it private to cpp unless tests need it.) \\
+\fpath{src/world/trees/document/TreeDocument.cpp} &
+Add private anonymous helpers:
+\code{constexpr int kLegacyImplicitFormatVersion = 2;};
+\code{geojson::Value materialsToJson(const tree::BotanicalMaterialBinding\&)};
+\code{bool materialsFromJson(const geojson::Value* node, const std::string\& ctx,
+tree::BotanicalMaterialBinding\& out, std::string* error)};
+and change
+\code{parametersFromJson(const geojson::Value* node, tree::TreeParameters\& p,
+int sourceVersion, const std::string\& ctx, std::string* error)}.
+\code{parametersToJson()} unconditionally adds \code{materials}; for
+\code{sourceVersion == kFormatVersion} \code{parametersFromJson()} requires
+and parses/validates \code{tree.parameters.materials}, otherwise ignores it
+and ensures empty binding. Change \code{deserialize()} version local to
+explicit legacy default 2, reject $>3$, pass effective version into
+\code{parametersFromJson()}, and explicitly assign canonical
+\code{loaded.formatVersion = kFormatVersion} (preserving current canonical
+upgrade). Add binding validation to \code{TreeDocument::validate()} and
+pre-write validation guard to \code{saveToFile()} as specified. Keep
+\code{loadFromFile()} foliage assignment limited to
+\code{parameters.foliage}. No changes to \code{fromHandler()},
+\code{applyToHandler()}, \code{buildHandler()}, \code{toModel()} logic needed
+except verifying they preserve \code{materials} (already copied via
+\code{parameters}). \\
+\fpath{src/world/trees/document/FoliageDocument.hpp/.cpp} &
+No changes. Keep \code{kFormatVersion = 2}, schema, v1 migration, validation
+and sidecar loading behavior unchanged. \\
+\fpath{src/world/trees/document/TreeDocumentLibrary.hpp/.cpp} &
+No logic changes required; existing recursive load uses
+\code{loadFromFile()} for mixed v1/v2/v3 support and duplicate-type rejection.
+Existing tests/fixtures provide coverage. \\
+\fpath{src/ui/widgets/TreeWidget.cpp} &
+No persistence logic change: import copies \code{document.parameters}
+(including materials) and export passes \code{params_} through
+\code{TreeHandler} to \code{fromHandler()}. Optional required copy update:
+export status text currently says ``(v2 tree/foliage documents)''; change to
+reflect v3 tree / v2 foliage. \\
+\fpath{tests/tree_document_test.cpp} &
+Extend with focused inline v1/v2/versionless/v3 fixture tests from
+Section~\ref{sec:tests}; update the Task~24 in-memory binding test to expect
+v3 persistence (instead of expecting v2 dropping); add sidecar-preserve,
+mixed-version directory, invalid-v3 error paths, direct \code{validate()},
+\code{saveToFile()} guard and \code{toModel()} stability tests. Existing
+builtin checks continue to expect empty bindings for committed v2 assets. \\
+\fpath{tests/tree_botanical_test.cpp} &
+Update existing TreeDocument v2 round-trip/version expectations to canonical
+v3 output while preserving existing legacy defaults/snapshot checks; add
+explicit v1/v2/v3 binding assertions for source and round-trip if not
+centralized in \code{tree_document_test.cpp}. Keep FoliageDocument v1/v2
+expectations unchanged. \\
+\fpath{scripts/test_tree_documents.sh} &
+No new source dependency is expected; it already links
+\code{TreeDocument.cpp}, \code{BotanicalMaterialBinding.cpp},
+\code{BotanicalMaterialCatalog.cpp} and Task~24 sources. If tests are split
+into a new file, add its source fixture list; default recommendation is to
+extend the existing test file so the runner remains unchanged. \\
+Documentation (future implementation) &
+Update \fpath{src/world/trees/document/README.md},
+\fpath{src/world/trees/document/API.md},
+\fpath{docs/specs/tree-document.md}, \fpath{assets/trees/README.md},
+\fpath{assets/trees/foliage/README.md} (only if wording), tree README/API and
+the vegetation handbook chapter to describe v3 and the migration boundary.
+Do not modify Task~24 documents/specification text in this specification task. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Recommended helper algorithms [D]}
+
+\begin{verbatim}
+materialsToJson(binding):
+    object o
+    for slot in [trunkBark, branchBark, rootBark,
+                 exposedRoot, deadwood, detailWood]:
+        set local key slot to string binding.<slot>
+    return o
+
+materialsFromJson(node, ctx="tree.parameters.materials"):
+    if node missing:
+        error "tree.parameters.materials: missing required object for v3"
+    if !node.isObject(): error "tree.parameters.materials: must be an object"
+    binding = {}
+    for slot in fixed six-slot order:
+        member = node[slot]
+        if member missing:
+            error ctx + "." + slot + ": missing required string"
+        if member not string:
+            error ctx + "." + slot + ": must be a string"
+        # preserve exact bytes, no normalization
+        binding.<slot> = member.string
+    for each extra member key not in six:
+        error ctx + "." + key + ": unknown material slot property"
+    if !BotanicalMaterialCatalog::validateBinding(binding, &detail):
+        if detail starts with "binding must populate all six slots":
+            firstEmpty = first slot with binding.<slot>.empty()
+            error ctx + "." + firstEmpty + ": " + detail
+        else:
+            # detail starts with offending slot
+            error ctx + "." + detail   # -> materials.<slot>: ...
+    out = binding
+    return true
+\end{verbatim}
+
+For legacy effective versions (1, 2 or missing default 2), the caller does
+\emph{not} invoke \code{materialsFromJson()}; \code{out} remains default
+empty and any \code{parameters.materials} member is ignored. For v3 the caller
+invokes it unconditionally. \code{TreeDocument::validate()} calls
+\code{BotanicalMaterialCatalog::validateBinding(parameters.materials, \&detail)}
+(empty returns true) and prefixes any error with
+\code{tree.parameters.materials...}. No call to \code{resolve()} is permitted.
+
+%=============================================================================
+\section{Risks, unresolved decisions and deferred work}
+\label{sec:risks}
+%=============================================================================
+
+\begin{longtable}{@{}p{4.0cm}p{11.9cm}@{}}
+\caption{Risks, mitigations and deferred boundaries.}\\
+\toprule
+Risk / decision & Mitigation or boundary \\
+\midrule
+\endfirsthead
+\toprule
+Risk / decision & Mitigation or boundary \\
+\endhead
+Versionless documents misclassified as v3 & Hard rule: missing \code{version}
+uses explicit \code{kLegacyImplicitFormatVersion = 2}, never
+\code{kFormatVersion}; dedicated versionless fixture test (test 3) makes this
+a permanent regression guard. \\
+Legacy inference or fallback sneaking into loading & No \code{defaultBinding},
+\code{resolve}, species lookup, family or material-index inference in legacy
+paths; tests 2, 4, 8 assert empty legacy and verbatim known-unavailable
+strings. \\
+Partial binding ambiguity & All-empty object valid; every non-all-empty
+binding must have six non-empty strings; deterministic first-empty slot error;
+test 12 covers every empty position. \\
+Wrong validation layer & Structural/version checks in v3 codec; semantic slot
+checks via \code{BotanicalMaterialCatalog::validateBinding()}; availability
+\code{resolve()} never called; document \code{validate()} also guards
+programmatic documents; test 14 covers direct validation. \\
+Sidecar overwrites binding & Restrict post-sidecar assignment to
+\code{parameters.foliage}; test 16 uses distinct foliage values and exact
+binding slots; missing sidecar atomic failure asserted. \\
+Existing asset churn & Do not rewrite assets in implementation spec/phase;
+keep v1/v2 readability; separate future migration recommendation only for
+provenance-known canonical/library assets; no loader backfill. \\
+Strict extra-property rule vs future extensibility & This spec chooses strict
+rejection for v3 \code{materials}; adding a seventh slot requires a version
+or schema-revision change. If future compatibility requires ignoring unknown
+slots, that must be an explicit later schema decision, not an accidental
+silent behavior. \\
+\code{serialize()} cannot return error for invalid in-memory binding &
+Writer emits exactly six stored strings; enforce validity in
+\code{validate()} and pre-write guard in \code{saveToFile()}; callers of
+\code{serialize()} directly remain responsible for constructing valid
+documents. \\
+\code{toModel()} semantic scope creep & Keep arithmetic legacy material bases
+unchanged; test 20 compares model JSON before/after binding-only changes.
+Semantic \code{.vkmodel} resolution is deferred. \\
+Production asset migration & Deferred to a separate explicit task; canonical
+and library assets are regenerable from authoritative species/preset
+producers, arbitrary authored/legacy assets are not safely inferable. No
+production asset regeneration or rewrite in the v3 codec task. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Unresolved decisions.} None block implementation. The deliberate
+policy choices that should be confirmed during review are: (a) ignore rather
+than reject \code{parameters.materials} on explicit v1/v2/versionless inputs;
+(b) reject unknown extra properties inside v3 \code{materials}; and
+(c) enforce pre-write validation in \code{saveToFile()} in addition to codec
+and \code{validate()} checks.
+
+\paragraph{Explicitly deferred:} \code{BiomeTreeCache} keys/cached restamping,
+\code{BiomeTreeModel} material refresh, \code{BiomeForestBuilder}/scene
+stamping, \code{ensureBrush()} activation, \code{TreeMaterialBrush}/octree
+changes, \code{.vkmodel} semantic material resolution, \code{.vkfoliage}
+schema changes, growth/morphology/foliage/rendering changes, production asset
+regeneration and GPU/renderer work. The next implementation task is limited
+to the document codec, validation, tests and documentation described in
+Section~\ref{sec:plan}.
+
+\end{document}
