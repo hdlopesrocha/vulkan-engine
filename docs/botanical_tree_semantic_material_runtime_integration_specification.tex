@@ -1,0 +1,1069 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.85cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.45em}
+\setlist[enumerate]{leftmargin=1.65em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single}
+\tikzset{
+  box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize,
+              inner sep=3pt, minimum height=0.72cm},
+  group/.style={draw, dashed, rounded corners=3pt, inner sep=5pt},
+  arr/.style={-{Latex[length=2mm]}, semithick},
+  lbl/.style={font=\tiny, align=center}
+}
+
+\title{Botanical Tree Semantic Material Runtime Integration\\
+Architecture Specification}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Botanical Tree Semantic Material Runtime Integration Architecture Specification}
+}
+
+\begin{document}
+\maketitle
+
+\section{Executive summary}
+\label{sec:executive}
+
+Task~28 migrated all 159 committed production \code{.vktree} assets to explicit
+v3 documents with authoritative six-slot
+\code{parameters.materials} bindings. Task~29 specifies how those bindings must
+be consumed by the existing runtime tree cache, forest builder, validation
+scene and procedural brush activation path. This is a source-grounded
+architecture specification only: no runtime source, asset, test, shader, recipe
+or GPU state was changed, and no test was executed for this report.
+
+The audit establishes five central facts:
+
+\begin{enumerate}[nosep]
+  \item \textbf{[C] Existing stamping is ready but not integrated.}
+        the semantic \code{TreeHandler::applyToOctree} overload taking a \code{const BotanicalMaterialBinding} and additional parameters
+        already performs complete six-slot preflight, resolves all slots through
+        \code{BotanicalMaterialCatalog}, rejects empty/unavailable/partial
+        bindings before mutation, and preserves the one-geometry/one-union/
+        one-\code{Octree::apply} invariant. All production stamping call sites
+        still call the legacy scalar overload or a direct \code{SimpleBrush}.
+  \item \textbf{[C] Cache keys do not include semantic material identity.}
+        \code{BiomeTreeCache::modelKeyFor()} uses the legacy mixed
+        \code{treeGenerationConfig(params)} which deliberately excludes
+        \code{params.materials}; \code{authoredModelKey()} hashes only tree type,
+        node/cluster counts, seed, family and tint; \code{modelSetKey()} hashes
+        only settings. Authored models with different v3 bindings can therefore
+        share stale cached state, while material-only changes to generated
+        parameters do not re-key the cache at all.
+  \item \textbf{[C] The cached model conflates geometry, atlas and material
+        metadata.} \code{BiomeTreeModel} stores \code{tree}, \code{atlas},
+        \code{seedBase}, \code{worldHeight} and scalar
+        \code{trunkMaterial} but no semantic binding. \code{TreeHandler}
+        embeds a full \code{TreeParameters} snapshot (including
+        \code{materials}), and \code{FoliageSystem::buildTemplate()} reads
+        \code{tree.params.foliage.windResponse} (a material-group field) from
+        that snapshot.
+  \item \textbf{[C] Explicit brush activation is absent from semantic tree
+        paths.} \code{ProceduralMaterialGenerator::setActiveSceneBrushes()}
+        only refreshes shader/SDF gating. It does not call \code{ensureBrush()},
+        assign a cache slot or generate a profile. \code{update()} drains only
+        bases already assigned to slots. A newly stamped procedural tree brush
+        therefore needs an explicit main/render-thread activation step before
+        first shading; resolving or storing the integer brush alone is not
+        enough.
+  \item \textbf{[C] Known-but-unavailable identities require a fail-closed
+        runtime policy.} The current catalogue has 30 non-empty valid default
+        bindings: 8 fully resolvable species, 22 species with unavailable
+        bark/root-bark identities (110 validation-library assets), and 0
+        canonical assets with unavailable slots. The document loader, model
+        geometry builder and atlas baker can still succeed without material
+        availability, but default semantic stamping must fail atomically and
+        must never silently substitute a legacy or generic material.
+\end{enumerate}
+
+The recommended architecture is:
+\begin{itemize}[nosep]
+  \item split cached heavy state into immutable geometry and atlas artifacts,
+        with a lightweight immutable \code{BiomeTreeModel} material view keyed
+        by the semantic binding/material key;
+  \item make \code{BiomeForestBuilder::stampUnit()} obtain one validated
+        material plan per binding, preflight before any instance writes, and
+        call the existing semantic \code{TreeHandler::applyToOctree()} overload
+        for every instance with the same plan;
+  \item migrate \code{TreeLabValidationScene} from direct
+        \code{buildGeometry}+\code{SimpleBrush} to the semantic overload while
+        preserving its custom world-space minimum size, height scaling,
+        transforms, atlas, foliage and per-stage failure granularity;
+  \item route resolved procedural brushes through an explicit, deduplicated
+        main/render-thread activation step using the existing
+        \code{ensureBrush()} mechanism before publishing new tree stamps, with
+        active-base eviction protection and a render-thread-affine
+        \code{ProceduralMaterialGenerator};
+  \item fail closed per unit/layer for unavailable non-empty bindings, while
+        retaining the legacy raw overload and empty-binding compatibility path.
+\end{itemize}
+
+Label convention in this specification: \textbf{[C]} verified in current
+source/assets; \textbf{[D]} proposed design decision for Task~30;
+\textbf{[E]} proposed verification target, not executed in Task~29.
+
+\section{Baseline, repository state and audit inventory}
+\label{sec:baseline}
+
+\begin{itemize}[nosep]
+  \item \textbf{[C] Baseline HEAD:}
+        \code{7a32155405b967fb672f3a66c68b2e274f5455a5}
+        (\code{docs: report botanical tree asset semantic binding migration
+        implementation}). Task~27 specification commit \code{b58c7061} and
+        Task~28 implementation/migration commit \code{28d4f98b} are ancestors.
+  \item \textbf{[C] Working tree:} unrelated shared-worktree changes were
+        present before this task (Stadium correction, anatomy baseline, Phase~6B
+        Task~B, handbook figures/READMEs). None were touched, staged or
+        committed by this task.
+  \item \textbf{[C] Production assets after Task~28:} 159 \code{.vktree} v3
+        files (9 canonical + 150 validation library), all with six-slot
+        bindings; 159 \code{.vkfoliage} v2 sidecars and 159 \code{.vkmodel}
+        files remain unchanged. All 30 species have non-empty valid
+        \code{BotanicalMaterialCatalog::defaultBinding(species)}.
+\end{itemize}
+
+\subsection{Sources inspected [C]}
+
+\begin{longtable}{@{}L{7.1cm}L{8.3cm}@{}}
+\toprule
+Source & Inspected symbols/behaviour \\
+\midrule
+\fpath{src/world/trees/TreeParameters.hpp/.cpp} & \code{TreeParameters}, \code{materials}, \code{sameGeometry/sameMaterial/sameLight} field groups. \\
+\fpath{src/world/trees/TreeGenerationConfig.hpp/.cpp} & Legacy \code{treeGenerationConfig()}, domain-separated \code{treeGeometryConfig()} / \code{treeMaterialConfig()}, revisions and field sets. \\
+\fpath{src/world/trees/TreeHandler.hpp/.cpp} & Legacy and semantic \code{applyToOctree()}, \code{resolveMaterialBinding()}, preflight helper, \code{stampWithValidatedBrushes()}, \code{collectAllSegments()}, \code{buildGeometry()}, test seam. \\
+\fpath{src/world/trees/TreeMaterialBrush.hpp/.cpp} & Immutable position-aware capsule BVH painter, slot priority/tie-break, brush array validation, thread-safe query. \\
+\fpath{src/world/trees/TreeMaterialSlot.hpp/.cpp}, \code{TreeMaterialSelection.hpp}, \code{TreeMaterialSlot.hpp} & Exhaustive \code{TreeSegmentKind} to six-slot mapping, stable slot names, query tuple. \\
+\fpath{src/world/botanical/BotanicalMaterialBinding.hpp/.cpp}, \code{BotanicalMaterialCatalog.hpp/.cpp} & Six-slot grammar, \code{defaultBinding()}, \code{resolve()}, \code{toOctreeBrush()}, \code{validateBinding()}, verified legacy fallback, unavailable reasons. \\
+\fpath{src/world/botanical/BotanicalMaterialResolution.hpp}, \code{BotanicalProceduralBase.hpp}, \code{BotanicalLegacyImageLayer.hpp} & Available discriminated domain vs known-but-unavailable resolution; typed base/legacy layer; no stored brush index in resolution. \\
+\fpath{src/world/trees/document/TreeDocument.hpp/.cpp} & v3 \code{parameters.materials}, v1/v2/versionless empty load, \code{applyToHandler()}, \code{fromHandler()}. \\
+\fpath{src/world/scenes/BiomeTreeCache.hpp/.cpp}, \code{BiomeTreeModel.hpp} & Keys, \code{getOrBuild()}, \code{getOrBuildModel()}, \code{getOrBuildAuthoredModel()}, model cache/building sets, memory reclaim, authored library loading, atlas bake. \\
+\fpath{src/world/scenes/BiomeForestBuilder.hpp/.cpp} & \code{Unit}, \code{stampUnit()}, worker/semaphore scheduling, \code{SceneForestBuild} late-binding lifecycle and cancellation. \\
+\fpath{src/world/scenes/components/TreeLabValidationScene.hpp/.cpp} & Stage loading/model cache call, direct geometry/apply, min-size formula, transforms, foliage/impostor, per-stage continue failure path. \\
+\fpath{src/world/scenes/components/MadeiraCinematicScene.cpp}, \code{DesertBiome.cpp}, \code{PlantCache.hpp/.cpp}, \code{TestObjectCatalog.hpp} & Additional tree/plant stamping paths audited below. \\
+\fpath{src/world/trees/TreeImpostor.cpp}, \code{TreeImpostor.hpp}, \code{foliage/FoliageSystem.cpp} & \code{bakeAtlas()} inputs, \code{makeInstances()}, card template reads of \code{tree.params}. \\
+\fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.hpp/.cpp} & \code{initialize()}, cache slot assignment/eviction, \code{collectBrushMaterials()}, \code{ensureBase/ensureBrush()}, \code{update()}, \code{flushAssignedNow()}, \code{setActiveSceneBrushes()}, gating queries. \\
+\fpath{src/geometry/octree/raymarch/OctreeRaymarchTable.hpp/.cpp}, \code{src/world/scenes/LocalScene.cpp}, \code{src/app/MyApp.hpp/.cpp} & Active table brush collection, raymarch table publish, per-frame \code{setActiveSceneBrushes()}, existing procedural warm-up call sites, layer/scene late binding. \\
+\fpath{tests/tree_material_stamp_test.cpp}, \code{tree_parameter_dependency_test.cpp}, \code{tree_document_test.cpp}, \code{TreeValidationCatalog.cpp} & Existing contract coverage and validation/transform context. \\
+\fpath{scripts/test_tree_material_stamp.sh}, \code{test_tree_parameter_dependency.sh}, \code{test_tree_documents.sh}, \code{test_procedural_materials.sh}, \code{test_trees.sh} & Existing CPU/GPU test runners and dependency patterns. \\
+\bottomrule
+\end{longtable}
+
+Prior reports read for context: Task~20 material identity implementation,
+Task~22 multi-material stamping spec/implementation, Task~24 parameter
+dependency implementation, Task~26 v3 persistence implementation and Task~28
+migration specification/implementation. Current source was treated as
+authority wherever older reports differ (for example, resolution records no
+longer carry raw base/brush integers, and \code{TreeHandler::resolveMaterialBinding()}
+already exists).
+
+\section{Current architecture and verified findings}
+\label{sec:current}
+
+\subsection{End-to-end current data flow [C]}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=7mm and 8mm]
+  \node[box] (doc) {\textbf{TreeDocument v3}\\6-slot \code{parameters.materials}};
+  \node[box, right=of doc] (apply) {\code{applyToHandler()}\\copies \code{TreeParameters}};
+  \node[box, right=of apply] (cache) {\textbf{BiomeTreeCache}\\keys omit binding; caches \code{TreeHandler}};
+  \node[box, below=of cache] (model) {\textbf{BiomeTreeModel}\\tree + atlas + \code{trunkMaterial}};
+  \node[box, left=of model] (builder) {\textbf{BiomeForestBuilder}\\\code{stampUnit()} scalar brush};
+  \node[box, left=of builder] (val) {\textbf{TreeLabValidationScene}\\direct geometry + \code{SimpleBrush}};
+  \node[box, below=of model] (octree) {\textbf{Octree} nodes\\one raw integer per node};
+  \node[box, left=of octree] (table) {\textbf{OctreeRaymarchTable}\\\code{activeBrushIndices}};
+  \node[box, left=of table] (gen) {\textbf{ProceduralMaterialGenerator}\\\code{setActiveSceneBrushes()} gating only};
+  \draw[arr] (doc) -- (apply);
+  \draw[arr] (apply) -- (cache);
+  \draw[arr] (cache) -- (model);
+  \draw[arr] (model) -- (builder);
+  \draw[arr] (val) -- (octree);
+  \draw[arr] (builder) -- (octree);
+  \draw[arr] (octree) -- (table);
+  \draw[arr] (table) -- (gen);
+  \draw[arr, dashed] (gen) to[bend left=22] node[lbl,above]{no \code{ensureBrush} for new tree base} (octree);
+\end{tikzpicture}}
+\caption{Verified current flow: semantic strings reach cached tree handlers but
+the cache keys, scalar stamping sites and procedural activation path do not
+consume them [C].}
+\label{fig:current}
+\end{figure}
+
+\subsection{Verified findings}
+
+\begin{longtable}{@{}L{0.9cm}L{4.0cm}L{10.5cm}@{}}
+\toprule
+ID & Finding & Source evidence and consequence \\
+\midrule
+\endfirsthead
+\toprule
+ID & Finding & Source evidence and consequence \\
+\endhead
+F1 & Authored cache key ignores material and most geometry & \fpath{BiomeTreeCache.cpp:40--56}: \code{authoredModelKey()} hashes \code{treeType}, \code{nodes.size()}, \code{clusters.size()}, \code{parameters.seed}, \code{family} and foliage tint. It omits \code{parameters.materials}, all geometry parameters except seed/counts, roots/features/cavities/details and \code{worldHeight}/\code{trunkMaterial}/\code{impostorSeed}. Two different v3 assets or a binding-only edit can reuse a stale model. \\
+F2 & Generated cache key omits semantic binding but includes mixed material fields & \fpath{BiomeTreeCache.cpp:58--65} uses \code{treeGenerationConfig(params).hash}. \fpath{TreeGenerationConfig.cpp:266--400} intentionally excludes \code{p.materials} (tested at \fpath{tree_parameter_dependency_test.cpp:669--677}) while mixing bark/foliage/light fields. Binding-only changes collide; material-field changes rebuild geometry unnecessarily. \\
+F3 & Whole \code{ModelSet} cache key ignores authored library content and material & \fpath{BiomeTreeCache.cpp:102--147}: \code{models_}/\code{modelsKey_} use \code{modelSetKey(settings)} only. It hashes settings fields, not per-unit geometry/material keys or authored document bindings. Reusing the same cache across scenes with changed authored bindings can return stale \code{ModelSet}. \\
+F4 & \code{BiomeTreeModel} has no binding/material view and still exposes scalar raw material & \fpath{src/world/scenes/BiomeTreeModel.hpp:18--24} carries only \code{tree}, \code{atlas}, \code{seedBase}, \code{worldHeight}, \code{trunkMaterial}. \fpath{BiomeTreeCache.cpp:375} stores \code{document.trunkMaterial}; all high-level stampers read this raw value or family fallback instead of \code{parameters.materials}. \\
+F5 & Cached \code{TreeHandler} is reused as a material snapshot & \code{applyToHandler()} writes \code{materials} into \code{handler.params} (\fpath{TreeDocument.cpp:1582} onward in \code{buildHandler/applyToHandler}; \code{fromHandler} copies binding). On a geometry/material shared cache entry, the first build's \code{params.materials} and \code{params.foliage.windResponse} become stale for later material keys; \code{FoliageSystem.cpp:244} reads \code{tree.params.foliage.windResponse} from that stale snapshot. \\
+F6 & Forest stamper uses scalar material and no semantic preflight & \fpath{BiomeForestBuilder.cpp:327} stores \code{model.trunkMaterial}; \fpath{BiomeForestBuilder.cpp:378--382} calls legacy \code{applyToOctree(..., int, ...)} with \code{unit.trunkMaterial >= 0 ? ... : treebiome::trunkMaterial(familyId)}. Unavailable/partial bindings are never detected; family fallback silently substitutes a brush. \\
+F7 & Validation scene bypasses semantic stamping entirely & \fpath{TreeLabValidationScene.cpp:366--377} calls \code{buildGeometry(treeTransform)} then \code{target.apply(... SimpleBrush(trunkMaterial) ...)} using \code{model->trunkMaterial} or \code{treeDocument.trunkMaterial}. It ignores all six slots and uses a different minimum size than \code{handler.params.meshMinSize}. \\
+F8 & Semantic stamp overload cannot preserve validation's custom minimum size or reuse preflight plan & \fpath{TreeHandler.cpp:233--255} preflights on every call and \code{stampWithValidatedBrushes()} uses \code{handler.params.meshMinSize} for both radius floor and \code{Octree::apply} minimum size. Validation scene needs explicit custom min size without rebuilding geometry; existing public API has only a test-only prevalidated-brush seam. \\
+F9 & Resolving/stamping a procedural brush does not activate its profile & \fpath{ProceduralMaterialGenerator.cpp:1169--1187}: \code{ensureBrush()} assigns slots and optionally generates; \fpath{ProceduralMaterialGenerator.cpp:291--354}: \code{setActiveSceneBrushes()} only recomputes gating lists. \fpath{ProceduralMaterialGenerator.cpp:1620--1659}: \code{update()} only visits bases already assigned. A tree stamped with a new MSB brush is not automatically given a cache slot or generated texture. \\
+F10 & Generator cache eviction can evict an active tree base & \fpath{ProceduralMaterialGenerator.cpp:1051--1094}: \code{assignSlot()} chooses LRU victim without checking active scene usage and calls \code{publishMapping(oldBase, fallbackLayer)}. Pool size is 33 mixer layers plus 8 reserve layers (\fpath{MyApp.hpp:1758--1763}). A tree brush that remains in octree nodes can silently fall back to a loaded source layer after eviction. \\
+F11 & Several other stamping paths still use raw integers & \fpath{MadeiraCinematicScene.cpp:634--648} (direct raw overload), \fpath{DesertBiome.cpp:450--452} and \fpath{PlantCache.cpp:106--107} (plant generation, not \code{.vktree}), \fpath{TestObjectCatalog.hpp:839--842} (editor test shape raw bark). Legacy raw overload must remain available; migration scope must be explicit. \\
+F12 & Validation scene has no cancellation token and per-stage continue policy & \fpath{TreeLabValidationScene.cpp:300--398}: synchronous loops over five stages; load/model failures log and \code{continue}; no \code{cancel} parameter. Semantic failure integration must preserve this per-stage granularity and avoid touching a stage layer after preflight failure. \\
+\bottomrule
+\end{longtable}
+
+\section{Work package A: cache dependency and invalidation analysis}
+\label{sec:cache}
+
+\subsection{Actual dependency groups}
+
+\textbf{[C]} The source already provides auditable field partitions:
+\begin{itemize}[nosep]
+  \item \code{TreeParameters::sameGeometry()} and
+        \code{treeGeometryConfig()} (\fpath{TreeParameters.cpp:82--193},
+        \fpath{TreeGenerationConfig.cpp:405--548}) include identity/lifecycle
+        context, crown/growth/distribution, trunk shape/damage, roots,
+        reproductive geometry, taper/thickness, geometry variation, foliage
+        placement/silhouette/pruning, \code{meshMinSize} and distribution
+        parameters. They exclude semantic binding, bark identity/appearance,
+        foliage material index/palette/morphology/wind, feature colours and
+        light emission. \code{TreeGenerator.cpp} does not read those material
+        fields.
+  \item \code{TreeParameters::sameMaterial()} and
+        \code{treeMaterialConfig()} (\fpath{TreeParameters.cpp:195--232},
+        \fpath{TreeGenerationConfig.cpp:550--597}) include species/age/season,
+        the six-slot binding, bark identity/appearance/legacy base, foliage
+        material/presentation fields including \code{windResponse}, feature
+        presentation, and crown light. They deliberately exclude
+        geometry placement fields.
+  \item The legacy \code{treeGenerationConfig()} mixes many fields but excludes
+        \code{p.materials} and is guarded by golden tests
+        (\fpath{tree_parameter_dependency_test.cpp:668--725}). It must remain
+        byte-compatible; it must not be used as the semantic binding identity.
+  \item \code{bakeAtlas()} input is geometry/cluster data plus
+        \code{seedBase}, \code{barkColor} (currently
+        \code{treebiome::trunkBarkColor(family)} at
+        \fpath{BiomeTreeCache.cpp:297--304,362--369}) and
+        \code{settings.foliage.tint}; it does not read semantic materials.
+        \code{makeInstances()} scales by \code{worldHeight}; the view stores
+        that value.
+  \item \code{FoliageSystem::buildTemplate()} reads
+        \code{tree.generator.foliage} geometry plus
+        \code{tree.params.foliage.enabled/seed/crownCenterY/crownRadiusY}
+        (geometry group) and \code{tree.params.foliage.windResponse}
+        (material group at \fpath{FoliageSystem.cpp:244}).
+\end{itemize}
+
+\subsection{Why the current single model cache is insufficient [C]}
+
+There are three independent observable collisions:
+\begin{enumerate}[nosep]
+  \item \textbf{Semantic binding-only generated change:} two
+        \code{TreeParameters} identical except \code{materials} produce the
+        same \code{modelKeyFor()} key because \code{treeGenerationConfig()}
+        ignores \code{materials}; the second request gets a handler whose
+        \code{params.materials} (and cached model view) reflect the first
+        binding. If a future caller reads \code{handler.params.materials}, it
+        stamps the wrong identity.
+  \item \textbf{Semantic binding-only authored change:} two \code{TreeDocument}
+        assets differing only in \code{parameters.materials} produce identical
+        \code{authoredModelKey()} values (tree type/counts/seed/family/tint are
+        unchanged). The cache returns the old handler and old raw scalar view.
+  \item \textbf{Geometry/material coupling:} material fields included in
+        \code{treeGenerationConfig()} (bark/foliage palette, light) cause
+        generated geometry rebuilds even though the geometry hash exists;
+        geometry fields missing from \code{authoredModelKey()} (parameters
+        beyond seed, skeleton changes with equal counts, roots/features/cavities
+        /details, worldHeight) can alias different authored snapshots.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=8mm and 9mm]
+  \node[box] (auth) {\textbf{TreeDocument v3}\\geometry snapshot + binding};
+  \node[box] (gen) {\textbf{TreeParameters}\\geometry config + material config};
+  \node[box, below=of auth] (gkey) {\code{geometryKey}\\document fingerprint / \code{treeGeometryConfig}};
+  \node[box, below=of gen] (mkey) {\code{materialKey}\\document \code{treeMaterialConfig} + legacy scalar};
+  \node[box, below=of gkey] (gcache) {\textbf{BiomeTreeGeometryArtifact}\\immutable \code{TreeHandler} geometry};
+  \node[box, right=of gcache] (akey) {\code{atlasKey}\\geometryKey + family + seed + tint};
+  \node[box, right=of akey] (acache) {\textbf{BiomeTreeAtlasArtifact}\\immutable \code{LayerImpostorAtlas}};
+  \node[box, below=of akey] (view) {\textbf{BiomeTreeModel} view\\geometry ptr + atlas ptr + binding + worldHeight + seedBase + legacy scalar};
+  \node[box, below=of view] (stamp) {\code{TreeHandler::applyToOctree(..., binding, plan)}};
+  \draw[arr] (auth) -- (gkey);
+  \draw[arr] (gen) -- (mkey);
+  \draw[arr] (gkey) -- (gcache);
+  \draw[arr] (gkey) -- (akey);
+  \draw[arr] (gcache) -- (akey);
+  \draw[arr] (akey) -- (acache);
+  \draw[arr] (gcache) |- (view);
+  \draw[arr] (acache) |- (view);
+  \draw[arr] (mkey) -- (view);
+  \draw[arr] (view) -- (stamp);
+\end{tikzpicture}}
+\caption{Proposed separate geometry/atlas artifacts and immutable material view
+[D]. Semantic binding participates in the view/material key, never in geometry
+key; atlas has its own narrower key.}
+\label{fig:cache-split}
+\end{figure}
+
+\subsection{Proposed cache architecture [D]}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Introduce domain-separated cache keys.} Add explicit cache-key
+        builders in \fpath{BiomeTreeCache.cpp} (or a Vulkan-free helper header)
+        with distinct FNV/domain tags and schema revisions, e.g.
+\begin{lstlisting}
+geometryKeyGenerated(params) =
+    H("biome-tree-geometry-gen/v1",
+      treeGeometryConfig(params).hash,
+      view-independent geometry identity?) // no binding/material/tint
+geometryKeyAuthored(document) =
+    H("biome-tree-geometry-doc/v1",
+      document.treeType,
+      treeGeometryConfig(document.parameters).hash,
+      hash(nodes), hash(clusters), hash(roots), hash(features),
+      hash(cavities), hash(detailSegments),
+      document.impostorSeed) // deterministic typed field hash, no raw bytes
+atlasKey(geometryKey, family, seedBase, barkColor, foliageTint) =
+    H("biome-tree-atlas/v1", geometryKey, family, seedBase,
+      barkColor, foliageTint)
+materialKeyGenerated(params) =
+    H("biome-tree-material/v1", treeMaterialConfig(params).hash,
+      visibility/legacy raw if used)
+materialKeyAuthored(document) =
+    H("biome-tree-material/v1", treeMaterialConfig(document.parameters).hash,
+      document.trunkMaterial, document.parameters.barkMaterialBase)
+viewKey(geometryKey, atlasKey, materialKey, worldHeight, seedBase) =
+    H("biome-tree-view/v1", geometryKey, atlasKey, materialKey,
+      worldHeight, seedBase)
+\end{lstlisting}
+        \code{treeGeometryConfig()} already encodes \code{meshMinSize} and
+        geometry/silhouette fields; authored docs additionally require the
+        full typed skeleton/root/feature/cavity/detail fingerprint because those
+        snapshots are not representable in \code{TreeParameters}. The legacy
+        \code{treeGenerationConfig()} remains untouched for golden/legacy
+        compatibility; old raw-key cache entries cannot persist across process
+        lifetime, so no persisted migration is needed.
+  \item \textbf{Cache three artifacts with clear ownership.}
+        \begin{itemize}[nosep]
+          \item \code{geometryCache_} keyed \code{geometryKey} stores immutable
+                \code{BiomeTreeGeometryArtifact} (owned \code{TreeHandler}
+                generated/authored geometry; no semantic binding authority).
+          \item \code{atlasCache_} keyed \code{atlasKey} stores immutable
+                \code{BiomeTreeAtlasArtifact} (existing \code{bakeAtlas()}).
+                Because current atlas has no semantic-material dependency,
+                changing only \code{parameters.materials} never rebuilds atlas
+                or geometry. Splitting atlas also keeps a tint-only change from
+                rebuilding geometry.
+          \item \code{modelCache_} keyed \code{viewKey} stores lightweight
+                immutable \code{BiomeTreeModel} views carrying
+                \code{shared_ptr<const TreeHandler> tree},
+                \code{shared_ptr<const LayerImpostorAtlas> atlas},
+                \code{seedBase}, \code{worldHeight},
+                \code{BotanicalMaterialBinding materials},
+                \code{uint64_t geometryKey, atlasKey, materialKey},
+                and an explicitly documented legacy scalar
+                \code{int legacyTrunkMaterial = -1} for empty-binding
+                compatibility only. \code{getOrBuildModel/AuthoredModel}
+                return the view; \code{BiomeTreeModel::trunkMaterial} remains
+                source-compatible for legacy/test callers but is never the
+                semantic stamp input.
+        \end{itemize}
+  \item \textbf{Synchronization and cancellation.} Keep one cache mutex and CV
+        as today, but use three building sets:
+        \code{buildingGeometry_}, \code{buildingAtlases_}, \code{buildingViews_}.
+        Per-artifact build runs unlocked; same-key waiters sleep on the CV and
+        retry; cancellation is checked before/after each build stage and a
+        cancelled build erases its building marker without inserting an entry;
+        a later request retries (matching current \code{getOrBuildModel}
+        behavior). Build dependencies are strictly ordered: geometry project
+        then atlas then view. Never hold \code{mutex_} while calling
+        \code{TreeGenerator}, \code{applyToHandler}, \code{bakeAtlas} or
+        \code{material resolve}.
+  \item \textbf{Memory accounting and reclaim.} Preserve the
+        \code{MemoryReclaimProvider} contract and names
+        (\code{BiomeTreeCache models}, \code{ReconstructibleDerived},
+        \code{Vegetation}). Account each heavy artifact once through its cache
+        owner: geometry bytes estimated from handler stats, atlas bytes from
+        atlas capacities, and a small fixed view/entry cost for
+        \code{BiomeTreeModel} views. \code{memoryReclaim()} evicts unpinned
+        views first (LRU via atomic/locked \code{lastUse}), then geometry/atlas
+        entries whose \code{use_count()==1} and are not building; models with
+        external callers (or pinned by \code{models_}) are never evicted.
+        Existing byte estimate functions can be split from
+        \fpath{BiomeTreeCache.cpp:170--185}. Avoid the current double-accounting
+        risk where \code{ModelSet} copies tree/atlas shared pointers while the
+        tracked wrapper's custom deleter records deallocation.
+  \item \textbf{\code{getOrBuild(settings)} stale-set problem.} A whole
+        \code{ModelSet} caches views; its key must include the per-unit
+        \code{viewKey} (hence geometry/material keys) not settings alone. [D]
+        Compute a deterministic \code{ModelSetKey} from settings fields plus,
+        for each selected unit, its resolved \code{geometryKey},
+        \code{atlasKey}, \code{materialKey}, \code{worldHeight} and legacy
+        scalar. For authored fallback mode this requires a read-only
+        \code{TreeDocumentLibrary} snapshot. To keep this correct without
+        hidden file staleness, load/resolve the authored snapshot for the
+        request key (or cache an immutable library snapshot with an explicit
+        generation token tied to cache reset; tests that change temporary
+        \code{.vktree} files must use a fresh cache/invalidated snapshot).
+        Geometry/atlas caches make repeated set resolution cheap even when the
+        view set itself is rebuilt after a material-only authored change.
+        Preserve the current single-flight \code{building_} guard and per-key
+        model build behavior for concurrent callers.
+  \item \textbf{Material-only dependency edge cases.} \code{windResponse} is a
+        material-group field read by card generation. Views carry the current
+        material snapshot; either extend \code{FoliageSystem::buildTemplate()}
+        with an explicit effective \code{windResponse} override (preferred;
+        no leaf geometry algorithm change) or rebuild cards when the material
+        key changes. Cards are already rebuilt per forest build in
+        \fpath{BiomeForestBuilder.cpp:363--368}; passing the current material
+        value avoids reading stale geometry-handler params. Bark colour
+        currently affects only atlas via family \code{trunkBarkColor}; if
+        future semantic bark appearance feeds atlas, include that separate
+        value in \code{atlasKey} without touching geometry key.
+\end{enumerate}
+
+\section{Work package B: BiomeForestBuilder integration architecture}
+\label{sec:builder}
+
+\subsection{Current forest stamping paths [C]}
+
+\begin{longtable}{@{}L{3.5cm}L{4.2cm}L{7.5cm}@{}}
+\toprule
+Path & Current call & Required integration decision [D] \\
+\midrule
+\fpath{BiomeForestBuilder.cpp:338--413} & \fpath{stampUnit()} calls legacy \fpath{treeHandler.applyToOctree(..., int trunkMaterial, ...)} per instance & Primary semantic migration: \fpath{Unit} carries model view binding, validated plan/brushes; semantic overload per instance; one plan preflight per unit; fail closed atomically. \\
+\fpath{components/MadeiraCinematicScene.cpp:540--650} & Authored doc \fpath{getOrBuildAuthoredModel()} then raw \fpath{model->tree->applyToOctree(..., trunkMaterial, ...)} & Same cache view policy; authored path semantic; generated fallback species with unavailable binding must follow explicit policy (not silent family fallback). \\
+\fpath{components/TreeLabValidationScene.cpp:300--398} & Direct \fpath{buildGeometry} + \fpath{target.apply(..., SimpleBrush)} & Migrate in Work package C with explicit min-size semantic overload. \\
+\fpath{components/DesertBiome.cpp:45--455} + \fpath{PlantCache.cpp:88--115} & \fpath{PlantCache} builds plant geometry; \fpath{DesertBiome} calls raw \fpath{model.tree->applyToOctree(..., info.materialIndex, ...)} & Not \fpath{.vktree} tree assets; preserve raw \fpath{PlantInfo.materialIndex} behavior and \fpath{BiomeTreeModel} compatibility fields. Do not invent botanical bindings for plants. \\
+\fpath{TestObjectCatalog.hpp:815--845} & Editor test tree shapes call raw \fpath{applyToOctree(..., materialBrush(0,kSceneLayerBark006), ...)} & Legacy editor/test path remains raw; optionally use semantic only if an explicit future test shape carries non-empty binding; no production tree asset migration. \\
+\fpath{tests/tree_union_test.cpp:312,362,433}, \fpath{tree_material_stamp_test.cpp}, \fpath{plant_test.cpp:338} & Legacy raw overload regression fixtures & Must remain unchanged and passing. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Proposed forest builder data flow [D]}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=7mm and 8mm]
+  \node[box] (cache) {\code{BiomeTreeCache}\\returns immutable model view\\with binding + geometry + atlas};
+  \node[box, right=of cache] (plan) {\code{TreeHandler::prepareMaterialStamp()}\\one plan per binding/materialKey\\validate 6 slots, convert brushes};
+  \node[box, below=of cache] (unit) {\code{Unit}: binding, plan, model pointer,\\spots/foliage/impostor metadata};
+  \node[box, below=of plan] (pre) {\textbf{Unit preflight}\\(before any \code{Octree::apply})};
+  \node[box, right=of pre] (act) {\textbf{Activation request}\\distinct MSB procedural brushes\\to main/render thread};
+  \node[box, below=of pre] (inst) {\textbf{Per-instance stamp}\\\code{treeHandler.applyToOctree(..., plan)}\\one geometry, one union, one apply};
+  \node[box, right=of inst] (ok) {success: publish impostor,\\foliage templates, transforms};
+  \node[box, below=of inst] (fail) {failure: skip entire unit;\\no partial polygons/nodes; diagnostic};
+  \draw[arr] (cache) -- (plan);
+  \draw[arr] (plan) -- (unit);
+  \draw[arr] (plan) -- (pre);
+  \draw[arr] (pre) -- (act);
+  \draw[arr] (pre) -- (inst);
+  \draw[arr] (inst) -- (ok);
+  \draw[arr] (pre.east) -- ++(0.45,0) |- (fail.east);
+\end{tikzpicture}}
+\caption{Forest unit material lifecycle: one preflight/plan per binding, explicit
+main-thread activation, per-instance semantic stamp through the existing one-apply
+implementation [D].}
+\label{fig:forest-flow}
+\end{figure}
+
+\subsection{Exact integration rules}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Unit data.} Replace \code{Unit::trunkMaterial} as the
+        authoritative material with \code{BotanicalMaterialBinding materials}
+        and a prepared plan reference/value derived from the
+        \code{BiomeTreeModel} view. Keep the legacy scalar only in an explicitly
+        named legacy field used when \code{materials.empty()}.
+  \item \textbf{Single preflight.} Before any instance loop, call the existing
+        \code{TreeHandler::resolveMaterialBinding(binding, resolutions, error)}
+        (or a thin \code{TreeMaterialStampPlan} wrapper around it and
+        \code{BotanicalMaterialCatalog::toOctreeBrush()} per slot) once for the
+        unit. If the binding is non-empty and resolution fails, log every
+        preflight error (which already reports all failing slots), mark the
+        unit skipped and do not call \code{Octree::apply} for any instance.
+        This guarantees no partially stamped octree/tree unit.
+  \item \textbf{Prevalidated reuse API.} Repeated instances currently call
+        \code{applyToOctree(..., binding, ...)} which re-parses/resolves all six
+        strings for every instance and is not able to accept prevalidated
+        brushes publicly (only \code{TREE_MATERIAL_STAMP_TEST_SEAM} does).
+        [D] Add one small public plan value (one type per header, e.g.
+        \fpath{src/world/trees/TreeMaterialStampPlan.hpp/.cpp}) containing only
+        existing \code{BotanicalMaterialBinding},
+        \code{std::array<BotanicalMaterialResolution, kTreeMaterialSlotCount>}
+        and \code{std::array<int, kTreeMaterialSlotCount>} brushes plus
+        validity/error, constructed via the existing
+        \code{TreeHandler::resolveMaterialBinding()} and
+        \code{BotanicalMaterialCatalog::toOctreeBrush()} logic; add a
+        \code{TreeHandler::applyToOctree} overload taking the binding, a \code{const TreeMaterialStampPlan} reference, optional error string and an optional mesh minimum-size override (default 0 selecting \code{handler.params.meshMinSize}) overload (or equivalent
+        signature) that delegates to the existing
+        \code{stampWithValidatedBrushes()} implementation. This is an adapter
+        around existing Task~22 code, not a new material system. Validate that
+        the plan's binding matches the supplied binding and all six brushes are
+        valid before mutation; never expose a raw-brush bypass outside the
+        existing test seam.
+  \item \textbf{Preserve one geometry/union/apply.} \code{stampUnit()} must not
+        call \code{buildGeometry()} separately for semantic trees. Each
+        instance performs exactly one semantic \code{TreeHandler::applyToOctree()}
+        call; inside, \code{collectAllSegments()} runs
+        once, one \code{TreeGeometry} is built, one \code{SimpleBrush} or
+        \code{TreeMaterialBrush} is selected, and one \code{Octree::apply}
+        executes. Do not split slot stamps or emit separate node passes.
+  \item \textbf{Activation request.} Before/while stamping, collect distinct
+        procedural brushes from the plan (only \code{isProceduralBrush(brush)}
+        slots; legacy loaded brushes need no generator activation). Publish this
+        set through the explicit activation mechanism in
+        Section~\ref{sec:activation}; do not call \code{ensureBrush()} from
+        unit worker threads. If activation fails, treat the unit as failed
+        before publishing it (or prevent the scene from becoming ready until
+        activation succeeds).
+  \item \textbf{Failure reporting.} Add a deterministic diagnostic string per
+        unit/model: tree type, layer, source asset path if authored, species id,
+        binding slot/key, resolution mode/reason for unavailable identities,
+        and activation failure. Keep existing timing/log fields for successful
+        units. In \code{SceneForestBuild}, extend completion state from boolean
+        \code{stamped} to a small status (stamped/cancelled/material-failed) so
+        the drain thread never attaches a failed unit and still completes; do
+        not throw across worker boundaries (current workers catch/return).
+  \item \textbf{Cancellation.} Keep existing per-instance cancellation checks
+        around the stamp loop. Preflight and plan construction are pure/read-only
+        and may run before the loop; if cancellation occurs between instances,
+        existing behavior (partial target on an aborted/cancelled unit) is
+        retained, but failed material preflight occurs before the first
+        instance. Check cancellation before starting a unit and before
+        activation request publication; never publish a cancelled unit.
+  \item \textbf{Worker ownership.} Each unit owns its target octree and local
+        metrics; the plan is immutable and shared only read-only across
+        instances of that unit; plans may be shared across units with equal
+        \code{materialKey}/binding within a build, guarded by an immutable map
+        on the coordinator. Workers touch no generator, no Vulkan objects, no
+        \code{BrushMap}, no \code{MaterialManager} and no shared mutable
+        resolution cache.
+  \item \textbf{Foliage cards.} Build one card template per tree model as today;
+        pass effective material parameters (\code{windResponse}) from the
+        model view/current \code{TreeParameters}, not stale geometry handler
+        params, preserving card geometry/placement algorithm. On semantic
+        failure, do not attach foliage/impostor assets for the failed unit.
+\end{enumerate}
+
+\section{Work package C: TreeLabValidationScene integration architecture}
+\label{sec:validation}
+
+\subsection{Current path [C]}
+
+\code{TreeLabValidationScene::loadScene()} selects species/stage/camera from
+scene configuration and environment, loads each of five
+\code{TreeValidationCatalog} \code{.vktree} documents through
+\code{TreeDocumentLibrary::resolveDocumentPath()} and
+\code{TreeDocument::loadFromFile()}, and retrieves models from
+\code{BiomeTreeCache::getOrBuildAuthoredModel()} with no cancel pointer. For
+each stage it:
+\begin{enumerate}[nosep]
+  \item derives \code{foliage::TreeFamily}/\code{treebiome::Family} from
+        \code{treeDocument.parameters.species};
+  \item resets the stage octree to \code{rootHalf} and translates the stage by
+        \code{stagePosition(stage)} (18 m spacing along X);
+  \item creates one \code{treeimpostor::Spot}, \code{LayerImpostor}, and scales
+        transforms through \code{makeInstances(..., model->worldHeight)};
+  \item builds \code{treeTransform = Transformation(vec3(instanceScale),
+        stagePosition, 0,0,0)} and computes
+        \code{treeGeometry geometry = model->tree->buildGeometry(treeTransform)};
+  \item uses \code{minSize = clamp(treeDocument.worldHeight * 0.04f, 0.25f,
+        0.65f)} and stamps with
+        \code{target.apply(AddSignedDistanceOperation(), geometry.sdf(),
+        SimpleBrush(trunkMaterial), TriplanarMappingPainter(settings.treeUvScale),
+        minSize, simplifier, noop, noop)} where \code{trunkMaterial} is
+        \code{model->trunkMaterial >= 0 ? model->trunkMaterial :
+        treeDocument.trunkMaterial};
+  \item builds one \code{LayerFoliage} template, stores
+        \code{stageImpostors_[stage]}/\code{stageFoliage_[stage]}, and logs
+        node/cluster counts.
+\end{enumerate}
+Failures opening a document or building a model log to stderr and
+\code{continue} to the next stage; there is no cancellation token or rollback
+of previously completed stages. Ground slab behavior is determined by
+\code{showRoots}/camera and processed before stages.
+
+\subsection{Required semantics [D]}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Use the model view binding.} After
+        \code{getOrBuildAuthoredModel()}, read the authoritative binding from
+        the returned view (or equivalently \code{treeDocument.parameters.materials},
+        which must match via cache key). For all migrated v3 library assets this
+        is non-empty six-slot binding. Never use \code{trunkMaterial} for a
+        non-empty binding. Cache views must preserve the binding separately from
+        shared geometry/atlas.
+  \item \textbf{Semantic stamping with preserved minimum size.} Replace the
+        direct \code{buildGeometry}+\code{target.apply} block with one semantic
+        \code{model->tree->applyToOctree(...)} call using the plan and the
+        explicit validation \code{minSize} override. The required Task~30 API
+        extension in \code{TreeHandler} must behave exactly as follows:
+        \begin{itemize}[nosep]
+          \item radius floor remains \code{radiusFloorFor(model,
+                handler.params.meshMinSize)} (matching current
+                \code{buildGeometry} behavior because library \code{meshMinSize}
+                is 2.0);
+          \item \code{Octree::apply} minimum size is the validation formula
+                \code{clamp(treeDocument.worldHeight * 0.04f, 0.25f, 0.65f)},
+                not 2.0;
+          \item \code{TreeMaterialBrush} receives the existing radius-floor,
+                transform and six validated brushes; no second geometry or
+                second apply is introduced.
+        \end{itemize}
+        If adding the min-size override is deferred, validation cannot switch
+        without changing visual resolution; therefore the override is part of
+        this architecture, not an optional replacement task.
+  \item \textbf{Transforms and scale unchanged.} Preserve \code{stagePosition},
+        spot fields (\code{position}, normal, zero yaw, scale 1), instance scale
+        from \code{makeInstances(..., view.worldHeight)}, zero rotation,
+        \code{treeTransform} used identically for SDF and foliage transforms,
+        and \code{stageImpostors_/stageFoliage_} attachment. Do not recalculate
+        transforms from parameters or filter/scale placed instance data.
+  \item \textbf{Foliage/impostor behavior unchanged.} Preserve
+        \code{foliageFamilyForSpecies}, \code{LayerFoliage} settings hash,
+        \code{FoliageSystem::buildTemplate()} seed/tint family inputs, revision
+        XOR constants, atlas pointer/revision and impostor instance count. If
+        \code{windResponse} override API is added for material-only reuse, pass
+        the document/view material value; otherwise no card geometry changes.
+  \item \textbf{Per-stage failure policy and diagnostics.} Before resetting the
+        stage octree or calling the stamp, resolve/preflight the binding and
+        activate required procedural brushes. On invalid/unavailable binding:
+        log a single deterministic structured line such as\\
+        \code{[TreeLabValidation] stage=<n> treeType=<type> species=<slug>
+        slot=<slot> key=<semanticId> unavailable: <reason>}; leave the stage
+        octree reset/empty and do not store/publish \code{stageImpostors_}
+        or \code{stageFoliage_} for that stage; continue to the next stage
+        (matching current per-stage \code{continue} behavior). Never stamp a
+        subset of instances or some slots. If activation fails, treat it as a
+        stamp/publish failure for that stage with an explicit activation
+        diagnostic and leave the stage unpublished.
+  \item \textbf{No cancellation claim.} Current \code{SceneContentBuilder}
+        and \code{TreeLabValidationScene} have no token; preserve synchronous
+        behavior. If Task~30 adds optional cancellation at scene level, check
+        it before each stage reset/stamp and before attachment; do not cancel
+        inside a single \code{Octree::apply}. Existing ground slab and
+        camera/view selectors remain before/independent of tree stages.
+  \item \textbf{Validation scene activation.} Because the requested species
+        has one semantic binding shared by its five stages (saplings through
+        ancient), activate the distinct procedural brushes once for the selected
+        species before stage stamping (main/render thread boundary).
+        Validation editorial diagnostics should report the difference between
+        valid unavailable identity (load/model build succeed, semantic stamp
+        skipped) and invalid/corrupt identity (document/model validation failed).
+\end{enumerate}
+
+\section{Work package D: procedural brush activation lifecycle}
+\label{sec:activation}
+
+\subsection{Verified current mechanism and gaps [C]}
+
+\begin{enumerate}[nosep]
+  \item \code{BotanicalMaterialCatalog::toOctreeBrush(resolution, outBrush)}
+        returns \code{makeProceduralBrush(procedural->index())} for a procedural
+        domain and the raw MSB-clear \code{legacy->index()} for a legacy-image
+        domain; unavailable resolutions are refused.
+  \item \code{TreeHandler::resolveMaterialBinding()} is Vulkan-free and
+        returns typed resolutions plus descriptive errors for every bad/
+        unavailable slot; \code{TreeHandler::applyToOctree()} uses the same
+        preflight internally.
+  \item \code{ProceduralMaterialGenerator::ensureBrush(brush, generateNow)}
+        calls \code{collectBrushMaterials(brushBaseIndex(brush), bases)},
+        expands material groups/mixers, sorts/uniques bases, calls
+        \code{assignSlot()} for each base and, when \code{generateNow} and
+        initialized, calls \code{generateBaseNow()} for each dirty base. It
+        returns \code{void} and does nothing for non-procedural brushes.
+  \item \code{assignSlot()} LRU-evicts the oldest slot if the pool has no free
+        slot, republishing the evicted base to its source fallback layer.
+        \code{ensureBrush()} is not automatically called by active brush
+        gating.
+  \item After stamping, \code{LocalScene::buildRaymarchLayerSlice()} records
+        root/child node brushes into per-layer masks via \code{noteBrushIndices()}
+        (base $<512$), and \code{OctreeRaymarchTable::rebuildActiveProceduralBrushes()}
+        produces sorted \code{activeBrushIndices}. \code{MyApp::preRenderPass()}
+        passes that vector to
+        \code{proceduralMaterials_->setActiveSceneBrushes(...)}. That method
+        updates shader/SDF gating fields (\code{activeProceduralBases_},
+        \code{activeUseFallbackAll_}) only; it does not assign/generate slots.
+  \item Existing explicit warm-ups are in \code{MyApp::prepareLoadOptions()}:
+        scene program bases call \code{ensureBase(base, true)}, Dynamic
+        Materials calls \code{ensureAllGroupMaterials(true)}, explicit Test
+        material brushes call \code{ensureBrush(brush, true)} and widget edits
+        call \code{ensureBrush(brush, false)}. These are main/render-thread
+        calls made before/around content build; there is no generic tree
+        activation step.
+  \item The generator owns Vulkan pipelines, texture-array storage views,
+        parameter buffers, \code{BrushMap} entries and
+        \code{MaterialManager::updateBrushMap()}; all generator mutators
+        (\code{initialize/shutdown/ensure*/assignSlot/publishMapping/
+        update/flushAssignedNow/onTextureArraysRecreated/setActiveSceneBrushes})
+        are unsynchronized and therefore render/main-thread-affine.
+\end{enumerate}
+
+\subsection{Required activation lifecycle [D]}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=7mm and 8mm]
+  \node[box] (bind) {Binding + validated plan\\6 resolutions/brushes};
+  \node[box, right=of bind] (collect) {Collect distinct raw brushes\\\code{isProceduralBrush()}};
+  \node[box, right=of collect] (request) {Thread-safe activation request\\owner scene/content token + brush set};
+  \node[box, below=of request] (drain) {Render/main thread\\before table upload / scene ready};
+  \node[box, left=of drain] (ensure) {Existing \code{ensureBrush}\\expand groups, dedup bases};
+  \node[box, left=of ensure] (assign) {\code{assignSlot}\\reuse slot / pin active base};
+  \node[box, below=of assign] (generate) {\code{generateBaseNow} / queue\\published \code{BrushMap}};
+  \node[box, below=of request] (pin) {Active-scene pin + LRU refresh\\release on scene replace};
+  \draw[arr] (bind) -- (collect);
+  \draw[arr] (collect) -- (request);
+  \draw[arr] (request) -- (drain);
+  \draw[arr] (drain) -- (ensure);
+  \draw[arr] (ensure) -- (assign);
+  \draw[arr] (assign) -- (generate);
+  \draw[arr] (drain) -- (pin);
+\end{tikzpicture}}
+\caption{Explicit tree brush activation: trees never call the generator from
+worker threads; activation is requested and drained on the render/main thread
+before the new octree table is sampled [D].}
+\label{fig:activation}
+\end{figure}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Resolution before activation.} Scene/forest code derives
+        \code{BotanicalMaterialResolution} via existing
+        \code{TreeHandler::resolveMaterialBinding()} (or plan) and converts
+        each slot via \code{BotanicalMaterialCatalog::toOctreeBrush()}. Do not
+        infer base indices from species names or legacy trunk values.
+        Unavailable slots never produce a brush.
+  \item \textbf{Activation is explicit, not implied.} Treat
+        \code{setActiveSceneBrushes()} as gating/inspection only; keep its
+        existing non-tree behavior. Add an explicit tree activation contract:
+        before any tree scene with non-empty valid binding is published/ready,
+        pass its distinct procedural raw brushes through a main/render-thread
+        activation call. Preferred implementation is a small thread-safe
+        pending request set drained on the render/main thread before the
+        raymarch table/upload path exposes the new stamps, plus a main-thread
+        synchronous path for loaders that know the selected tree set before
+        launch. The request only stores plain integers/config data; it does not
+        touch Vulkan outside the render thread.
+  \item \textbf{Use existing \code{ensureBrush}.} Drain calls existing
+        \code{ensureBrush(rawBrush, true)} (or a checked wrapper around the
+        same implementation) for each requested procedural brush. This
+        expands material-group/mixer bases, deduplicates bases, allocates
+        slots through \code{assignSlot()} and generates synchronously before
+        first sampling. For deterministic headless captures, drain/flush before
+        frame~0 (align with existing \code{flushAssignedNow()}); do not leave
+        first-frame sampling dependent on the one-base-per-update pump. If
+        \code{generateNow} is deferred, gate scene readiness/upload until the
+        base is generated.
+  \item \textbf{Deduplication and lifetime.} Deduplicate first by raw brush
+        (same procedural base), then by expanded base list inside
+        \code{ensureBrush()} (already sorted/unique). Repeated activations for
+        the same base reuse \code{baseToSlot_[base]}; refresh
+        \code{slotLastUse_}. Maintain an active-scene pin/reference set for
+        tree-required procedural bases: \code{assignSlot()} must not evict a
+        pinned active base; if free slots cannot be found without evicting a
+        pin, report activation failure instead of silently republishing it to
+        a fallback layer. Release old scene pins when the scene is replaced or
+        unloaded; keep cached generated images lazily until normal LRU reclaim/
+        texture recreation. On texture-array recreation, existing
+        \code{onTextureArraysRecreated()/regenerateAssignedNow()} remains the
+        rebuild path; active pins must be re-ensured/regenerated before the
+        scene renders again. On generator shutdown clear requests/pins with
+        generator lifetime.
+  \item \textbf{Activation failure reporting.} \code{ensureBrush()} currently
+        returns \code{void} and \code{generateBaseNow()} returns bool; add a
+        checked activation result (or change/add overload returning bool plus
+        error) that reports: uninitialized generator, invalid brush/base,
+        expansion failure, slot exhaustion with pinned bases, and generation
+        failure. A failed activation prevents publishing/rendering the affected
+        tree unit/layer; do not draw an MSB brush whose \code{BrushMap} entry
+        still points to a fallback/old layer. Existing non-tree callers retain
+        current behavior through compatible overloads.
+  \item \textbf{Thread/ownership boundaries.} Generator state, slot tables,
+        \code{publishMapping()}, \code{BrushMap}, \code{MaterialManager},
+        descriptor writes and generate dispatch stay on the render/main
+        thread. Content/worker/drain threads may only create immutable
+        \code{TreeMaterialStampPlan} values and enqueue activation requests
+        under a small queue mutex. A request carries the scene/content
+        generation/owner token; if that scene was cancelled/replaced before
+        drain, discard it rather than activating an orphan base. No worker
+        calls \code{ensureBrush()}, \code{setActiveSceneBrushes()} or
+        \code{update()}. After stamps commit, \code{OctreeRaymarchTable} still
+        derives active brushes from stored nodes for shader variant/relief
+        gating; that remains a second, automatic path, not a substitute for
+        activation.
+  \item \textbf{Current catalog bounds.} [C] Available migrated tree bindings
+        resolve to at most seven botanical bark procedural bases
+        (26,27,28,29,30,31,33) plus shared wood base 32 when a wood profile
+        exists; eucalyptus bark and profile-less wood resolve to MSB-clear
+        legacy layers 28/32. Thus tree activation contributes at most eight
+        distinct procedural bases today, but the 33+8 pool is shared with
+        non-tree scene materials; active-pin protection and failure reporting
+        are still required.
+\end{enumerate}
+
+\section{Work package E: known-but-unavailable identity policy}
+\label{sec:unavailable}
+
+\subsection{Verified catalogue state [C]}
+
+Current catalogue/asset state after Task~28:
+\begin{center}
+\begin{tabular}{@{}L{3.8cm}L{5.4cm}L{6.5cm}@{}}
+\toprule
+Category & Species / assets & Runtime resolution state \\
+\midrule
+Fully resolvable species & 8: CorkOak, HolmOak, MaritimePine, StonePine, Olive, StrawberryTree, Eucalyptus, MadeiraHeather & All six slots available; seven species use procedural bark bases and Eucalyptus bark uses legacy 28; wood 32 is procedural or legacy according to profile \\
+Unavailable bark species & 22: PedunculateOak, Cypress, Willow, Birch, Poplar, GenericBroadleaf, GenericConifer, GenericShrub, PortugueseOak, Chestnut, Carob, Almond, Fig, Beech, Ash, Sycamore, Linden, Banana, CanaryLaurel, MadeiraMahogany, MadeiraTil, MadeiraJuniper & \code{trunkBark/branchBark/rootBark} are valid canonical keys but resolve \code{available=false} with \code{missing-botanical-profile; no-verified-legacy-bark-fallback}; wood slots resolve legacy 32 \\
+Affected production assets & 110 library assets (22 $\times$ 5 stages); 0 canonical assets & Library assets must remain loadable and retain identities; validation/model cache may build geometry/atlas without replacing identities \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Strict behaviour table [D]}
+
+\begin{longtable}{@{}L{3.1cm}L{4.1cm}L{8.4cm}@{}}
+\toprule
+Binding state & Validation/build & Stamping/rendering policy \\
+\midrule
+Valid and available six slots & \fpath{validateBinding()} true; preflight resolves all six and converts to brushes; plan valid & Default semantic path. One preflight/plan per binding; activate distinct procedural brushes; stamp all instances through semantic overload; one geometry/union/apply per instance. \\
+Valid but unavailable identity (known missing profile/fallback) & \fpath{validateBinding()} true; loader/cache geometry+atlas build succeeds; preflight returns false with all slot reasons & Default: fail closed per complete unit/layer before first octree mutation; log exact slot/key/species/reason; skip unit/layer; never fallback to family/raw integer/generic/material 30. The asset remains loadable (document model and atlas/cache metadata available) but is not semantically SDF-stamped by default. \\
+Invalid, unknown or partial binding & \fpath{validateBinding()} false / document loader rejects; in-memory plan returns all slot errors & Never stamp; no fallback based on partial valid slots; no silent truncation/normalization; diagnostic reports all invalid slots. Empty/partial are distinct. \\
+Empty binding (legacy v1/v2/versionless or legacy preset) & \fpath{BotanicalMaterialBinding::empty()} true; loader legacy path leaves empty & Explicit legacy compatibility path using existing raw integer overload with document \fpath{trunkMaterial}/legacy family fallback as before; log legacy mode. Never treat empty as valid semantic binding for newly authored v3 production assets; never infer semantic ids from filename/species. \\
+Activation failure & Preflight valid; \fpath{ensureBrush}/slot/generation failure reported by checked activation & Fail closed before publishing/rendering as semantic; do not stamp with unassigned MSB or silently fall back to loaded layer; report base/pool/generator failure; retry only on explicit new request/scene load. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Non-semantic compatibility path.} [D] A tree with a valid but
+unavailable \code{.vktree} binding may remain \emph{loadable} and may be
+rendered through the existing legacy raw path only when a caller explicitly
+chooses a whole-tree legacy fallback policy (off by default), for example a
+diagnostic/editor compatibility flag. Such a mode must be decided before any
+octree mutation, stamp the entire tree/layer with one declared legacy scalar
+using the existing scalar overload (never mixing semantic and legacy brushes
+in one tree octree), log the exact unavailable identities and chosen legacy
+source, and must never run implicitly in production forest/validation paths.
+The canonical 9 forest assets are all available, so normal production forest
+does not need fallback. Validation-library stages use strict semantic mode by
+default; an explicit diagnostic mode may be specified in a later verification
+task, not silently enabled here. This policy preserves loadability and provides
+an honest whole-tree legacy option without creating inconsistent partial
+octrees or invented materials.
+
+\section{Concurrency and ownership analysis}
+\label{sec:concurrency}
+
+\begin{longtable}{@{}L{3.0cm}L{4.4cm}L{8.2cm}@{}}
+\toprule
+Owner / operation & Existing synchronization / ownership [C] & Required Task~30 boundary [D] \\
+\midrule
+\fpath{BiomeTreeCache} maps & One \fpath{mutex_}/\fpath{cv_}; build outside lock; per-key \fpath{buildingModels_} set; cancellation pointer; tracked custom-deleter account & Separate geometry/atlas/view caches and building sets; same single-flight/CV pattern; immutable \fpath{shared_ptr<const>} artifacts; no mutation of shared handler material fields; key logic pure/read-only. \\
+\fpath{models_}/\fpath{ModelSet} & Shared whole set, one key, values copy \fpath{shared_ptr} tree/atlas; map copies bypass accounting & Views hold geometry/atlas shared pointers; key includes per-unit geometry/material keys; view/artifact accounting unique and reclaim-safe; external refs pin artifacts from eviction. \\
+\fpath{BiomeForestBuilder} workers & Up to \fpath{stampUnits} threads; each unit writes its own target octree; model/plan read-only; completion queue mutex in ordered path; history path semaphore & Unit owns plan/view read-only; preflight before writes; no generator calls on workers; activation request via thread-safe queue/token; worker failure captured as status/diagnostic; no callback for failed/cancelled unit. \\
+\fpath{SceneForestBuild} & Worker thread calls \fpath{build()}; completion callback queues units; drain thread attaches via mutex-protected layer setters; stop/cancel join race protected by \fpath{joinMutex_} & Extend completion status for material failure; activation request published for successful unit only; drain must not attach failed units; scene cancellation invalidates activation request token; render/main thread still owns generator. \\
+\fpath{TreeLabValidationScene} & Synchronous content thread; no cancel token; per-stage failures log+continue; stage octrees/layers independent & Resolve/plan/request activation before stage reset/stamp; fail stage before any apply on unavailable; preserve per-stage continue; no worker writes shared model; no mode mixing. \\
+\fpath{MadeiraCinematicScene} & Synchronous content/loading path; authored vs generated fallback; raw stamps & Use view binding and semantic overload for authored path; explicit policy for generated fallback unavailable species; no family raw fallback for non-empty binding. \\
+\fpath{ProceduralMaterialGenerator} & Not mutex-protected; Vulkan/pipeline/arrays/brushMap ownership; called main/render thread from prepare/update/preRender; texture recreation and shutdown lifecycle & Keep GPU state render-thread-affine; worker only enqueues plain brush requests; render thread drains before upload/scene-ready, uses existing \fpath{ensureBrush}, pins active bases, releases on scene replacement, regenerates on texture recreation; no unknown-base eviction. \\
+\fpath{Octree}/\fpath{OctreeRaymarchTable} & Stamps see target octree under existing scene ownership; table collects brush indices after stamping; layer signature/version triggers rebuild & No second stamp pass; preserve single \fpath{Octree::apply}; activation completes before table upload/sampling; table collection remains automatic gating input. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Memory budget behavior.} [D] Preserve `BiomeTreeCache` as a
+\code{MemoryReclaimProvider} with name \code{BiomeTreeCache models}, subsystem
+\code{Vegetation}, category \code{ReconstructibleDerived}; preserve LRU and
+external-reference checks. Count geometry/atlas bytes once through owning cache
+entries, count cheap view entries separately, and never free an artifact while
+a view, \code{models_} snapshot or external caller holds it. Existing memory
+reclaim tests for generic providers remain valid; add cache-specific fixture
+tests for view/artifact lifetime and byte totals.
+
+\section{Compatibility and regression analysis}
+\label{sec:compatibility}
+
+\begin{itemize}[nosep]
+  \item \textbf{Legacy document formats/loader:} v1/v2/versionless
+        \code{.vktree} and v1/v2 \code{.vkfoliage} load behavior, empty
+        bindings and canonical v3 serialization remain unchanged. No document
+        format version or loader semantics changes.
+  \item \textbf{Legacy raw stamping:} keep the existing
+        \code{applyToOctree(..., int materialIndex, ...)} overload and behavior
+        byte-identical; existing tests in \code{tree_union_test},
+        \code{tree_material_stamp_test}, \code{plant_test} continue as raw
+        fixtures. Empty bindings use this path only under explicit legacy
+        policy.
+  \item \textbf{Catalog and recipes:} no new material entries, fallback
+        identities, recipes or shader edits. Known-unavailable identities stay
+        unchanged; no \code{.vkmodel} semantic resolution is introduced.
+  \item \textbf{Growth/foliage geometry:} no TreeGenerator or foliage placement/
+        leaf geometry changes. Material-only reuse must not alter skeleton,
+        clusters, roots, features, cavities, detail segments or atlas pixels;
+        only material presentation/card parameters where defined.
+  \item \textbf{Legacy cache identities:} keep \code{treeGenerationConfig()}
+        golden hash and its tests untouched. New cache key domains are
+        in-memory only (no persistent cache files); existing raw/cached model
+        behavior for unchanged legacy inputs stays semantically identical,
+        while keys become explicit and collision-safe.
+  \item \textbf{Callsite scope:} \code{DesertBiome}/\code{PlantCache} remain
+        unrelated plant-material path; \code{TestObjectCatalog} tree test shapes
+        remain legacy editor path unless separately approved. \code{PlantCache}
+        still compiles against \code{BiomeTreeModel} compatibility fields or a
+        shared geometry base type; do not accidentally assign plant raw
+        materials as botanical bindings.
+  \item \textbf{Scene attachment and determinism:} preserve layer/impostor/
+        foliage attachment order, layer IDs, revision formulas, placement and
+        deterministic stamp contents. Procedural activation must complete
+        before first sampling so offline captures remain deterministic.
+\end{itemize}
+
+\section{Proposed implementation phases and task boundaries}
+\label{sec:phases}
+
+This task is implementation-ready for a subsequent Task~30 and must not be
+implemented in Task~29.
+
+\begin{longtable}{@{}L{1.0cm}L{4.0cm}L{5.2cm}L{5.2cm}@{}}
+\toprule
+Phase & Deliverable & Files / symbols [D] & Exit gate [E] \\
+\midrule
+P0 & CPU plan/preflight API and min-size semantic stamp support & \fpath{TreeMaterialStampPlan.hpp/.cpp} new; \fpath{TreeHandler.hpp/.cpp} overloads; reuse \fpath{resolveMaterialBinding()}/\fpath{toOctreeBrush()}/\fpath{stampWithValidatedBrushes()}. & Tree material stamp tests pass for plan reuse, explicit min size, one geometry/apply and all refusal cases. \\
+P1 & Cache artifact split and keys & \fpath{BiomeTreeModel.hpp}, \fpath{BiomeTreeCache.hpp/.cpp}; optional \fpath{TreeDocument} geometry-fingerprint helper; \fpath{FoliageSystem.hpp/.cpp} effective windResponse override if material-only cards require; memory accounting/reclaim. & New cache tests: geometry reuse, material binding differentiation, authored fingerprint, concurrency/cancel/reclaim, legacy keys unaffected. \\
+P2 & Forest builder semantic stamping & \fpath{BiomeForestBuilder.hpp/.cpp}: \fpath{Unit}, plan, fail-closed status, activation request, diagnostic logs; \fpath{BiomeTreeCache} view binding consumption. & CPU forest build tests verify six-slot node brushes, one apply parity, unavailable skip atomicity, cancellation, no family fallback. \\
+P3 & Validation scene semantic stamping & \fpath{TreeLabValidationScene.cpp}: plan + semantic overload + custom min size + per-stage diagnostics; \fpath{SceneContentBuilder}/test seam as needed. & Validation scene CPU tests for available/unavailable species, transforms/scale/minSize/foliage/impostor and stage isolation. \\
+P4 & Procedural activation lifecycle & \fpath{ProceduralMaterialGenerator.hpp/.cpp}: checked activation/ensure result, pin/eviction guard, thread-safe request queue/drain ownership; \fpath{MyApp.hpp/.cpp} or scene loader plumbing; optional existing warm-up helper. & Generator/activation tests: dedup, pin protection, failure gating, texture recreation, scene replacement; headless deterministic first frame. \\
+P5 & Other call-site integration/decisions & \fpath{MadeiraCinematicScene.cpp} authored/fallback policy; review \fpath{TestObjectCatalog.hpp}, PlantCache boundary; documentation updates. & Existing cinematic/validation/forest/regression suites pass; diagnostics documented; no semantic/legacy mixing. \\
+\bottomrule
+\end{longtable}
+
+\section{Detailed test matrix for Task~30}
+\label{sec:tests}
+
+No tests in this table were executed by Task~29; all results below are
+proposed acceptance criteria \textbf{[E]}. Suggested executables/runners
+follow existing CPU test conventions (\code{tests/*_test.cpp} compiled by
+\code{scripts/test_*.sh} into \fpath{TMPDIR} and logging under
+\fpath{logs/}).
+
+\begin{longtable}{@{}L{0.65cm}L{3.3cm}L{5.0cm}L{7.0cm}@{}}
+\toprule
+\# & Suite / runner & Scope & Required assertions \\
+\midrule
+1 & Extend \fpath{tree_parameter_dependency_test.cpp} / \fpath{scripts/test_tree_parameter_dependency.sh} & Cache-key dependency hashing and legacy compatibility & \fpath{treeGeometryConfig} unchanged for binding/bark/foliage material/appearance; changes for geometry fields; \fpath{treeMaterialConfig} changes for binding/material fields; legacy golden hashes unchanged; sameGeometry/sameMaterial unchanged. \\
+2 & New \fpath{tests/biome_tree_cache_test.cpp} + \fpath{scripts/test_biome_tree_cache.sh} & Geometry/material/atlas artifact split and cache identities & Generated params differing only \fpath{materials} return distinct views/materialKey but identical geometry/atlas pointers and identical tree behavior; authored docs differing only binding share geometry/atlas but differ view; authored skeleton/root/feature/cavity/detail/parameter edits change geometry key even with equal counts; \fpath{getOrBuild(settings)} view set updates on authored material-only change; unchanged inputs preserve identity; legacy scalar fields separate. \\
+3 & \fpath{biome_tree_cache_test.cpp} concurrency/reclaim section & Synchronization, cancellation, memory budget & Parallel calls for same key build geometry/atlas once; waiters return same immutable artifacts; cancel before/after build yields null/no cache insertion and retry succeeds; material-only view build does not call generator/atlas; reclaim evicts only unpinned LRU artifacts, preserves external refs and does not double-account bytes/entries; \fpath{MemoryReclaimProvider} metadata unchanged. \\
+4 & Extend \fpath{tests/tree_material_stamp_test.cpp} / \fpath{scripts/test_tree_material_stamp.sh} & Preflight plan reuse, explicit min size, unavailable/invalid policy & Plan resolves all six, exposes distinct brushes, rejects empty/partial/unknown/unavailable with all slot diagnostics; reusing plan across repeated stamps matches direct semantic apply and one geometry/union/apply; explicit min size override reproduces intended radius-floor vs apply-min-size behavior; preflight failure leaves octree byte-identical; legacy raw overload unchanged; known unavailable beech/willow still refused; explicit validated override works. \\
+5 & New \fpath{tests/biome_forest_material_test.cpp} + \fpath{scripts/test_biome_forest_material.sh} (CPU fixture) & Forest builder six-slot propagation and atomic failure & Synthetic canonical forest build with v3 docs: node brush set equals expected per-slot resolved brushes (including procedural MSB values); no fallback family material 30 unless explicitly legacy empty; each instance invokes one semantic stamp; unavailable binding unit produces zero new nodes and no published unit error path; cancel stops units; logs contain exact slot/key/reason; placement/registration unchanged. \\
+6 & New \fpath{tests/tree_lab_validation_material_test.cpp} + \fpath{scripts/test_tree_lab_validation_material.sh} (CPU fixture) & Validation scene semantic stamping and diagnostics & Load fixture validation scene for an available species (all five stages): each stage octree node brushes match all six expected brushes, transforms match \fpath{stagePosition}/\fpath{makeInstances} height scale, min size formula preserved, foliage/impostor bindings present; unavailable species stage: no octree nodes, no stage assets, diagnostic slot/key/reason, other stages isolated; invalid/metadata failure preserves existing continue; ground slab/camera behavior unchanged. \\
+7 & Extend \fpath{tests/procedural_material_test.cpp} / \fpath{scripts/test_procedural_materials.sh} CPU section; add activation queue/pin tests with lightweight injected generator interface or CPU state tests & Brush expansion, dedup, activation failure and eviction protection & Activation requests dedup raw brushes and expanded group bases; repeated ensure reuses slots; active pinned bases are never LRU-evicted and fallback mapping not published for them; slot exhaustion reports failure; generation failure/blocked readiness prevents publish; scene replacement releases pins; texture recreation re-ensures active tree bases. \\
+8 & New/extended CPU integration \fpath{tests/tree_material_runtime_integration_test.cpp} + runner, or orchestrated in above scripts & End-to-end runtime behavior and legacy compatibility & Cache document binding -> view -> forest/validation semantic stamp -> node brushes -> active table brush indices; no shader/GPU code changes required for CPU assertions; activation request owned by scene generation; legacy v1/v2/versionless empty-binding raw path stamps expected scalar unchanged; raw integer tests remain green; process reset/scene destruction releases caches/pins. \\
+9 & Existing \fpath{scripts/test_tree_documents.sh}, \fpath{scripts/test_tree_asset_migration.sh}, \fpath{scripts/test_tree_botanical.sh}, \fpath{scripts/test_tree_botanical_library.sh}, \fpath{scripts/test_trees.sh}, \fpath{scripts/test_cinematic_scenes.sh} (GPU suites only when Task~30 verification requires Maximum mode) & Regression and output compatibility & 159 v3 assets still load/validate and exact bindings remain; snapshot checks unchanged; legacy fixture checks unchanged; original raw stamp tests pass; forest/validation screenshots/logs show semantic brush use and no material fallback; Maximum graphics quality run reports no validation errors. \\
+\bottomrule
+\end{longtable}
+
+\section{Acceptance criteria for Task~30}
+\label{sec:acceptance}
+
+\begin{enumerate}[nosep]
+  \item Generated and authored cache keys include semantic material identity
+        and complete geometry dependency fingerprints; material-only changes
+        reuse immutable geometry/atlas artifacts and establish new views without
+        stale binding/params; all existing legacy/config hash goldens pass.
+  \item Cache ownership/memory budget/reclaim/cancellation semantics documented
+        and tested; no double accounting; external refs pin artifacts; immutable
+        model views never mutate cached geometry.
+  \item \code{BiomeForestBuilder} (and validation/Madeira authored paths)
+        perform semantic stamping through existing
+        \code{TreeHandler::applyToOctree()}, one plan/preflight per binding,
+        six-slot brushes reach octree nodes, one geometry/union/apply per
+        instance, cancellation/worker ownership preserved, unavailable
+        bindings fail atomically per unit/layer with exact diagnostics, and no
+        fallback family/legacy brush is substituted for non-empty bindings.
+  \item Validation scene preserves transforms, world-height scale, custom
+        validation minimum size/radius floor, foliage/impostor behavior,
+        ground slab/camera selectors and per-stage failure isolation while using
+        all six slots.
+  \item Procedural brush activation is explicit, deduplicated, render-thread
+        safe, active-base pinned, failure-reporting and deterministic before
+        first sampling; existing non-tree procedural behavior remains unchanged.
+  \item Known-but-unavailable 22-species/110-asset identities remain valid and
+        preserved in assets; default runtime mode never silently falls back;
+        empty legacy bindings and raw-overload tests remain compatible.
+  \item CPU test matrix and relevant Maximum-mode regression commands pass in
+        Task~30 with real evidence; no `.vktree`/`.vkfoliage`/`.vkmodel`,
+        generator, shader or recipe changes are required for this integration.
+\end{enumerate}
+
+\section{Unresolved questions and risks}
+\label{sec:questions}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Validation unavailable-species ergonomics.} Strict fail-closed
+        validation means 110 library assets render no SDF stage by default (they
+        remain loadable and diagnostic-valid). Task~30 must decide whether an
+        explicit, clearly labelled whole-tree legacy diagnostic mode is offered
+        for visual inspection, without changing the default policy or mixing
+        materials in one octree.
+  \item \textbf{Activation queue placement.} The generator remains render/
+        main-thread affine. Task~30 must choose the concrete owner for the
+        thread-safe request queue/drain hook (for example \code{MyApp}
+        generation-token queue drained before raymarch upload, or scene-loader
+        preparation on main thread); deterministic offline captures and
+        scene-cancel races must be tested.
+  \item \textbf{Procedural cache pool pressure and eviction.} Tree activation
+        adds at most eight procedural bases today, but the 41-slot pool is
+        shared with non-tree scenes. Pinning active tree bases can reduce
+        slots available to non-tree warm-ups; Task~30 must define priority and
+        failure behavior when both exceed capacity without silently evicting
+        active tree mappings.
+  \item \textbf{Card material override contract.} If material-only edits can
+        change \code{windResponse}, \code{FoliageSystem} needs an explicit
+        effective-value path; verify no other material-only field is read from
+        cached geometry handler params (audit found \code{windResponse} only).
+  \item \textbf{Authored library snapshot freshness.} \code{getOrBuild()}
+        caches a nine-view set; if runtime tests or callers mutate temporary
+        \code{.vktree} files while reusing one cache, key computation must see
+        the current snapshot or require explicit cache reset. Define the
+        library snapshot/invalidation contract in Task~30.
+  \item \textbf{Scope of Madeira/TestObjectCatalog/plant paths.} The main
+        forest and validation scene are unambiguous; Task~30 must confirm
+        whether Madeira foreground authored fallback is included in the first
+        integration phase and document why \code{DesertBiome}/\code{PlantCache}
+        and editor test shapes stay legacy raw until a separate task.
+  \item \textbf{Atlas future material coupling.} Current atlas depends on
+        family bark colour and foliage tint, not semantic binding. If Task~30
+        or later work makes atlas colours species/material-derived, extend
+        \code{atlasKey} accordingly; do not silently reuse old atlas pixels.
+\end{enumerate}
+
+\end{document}
