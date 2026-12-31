@@ -24,23 +24,6 @@
 
 namespace {
 
-constexpr float kPi = glm::pi<float>();
-
-float clamp01(float v) {
-    return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
-}
-
-glm::quat rotX(float a) { return glm::angleAxis(a, glm::vec3(1, 0, 0)); }
-glm::quat rotY(float a) { return glm::angleAxis(a, glm::vec3(0, 1, 0)); }
-glm::quat rotZ(float a) { return glm::angleAxis(a, glm::vec3(0, 0, 1)); }
-
-glm::quat rotationFromYTo(const glm::vec3& dir) {
-    const float len = glm::length(dir);
-    if (len < 1.0e-8f) return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    return glm::normalize(
-        glm::rotation(glm::vec3(0.0f, 1.0f, 0.0f), dir / len));
-}
-
 CharacterPrimitive basePrimitive(CharacterPrimitiveKind kind,
                                  const glm::vec3& center,
                                  const glm::vec3& radii,
@@ -62,16 +45,6 @@ CharacterPrimitive basePrimitive(CharacterPrimitiveKind kind,
     return p;
 }
 
-CharacterPrimitive ellipsoid(const glm::vec3& center, const glm::vec3& radii,
-                             const glm::quat& rot, CharacterBoneId bone,
-                             float blend = 0.0015f,
-                             CharacterMaterialStyle style =
-                                 CharacterMaterialStyle::Bone,
-                             AnatomicalLayer layer = AnatomicalLayer::Bone) {
-    return basePrimitive(CharacterPrimitiveKind::Ellipsoid, center, radii,
-                         rot, bone, style, layer, blend);
-}
-
 CharacterPrimitive sphere(const glm::vec3& center, float radius,
                           CharacterBoneId bone, float blend = 0.0015f,
                           CharacterMaterialStyle style =
@@ -82,21 +55,6 @@ CharacterPrimitive sphere(const glm::vec3& center, float radius,
                          style, layer, blend);
 }
 
-CharacterPrimitive capsule(const glm::vec3& a, const glm::vec3& b, float ra,
-                           float rb, CharacterBoneId bone,
-                           float blend = 0.0015f,
-                           CharacterMaterialStyle style =
-                               CharacterMaterialStyle::Bone,
-                           AnatomicalLayer layer = AnatomicalLayer::Bone) {
-    const glm::vec3 delta = b - a;
-    const float len = glm::length(delta);
-    CharacterPrimitive p = basePrimitive(
-        CharacterPrimitiveKind::TaperedCapsule, 0.5f * (a + b),
-        glm::vec3(ra, rb, std::max(len * 0.5f, 0.0005f)),
-        rotationFromYTo(delta), bone, style, layer, blend);
-    return p;
-}
-
 }  // namespace
 
 std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
@@ -105,17 +63,10 @@ std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
     const auto rest = [&](CharacterBoneId bone) {
         return glm::vec3(restWorld[static_cast<size_t>(bone)][3]);
     };
-    const SkeletalMorphology& morph = profile.skeletal;
     const float stature = std::clamp(profile.proportions.height, 1.35f, 2.15f);
     const float base = stature / 1.75f;
-    const float robust = std::clamp(morph.robusticity, 0.8f, 1.2f);
-    const float shaftScale = base * std::pow(robust, 0.55f);
-    const float boneRadial = base * robust;
     std::vector<CharacterPrimitive> out;
     out.reserve(820);
-    const CharacterMaterialStyle cartilageStyle =
-        CharacterMaterialStyle::Cartilage;
-    const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
 
     // ── Legacy primary joint anchors (coverage + joint spheres) ─────────
     const auto addJointCore = [&](CharacterBoneId bone, float radius) {
@@ -199,11 +150,6 @@ std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
                    std::make_move_iterator(lower.begin()),
                    std::make_move_iterator(lower.end()));
     }
-    (void)alveolarStyle;
-    (void)clamp01;
-    (void)shaftScale;
-    (void)boneRadial;
-    (void)cartilageStyle;
     // Remove any accidental duplicate primitives for bones outside the
     // skeletal layer domain? Coherence is validated by tests.
     for (CharacterPrimitive& p : out) {
