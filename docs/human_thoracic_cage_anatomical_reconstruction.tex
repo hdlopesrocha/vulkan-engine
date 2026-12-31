@@ -1,0 +1,536 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{{\ttfamily\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Anatomical Thoracic Cage Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Anatomical Thoracic Cage Reconstruction}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary and acceptance status}
+\label{sec:exec}
+
+This report documents Task 06: the reconstruction of the complete human thoracic cage (24 individually differentiated ribs, separate costal cartilages, three-region sternum, articulations, thoracic ligaments, respiratory pump/bucket-handle deformation, inspection modes and genuine Maximum captures) in the existing analytical-SDF character architecture following the Task 05 vertebral column reconstruction. No triangle mesh, Marching Cubes, Surface Nets, Dual Contouring or QEF representation was introduced. All geometry is composed from the existing rounded-box, ellipsoid, tapered-capsule and swept-tube analytical primitives with the shared \code{CharacterSdfModel}, conservative BVH evaluation and packed GPU word path.
+
+The implementation is based on the actual master revision at implementation time
+(\code{1e356daabbf3994c43601a56df50445d7ae056de}, which contains the Task 05 implementation commit \code{872f4c7c} and report correction commit \code{1e356daa}). Other unrelated stadium/live-procedural workstream commits landed on master while this task ran; no vertebral, thoracic or other anatomical geometry was changed by those unrelated commits. The Task 06 implementation commit is \code{fe41e8307fa8d7463d0a4ce8942cdbfd9cdbde00}; all task-owned files are committed on local master with no unrelated dirty file staged.
+
+Acceptance status:
+\begin{itemize}
+  \item \textbf{Inventory/morphology: PASS.} 24 individual rib bone IDs (12 left + 12 right): 14 true ribs (1--7), 6 false ribs (8--10), 4 floating ribs (11--12). Each rib has head/facet contact, neck, tubercle, curved multi-segment shaft, anterior extremity, and an inferior/internal costal groove on ribs 3--10. Rib 1 is short, broad and flattened superoinferiorly; typical ribs 2--7 use a radial thin cross-section; ribs 8--10 form the lower false-rib chain; ribs 11--12 are short free floating ribs without costal cartilage or sternal attachment.
+  \item \textbf{Costal cartilages/sternum: PASS.} 20 separate Cartilage-style costal cartilage swept tubes: 14 true costal cartilages attach to sternal notches 1--7; 6 false costal cartilages 8--10 join the parent costal margin cartilage (7, 8, 9 respectively) with continuous contact; zero cartilages on floating ribs. Sternum has manubrium, four fused sternebrae forming the body, variable tapered xiphoid, three subtractive notch cuts (jugular and bilateral clavicular notches, within the 8-cut GPU domain budget), first and lower costal notch facets, and two distinct Cartilage-style junction discs bridging manubriosternal and xiphisternal junctions without gaps.
+  \item \textbf{Articulations/ligaments: PASS.} 24/24 rib heads contact the Task 05 thoracic costal facets; 20/20 T1--T10 tubercles contact their transverse-process/costotransverse regions; T11--T12 remain non-articulating in the transverse complex. \code{FasciaCatalogue} grows from 292 to 444 entries with level-specific bilateral costovertebral, radiate, intra-articular rib-head, costotransverse, superior and lateral costotransverse (T1--T10), first sternocostal, sternocostal radiate (levels 2--7), interchondral (6--7, 7--8, 8--9, 9--10), costoxiphoid, manubriosternal and xiphisternal ligaments. All thoracic ligament endpoints lie on/inside reconstructed cage/vertebra geometry; Task 05 spinal ligament entries remain valid.
+  \item \textbf{Task 05 integration: PASS.} 12 thoracic vertebrae retain 12 disc cavity cuts, 23 total nucleus discs, open thoracic canal, costal facets and kyphosis; ribs are aligned to actual Task 05 costal facets and transverse processes rather than coarse skeleton anchors alone.
+  \item \textbf{System integration: PASS.} Cardiopulmonary (lungs, pleura, heart), muscular/compartments including diaphragm, tendons, fascia, integumentary, digestive and shoulder-girdle layers remain present; lung/heart primitive centroids lie inside the cage bounds with positive clearance to bone geometry; clavicles remain compatible with manubrium/first costal region.
+  \item \textbf{Respiratory deformation: PASS.} Neutral excursion 0 reproduces the rest cage identically; signed inspiration (positive) produces upper-rib pump-handle, middle/lower-rib bucket-handle, costal cartilage blending and sternal anterior/superior motion; expiration (negative) reverses direction; articulation continuity remains valid at both extremes.
+  \item \textbf{Numerical/LOD/profile: PASS.} Finite/positive primitives and transforms; cage SDF finite with measured maximum finite-difference slope 0.9315 (within conservative tolerance 1.1633); unit finite normals; conservative BVH containment; deterministic repeated builds; low LOD preserves 24 ribs, 20 cartilages, 3 sternal cuts, 23 discs and open canal while reducing optional ridges/grooves/segments; CPU/packed-GPU parity maximum error 0; male/female/custom profiles, bounded asymmetry, JSON round-trip and content hash validated.
+  \item \textbf{Tests: PASS.} all 11 suites pass with zero failures
+  \item \textbf{Maximum evidence: PASS.} 58 genuine Maximum 1280$\times$720 screenshots across 21 groups with zero validation errors
+\end{itemize}
+
+\section{Baseline, implementation revision and build configuration}
+\label{sec:baseline}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{4.2cm}Y@{}}
+\toprule
+Item & Value \\
+\midrule
+Task-start master HEAD & \code{1e356daabbf3994c43601a56df50445d7ae056de} (contains Task 05 commits \code{872f4c7c}, \code{538884c1}, report reconciliation \code{1e356daa}) \\
+Clean verification worktree & \fpath{/tmp/opencode/t06-wt} detached at \code{1e356daa} \\
+Task 06 implementation commit & \code{fe41e8307fa8d7463d0a4ce8942cdbfd9cdbde00} (local master; no push/timeline from subagent) \\
+Compiler & GNU g++ 13.3.0, \code{-std=c++23 -O2} tests; debug app \code{-O0 -g -DDEBUG} \\
+Build command & \code{make -j8 debug} in clean worktree under \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock} \\
+Capture binary & \fpath{/tmp/opencode/t06-wt/bin/app}, debug build, Maximum graphics preset \\
+Graphics quality/resolution & \code{VULKAN_GRAPHICS_QUALITY=maximum}, 1280$\times$720 PNG validation stills \\
+Scene/profile & \fpath{assets/scenes/human-anatomy-validation.vkscene}, \code{VULKAN_HUMAN_ANATOMY_PROFILE=custom} \\
+Vulkan device/driver & AMD Radeon Graphics (RADV REMBRANDT), Mesa RADV driver 25.2.8 (integrated GPU, Vulkan 1.4 device queries) \\
+\bottomrule
+\end{tabularx}
+\caption{Baseline, implementation and verification configuration.}
+\label{tab:config}
+\end{table}
+
+The shared repository worktree contained active unrelated workstreams (progressive GPU streaming, live stadium materials, benches and reports). Task geometry was therefore developed against the clean detached worktree created from the actual HEAD, with artifacts copied only for Task-owned files. As in Task 05, the clean worktree needed two compile-only prerequisite copies from the shared worktree for unrelated master files (\code{RaymarchBuildResult.hpp} fields and \code{<algorithm>} in \code{DirectionalLight.cpp}); these were not committed as part of Task 06. The Task 05 report performance inconsistency was resolved first in dedicated commit \code{1e356daa} using the original retained benchmark files; Task 05 geometry/evidence was not modified.
+
+\section{Initial audit of the existing thoracic cage}
+\label{sec:audit}
+
+The pre-task audit (\fpath{logs/human-thoracic-cage/thoracic_probe_baseline.json}, \fpath{logs/human-thoracic-cage/tools/bench_baseline_run1.json}) found:
+\begin{itemize}
+  \item \code{CharacterSkeletalGeometry.cpp} emitted 88 thoracic-cage primitives total: 40 osseous rib primitives (one generic 8-station swept tube per rib, plus a simple capsule costal groove on ribs 3--10), 4 tiny legacy anchor ellipsoids for \code{LeftRibsUpper/Lower}, \code{RightRibsUpper/Lower} (44 primitives in the osseous/rib-group count), 40 costal cartilage capsules (two per rib for ribs 1--10, attached to the same rib bone but not bridging false ribs to the costal margin), and 4 sternum primitives (manubrium box, angle ellipsoid, body box, xiphoid capsule).
+  \item One generic lateral/drop profile was scaled for all 12 levels; there were no distinct head, neck, tubercle, angle or anterior extremity structures, no costotransverse or costovertebral contact geometry, no rib 1 flattening or level-specific curvature beyond lateral/drop tables, and false rib cartilages ended freely without joining a costal margin.
+  \item Sternum had no jugular/clavicular notches, no sternebral segmentation or cartilaginous junctions, no separate first costal cartilage vs body notches, and no xiphoid variation profile.
+  \item \code{CharacterBoneId} had stable rib IDs but no rib/classification predicates; 112 visualization modes existed, with only a generic \code{rib-cage} mode and 149 validation cameras (no thoracic close-ups).
+  \item \code{FasciaCatalogue} had 292 entries with static level-1 \code{costovertebral_ligament}, \code{costotransverse_ligament} and \code{radiate_rib_ligament} plus generic thoracic fascia, but no level-specific rib-head, sternocostal, interchondral or costoxiphoid ligaments/facet capsules.
+  \item Task 05 provides calibrated T1--T12 rest anchors, frames, body dimensions, costal facets/demifacets, transverse processes and canal; these were reused without modifying vertebral geometry.
+\end{itemize}
+
+\section{Anatomical reconstruction design and coverage matrix}
+\label{sec:coverage}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{2.4cm}p{1.6cm}p{2.6cm}Y@{}}
+\toprule
+Structure & Count & Geometry & Implementation decisions \\
+\midrule
+Ribs 1--12 (each side) & 24 rib bone IDs; 304 osseous rib primitives + 4 legacy anchors & head/facet cap, neck capsule, tubercle ellipsoid (rudimentary floating), 7/5/3 swept-tube shaft segments at default/medium/low detail, anterior cap, costal groove capsule (ribs 3--10) & Level-specific head/facet at Task 05 costal facet, tubercle at T1--T10 transverse facet, Catmull-Rom curved shaft, rib 1 flattened with vertical normal; true/false/floating progression and bounded asymmetry. \\
+Costal cartilages & 20 Cartilage primitives & Cartilage-style swept tubes on the owning rib bone (1 primitive per rib 1--10) & 14 true rib cartilages sweep from costochondral junction to sternal notch; 6 false cartilages (8--10) attach to parent cartilage at 58\% path fraction, forming a connected costal margin; 0 on floating 11--12; separate style/domain from osseous Bone. \\
+Sternum & 29 primitives on Sternum bone & manubrium box + shield ellipsoid + first-notch facets + 3 subtractive notch cuts; 4 overlapping sternebra boxes + 3 fusion ridges; 12 lateral costal notch facets; xiphisternal disc; xiphoid swept blade; 2 Cartilage junction discs & Manubrium top at T1 level with jugular centre cut and bilateral clavicular corner cuts (3 cuts $\le$8); manubriosternal gap (4 mm) bridged by Cartilage disc; four fused sternebrae with waists/ridges; xiphoid length/tilt from variation seed and bounded asymmetry. \\
+Articulations & 24 rib heads; 20 T1--T10 tubercles; 7 sternal notch pairs; 4 interchondral pairs & bone contact + Cartilage discs + ligament catalogue & Actual facet/TP contact validated against Task 05 SDF; first sternocostal capsule distinct from radiate ligaments; manubriosternal/xiphisternal discs separate manubrium/body/xiphoid without gaps. \\
+Thoracic ligaments & 158 new catalogue entries (444 total) & \code{FasciaCatalogue} bilateral/midline cord ligaments & Level-specific T1--T12 costovertebral/radiate/intra-articular; T1--T10 costotransverse/lateral/superior; first sternocostal T1; sternocostal radiate T2--T7; interchondral 6--7/7--8/8--9/9--10; costoxiphoid; manubriosternal/xiphisternal midline; all endpoints verified on/inside bone geometry. \\
+\bottomrule
+\end{tabularx}
+\caption{Thoracic cage coverage matrix and analytical construction decisions.}
+\label{tab:coverage}
+\end{table}
+
+The shared rest-space landmarks live in
+\code{CharacterThoracicCageLandmarks} (\fpath{src/core/character/CharacterThoracicCageLandmarks.cpp}),
+which mirrors the Task 05 thoracic level frames and body dimensions so the
+geometry builder and \code{FasciaCatalogue} share exact attachment positions.
+The geometry builder is \code{CharacterThoracicCageGeometry}
+(\fpath{src/geometry/character/CharacterThoracicCageGeometry.cpp}), called from
+\code{CharacterSkeletalGeometry::build} in place of the old generic loop.
+Ownership remains on the existing 24 rib bone IDs and the \code{Sternum} bone
+ID (no new bone IDs, no changed hierarchy/serialization). Costal cartilages
+and junction discs are separate primitives with
+\code{CharacterMaterialStyle::Cartilage} on \code{AnatomicalLayer::Bone}; their
+surface group is the owning rib/sternum group, separated as a distinct
+composition domain by style.
+
+\section{Rib-by-rib morphology and classification}
+\label{sec:ribs}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}c c r r r r c Y@{}}
+\toprule
+Rib & Class & Shaft length (m) & Shaft height (mm) & Radial thickness (mm) & Cartilage length (m) & Parent & Features \\
+\midrule
+1 & true & 0.196 & 6.0 & 2.4 & 0.020 & -- & TP tubercle, sternal notch \\
+2 & true & 0.216 & 5.2 & 2.1 & 0.028 & -- & TP tubercle, sternal notch \\
+3 & true & 0.234 & 4.9 & 2.1 & 0.044 & -- & costal groove, TP tubercle, sternal notch \\
+4 & true & 0.250 & 4.8 & 2.2 & 0.055 & -- & costal groove, TP tubercle, sternal notch \\
+5 & true & 0.262 & 4.9 & 2.2 & 0.066 & -- & costal groove, TP tubercle, sternal notch \\
+6 & true & 0.269 & 5.1 & 2.2 & 0.078 & -- & costal groove, TP tubercle, sternal notch \\
+7 & true & 0.269 & 5.3 & 2.2 & 0.098 & -- & costal groove, TP tubercle, sternal notch \\
+8 & false & 0.259 & 5.2 & 2.1 & 0.087 & L7 & costal groove, TP tubercle, margin->L7 \\
+9 & false & 0.256 & 5.0 & 2.0 & 0.076 & L8 & costal groove, TP tubercle, margin->L8 \\
+10 & false & 0.245 & 4.7 & 1.9 & 0.070 & L9 & costal groove, TP tubercle, margin->L9 \\
+11 & floating & 0.171 & 4.0 & 1.7 & -- & -- &  \\
+12 & floating & 0.137 & 3.6 & 1.5 & -- & -- &  \\
+\bottomrule
+\end{tabularx}
+\caption{Default 1.75 m profile rib metrics from \fpath{logs/human-thoracic-cage/thoracic_metrics.json} (shaft/cartilage lengths sampled along the actual curves; left side shown, right mirrored when asymmetry=0).}
+\label{tab:ribs}
+\end{table}
+
+Rib 1 (short, broad, strongly curved) uses a vertical cross-section normal so
+its superior/inferior surfaces are flattened; its head lies against the T1
+facet, its tubercle against the T1 transverse process, and its short 20 mm
+costal cartilage reaches the manubrium at the first sternal notch. Ribs 2--7
+increase in shaft length and circumference, have radial-normal thin shaft
+cross-sections with costal grooves on ribs 3--7, and their costal cartilages
+lengthen (28--98 mm) and sweep upward to the sternal notches. Ribs 8--10
+shorten slightly, have costal groove crests and false costal cartilages
+attached to the parent cartilage at 58\% of its path, creating a connected
+costal margin without a single undifferentiated bar. Ribs 11--12 are short
+(171/137 mm), have rudimentary non-articulating tubercles, lack costal grooves
+and have no costal cartilage or sternal connection, ending freely at
+anterolateral positions. All ribs are built from a Catmull-Rom curve whose
+control points blend posterior angle, posterolateral, lateral, anterolateral
+and anterior extremities, scaled by the profile; shaft segments are short
+two-station swept tubes with constant radii and a single normal per segment so
+the conservative SDF stays 1-Lipschitz.
+
+\section{Costal cartilage and sternum architecture}
+\label{sec:cartilage}
+
+True costal cartilages 1--7 are cubic Bezier swept tubes from the costal
+junction to the sternal notch, with constant conservative radii and Cartilage
+style. False ribs 8--10 use a quadratic-to-cubic Bezier attached at 58\% of
+the parent cartilage path; the parent chain is 7$\rightarrow$8$\rightarrow$9$\rightarrow$10
+so their endpoints lie directly on the preceding cartilage geometry. Floating
+ribs 11--12 have no cartilage. The sternum is a single bone ID but consists
+of structurally distinct analytical sub-regions: (i) manubrium rounded box +
+superior shield ellipsoid, first costal notch facets, and three conservative
+subtractive ellipsoid cuts forming the jugular notch and bilateral clavicular
+notches; (ii) four overlapping rounded-box sternebrae with subtle waist and
+anterior fusion ridges plus bilateral costal notch facets for ribs 2--7; and
+(iii) xiphoid as a tapered flattened swept blade with profile/variation-driven
+length and bounded asymmetry. Two Cartilage-style ellipsoid discs occupy the
+manubriosternal and xiphisternal gaps and overlap both adjacent bone regions,
+preventing artificial gaps while keeping the three regions visually and
+geometrically distinct.
+
+\section{Articulations and thoracic ligaments}
+\label{sec:ligaments}
+
+Costovertebral contact is represented by a head bulb and a facet cap whose
+center is shifted 12\% toward the head from the exact Task 05 costal facet
+center, producing confirmed contact for 24/24 ribs in the thoracic-only SDF.
+T1--T10 tubercles contact the transverse-process/costotransverse regions
+(20/20); T11--T12 use reduced rudimentary tubercles without transverse
+articulation. Sternocostal contact is confirmed at all 14 true cartilage
+endpoints (sternal notch facets) and all 6 false cartilage attachment
+endpoints (parent cartilage). First sternocostal attachment is on the
+manubrium at its own notch and has a dedicated joint capsule id; lower
+costal notches lie on the body.
+
+The connective catalogue gains 158 entries: 12 levels of costovertebral,
+radiate rib and intra-articular rib-head ligaments (bilateral: 72 entries),
+10 levels each of costotransverse, lateral costotransverse and superior
+costotransverse ligaments (bilateral: 60 entries), first sternocostal joint
+capsule (2), sternocostal radiate levels 2--7 (12), interchondral 6--7/7--8/8--9/9--10
+(8), costoxiphoid (2), and manubriosternal/xiphisternal midline (2). The three
+existing level-1 entries (costovertebral, costotransverse, radiate rib) were
+updated in place rather than duplicated. Ligament widths/thicknesses keep the
+aspect ratio $\le 3.5$ so each structure is one swept-cord primitive with a
+stable surface group. Endpoint validation against the reconstructed bone SDF
+finds every endpoint at or inside bone geometry; Task 05 spinal ligament paths
+remain valid.
+
+\section{Task 05 vertebral integration and spatial alignment}
+\label{sec:integration}
+
+Thoracic level frames in \code{CharacterThoracicCageLandmarks} reproduce the
+Task 05 frame construction and body tables (T1 26 mm wide through T12 37 mm),
+giving exact costal facet and transverse tip positions. All 24 rib heads
+contact the corresponding Task 05 costal facet; 20 T1--T10 tubercles contact
+the transverse processes. The thoracic canal center at every level remains
+positive in the cage SDF (no rib/sternum intrusion), preserving Task 05's
+continuous canal, intervertebral foramina, 23 discs and 12 disc cavity cuts.
+Rib head rest anchors remain at the calibrated skeleton positions (24 IDs and
+parent hierarchy unchanged), and ribs follow the preserved thoracic kyphosis
+and caudal ordering. Cardiopulmonary lungs/heart, diaphragm/intercostal/
+pectoral muscles, tendons, fascia, skin and shoulder girdle (clavicles and
+scapulae) remain present after cage reconstruction; lung and heart centroids
+remain inside cage bounds with positive clearance to bone. The cage stays
+within the thoracic depth profile and does not duplicate lung, heart,
+diaphragm, muscle or skin geometry.
+
+\section{Respiratory deformation}
+\label{sec:respiration}
+
+\code{CharacterThoracicCageGeometry::applyRespiration} applies a deterministic
+signed excursion in rest space before the existing pose/bone-delta path:
+upper ribs perform pump-handle rotation about a lateral axis through the
+costovertebral pivot (weighted 1.0 upper, tapering to 0.15 lower); middle and
+lower ribs perform bucket-handle rotation about an anteroposterior axis with
+side-specific sign to raise the lateral shafts and widen the thorax; sternum
+translates anteriorly/superiorly with a small tilt about the manubriosternal
+junction; true costal cartilages blend rigid rib and sternum endpoint
+transforms sample-by-sample; false cartilages blend to the recursively
+deformed parent attachment point. Amplitudes are bounded (3.2$^\circ$ pump,
+2.4$^\circ$ bucket, 1.25$^\circ$ tilt, 2.8 mm sternal translation at full
+excursion 1.0). \code{CharacterAnatomyBuilder} drives this from the existing
+profile breathing controls: explicit \code{breathing} 0..1 or automatic
+signed sine of the same respiratory phase/amplitude/rate used by the
+cardiopulmonary layer (\code{VULKAN_HUMAN_ANATOMY_RESPIRATORY_PHASE} can set
+neutral 0.0, inspiration 0.25, expiration 0.75). Neutral excursion 0 leaves
+cage primitive fields bit-identical to rest. The test validates neutral exact
+equality, inspiration/expiration finite bounded displacement, transverse
+expansion and sternal anterior motion at inspiration, reversed motion at
+expiration, and costal cartilage articulation contact at both extremes. These
+are deterministic kinematic approximations, not a finite-element or
+cadaveric biomechanical model; no unsupported exact force claims are made.
+
+\section{SDF construction, numerical validation and CPU/GPU parity}
+\label{sec:sdf}
+
+The cage uses only existing analytical kinds: ellipsoids (heads, facets,
+tubercles, anterior caps, sternal discs/facets), tapered capsules (necks,
+grooves), rounded boxes (sternum regions) and swept tubes (rib shafts,
+cartilages, xiphoid). The Task 06 numerical test constructs
+\code{CharacterSdfModel} from the full skeletal set and a cage-only model;
+over a sampled thoracic grid the cage field is finite and conservative with
+maximum finite-difference slope 0.9315 against tolerance 1.1633, finite unit
+normals, conservative BVH containment, deterministic repeated builds and
+CPU/packed-GPU parity error 0 on rib head/tubercle/end/shaft/cartilage and
+sternum probes. The sternum domain uses 3 subtractive cuts (within 8-cut GPU
+limit). Low LOD (\code{anatomyDetail=0.25}) preserves 24 ribs, 20 cartilages,
+3 sternal cuts, 23 discs and the open thoracic canal while reducing groove,
+ridge and segment counts. Rib shaft cross-section twist was avoided by using
+short two-station swept segments with one normal per segment and constant
+radii, keeping the conservative swept distance well within the 1-Lipschitz
+bound.
+
+\section{Profiles, visualization and controller integration}
+\label{sec:runtime}
+
+\paragraph{Profile/serialization.} Cage dimensions use existing
+\code{SkeletalMorphology} fields: stature, thoracic width/depth, ribcage
+length, robusticity, asymmetry and variation seed; no new serialization
+fields or incompatible blocks were added. Default 1.75 m thoracic width is
+0.300 m, depth 0.210 m; manubrium spans 1.394--1.350 m, body to 1.236 m,
+xiphoid tip about 1.193 m. Male/female presets produce valid bounds; custom
+width/depth/length/robusticity/asymmetry/seed changes the cage
+deterministically, with bounded left/right extent difference ($<$5\%) and
+deterministic JSON round-trip/content hash.
+
+\paragraph{Visualization modes.} Eleven modes append after the Task 05
+112-mode list without renumbering (123 total): \code{thoracic-cage}, \code{ribs},
+\code{true-ribs}, \code{false-ribs}, \code{floating-ribs},
+\code{costal-cartilages}, \code{sternum}, \code{thoracic-articulations},
+\code{thoracic-ligaments}, \code{thoracic-cross-section},
+\code{thoracic-context}. A dedicated \code{CharacterThoracicInspectionFilter}
+separates osseous ribs, Cartilage costal cartilages, Sternum regions, the
+catalogue-driven thoracic ligament groups, articulations (cage+thoracic
+vertebrae+ligaments) and context (cage+thoracic vertebrae+clavicles/scapulae+
+cage ligaments+trachea/lung/pleura/heart/pericardium layers). Capture-only
+\code{VULKAN_HUMAN_ANATOMY_THORAX_ISOLATE} accepts rib level/side tokens
+(e.g. \code{rib5}, \code{rib.5.left}, \code{left}, \code{right}) or bone
+keys/display names; \code{VULKAN_HUMAN_ANATOMY_THORACIC_SIDE} supplies
+left/right. \code{ThoracicCrossSection} adds a controller-only sagittal
+hemisection cutaway per rib and sternum domain (staying within 8 cuts per
+domain). These env controls are capture-only and do not alter persistent
+profile serialization or defaults.
+
+\section{Automated validation results}
+\label{sec:tests}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{4.0cm}p{3.6cm}r r Y@{}}
+\toprule
+Suite & Source & Checks & Failures & Log \\
+\midrule
+Task 06 thoracic cage & \fpath{human_thoracic_cage_test.cpp} & 59 & 0 & \fpath{logs/human-thoracic-cage/tests/human_thoracic_cage.log} \\
+Skeleton, cranial, dentition, profile & \fpath{human_skeleton_cranial_anatomy_test.cpp} & 651 & 0 & \fpath{logs/human-thoracic-cage/tests/human_skeleton_cranial_anatomy.log} \\
+Multilayer anatomy core & \fpath{human_anatomy_test.cpp} & 2953 & 0 & \fpath{logs/human-thoracic-cage/tests/human_anatomy.log} \\
+Validation scene/project & \fpath{human_anatomy_validation_test.cpp} & 1435 & 0 & \fpath{logs/human-thoracic-cage/tests/human_anatomy_validation.log} \\
+Human character integration & \fpath{human_character_test.cpp} & 2050 & 0 & \fpath{logs/human-thoracic-cage/tests/human_character.log} \\
+Muscular system & \fpath{human_muscular_system_test.cpp} & 36 & 0 & \fpath{logs/human-thoracic-cage/tests/human_muscular_system.log} \\
+Connective tissue & \fpath{human_connective_tissue_test.cpp} & 26 & 0 & \fpath{logs/human-thoracic-cage/tests/human_connective_tissue.log} \\
+Integumentary system & \fpath{human_integumentary_system_test.cpp} & 33 & 0 & \fpath{logs/human-thoracic-cage/tests/human_integumentary_system.log} \\
+Cardiopulmonary system & \fpath{human_cardiopulmonary_system_test.cpp} & 39 & 0 & \fpath{logs/human-thoracic-cage/tests/human_cardiopulmonary_system.log} \\
+Digestive system & \fpath{human_digestive_system_test.cpp} & 54 & 0 & \fpath{logs/human-thoracic-cage/tests/human_digestive_system.log} \\
+Task 05 vertebral column & \fpath{human_vertebral_column_test.cpp} & 47 & 0 & \fpath{logs/human-thoracic-cage/tests/human_vertebral_column.log} \\
+\bottomrule
+\end{tabularx}
+\caption{Task 06 executed regression suites (actual results; no estimated counts).}
+\label{tab:tests}
+\end{table}
+
+All 11 suites executed with 7383 total checks and 0 failures. The Task 06 suite log reports skeletal/cage primitive counts, thoracic ligament count, geometry/model/pack timings, maximum Lipschitz slope and CPU/GPU packed parity error.
+
+
+\section{Maximum-quality visual evidence}
+\label{sec:captures}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{2.8cm}p{3.5cm}p{4.8cm}r r@{}}
+\toprule
+Group & Mode & Extra capture env & PNGs & Validation errors \\
+\midrule
+articulations & \code{thoracic-articulations} & -- & 4 & 0 \\
+cage\_overview & \code{thoracic-cage} & -- & 4 & 0 \\
+context & \code{thoracic-context} & -- & 4 & 0 \\
+costal\_cartilages & \code{costal-cartilages} & -- & 4 & 0 \\
+cross\_section & \code{thoracic-cross-section} & -- & 3 & 0 \\
+floating\_ribs & \code{floating-ribs} & -- & 3 & 0 \\
+isolate\_left & \code{thoracic-cage} & \fpath{VULKAN_HUMAN_ANATOMY_THORAX_ISOLATE=left} & 2 & 0 \\
+isolate\_rib1 & \code{ribs} & \fpath{VULKAN_HUMAN_ANATOMY_THORAX_ISOLATE=rib1.left} & 1 & 0 \\
+isolate\_rib10 & \code{thoracic-cage} & \fpath{VULKAN_HUMAN_ANATOMY_THORAX_ISOLATE=rib10.right} & 1 & 0 \\
+isolate\_rib12 & \code{floating-ribs} & \fpath{VULKAN_HUMAN_ANATOMY_THORAX_ISOLATE=rib12.right} & 1 & 0 \\
+isolate\_rib5 & \code{ribs} & \fpath{VULKAN_HUMAN_ANATOMY_THORAX_ISOLATE=rib5.left} & 1 & 0 \\
+isolate\_right & \code{thoracic-cage} & \fpath{VULKAN_HUMAN_ANATOMY_THORAX_ISOLATE=right} & 2 & 0 \\
+lower\_false\_margin & \code{thoracic-cage} & -- & 2 & 0 \\
+lower\_false\_ribs & \code{false-ribs} & -- & 3 & 0 \\
+middle\_ribs & \code{ribs} & -- & 3 & 0 \\
+resp\_expiration & \code{thoracic-cage} & \fpath{VULKAN_HUMAN_ANATOMY_RESPIRATORY_PHASE=0.75} & 3 & 0 \\
+resp\_inspiration & \code{thoracic-cage} & \fpath{VULKAN_HUMAN_ANATOMY_RESPIRATORY_PHASE=0.25} & 3 & 0 \\
+resp\_neutral & \code{thoracic-cage} & \fpath{VULKAN_HUMAN_ANATOMY_RESPIRATORY_PHASE=0.0} & 3 & 0 \\
+sternum & \code{sternum} & -- & 3 & 0 \\
+thoracic\_ligaments & \code{thoracic-ligaments} & -- & 5 & 0 \\
+upper\_ribs & \code{thoracic-cage} & -- & 3 & 0 \\
+\bottomrule
+\end{tabularx}
+\caption{Genuine Maximum-quality 1280$\times$720 capture inventory (debug validation build).}
+\label{tab:captures}
+\end{table}
+
+Total: 21 groups, 58 screenshots, 0 validation-error lines across all group logs.
+Render timing logged by the validation capture path (\code{lastRender=}): n=45,
+min 2.587 ms, P50 3.306 ms, P95 5.996 ms, P99 6.833 ms, max 6.833 ms.
+Capture wall median 30 s, max 44 s; process max RSS median 579948 kB, max 589576 kB.
+Raw logs and \code{/usr/bin/time -v} records remain beside every capture group;
+metadata is in \fpath{logs/human-thoracic-cage/capture_metadata.json} and
+\fpath{logs/human-thoracic-cage/capture_metrics.json}. The labelled plates
+below are composites assembled from these genuine Maximum screenshots; they are
+not independent renders and are explicitly labelled as derived composites in
+\fpath{logs/human-thoracic-cage/plates/}.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-thoracic-cage/plates/cage_overview_plate.png}
+\caption{Complete thoracic cage anterior/posterior/lateral/oblique, upper ribs, lower costal margin, floating ribs and cross-section (Maximum).}
+\label{fig:overview}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-thoracic-cage/plates/subsets_cartilage_sternum_plate.png}
+\caption{Typical ribs, false ribs, costal cartilages and segmented sternum views.}
+\label{fig:subsets}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-thoracic-cage/plates/articulations_ligaments_context_plate.png}
+\caption{Costovertebral/costotransverse/sternocostal articulations, thoracic ligaments and cardiopulmonary/shoulder context.}
+\label{fig:context}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-thoracic-cage/plates/respiratory_plate.png}
+\caption{Respiratory neutral, inspiration and expiration (Maximum; phase offsets 0.0/0.25/0.75).}
+\label{fig:resp}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-thoracic-cage/plates/isolation_plate.png}
+\caption{Capture-only individual rib and left/right isolation views.}
+\label{fig:isolation}
+\end{figure}
+
+
+\section{Performance and memory}
+\label{sec:perf}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Metric & Baseline & Reconstructed & Change \\
+\midrule
+Thoracic cage primitives & 88 & 357 & +269 \\
+Skeletal geometry primitives & 1257 & 1526 & +21.4\% \\
+Full anatomy primitives & 4494 & 4909 & +9.2\% \\
+Fascia/ligament catalogue & 292 & 444 & +152 \\
+Skeletal SDF packed words & 16131 & 18990 & +2859 \\
+Skeletal SDF packed bytes & 258096 & 303840 & +45744 \\
+Full SDF packed words & 96462 & 104039 & +7577 \\
+Full SDF packed bytes & 1543392 & 1664624 & +121232 \\
+Skeletal BVH primitive nodes & 728 & 887 & +159 \\
+Skeletal BVH group nodes & 571 & 573 & +2 \\
+Full BVH primitive nodes & 2780 & 3091 & +311 \\
+Full BVH group nodes & 3027 & 3333 & +306 \\
+Geometry build median ms & 0.134 & 0.211 & 1.57$\times$ \\
+Full anatomy build median ms & 12.602 & 12.914 & 1.02$\times$ \\
+Skeletal SDF model build median ms & 0.375 & 0.444 & 1.18$\times$ \\
+Full SDF model build median ms & 3.736 & 4.034 & 1.08$\times$ \\
+Full GPU word pack median ms & 0.128 & 0.138 & 1.08$\times$ \\
+\bottomrule
+\end{tabular}
+\caption{Before/after Task 06 benchmark on identical source/profile linked against baseline and reconstructed character object sets; timings are medians of repeated interleaved runs.}
+\label{tab:perf}
+\end{table}
+
+Geometry construction rises because 24 ribs now carry head/neck/tubercle,
+multi-segment shafts, anterior caps and groove crests (304 osseous rib
+primitives plus the 4 preserved legacy anchors, 308 in the rib-osseous count)
+plus 20 separate costal-cartilage tubes, 29 sternum primitives and 158
+thoracic ligament catalogue entries; the measured cage total is 357
+primitives (304 + 20 + 29 + 4 anchors). The full anatomy build, SDF model build and packed-word
+counts remain within the 4 MiB GPU word budget (see benchmark JSON); capture
+process RSS and render timing are reported in Section~\ref{sec:captures}.
+GPU device-local allocation totals were not independently instrumented by the
+CPU contract benchmark; packed-word sizes and capture-process RSS are the
+reported memory measurements. Baseline and reconstructed binaries ran on the
+same RADV REMBRANDT device (Vulkan driver 25.2.8) with the same debug build and
+Maximum preset; host load varied during the session, so timing comparisons use
+interleaved runs and are reported with that caveat. The baseline raw benchmark
+JSON records the shared-header mode count (123); the corrected true baseline
+count is 112 from the retained pre-task probe.
+
+
+\section{Known limitations and deferred anatomy}
+\label{sec:limits}
+
+\begin{itemize}
+  \item The cage is a parametric analytical SDF approximation, not a
+    CT-derived patient mesh. Rib cross-sections are conservative flattened
+    ellipses (short constant-radius swept segments), not detailed torsional
+    cortical/cancellous histology; costal cartilages are single swept tubes
+    rather than layered fibrocartilage; sternal sternebrae are fused smooth
+    bone boxes with Cartilage junction discs rather than separate adult
+    synchondrosis bones. Optional ridges/grooves/costal groove crests are
+    reduced at low LOD.
+  \item Respiratory deformation is a deterministic kinematic pump/bucket model
+    in rest space with bounded rotations/translations; it is not a
+    finite-element or respiratory pressure model and does not simulate
+    intercostal muscle force. It uses the existing respiratory phase/rate/
+    amplitude and micro-motion gating, so micro-motion disabled suppresses
+    automatic cycle motion while explicit breathing values still animate.
+  \item Thoracic ligaments are conservative single-cord approximations based
+    on catalogue attachment paths; joint capsules are not fluid-filled
+    volumes; no peripheral nerves, vessels, diaphragm muscle reconstruction or
+    detailed internal thoracic organs were added (existing cardiopulmonary and
+    muscular systems are preserved as context).
+  \item Numerical/Lipschitz checks are sampled finite-difference contracts
+    over representative grids, not exhaustive continuum proofs. The profile
+    asymmetry is deliberately bounded ($<$5\%) and does not model scoliosis
+    or rib fracture.
+  \item Headless Maximum captures use the existing validation still workflow
+    and debug build; frame times include validation PNG capture overhead and
+    CPU debug work, not interactive release gameplay timing.
+\end{itemize}
+
+\section{Readiness assessment}
+\label{sec:readiness}
+
+The thoracic cage now has explicit differentiated ribs, separate true/false/
+floating costal cartilage topology, a segmented three-region sternum with
+notches and junctions, validated rib-vertebra/sternocostal/interchondral
+relationships, level-specific bilateral thoracic ligaments, coherent Task 05
+vertebral integration, preserved cardiopulmonary/muscular/integumentary/
+digestive/shoulder context, deterministic respiratory deformation, low-LOD
+topology preservation, CPU/GPU parity, dedicated modes and Maximum evidence.
+All executed regression suites pass with zero failures; the clean worktree
+build produced zero new warnings in task-owned files (16 pre-existing
+warnings remain in unrelated master files); Maximum captures contain zero
+validation-error lines. No skeletal/thoracic blocker remains within
+scope; Task 07 (pelvic girdle) or other subsequent skeletal tasks can proceed
+using this thoracic and Task 05 vertebral foundation. Task 06 stops here and
+does not start any subsequent task.
+
+\end{document}
