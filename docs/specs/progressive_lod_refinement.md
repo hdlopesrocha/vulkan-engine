@@ -1,12 +1,13 @@
 # Progressive LOD refinement and parent-to-child representation transition contract (Phase 6B Task D)
 
-Status: **Task D implemented** (CPU-only, Vulkan-free). Phase 6B Task E
-(residency-aware scheduling and epoch integration with Phase 5B) and GPU/
-renderer integration remain separate. Task D consumes Task A canonical Morton
-identity, Task B immutable camera/priority values and Task C hierarchical work
-scheduler public APIs unchanged; it does not modify their semantics, shaders,
-raymarch algorithms, `OctreeNode` layout, `ChunkKey`/serialization formats or
-production runtime.
+Status: **Task D implemented** (CPU-only, Vulkan-free). Task E residency-aware
+scheduling/epoch integration is implemented separately in
+`docs/specs/progressive_residency_integration.md`; GPU/renderer Task F/G remain
+separate. Task D core remains independent of residency/runtime headers. Task D
+consumes Task A canonical Morton identity, Task B immutable camera/priority
+values and Task C hierarchical work scheduler public APIs unchanged; it does
+not modify their semantics, shaders, raymarch algorithms, `OctreeNode` layout,
+`ChunkKey`/serialization formats or production runtime.
 
 Architecture contract:
 `docs/camera_prioritized_morton_progressive_sdf_rendering_architecture.tex`.
@@ -250,3 +251,16 @@ Loading/Unknown/KnownUnavailable states, immutable captured node sets/deltas,
 candidate eligibility/last-valid transitions and controller source recovery.
 Task E owns residency demand/page-in coordination and epoch integration; Task
 D core remains free of residency ownership and never invokes disk/paging APIs.
+
+
+## Task E integration boundary
+
+Task E (`src/app/controllers/progressive/`) consumes Task D's public value
+interfaces without adding residency dependencies to this core: it supplies
+deterministic source identities, maps Phase 5B chunk residency to
+`RefinementReadiness`, acquires/releases reader guards only around immutable
+capture, invalidates incompatible staged work through `setSourceIdentity`,
+recovers fresh bases only through validated `installFreshBase`, and preserves
+last-valid/retired snapshots. Task D's representation lifecycle, versioning,
+fallback and table bridge semantics are unchanged; see
+`docs/specs/progressive_residency_integration.md`.

@@ -262,3 +262,14 @@ request counts/phases/ages, gate polls and reset/shutdown/unregister
 cancellations. `ChunkExternalConsumerGate` adds a default-false
 `residencyTransitionsBlocked` policy hook for served scenes; all gate methods
 remain Vulkan-free. See `docs/reports/renderer_world_chunk_residency_implementation.tex`.
+
+
+## Progressive refinement coordinator (Phase 6B Task E)
+
+`src/app/controllers/progressive/` consumes the unchanged manager/pager/store/
+reader-guard/lifecycle APIs here. It requests page-in through
+`ChunkResidencyManager::requestPageIn`, protects exact source capture with
+`ChunkResidencyLease` reader guards from `tryAcquireReaderGuard`, and subscribes
+as a bounded-queue `ChunkLifecycleListener`; the coordinator owns no second
+manager/pager or manager state and creates no default paging behavior. See
+[`src/app/controllers/progressive/README.md`](../../../../app/controllers/progressive/README.md).

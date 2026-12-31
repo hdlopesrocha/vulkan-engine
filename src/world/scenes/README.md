@@ -140,7 +140,7 @@ subtle operational-venue values, and passes the packed words to the procedural
 scene-context appearance path; existing GPU layouts and
 `ProceduralTextureParamsGpu` stay untouched.
 
-Phase 5 additions to `LocalScene`: monotonic CPU `chunkContentEpoch()`/`bumpChunkContentEpoch()`, `invalidateChunkPointerCaches()`, whole-tree operation read guard, coherent shared-lock saves, and `withLayerTreeReadLock()` for nested debug/reemit walks. Chunk residency coordination is explicit opt-in and remains Vulkan-free at this layer.
+Phase 5 additions to `LocalScene`: monotonic CPU `chunkContentEpoch()`/`bumpChunkContentEpoch()`, `invalidateChunkPointerCaches()`, whole-tree operation read guard, coherent shared-lock saves, and `withLayerTreeReadLock()` for nested debug/reemit walks. Chunk residency coordination is explicit opt-in and remains Vulkan-free at this layer. Phase 6B Task E binds its CPU-only `ProgressiveResidencyCoordinator` to this opt-in manager through `MyApp::bindChunkResidency`/`pumpChunkResidency`/`unbindChunkResidency`, using `chunkContentEpoch()` as the authoritative source epoch; the coordinator owns no scene/manager lifecycle and registers no production work by default (see [`src/app/controllers/progressive/README.md`](../../app/controllers/progressive/README.md)).
 
 
 ## Semantic material runtime integration (Task 30)

@@ -249,3 +249,13 @@ active builder's `insectEcologyWorld()`. See
 `docs/specs/insect-ecology-pollination-soil-networks.md`.
 
 Phase 5: `RendererChunkQuiescenceGate` (`controllers/RendererChunkQuiescenceGate.*`) is a CPU-only production gate/listener owned by `MyApp`. `MyApp::bindChunkResidency`/`unbindChunkResidency`/`pumpChunkResidency` connect it to an explicitly enabled active `LocalScene`; raymarch results carry content epoch + scene identity and stale results are discarded/retried; page-out/page-in invalidate pointer caches, mapping/water/compressed state and schedule full rebuilds. `VULKAN_RESIDENCY_TEST=1` is the explicit headless Maximum-quality runtime probe; default builds remain non-paging.
+
+
+## Progressive residency integration (Phase 6B Task E)
+
+`controllers/progressive/` contains the CPU-only coordinator bridge between
+Task C hierarchical scheduling, Task D progressive representation transitions
+and Phase 5B chunk residency (`ChunkResidencyManager`, lifecycle events, reader
+leases, `RendererChunkQuiescenceGate` via `MyApp::bindChunkResidency`/`pumpChunkResidency`).
+It adds no default paging/runtime behavior and no GPU publication; see
+[`controllers/progressive/README.md`](controllers/progressive/README.md).

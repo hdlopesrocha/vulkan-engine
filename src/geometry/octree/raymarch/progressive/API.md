@@ -159,6 +159,13 @@ Static methods:
   identity/Morton/layer/bounds match; stored non-surface uses stored SpaceType;
   absent child slots classify via exact parent-lattice interpolation (crossing ->
   `KnownUnavailableSurface` fallback; non-crossing -> exact Empty/Solid).
+- `captureDirectChildrenAtPath(tree, parentPath, parentIdentity,
+  childIdentities[8], expectedSource, outGroup, outExactChildren,
+  diagnostic=nullptr)` — Task E path-based overload: walks `parentPath`
+  (`CUBE_CORNERS` child slots from the tree root) under one short shared
+  `tree.treeMutex` lock and captures direct children under the same rules above
+  without retaining pointers/locks; Task E coordinator uses this for resident
+  captures located by stable `WorkIdentity`.
 
 ## Table bridge and parity
 

@@ -1,0 +1,496 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,frame=single,framesep=3pt,xleftmargin=3pt,xrightmargin=3pt,backgroundcolor=\color{gray!7},rulecolor=\color{gray!45},aboveskip=5pt,belowskip=5pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Vulkan Engine --- Camera-Prioritized Morton Traversal and Progressive SDF Rendering\\
+\large Phase 6B Task E Implementation Report: Residency-Aware Scheduling and Epoch Integration}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdftitle={Vulkan Engine - Camera-Prioritized Morton Traversal and Progressive SDF Rendering: Phase 6B Task E Implementation Report},pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}Y}
+\toprule
+Document type & Implementation report (Phase 6B Task E only) \\
+Previous milestones & Task A Morton, Task B camera priority, Task C hierarchical queues
+  (\code{66b7ebe3}/\code{13ff72c1}), Task D progressive refinement
+  (\code{1510f358}/\code{8461e3b6}), Phase 5B residency/gate baseline \\
+Scope & CPU-only coordinator bridge connecting Task C scheduler, Task D controller,
+  Phase 5B manager/pager/listener/lease/quiescence and LocalScene/MyApp binding \\
+Implementation commit & \code{e66f9f5b} \\
+Report commit & The commit containing this report (\code{docs: report progressive residency integration}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\noindent\textbf{Scope confirmation.} Task E is CPU-only integration. No GPU
+progressive upload/publication, Vulkan/shader/raymarch/renderer changes, new
+residency manager/pager/format, automatic global paging, or Task F/G work was
+implemented. No GPU or Maximum-quality runtime validation was performed or
+claimed.
+
+\tableofcontents
+\newpage
+\section{Executive summary}
+Task E adds \fpath{src/app/controllers/progressive/} as the narrow bridge
+between Task C, Task D and existing Phase 5B residency. It owns no second
+manager/pager/scheduler/controller: it uses actual \code{HierarchicalWorkScheduler}
+and \code{ProgressiveRepresentationController} instances and the existing
+\code{ChunkResidencyManager} owned by \code{LocalScene}. It provides:
+\begin{itemize}
+\item deterministic \code{ProgressiveSourceIdentity} construction from
+  \code{LocalScene::chunkContentEpoch}/caller content provider, scene binding
+  token, caller source snapshot identity and canonically sorted multi-chunk
+  components (ChunkKey, Octree structure generation, chunk revision), retaining
+  exact component values for verification beyond hash equality;
+\item explicit residency-to-\code{RefinementReadiness} mapping; missing/loading/
+  unloading/paged-out/corrupt/stale/unsupported sources never map Empty/Solid;
+  KnownUnavailableSurface only with authoritative Surface evidence;
+\item bounded non-blocking page-in demand via existing
+  \code{ChunkResidencyManager::requestPageIn} with per-pump request budget,
+  pending-ticket cap, coalescing/no duplicate in-flight requests, owned ticket
+  map/cancel-only-own policy, explicit retry cap and typed terminal diagnostics;
+\item short-lived reader-guard protected exact source capture via existing
+  \code{ChunkResidencyLease} reader guards; guards released before Task D
+  validation/stage/commit and on every failure/cancel path; no source pointer or
+  lock retained by immutable snapshots;
+\item bounded thread-safe lifecycle listener queue with overflow authoritative
+  resync; page-out/page-in/dirty/register/unregister invalidation and fresh-base
+  recovery preserving Task D last-valid/retired snapshots and rejecting stale
+  scheduler generations/candidates;
+\item existing LocalScene ownership and MyApp bind/unbind/pump/teardown
+  integration with no default runtime behavior (coordinator has no bindings by
+  default) and no automatic paging change.
+\end{itemize}
+\textbf{Results:} new suite \textbf{184 checks, 0 failures} normal and
+ASan/UBSan; regressions Task A/B/C/D and Phase 4/5B residency/allocator/octree
+suites pass; benchmark and build/docs results recorded below.
+
+\section{Audit of existing contracts (baseline \code{8461e3b6})}
+Audited authoritative Phase 5B source (not just docs):
+\begin{itemize}
+\item \code{ChunkResidencyManager}: per-key ledger with orthogonal
+  \code{Resident/Unloading/PagedOut/Loading/Failed} residency,
+  \code{Dirty/Saving/CleanPersisted} durability, exact/native representation,
+  monotonic generation/revisions, pin/active-user/reader counts, pending
+  page-out phases/gate tickets, load waiters/manager tickets, persisted file
+  metadata/errors. Lock order documented and observed:
+  \code{Octree::treeMutex -> manager metadata mutex -> pager/memory/controller};
+  listener callbacks are invoked outside manager/tree locks.
+\item \code{tryAcquireReaderGuard}/\code{ChunkResidencyLease} increments
+  readerCount and refuses non-Resident/pending-detach; release is RAII exactly
+  once. \code{requestPageIn} coalesces Loading with a new manager waiter ticket,
+  suppresses under pressure, rejects unloading/missing-file/non-exact
+  representations, starts existing pager load, returns manager ticket;
+  \code{cancelLoadRequest} removes only one waiter and cancels pager load only
+  when last waiter.\code{processCompletions} attaches exact snapshots
+  transactionally and emits PageInCompleted/PageInFailed; failures set
+  PagedOut (transient) or Failed (permanent missing/corrupt) with
+  \code{lastLoadError}.
+\item Lifecycle events: Registered, Dirty, SaveRequested, Saved, SaveFailed,
+  PageOutRequested/Completed/Aborted, PageInRequested/Completed/Failed,
+  Unregistered. \code{requestPageOut} reserves Unloading/Preparing, validates
+  persisted header outside locks, invokes non-blocking gate; cancellation
+  restores Resident only for matching generation.
+\item \code{LocalScene}: owns optional manager; \code{chunkContentEpoch} bumps
+  on residency/lifecycle/tree reset/replace; \code{pollChunkResidency} runs
+  bounded manager maintenance/completion. \code{MyApp}: binds production
+  \code{RendererChunkQuiescenceGate}, listener/invalidation queue, and
+  bind/unbind/pump lifecycle; \code{pumpChunkResidency} runs invalidation
+  consumption and bounded manager maintenance, preserving served-scene policy.
+\item Task C/D public APIs unchanged; Task D core untouched by residency
+  headers except a backwards-compatible \code{ProgressiveOctreeCapture}
+  path-based direct-child capture overload (one short shared tree lock) needed
+  to locate a parent under a single lock without retaining node pointers.
+\end{itemize}
+
+\section{Architecture and ownership}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[box/.style={draw,rounded corners=2pt,align=center,font=\scriptsize,minimum height=10mm,text width=29mm,fill=blue!4},arr/.style={-{Latex[length=2mm]},thick},node distance=8mm]
+\node[box] (app) {MyApp bind/unbind/pump\\lifecycle token};
+\node[box,right=of app] (coord) {\code{ProgressiveResidency}\\\code{Coordinator}};
+\node[box,below=of coord] (c) {Task C actual\\\code{HierarchicalWorkScheduler}};
+\node[box,left=of c] (d) {Task D actual\\\code{ProgressiveRepresentationController}};
+\node[box,right=of c] (m) {Phase 5B actual\\\code{ChunkResidencyManager}\\+ pager/store};
+\node[box,below=of app] (ls) {LocalScene optional\\residency + epoch};
+\draw[arr] (app)--(coord);\draw[arr] (coord)--(c);\draw[arr] (coord)--(d);\draw[arr] (coord)--(m);\draw[arr] (ls)--(m);\draw[arr] (ls)--(coord);
+\end{tikzpicture}
+\caption{Task E coordinator bridge. It owns one actual scheduler and one actual
+progressive controller; LocalScene continues to own the residency manager and
+MyApp owns the production quiescence gate/lifecycle.}
+\label{fig:e-arch}
+\end{figure}
+Core Task D remains free of residency/runtime headers. Coordinator maps Task C
+work identities to exact residency dependencies, drives bounded page-in demand,
+protects source capture with reader leases and orchestrates Task D state
+transitions without implementing a second state machine. Immutable captured
+values carry no pointers/locks and do not extend residency lifetime.
+
+\section{Source identity and epoch invalidation}
+\code{ProgressiveSourceIdentityProvider} sorts chunk components canonically by
+\code{ChunkKey}, rejects duplicates/zero scene token and builds a
+\code{ProgressiveSourceIdentity} whose \code{treeGeneration} preserves the
+common exact Octree structure generation (required by Task D capture checks),
+whose \code{sourceRevision} deterministically aggregates scene token, content
+epoch, source snapshot ID and sorted key/tree/revision values, and whose exact
+component set is retained separately. Mixed nonzero tree generations aggregate
+rather than pretending one tree; multi-tree capture is rejected explicitly.
+Coordinator tracks all known relevant chunk keys (add-only per binding lifetime)
+and snapshots authoritative per-key state: present/absent, residency, pending
+detach/page-out request, load/attach flags, current revision, record generation
+and tree generation. Only relevant lifecycle transitions (Registered, Dirty,
+PageOutRequested/Completed/Aborted, PageInRequested/Completed/Failed,
+Unregistered) or changed relevant state force source invalidation; unrelated
+chunk events and SaveRequested/Saved/SaveFailed do not unnecessarily invalidate
+work. Invalidation increments coordinator local source snapshot ID, builds a new
+identity, calls Task D \code{setSourceIdentity} (staged work rejects, current
+valid snapshot is retained), calls Task C \code{invalidateGeneration} (old
+tokens rejected), clears active selected work, retains only tickets still
+Loading, and marks bindings for fresh re-registration. Fresh base installation
+uses \code{installFreshBase} only after complete validated, source-consistent
+base capture; prior snapshots remain readable in retired snapshots. Stale
+candidates/old source identities cannot stage/commit.
+
+\section{Residency mapping, page-in demand and protection}
+Mapping table (implemented in \code{ProgressiveResidencyMapper}):
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.31\textwidth}L{0.31\textwidth}Y}
+\toprule
+Authoritative state & Availability & Task D readiness / action \\
+\midrule
+Resident exact tree & ResidentExact & Unknown (capture classifies), or exact
+  Empty/Solid/ExactSurface with authoritative evidence; resident capture \\
+Loading/pending attach & PageInLoading & Loading; defer, no duplicate request \\
+Unloading/pending detach & Unloading & Loading; defer, no new capture \\
+PagedOut exact persisted & PagedOutExact & Loading (KnownUnavailableSurface only
+  authoritative Surface evidence); bounded page-in request \\
+Failed retryable & FailedRetryable & Loading/authoritative Surface fallback;
+  bounded retry then terminal failure \\
+Missing record/file & MissingRecord/MissingPersisted & Unknown; never Empty/Solid \\
+Corrupt/unsupported/stale/invalid & CorruptPersisted/UnsupportedRepresentation/
+  StaleRevision/InvalidRecord & InvalidData/StaleSource; typed reject/defer \\
+Resident evidence Empty/Solid & ResidentExact & ExactNonSurfaceEmpty/Solid only
+  with authoritative geometry evidence \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Page-in request budget (\code{maxPageInRequestsPerPump}), pending-ticket cap
+(\code{maxPendingPageInTickets}), retained work-binding cap
+(\code{maxPendingWorkBindings}, bounding pending work across generations),
+per-pump completion/source-capture/lifecycle event caps and
+\code{maxLoadRetryAttempts} are explicit integer policy values.
+Coordinator issues existing \code{requestPageIn}, stores only its own returned
+ticket per chunk, coalesces when already owned/Loading (including another
+subsystem's in-flight load without creating a duplicate request), defers work
+when budget/cap exhausted, and cancels only its own waiter ticket on work
+cancellation/teardown. Failed loads increment binding retry counts from
+PageInFailed events; exceeding retry cap becomes typed TerminalFailed with no
+representation change. Work remains Selected/deferred while waiting and is
+completed only after capture/Task D terminal operation; parent stays valid.
+
+Before reading source, coordinator acquires reader guards for every required
+chunk through \code{tryAcquireReaderGuard} in sorted key order, re-reads
+authoritative records under protection (Resident, no pending detach, exact
+representation, one common capture tree, source state unchanged), captures
+immutable values through Task D short shared tree lock, and releases all guards
+at scope end before source revalidation and Task D staging/commit or any
+return. Guard refusal and failure paths release every acquired lease and record
+typed diagnostics. No manager metadata lock is held while acquiring
+\code{treeMutex}; no tree/manager lock is held across pager waits or callbacks.
+Immutable node sets are values and require no resident source lifetime.
+
+\section{Lifecycle queue, pump, page-out/page-in and MyApp integration}
+\code{onChunkLifecycleEvent} only enqueues compact event values under a mutex;
+bounded capacity overflow sets an authoritative resync flag and dropped count.
+Main-thread pump polls bounded manager completions (configurable; disabled in
+MyApp because LocalScene maintenance already does it), drains bounded events or
+performs overflow authoritative state comparison/resync, refreshes source
+identity, re-registers eligible bindings (base first; refinements only after a
+fresh source-matching base exists), retries active deferred selected work,
+optionally runs bounded Task C \code{beginFrame}, maps residency/requests
+page-in, performs protected capture, runs Task D installFreshBase or
+stage/evaluate/commit, and completes/cancels Task C work. PageOutRequested marks
+source unavailable/Unloading and invalidates staged work while preserving valid
+snapshot; PageOutCompleted invalidates detached source and retains old
+snapshots; PageOutAborted re-reads authoritative state and forces fresh
+source/recovery rather than assuming unchanged; PageInRequested keeps work
+deferred/Loading; PageInCompleted revalidates restored Resident/revision/tree,
+invalidates old generation and recovers fresh base; PageInFailed logs typed
+failure/retry; Unregistered rejects affected source. Unbind unregisters listener
+first, cancels coordinator-owned page-in tickets, clears work/events/bindings,
+invalidates scheduler generation and resets coordinator-owned controller state;
+late callbacks see accepting flag false/removed listener and stale async results
+cannot mutate a new binding.
+
+\code{MyApp::bindChunkResidency} creates/binds the coordinator only when the
+active LocalScene has an enabled manager (with provider lambda
+\code{scene.chunkContentEpoch()}); \code{MyApp::unbindChunkResidency} unbinds
+and resets it before manager/gate teardown; \code{MyApp::pumpChunkResidency}
+runs LocalScene bounded maintenance then coordinator bounded pump then existing
+invalidation consumption. No bindings are registered by production code, so no
+paging/runtime behavior changes by default.
+
+\section{Tests, regressions, sanitizer and benchmark}
+Dedicated suite \fpath{scripts/test_progressive_residency_integration.sh} uses
+real store/manager/pager and actual Task C/D APIs with deterministic fixtures:
+matrix A mapping states/evidence; B page-in budgets/caps, coalescing, recovery,
+retry cap, missing-file terminal, ticket cleanup; C reader guard release/page-out
+after capture and Unloading refusal; D deterministic multi-chunk source identity,
+revision/page-out/abort invalidation, stale candidate rejection, fresh base,
+retired snapshots, overflow resync, rebind token isolation; E last-valid
+preservation and fresh refinement; F Task C resident/deferred/retry/cancel and
+budget behavior; G bind/unbind/teardown/repeated cycles/listener queue overflow;
+H concurrent listener delivery and invariant checks.
+Dedicated matrix (\fpath{tests/progressive_residency_integration_test.cpp}
+using \fpath{tests/progressive_residency_test_support.hpp}, real
+\code{ChunkStore}/\code{ChunkPager}/\code{ChunkResidencyManager}, actual Task
+C/D APIs and deterministic fixtures with root cube 16, two chunk keys at 8 m):
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{L{0.055\textwidth}L{0.41\textwidth}Y}
+\toprule
+Case & Exercised contract & Representative checks \\
+\midrule
+A & Residency mapping & resident exact; evidence Empty/Solid/Surface;
+  stale revision; paged-out exact; paged-out evidence never exact Empty/Solid;
+  Loading; Unloading; missing persisted file; unsupported native; unknown
+  metadata; transient failed retryable; failed corrupt payload; failed missing
+  file; missing manager record/unregistered \\
+B & Page-in demand & pending-ticket cap; zero per-pump budget; external
+  subsystem Loading coalesced without duplicate owned ticket and survives
+  coordinator cancel/unbind; multiple work items sharing one key; two chunks
+  under per-pump budget; completion recovery via fresh base+refinement;
+  bounded retry cap; missing persisted file typed terminal failure with no
+  lingering ticket; stale/old generation rejected \\
+C & Source protection & capture with real reader guard succeeds; all
+  leases/users/pins released after capture; manual guard blocks page-out and
+  release restores eligibility; pending page-out reservation makes source
+  Unloading and refuses new capture preserving current; abort keeps valid;
+  page-out proceeds after guards released \\
+D & Source identity/epoch & deterministic canonical one/four-chunk aggregate;
+  insertion order-independent; epoch/tree/revision/snapshot/binding changes
+  invalidate; duplicate component/zero token rejected; page-out preserves old
+  snapshot; markDirty revision invalidation preserves current/retired; stale
+  staged delta rejected; stale scheduler generation registration rejected;
+  fresh base+refinement recovers; retired old snapshot readable/valid \\
+E & Task D last-valid & pending/failed page-in and page-out preserve current;
+  page-out does not mutate old snapshot; source change preserves current;
+  fresh base only after validated capture; retired snapshot retained;
+  cancel/budget deferral preserve valid representation \\
+F & Task C integration & resident work captures/completes with no duplicate
+  dispatch; paged-out work requests page-in and defers; loading no duplicate;
+  completion resumes under current generation; fairness across two groups
+  under bounded budgets; cancel preserves last representation; source
+  invalidation rejects old generation \\
+G & Lifecycle/teardown & pending work binding cap bounds retained work across
+  generations without partial registration; event queue overflow triggers
+  authoritative resync preserving valid representation; bind/unbind repeated with distinct binding
+  identity; unbind clears tickets/selected/bindings and unbound pump inactive;
+  pending page-in cancelled safely; no reader/user/pin protection left; late
+  events after unbind ignored; manager rebind recovery \\
+H & Concurrency & concurrent listener thread delivers events while main pump
+  drains bounded queue; processed/dropped resync accounting; validity invariant
+  under detection; entire suite clean under ASan/UBSan (results below) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Results: \textbf{184 checks, 0 failures} normal; sanitizer/TSan
+results and regression/build evidence below.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{L{0.42\textwidth}L{0.13\textwidth}Y}
+\toprule
+Regression suite & Checks & Result \\
+\midrule
+Task A Morton spatial index (\code{test_morton_spatial_index.sh}) & 74,112 & 0 failures \\
+Task B camera priority (\code{test_camera_priority.sh}) & 6,373 & 0 failures \\
+Task C hierarchical work queue (\code{test_hierarchical_work_queue.sh}) & 3,670 & 0 failures \\
+Task D progressive LOD (\code{test_progressive_lod_refinement.sh}) & 990 & 0 failures \\
+Phase 5B renderer/world residency (\code{test_renderer_world_chunk_residency.sh}) & 22 & 0 failures \\
+Phase 2 disk-backed residency (\code{test_disk_backed_chunk_residency.sh}) & 537 & 0 failures \\
+Phase 4 persistence-aware residency (\code{test_persistence_aware_chunk_residency.sh}) & 345 & 0 failures \\
+Allocator slab reclamation (\code{test_allocator_slab_reclamation.sh}) & 3,050 & 0 failures \\
+Octree paint refinement (\code{test_octree_paint.sh}) & 18 & 0 failures \\
+Octree payload pool (\code{test_octree_payload_pool.sh}) & 12 & 0 failures \\
+Scene documents lifecycle (\code{test_scene_documents.sh}) & 436 & 0 failures \\
+\bottomrule
+\end{tabularx}
+\end{center}
+All regression logs are archived under
+\fpath{logs/camera-prioritized-morton/task-e/regressions/} (and per-suite
+subdirectories). These are CPU-only suites; no GPU or Maximum-quality runtime
+claim is made.
+
+\section{Reproducible CPU benchmark methodology and measurements}
+Benchmark sources: \fpath{tests/progressive_residency_integration_bench.cpp}
+and \fpath{scripts/bench_progressive_residency_integration.sh}. Environment:
+AMD Ryzen 9 6900HX, 16 hardware threads, Linux 6.8.0-155-generic
+x86\_64, g++ 13.3.0, flags
+\code{-std=c++23 -O2 -Wall -Wextra -Werror -Wno-shadow -Wno-unused-parameter}
+(\code{-Wno-shadow} is only for pre-existing wildcard compression sources; new
+Task E sources were separately compiled with \code{-Wshadow -Werror}). The
+benchmark uses the same real store/manager/pager/tree fixture (root cube 16,
+8 children, child0 8 grandchildren, two 8 m chunk keys), measures 9 samples per
+micro metric after warm-up with internal loop counts 2000 (mapping/identity),
+5000 (event insert), 60 (event consume) and 1000 (reader guard pair), and runs
+3 repetitions of each coordinator workload with median/p95 wall time. Raw
+output: \fpath{logs/camera-prioritized-morton/task-e/progressive_residency_integration_benchmark.json}
+and \fpath{logs/camera-prioritized-morton/task-e/benchmark.log}.
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{L{0.35\textwidth}L{0.20\textwidth}Y}
+\toprule
+Micro metric (median ns/op) & Value & Notes \\
+\midrule
+residency mapping lookup & 100.9 & manager record read + mapping \\
+source identity 1 chunk & 97.7 & canonical build \\
+source identity 4 chunks & 228.2 & sorted multi-chunk aggregate \\
+event queue insert & 6.4 & mutex-protected bounded enqueue \\
+event queue consume & 38.8 & pump drain/compute per test loop \\
+reader guard acquire/release & 79.3 & real Phase 5B guard pair \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{L{0.19\textwidth}L{0.09\textwidth}L{0.11\textwidth}L{0.10\textwidth}Y}
+\toprule
+Workload & ok & median (us) & p95 (us) & Observed counters (3 reps total) \\
+\midrule
+resident only & true & 179.4 & 180.5 & 2 pumps/rep; 0 page-in; 3 fresh bases; 3 commits; 0 deferred \\
+mixed paged out & true & 379.2 & 393.2 & 3 pumps/rep; 3 page-in issued; 3 invalidations; 3 fresh bases/commits; 3 deferred \\
+deferred resumption & true & 147.0 & 185.8 & bounded capture budget deferral; 3 fresh bases/commits; 9 deferred across 3 reps \\
+epoch invalidation & true & 7.1 & 10.1 & markDirty triggers 1 source invalidation on next pump \\
+failure heavy & true & 362.0 & 364.7 & missing persisted file; 6 page-in issued; 6 invalidations; 0 commits; typed terminal failure \\
+\bottomrule
+\end{tabularx}
+\end{center}
+These are CPU wall-clock orchestration measurements with small fixtures and
+bounded budgets (\code{maxPageInRequestsPerPump=2},
+\code{maxPendingPageInTickets=8}, \code{maxSourceCapturesPerPump=2},
+\code{maxLoadRetryAttempts=1} for the failure workload); they are host-dependent
+and make no GPU/frame-time, real-world IO throughput or production-scene claims.
+Coordinator workload p95 is the maximum of 3 samples and is reported
+conservatively; micro metrics report median wall time per operation over 9
+samples and are not assigned a separate p95 in the JSON.
+
+\section{Build, warning, sanitizer and environment validation}
+\begin{itemize}
+\item \textbf{Debug build and handbook:} executed under the shared
+  \code{flock /tmp/opencode/vulkan-build-gpu.lock} with
+  \code{make -j8 debug && make docs}. Result: success, binary linked, handbook
+  built to \fpath{logs/handbook/main.pdf}; \fpath{logs/build.log} contains
+  zero compiler warnings/errors for the final source. Logs are archived under
+  \fpath{logs/camera-prioritized-morton/task-e/}. New Task E production sources
+  also compiled separately with \code{-Wall -Wextra -Wshadow -Werror}
+  (\code{-Wno-unused-parameter} only where existing headers require it) with
+  zero warnings.
+\item \textbf{Normal and ASan/UBSan:} final dedicated suite results are
+  \textbf{184 checks, 0 failures normal and 184 checks, 0 failures ASan/UBSan (both PASS)}. ASan/UBSan log:
+  \fpath{logs/camera-prioritized-morton/task-e/test_progressive_residency_integration_sanitized.log}.
+\item \textbf{TSan availability:} the suite compiles and links with
+  \code{PROGRESSIVE_RESIDENCY_TSAN=1} under g++ 13.3.0, but execution of the
+  produced binary fails before \code{main} with
+  \code{FATAL: ThreadSanitizer: unexpected memory mapping 0x...} (exit 66).
+  This container/kernel ASLR mapping layout does not support the TSan runtime,
+  so TSan is reported as \emph{unavailable in this environment}, not passed;
+  concurrency coverage is provided by the dedicated concurrent-listener test
+  plus ASan/UBSan.
+\item \textbf{No GPU/Maximum-mode claim:} Task E is CPU-only. No Vulkan
+  runtime, shader, GPU progressive publication, renderer frame-slot capture or
+  Maximum-quality visual/performance validation was performed or claimed.
+\end{itemize}
+
+\section{Known limitations}
+\begin{itemize}
+\item Task E is a CPU orchestration bridge: no GPU progressive upload/frame-slot
+  publication/visual validation; no automatic default paging behavior.
+\item Source identity uses deterministic 64-bit aggregate fields alongside exact
+  retained component comparison, not a cryptographic content digest; full
+  component/state comparisons and Task D full-content verification protect
+  against hash-only decisions.
+\item Capture currently requires all required chunks to refer to one common
+  capture tree and preserve a common exact tree generation; multi-tree capture
+  is explicitly rejected rather than guessed.
+\item Coordinator's owned Task C/controller instances are scene-binding local;
+  production MyApp does not yet register refinement work bindings (that wiring
+  belongs to Task F/later runtime integration).
+\item Lifecycle event queue stores compact events including diagnostic strings;
+  overflow intentionally discards queued events and relies on authoritative
+  manager state resync, so overflow may omit individual diagnostic event
+  history while preserving source invalidation correctness.
+\item Page-in load failures that manager reports as transient/PagedOut are
+  retried only up to configured binding cap; permanent missing/corrupt files
+  become typed terminal failures without touching parent representation.
+\end{itemize}
+
+\section{Changed files, artifacts and commit hashes}
+Implementation commit \code{e66f9f5b}; report commit containing this
+report; final HEAD reported in handoff.
+\begin{itemize}
+\item New app controller module under
+  \fpath{src/app/controllers/progressive/} (mapping, source identity provider,
+  coordinator configs/requests/diagnostics/pump result/coordinator
+  header/source, README/API).
+\item \code{ProgressiveOctreeCapture::captureDirectChildrenAtPath}
+  backwards-compatible path-capture overload in Task D core.
+\item \code{MyApp.hpp/.cpp} coordinator member bind/unbind/pump lifecycle.
+\item \code{tests/progressive_residency_integration_test.cpp},
+  \code{tests/progressive_residency_test_support.hpp},
+  \code{tests/progressive_residency_integration_bench.cpp},
+  \code{scripts/test_progressive_residency_integration.sh},
+  \code{scripts/bench_progressive_residency_integration.sh}.
+\item Documentation/spec/index/handbook/report updates.
+\end{itemize}
+
+\section{Task F handoff (Incremental CPU-to-GPU Progressive Streaming)}
+Task F should consume, without duplicating Task E:
+\begin{itemize}
+\item current immutable \code{ProgressiveNodeSet}, validated \code{NodeSetDelta},
+  representation version and retired immutable snapshots from Task D;
+\item active \code{ProgressiveSourceIdentity}/exact components/content epoch and
+  coordinator/scheduler generation/work identity from Task C/E;
+\item explicit residency mapping availability/readiness/diagnostics, pending
+  page-in demand/ticket ownership state, source invalidation/fresh-base recovery
+  status and bounds/diagnostics counters;
+\item deterministic CPU \code{ProgressiveTableBuilder} output and normalized
+  parity metadata;
+\item Task E's rule that reader protection ends after immutable capture and
+  immutable snapshots do not require resident source lifetime.
+\end{itemize}
+Task F owns CPU-to-GPU progressive streaming/upload/frame-slot publication and
+must not duplicate Task E residency/page-in/epoch coordination or Task D
+representation/versioning/fallback semantics. No Task F implementation is
+present here.
+\begin{thebibliography}{9}
+\bibitem{taskc} \fpath{docs/camera_prioritized_morton_task_c_implementation.tex}, Task C report.
+\bibitem{taskd} \fpath{docs/camera_prioritized_morton_task_d_implementation.tex}, Task D report.
+\bibitem{residency} \fpath{docs/reports/renderer_world_chunk_residency_implementation.tex} and \fpath{src/geometry/octree/residency/API.md}.
+\end{thebibliography}
+\end{document}

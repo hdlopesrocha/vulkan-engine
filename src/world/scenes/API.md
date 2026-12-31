@@ -213,7 +213,7 @@ intensity | variation<<8 | enabled<<16)` stored in
 `UniformObject::surfaceRuntime.y/z/w`.
 
 ### LocalScene Phase 5 helpers
-- `uint64_t chunkContentEpoch() const`, `uint64_t bumpChunkContentEpoch()` — monotonic CPU epoch checked by raymarch publication.
+- `uint64_t chunkContentEpoch() const`, `uint64_t bumpChunkContentEpoch()` — monotonic CPU epoch checked by raymarch publication. Task E passes `chunkContentEpoch()` to `ProgressiveResidencyCoordinator` via MyApp bind; LocalScene residency API is unchanged.
 - `void invalidateChunkPointerCaches()` — clears `emittedVersion_` across layers before detach/reuse.
 - `void beginWholeTreeOperation()`, `void endWholeTreeOperation()`, `bool wholeTreeOperationActive() const` — whole-tree save/export guard queried by the gate.
 - `void withLayerTreeReadLock(Layer&, const std::function<void()>& fn)` — one coherent shared `treeMutex` scope; nested `requestSDFCubes`/`requestBoundingBoxes`/`reemitLayer` reuse it.

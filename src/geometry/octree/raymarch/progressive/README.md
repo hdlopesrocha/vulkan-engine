@@ -31,9 +31,22 @@ runtime enablement dependency.
 | `NodeSetDelta.hpp/.cpp` | Immutable change set with previous/new versions, parent/record, group/records/masks/types, ordered operations, stale-base rejection, validation and atomic apply. |
 | `ProgressiveRepresentationState.hpp` | Explicit lifecycle state enum (CoarseValid, DetailWanted, DataUnavailable, Staged, Eligible, Published, Retired, Rejected). |
 | `ProgressiveRepresentationController.hpp/.cpp` | Controller preserving last-valid representation across staging/eligibility/commit/reject/cancel/source invalidation/fresh-base recovery, retaining retired immutable snapshots. |
-| `ProgressiveOctreeCapture.hpp/.cpp` | Short-read-lock immutable capture adapter from existing `Octree`/`OctreeNode` values; copies everything under lock and retains no pointers/locks. |
+| `ProgressiveOctreeCapture.hpp/.cpp` | Short-read-lock immutable capture adapter from existing `Octree`/`OctreeNode` values (root node set, direct children, and Task E path-based `captureDirectChildrenAtPath` under one shared lock); copies everything under lock and retains no pointers/locks. |
 | `ProgressiveTableBuilder.hpp/.cpp` | CPU-only deterministic bridge to existing `OctreeRaymarchTable` (96-byte records, compact child masks/base, non-surface type bits, pruned/fallback bits, roots/surface AABB, host brush provenance), explicit cap failure with untouched output. |
 | `ProgressiveTableParityResult.hpp`, `ProgressiveTableParity.hpp/.cpp` | Normalized semantic table parity comparison (canonical root/BFS addressing normalization, exact payload/mask/brush comparison). |
+
+## Task E integration boundary
+
+The CPU-only Phase 6B Task E bridge lives under
+`src/app/controllers/progressive/` and consumes this module's public value
+interfaces (`ProgressiveRepresentationController`, `ProgressiveOctreeCapture`,
+`RefinementReadiness`, `ProgressiveSourceIdentity`, `NodeSetDelta`,
+`ProgressiveTableBuilder`). It supplies deterministic residency-derived source
+identities, maps Phase 5B chunk residency to readiness, protects capture with
+existing reader leases and recovers fresh bases; this core keeps no residency,
+LocalScene, MyApp, renderer or Vulkan dependency. See
+[`docs/specs/progressive_residency_integration.md`](../../../../../docs/specs/progressive_residency_integration.md)
+and [`src/app/controllers/progressive/README.md`](../../../../app/controllers/progressive/README.md).
 
 ## Scope exclusions
 

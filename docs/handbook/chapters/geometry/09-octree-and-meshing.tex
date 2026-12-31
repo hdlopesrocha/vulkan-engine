@@ -1470,3 +1470,83 @@ capture/baseline/progressive/parity/repeated refinement with raw output under
 Task E to connect residency-aware scheduling and Phase 5B epoch integration
 without modifying this CPU state machine; no GPU/runtime publication is
 implemented or claimed.
+
+\section{Residency-aware progressive scheduling and epoch integration (Phase 6B Task E)}
+\label{sec:progressive-residency-integration}
+Task E adds \fpath{src/app/controllers/progressive/} as a CPU-only coordinator
+bridge between Task C \code{HierarchicalWorkScheduler}, Task D
+\code{ProgressiveRepresentationController} and the existing Phase 5B
+\code{ChunkResidencyManager}/pager/lifecycle/reader-protection contracts. Task D
+core keeps no residency dependency; a backwards-compatible
+\code{ProgressiveOctreeCapture::captureDirectChildrenAtPath} overload supplies
+single-lock path capture for resident sources. The coordinator owns one actual
+scheduler and one actual progressive controller and references the LocalScene
+owned residency manager; it never creates a second manager, pager, scheduler or
+controller and performs no GPU/Vulkan/shader/raymarch/disk-IO frame work.
+
+\code{ProgressiveSourceIdentityProvider} deterministically sorts multi-chunk
+components by \code{ChunkKey} and aggregates \code{LocalScene::chunkContentEpoch}
+(or explicit provider), scene binding token, caller source snapshot identity,
+exact Octree structure generation and chunk revisions into Task D
+\code{ProgressiveSourceIdentity}; exact component values are retained alongside
+the identity so validation never relies on a hash alone. Relevant source
+transitions (registration, dirty/revision, page-out request/commit/abort,
+page-in request/complete/failure, unregister) invalidate staged work via Task D
+\code{setSourceIdentity}, increment Task C generation via
+\code{invalidateGeneration}, preserve current valid/retired snapshots, and
+require a freshly captured validated base via \code{installFreshBase}.
+Unrelated chunk events and save-only events avoid unnecessary invalidation.
+
+\code{ProgressiveResidencyMapper} explicitly maps authoritative residency state
+to Task D \code{RefinementReadiness}: resident exact source available; loading/
+unloading defer; paged-out exact persisted source requestable; transient failed
+source retryable; missing/corrupt/unsupported/stale/invalid typed rejects.
+Missing/loading/unloading/paged-out/corrupt/stale/unsupported sources never map
+to Empty/Solid; exact Empty/Solid requires resident authoritative evidence and
+\code{KnownUnavailableSurface} only authoritative Surface evidence.
+
+Scheduler-selected/expansion work bindings map WorkIdentity to exact chunk keys
+and parent/root paths. Paged-out exact work issues bounded existing
+\code{ChunkResidencyManager::requestPageIn} calls within explicit per-pump
+request and pending-ticket caps, respects manager coalescing and tracks only
+coordinator-owned waiter tickets; cancellation/teardown cancels only owned
+waiter tickets. Page-in failures increment per-binding bounded retry counters;
+missing/corrupt persisted files and retry exhaustion become typed terminal
+failures preserving the current valid representation. Source capture acquires
+existing \code{ChunkResidencyLease} reader guards for every required chunk,
+revalidates Resident/revision/tree-generation/source state under protection,
+captures immutable values via Task D short shared \code{Octree::treeMutex} lock,
+and releases all guards before Task D validation/stage/commit or any return;
+immutable snapshots require no resident source lifetime afterward. Lock order
+remains \code{Octree::treeMutex} $\to$ manager metadata $\to$ pager/memory/
+controller, with no lock held across async work and listener callbacks only
+enqueuing bounded value events.
+
+\code{ProgressiveResidencyCoordinator} registers as an existing
+\code{ChunkLifecycleListener}; callbacks enqueue compact events into a bounded
+mutex-protected queue and never mutate scheduler/controller/scene state. The
+main-thread bounded pump orders manager completion polling (optional; disabled
+when MyApp/LocalScene maintenance already ran), lifecycle event drain or
+overflow authoritative resync, source refresh/invalidation, eligible binding
+re-registration (base before fresh-dependent refinements), deferred selected
+work retry, optional Task C \code{beginFrame}, residency mapping/page-in
+demand, protected capture, Task D transitions and Task C completion/cancel/
+resume. \code{MyApp::bindChunkResidency}/\code{pumpChunkResidency}/
+\code{unbindChunkResidency} bind the coordinator only for an active
+residency-enabled LocalScene, run it after existing bounded LocalScene
+maintenance, and unbind/cancel owned tickets/remove listeners before manager/
+gate teardown. No production work bindings are registered by default, so
+paging/runtime behavior remains unchanged.
+
+The standalone CPU suite (\fpath{scripts/test_progressive_residency_integration.sh},
+184 checks, 0 failures normal and ASan/UBSan) covers mapping, source identity,
+page-in budgets/coalescing/retry/failure, reader-guard capture/release,
+page-out/page-in epochs/fresh base/retired snapshots, Task C integration,
+overflow resync, bind/unbind/teardown and concurrent listener delivery. The CPU
+benchmark (\fpath{scripts/bench_progressive_residency_integration.sh}) records
+micro mapping/identity/event/guard timings and resident/mixed/deferred/
+invalidation/failure-heavy workloads boundedly. Contract and report live at
+\fpath{docs/specs/progressive_residency_integration.md} and
+\fpath{docs/camera_prioritized_morton_task_e_implementation.tex}; Task F owns
+incremental CPU-to-GPU streaming without duplicating Task E coordination or
+Task D representation semantics.

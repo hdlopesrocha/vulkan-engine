@@ -314,3 +314,12 @@ the active builder's `wildlifeWorld()` via
 - `drainTreeMaterialActivation()` (called from `update()` and `preRenderPass()`) calls `activatePendingBrushes()` on the main/render thread, logging `[TreeMaterials] activation failed:` once per generation; failed drains keep pending requests for retry and set `treeMaterialActivationFailed_`; successful drains clear it and re-arm diagnostics. `treeMaterialActivationReady()` requires `isActivationReady(currentGeneration)`.
 - While activation is not ready, `update()` skips `refreshRaymarchTable()`/table upload and `preRenderPass()` sets an empty active scene brush list so ungenerated tree procedural brushes are not sampled; once ready the pending table build/publish resumes.
 - Shutdown clears the cache callback, calls `endActivationGeneration(treeMaterialGeneration_)` and then `ProceduralMaterialGenerator::shutdown()`.
+
+
+## Progressive residency coordinator API
+`ProgressiveResidencyCoordinator` and its mapping/source-identity/pump value
+types live in `src/app/controllers/progressive/`; signatures are in
+[`controllers/progressive/API.md`](controllers/progressive/API.md). MyApp
+bind/unbind/pump hooks (`bindChunkResidency`, `unbindChunkResidency`,
+`pumpChunkResidency`) remain private lifecycle methods and attach the
+coordinator only when the active LocalScene has optional residency enabled.
