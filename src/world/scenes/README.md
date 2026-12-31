@@ -171,8 +171,17 @@ catalogue diagnostics and no published impostor/foliage assets. Empty bindings
 use an explicit legacy raw policy. Successful stamping calls the semantic
 `TreeHandler::applyToOctree(..., plan, ...)` overload once per tree instance
 and passes the view's `foliageWindResponse` to `FoliageSystem::buildTemplate`.
-`TreeLabValidationScene` uses the same plan + explicit validation minimum-size
+Each unit runs inside one `OctreeTransaction`: any post-preflight stamp,
+asset-finalization or cancellation failure rolls back every instance octree
+mutation and discards private staged impostor/foliage assets; successful
+completion commits the octree and publishes the unit assets together through
+the completion callback/final snapshot. Failure diagnostics carry unit,
+instance, operation and rollback status, and every unit logs journal
+entry/byte and transaction timing measurements. `TreeLabValidationScene` uses the same plan + explicit validation minimum-size
 override, preserving transforms/height scaling/foliage/impostor/ground/camera
 behavior, with per-stage fail-closed preflight. `MadeiraCinematicScene` uses
 the semantic path for authored assets and explicitly clears generated
-fallback bindings under the documented legacy raw policy.
+fallback bindings under the documented legacy raw policy; its foreground
+layer stamping uses the same per-unit transactional mutation/publication
+boundary (layer root reset is layer preparation before the stamp
+transaction).

@@ -29,6 +29,7 @@
 #include "src/core/settings/FoliageCardLod.hpp"
 #include "src/world/trees/foliage/FoliageSystem.hpp"
 #include "src/geometry/octree/Octree.hpp"
+#include "src/geometry/octree/OctreeTransaction.hpp"
 #include "src/world/trees/LayerFoliage.hpp"
 #include "src/world/trees/TreeBiomeCatalog.hpp"
 #include "src/world/trees/TreeBiomeFamily.hpp"
@@ -44,6 +45,7 @@ struct Unit {
     size_t generation = 0;
     size_t index = 0;
     std::vector<treeimpostor::Spot> spots;
+    std::shared_ptr<LayerImpostor> impostor;
     std::shared_ptr<LayerFoliage> foliage;
     std::shared_ptr<const tree::TreeMaterialStampPlan> materialPlan;
     bool legacyRaw = false;
@@ -51,9 +53,21 @@ struct Unit {
     float worldHeight = 0.0f;
     bool materialFailed = false;
     bool stampFailed = false;
+    bool assetPublished = false;
+    bool cancelledUnit = false;
     float foliageWindResponse = 1.0f;
     std::string materialError;
+    std::string failureLog;
     std::string log;
+    std::uint64_t transactionJournalEntries = 0;
+    std::uint64_t transactionJournalBytes = 0;
+    std::uint64_t transactionPeakJournalBytes = 0;
+    std::uint64_t transactionCreatedNodes = 0;
+    std::uint64_t transactionDeferredBlocks = 0;
+    double transactionBeginMs = 0.0;
+    double transactionFinishMs = 0.0;
+    double transactionRollbackMs = 0.0;
+    bool transactionRolledBack = false;
     // Stamp measurement, filled by the worker that owns the unit. The tree
     // SDF apply and the leaf-card builder are timed separately; their sum is
     // the unit's stamp time.
@@ -139,15 +153,21 @@ void applyCardLodEnv(foliage::FoliageCardLod& lod, const glm::vec3& viewCenter,
 
 } // namespace
 
-Assets build(const HeightFunction& heightFunction,
-             const BoundingBox& heightBounds, float heightStep,
-             const BoundingSphere& mapVolume,
-             std::span<Octree* const> targetOctrees,
-             const std::shared_ptr<BiomeTreeCache>& treeCache,
-             const BuildSettings& settings, std::atomic<bool>* cancel,
-             const char* logName, const char* phaseName,
-             const glm::vec3& rootMin, float rootSize,
-             const UnitCompleteCallback& onUnitComplete) {
+namespace {
+using UnitStampTestHookImpl =
+    std::function<bool(const char*, size_t, size_t)>;
+
+Assets buildInternal(
+    const HeightFunction& heightFunction,
+    const BoundingBox& heightBounds, float heightStep,
+    const BoundingSphere& mapVolume,
+    std::span<Octree* const> targetOctrees,
+    const std::shared_ptr<BiomeTreeCache>& treeCache,
+    const BuildSettings& settings, std::atomic<bool>* cancel,
+    const char* logName, const char* phaseName,
+    const glm::vec3& rootMin, float rootSize,
+    const UnitCompleteCallback& onUnitComplete,
+    const UnitStampTestHookImpl* testHook) {
     Assets assets;
     const char* name = logName ? logName : "BiomeForest";
     if (settings.treesPerFamily == 0) {
@@ -345,7 +365,7 @@ Assets build(const HeightFunction& heightFunction,
             impostor->revision = model.atlas->revision;
             impostor->instances = treeimpostor::makeInstances(
                 *model.atlas, unit.spots, model.worldHeight);
-            assets.impostors[unit.index] = std::move(impostor);
+            unit.impostor = std::move(impostor);
 
             auto foliageAsset = std::make_shared<LayerFoliage>();
             foliageAsset->tree = model.tree;
@@ -362,7 +382,6 @@ Assets build(const HeightFunction& heightFunction,
             foliageAsset->revision =
                 model.atlas->revision ^
                 static_cast<uint64_t>(unit.generation + 1u);
-            assets.foliage[unit.index] = foliageAsset;
             unit.foliage = std::move(foliageAsset);
             unit.worldHeight = model.worldHeight;
             unit.foliageWindResponse = model.foliageWindResponse;
@@ -379,8 +398,24 @@ Assets build(const HeightFunction& heightFunction,
             const auto familyId =
                 static_cast<treebiome::Family>(unit.family);
             const size_t generation = unit.generation;
+            const std::string unitName =
+                treebiome::layerName(familyId, generation);
             const std::shared_ptr<LayerFoliage>& foliageAsset =
                 unit.foliage;
+            const std::shared_ptr<LayerImpostor>& impostor = unit.impostor;
+            if (!foliageAsset || !impostor || !foliageAsset->tree) {
+                unit.stampFailed = true;
+                unit.materialFailed = true;
+                unit.materialError = "missing tree/impostor/foliage asset";
+                unit.failureLog = "\t[" + std::string(name) + "] " +
+                    unitName + ": unit=" + unitName +
+                    " unitIndex=" + std::to_string(unit.index) +
+                    " instance=n/a operation=asset_prepare error=" +
+                    unit.materialError + " rollback=not-required\n";
+                unit.log = unit.failureLog;
+                std::cerr << unit.failureLog;
+                return false;
+            }
             const tree::TreeHandler& treeHandler = *foliageAsset->tree;
             Octree& treeLayer = *targetOctrees[unit.index];
             // Stamping supplies callable handlers: Octree::apply invokes them
@@ -388,62 +423,226 @@ Assets build(const HeightFunction& heightFunction,
             // forest renders through the raymarch table, so a no-op sink is
             // correct.
             Octree::OctreeNodeDataHandler noop = [](const OctreeNodeData&) {};
-
-            const auto& impostor = assets.impostors[unit.index];
             const size_t instanceCount =
                 std::min(impostor->instances.size(), unit.spots.size());
-
-            // One local-space card set for this tree model. Every instance
-            // below reuses it through its own Transformation; the per-instance
-            // seed no longer creates a private copy of the cards.
             const auto stampUnitStart = std::chrono::steady_clock::now();
+            OctreeTransaction transaction(treeLayer);
+
+            auto captureTransactionStats = [&]() {
+                const OctreeTransaction::Stats st = transaction.stats();
+                unit.transactionJournalEntries = st.journalEntries;
+                unit.transactionJournalBytes = st.journalBytes;
+                unit.transactionPeakJournalBytes = st.peakJournalBytes;
+                unit.transactionCreatedNodes = st.createdNodes;
+                unit.transactionDeferredBlocks = st.deferredBlocks;
+                unit.transactionBeginMs = st.beginMs;
+                unit.transactionFinishMs = st.finishMs;
+                unit.transactionRollbackMs =
+                    transaction.rolledBack() ? st.finishMs : 0.0;
+            };
+            const auto recordNotRequiredFailure =
+                [&](size_t instance, const std::string& operation,
+                    const std::string& detail) {
+                    unit.stampFailed = true;
+                    unit.materialFailed = true;
+                    unit.materialError = detail;
+                    std::ostringstream failure;
+                    failure << "\t[" << name << "] " << unitName << ": unit="
+                            << unitName << " unitIndex=" << unit.index
+                            << " instance="
+                            << (instance < instanceCount
+                                    ? std::to_string(instance)
+                                    : std::string("n/a"))
+                            << " operation=" << operation << " error="
+                            << (detail.empty() ? "unknown error" : detail)
+                            << " rollback=not-required\n";
+                    unit.failureLog = failure.str();
+                    unit.log = unit.failureLog;
+                    std::cerr << unit.failureLog;
+                    return false;
+                };
+
+            // One local-space card set for this tree model. Build it before
+            // the transaction/mutation lock; every instance reuses it through
+            // its own Transformation.
             const auto foliageStart = std::chrono::steady_clock::now();
-            foliageAsset->cards = foliage::FoliageSystem::buildTemplate(
-                treeHandler, foliageAsset->family, foliageSettings,
-                foliageAsset->seedBase, -1, foliageAsset->tint,
-                unit.foliageWindResponse);
+            try {
+                foliageAsset->cards = foliage::FoliageSystem::buildTemplate(
+                    treeHandler, foliageAsset->family, foliageSettings,
+                    foliageAsset->seedBase, -1, foliageAsset->tint,
+                    unit.foliageWindResponse);
+            } catch (const std::exception& e) {
+                return recordNotRequiredFailure(instanceCount,
+                    "asset_template", e.what());
+            } catch (...) {
+                return recordNotRequiredFailure(instanceCount,
+                    "asset_template", "unknown error");
+            }
             const auto foliageEnd = std::chrono::steady_clock::now();
             unit.foliageSeconds += std::chrono::duration<double>(
                 foliageEnd - foliageStart).count();
             const size_t sharedCards =
                 foliageAsset->cards ? foliageAsset->cards->size() : 0;
-
             foliageAsset->transforms.reserve(instanceCount);
+
+            const auto runTestHook = [&](const char* hookPhase,
+                                         size_t instance) {
+                return testHook == nullptr || !*testHook ||
+                       (*testHook)(hookPhase, unit.index, instance);
+            };
+            if (cancelled(cancel)) {
+                unit.cancelledUnit = true;
+                unit.failureLog = "\t[" + std::string(name) + "] " +
+                    unitName + ": unit=" + unitName +
+                    " unitIndex=" + std::to_string(unit.index) +
+                    " instance=n/a operation=cancel error=cancelled before "
+                    "first stamp rollback=not-required\n";
+                unit.log = unit.failureLog;
+                return false;
+            }
+            if (!runTestHook("before_transaction", instanceCount))
+                return recordNotRequiredFailure(instanceCount,
+                    "before_transaction", "injected before transaction");
+
+            std::string transactionError;
+            if (!transaction.begin(&transactionError)) {
+                return recordNotRequiredFailure(instanceCount,
+                    "begin_transaction", transactionError);
+            }
+
+            const auto rollbackFailure = [&](size_t instance,
+                                             const std::string& operation,
+                                             const std::string& detail,
+                                             bool cancellation) {
+                unit.stampFailed = !cancellation;
+                unit.materialFailed = !cancellation;
+                unit.cancelledUnit = cancellation;
+                unit.materialError = detail;
+                std::string rollbackError;
+                const bool rolledBack = transaction.active()
+                    ? transaction.rollback(&rollbackError)
+                    : false;
+                unit.transactionRolledBack = rolledBack;
+                captureTransactionStats();
+                std::ostringstream failure;
+                failure << "\t[" << name << "] " << unitName << ": unit="
+                        << unitName << " unitIndex=" << unit.index
+                        << " instance="
+                        << (instance < instanceCount
+                                ? std::to_string(instance)
+                                : std::string("n/a"))
+                        << " operation=" << operation << " error="
+                        << (detail.empty() ? "unknown error" : detail)
+                        << " rollback="
+                        << (rolledBack
+                                ? std::string("completed")
+                                : std::string("FAILED: ") +
+                                      (rollbackError.empty()
+                                           ? "unknown rollback error"
+                                           : rollbackError))
+                        << " transaction=" << unit.transactionJournalEntries
+                        << " entries/" << unit.transactionJournalBytes
+                        << " B finish=" << unit.transactionFinishMs
+                        << " ms\n";
+                unit.failureLog = failure.str();
+                unit.log = unit.failureLog;
+                std::cerr << unit.failureLog;
+                return false;
+            };
+
             for (size_t i = 0; i < instanceCount; ++i) {
-                if (cancelled(cancel)) return false;
+                if (cancelled(cancel)) {
+                    return rollbackFailure(i, "cancel",
+                        "cancelled before this instance", true);
+                }
+                if (!runTestHook("before_instance", i)) {
+                    return rollbackFailure(i, "before_instance",
+                        "injected before instance stamp", false);
+                }
+                if (cancelled(cancel)) {
+                    return rollbackFailure(i, "cancel",
+                        "cancelled before instance stamp", true);
+                }
                 const LayerImpostorInstance& inst = impostor->instances[i];
                 const Transformation treeModel(
                     glm::vec3(inst.scale), inst.position,
                     glm::degrees(inst.yaw), 0.0f, 0.0f);
                 const auto sdfStart = std::chrono::steady_clock::now();
-                if (unit.materialPlan) {
-                    std::string stampError;
-                    const bool stamped = treeHandler.applyToOctree(
-                        treeLayer, noop, noop, treeModel, *unit.materialPlan,
-                        Simplifier(0.05f), settings.treeUvScale, &stampError);
-                    if (!stamped) {
-                        unit.stampFailed = true;
-                        unit.materialFailed = true;
-                        unit.materialError = stampError;
-                        return false;
+                try {
+                    if (unit.materialPlan) {
+                        std::string stampError;
+                        const bool stamped = treeHandler.applyToOctree(
+                            treeLayer, noop, noop, treeModel,
+                            *unit.materialPlan, Simplifier(0.05f),
+                            settings.treeUvScale, &stampError);
+                        if (!stamped) {
+                            return rollbackFailure(i, "semantic_stamp",
+                                stampError.empty() ? "unknown error"
+                                                   : stampError, false);
+                        }
+                    } else if (unit.legacyRaw) {
+                        treeHandler.applyToOctree(
+                            treeLayer, noop, noop, treeModel,
+                            unit.trunkMaterial, Simplifier(0.05f),
+                            settings.treeUvScale);
+                    } else {
+                        return rollbackFailure(i, "material_policy",
+                            "tree unit has neither semantic plan nor "
+                            "explicit legacy raw material policy", false);
                     }
-                } else if (unit.legacyRaw) {
-                    treeHandler.applyToOctree(
-                        treeLayer, noop, noop, treeModel,
-                        unit.trunkMaterial, Simplifier(0.05f),
-                        settings.treeUvScale);
-                } else {
-                    unit.stampFailed = true;
-                    unit.materialFailed = true;
-                    unit.materialError =
-                        "tree unit has neither semantic plan nor explicit "
-                        "legacy raw material policy";
-                    return false;
+                } catch (const std::exception& e) {
+                    return rollbackFailure(i, "stamp_exception", e.what(),
+                                           false);
+                } catch (...) {
+                    return rollbackFailure(i, "stamp_exception",
+                                           "unknown exception", false);
                 }
                 unit.sdfSeconds += std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - sdfStart).count();
                 foliageAsset->transforms.push_back(treeModel);
+                if (!runTestHook("after_instance", i)) {
+                    return rollbackFailure(i, "after_instance",
+                        "injected after instance stamp", false);
+                }
+                if (cancelled(cancel)) {
+                    return rollbackFailure(i, "cancel",
+                        "cancelled after instance stamp", true);
+                }
             }
+
+            // Unit-local asset finalization/validation happens before commit:
+            // transforms and unit records are private until this transaction
+            // commits; an injected/real failure here still rolls back every
+            // octree write from all stamped instances.
+            if (!runTestHook("after_stamps", instanceCount)) {
+                return rollbackFailure(instanceCount, "asset_finalize",
+                    "injected asset finalization failure after stamps", false);
+            }
+            if (foliageAsset->transforms.size() != instanceCount ||
+                impostor->instances.size() < instanceCount) {
+                return rollbackFailure(instanceCount, "asset_finalize",
+                    "unit asset record count mismatch", false);
+            }
+            if (!transaction.commit(&transactionError)) {
+                unit.stampFailed = true;
+                unit.materialFailed = true;
+                unit.materialError = transactionError;
+                captureTransactionStats();
+                std::ostringstream failure;
+                failure << "\t[" << name << "] " << unitName << ": unit="
+                        << unitName << " unitIndex=" << unit.index
+                        << " instance=n/a operation=commit_transaction error="
+                        << (transactionError.empty()
+                                ? "unknown error" : transactionError)
+                        << " rollback=FAILED: commit did not complete\n";
+                unit.failureLog = failure.str();
+                unit.log = unit.failureLog;
+                std::cerr << unit.failureLog;
+                return false;
+            }
+            captureTransactionStats();
+            unit.transactionRolledBack = false;
+
             const double stampSeconds = std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - stampUnitStart).count();
             unit.cards = sharedCards * instanceCount;
@@ -451,8 +650,7 @@ Assets build(const HeightFunction& heightFunction,
                 instanceCount * static_cast<size_t>(
                     std::max(0, treeHandler.stats.segments));
             std::ostringstream log;
-            log << "\t[" << name << "] "
-                << treebiome::layerName(familyId, generation) << ": "
+            log << "\t[" << name << "] " << unitName << ": "
                 << instanceCount << " instances, " << instanceCount
                 << " tree unions (" << branchCapsules
                 << " branch capsules), " << treeHandler.stats.nodes
@@ -469,9 +667,18 @@ Assets build(const HeightFunction& heightFunction,
                 << " s, foliage " << unit.foliageSeconds << " s, "
                 << ratePerSecond(instanceCount, stampSeconds)
                 << " inst/s, " << ratePerSecond(branchCapsules, stampSeconds)
-                << " capsules/s)\n";
+                << " capsules/s, journal "
+                << unit.transactionJournalEntries << " entries/"
+                << unit.transactionJournalBytes << " B, begin "
+                << unit.transactionBeginMs << " ms, finish "
+                << unit.transactionFinishMs << " ms)\n";
             unit.stampSeconds = stampSeconds;
             unit.log = log.str();
+            // Publish the unit's assets together with its octree commit. The
+            // callback/final snapshot synchronization happens after return.
+            assets.impostors[unit.index] = unit.impostor;
+            assets.foliage[unit.index] = foliageAsset;
+            unit.assetPublished = true;
             return true;
         };
 
@@ -592,27 +799,38 @@ Assets build(const HeightFunction& heightFunction,
             for (std::thread& worker : stampWorkers) worker.join();
         }
 
-        // A unit that failed during semantic stamping must not be published via
-        // the final assets snapshot even if earlier instances/units succeeded.
+        // Only committed units own published assets. Defensively clear any
+        // non-committed slot; the transaction already rolled back every octree
+        // write and discarded private staged assets.
         for (Unit& unit : units) {
-            if (unit.stampFailed) {
-                const std::size_t index = unit.index;
-                if (index < assets.impostors.size())
-                    assets.impostors[index].reset();
-                if (index < assets.foliage.size())
-                    assets.foliage[index].reset();
-                unit.foliage.reset();
-                if (!unit.materialError.empty()) {
-                    unit.log = "\t[" + std::string(name) + "] " +
-                        treebiome::layerName(
-                            static_cast<treebiome::Family>(unit.family),
-                            unit.generation) +
-                        ": semantic stamp failed: " + unit.materialError +
-                        "\n";
-                    std::cerr << unit.log;
-                }
-            }
+            if (unit.assetPublished) continue;
+            const std::size_t index = unit.index;
+            if (index < assets.impostors.size() &&
+                assets.impostors[index] == unit.impostor)
+                assets.impostors[index].reset();
+            if (index < assets.foliage.size() &&
+                assets.foliage[index] == unit.foliage)
+                assets.foliage[index].reset();
+            unit.impostor.reset();
+            unit.foliage.reset();
         }
+        // Log aggregate unit transaction journal/timing metrics for
+        // measurement without adding a production tracing system.
+        std::uint64_t journalEntries = 0;
+        std::uint64_t journalBytes = 0;
+        std::uint64_t peakJournalBytes = 0;
+        double rollbackMs = 0.0;
+        for (const Unit& unit : units) {
+            journalEntries += unit.transactionJournalEntries;
+            journalBytes += unit.transactionJournalBytes;
+            peakJournalBytes = std::max(peakJournalBytes,
+                                        unit.transactionPeakJournalBytes);
+            rollbackMs += unit.transactionRollbackMs;
+        }
+        std::cout << "[" << name << "] unit transactions: journal "
+                  << journalEntries << " entries, " << journalBytes
+                  << " B total, " << peakJournalBytes
+                  << " B peak per unit, rollback " << rollbackMs << " ms\n";
 
         const double stampSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - stampStart).count();
@@ -665,6 +883,42 @@ Assets build(const HeightFunction& heightFunction,
 
     return assets;
 }
+
+} // namespace
+
+Assets build(const HeightFunction& heightFunction,
+             const BoundingBox& heightBounds, float heightStep,
+             const BoundingSphere& mapVolume,
+             std::span<Octree* const> targetOctrees,
+             const std::shared_ptr<BiomeTreeCache>& treeCache,
+             const BuildSettings& settings, std::atomic<bool>* cancel,
+             const char* logName, const char* phaseName,
+             const glm::vec3& rootMin, float rootSize,
+             const UnitCompleteCallback& onUnitComplete) {
+    return buildInternal(heightFunction, heightBounds, heightStep, mapVolume,
+                         targetOctrees, treeCache, settings, cancel, logName,
+                         phaseName, rootMin, rootSize, onUnitComplete, nullptr);
+}
+
+#ifdef BIOME_FOREST_BUILDER_TEST_SEAM
+Assets buildWithTestSeam(const HeightFunction& heightFunction,
+                         const BoundingBox& heightBounds, float heightStep,
+                         const BoundingSphere& mapVolume,
+                         std::span<Octree* const> targetOctrees,
+                         const std::shared_ptr<BiomeTreeCache>& treeCache,
+                         const BuildSettings& settings,
+                         std::atomic<bool>* cancel,
+                         const char* logName, const char* phaseName,
+                         const glm::vec3& rootMin,
+                         float rootSize,
+                         const UnitCompleteCallback& onUnitComplete,
+                         const UnitStampTestHook& testHook) {
+    return buildInternal(heightFunction, heightBounds, heightStep, mapVolume,
+                         targetOctrees, treeCache, settings, cancel, logName,
+                         phaseName, rootMin, rootSize, onUnitComplete,
+                         &testHook);
+}
+#endif
 
 // ── Late-binding scene forest ───────────────────────────────────────────────
 // A scene loader (Lisbon/Madeira) starts one of these instead of calling

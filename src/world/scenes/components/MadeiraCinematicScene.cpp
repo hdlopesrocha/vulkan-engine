@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "src/core/math/geometry/Transformation.hpp"
 #include "src/core/settings/FoliageSettings.hpp"
 #include "src/geometry/octree/Octree.hpp"
+#include "src/geometry/octree/OctreeTransaction.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
 #include "src/geometry/sdf/primitives/SatelliteDistance.hpp"
 #include "src/world/scenes/BiomeForestBuildSettings.hpp"
@@ -281,6 +283,210 @@ SceneCameraPose MadeiraCinematicScene::cameraPose() const {
 std::shared_ptr<sceneforest::SceneForestBuild>
 MadeiraCinematicScene::takePendingSceneForest() {
     return inner_.takePendingSceneForest();
+}
+
+
+bool MadeiraCinematicScene::stampForegroundUnit(
+    size_t layer, size_t layerIndex, Octree& target,
+    const std::string& layerName, const std::string& sourceLabel,
+    bool authored, treebiome::Family family,
+    const std::shared_ptr<const sceneforest::BiomeTreeModel>& model,
+    const std::vector<treeimpostor::Spot>& spots,
+    const tree::TreeMaterialStampPlan* materialPlan,
+    bool semanticStamp, int trunkMaterial,
+    const glm::vec3& rootMin, float mapRootSize,
+    const std::string& riverName, bool resetTargetLayer,
+    std::atomic<bool>* cancel,
+    const std::function<bool(const char*, size_t, size_t)>* testHook,
+    std::string* error) {
+    if (error) error->clear();
+    auto fail = [&](const std::string& operation, size_t instance,
+                    const std::string& detail, const std::string& rollback) {
+        std::ostringstream out;
+        out << "[MadeiraCinematic] foreground '" << layerName
+            << "' unit=" << layerName << " layerIndex=" << layerIndex
+            << " source=" << sourceLabel << " instance="
+            << (instance < spots.size() ? std::to_string(instance)
+                                        : std::string("n/a"))
+            << " operation=" << operation << " error="
+            << (detail.empty() ? "unknown error" : detail)
+            << " rollback=" << rollback;
+        std::cerr << out.str() << std::endl;
+        if (error) *error = out.str();
+        return false;
+    };
+    if (!model || !model->tree || !model->atlas) {
+        return fail("asset_prepare", spots.size(),
+                    "missing tree model or atlas", "not-required");
+    }
+    if (semanticStamp && (materialPlan == nullptr || !materialPlan->valid())) {
+        return fail("material_preflight", spots.size(),
+                    "semantic material plan is invalid", "not-required");
+    }
+    auto runTestHook = [&](const char* hookPhase, size_t instance) {
+        return testHook == nullptr || !*testHook ||
+               (*testHook)(hookPhase, layer, instance);
+    };
+    if (cancel != nullptr &&
+        cancel->load(std::memory_order_acquire)) {
+        return fail("cancel", spots.size(), "cancelled before first stamp",
+                    "not-required");
+    }
+    if (!runTestHook("before_transaction", spots.size())) {
+        return fail("before_transaction", spots.size(),
+                    "injected before transaction", "not-required");
+    }
+
+    // Build unit-owned assets privately before mutation/publication. Any
+    // exception here leaves the target octree and previously published units
+    // untouched.
+    auto impostor = std::make_shared<LayerImpostor>();
+    impostor->atlasData = model->atlas;
+    impostor->revision = model->atlas->revision;
+    impostor->instances = treeimpostor::makeInstances(
+        *model->atlas, spots, model->worldHeight);
+    auto foliageAsset = std::make_shared<LayerFoliage>();
+    foliageAsset->tree = model->tree;
+    foliageAsset->family =
+        static_cast<foliage::TreeFamily>(static_cast<int>(family));
+    foliageAsset->seedBase = model->seedBase;
+    foliageAsset->tint = glm::vec3(1.0f);
+    foliageAsset->settingsHash = foliage::hashSettings(foliage_);
+    foliageAsset->revision =
+        model->atlas->revision ^
+        static_cast<uint64_t>(0x4d414445u + layer);
+    try {
+        foliageAsset->cards = foliage::FoliageSystem::buildTemplate(
+            *model->tree, foliageAsset->family, foliage_, model->seedBase, -1,
+            foliageAsset->tint, model->foliageWindResponse);
+    } catch (const std::exception& e) {
+        return fail("asset_template", spots.size(), e.what(), "not-required");
+    } catch (...) {
+        return fail("asset_template", spots.size(), "unknown exception",
+                    "not-required");
+    }
+    foliageAsset->transforms.reserve(impostor->instances.size());
+
+    if (resetTargetLayer) {
+        target.setMin(rootMin);
+        target.setLength(mapRootSize);
+        target.reset();
+    }
+    const size_t instanceCount = std::min(impostor->instances.size(),
+                                          spots.size());
+    OctreeTransaction transaction(target);
+    std::string transactionError;
+    if (!transaction.begin(&transactionError)) {
+        return fail("begin_transaction", instanceCount,
+                    transactionError, "not-required");
+    }
+    auto captureStats = [&]() {
+        const OctreeTransaction::Stats st = transaction.stats();
+        std::cout << "[MadeiraCinematic] unit transaction '" << layerName
+                  << "': journal " << st.journalEntries << " entries/"
+                  << st.journalBytes << " B, peak=" << st.peakJournalBytes
+                  << " B, createdNodes=" << st.createdNodes
+                  << ", deferredBlocks=" << st.deferredBlocks
+                  << ", changedCubes=" << st.changedCubes
+                  << ", begin=" << st.beginMs << " ms, finish="
+                  << st.finishMs << " ms" << std::endl;
+    };
+    auto rollbackFailure = [&](size_t instance, const std::string& operation,
+                               const std::string& detail) {
+        std::string rollbackError;
+        const bool rolledBack = transaction.active()
+            ? transaction.rollback(&rollbackError)
+            : false;
+        captureStats();
+        const std::string rollbackText = rolledBack
+            ? std::string("completed")
+            : std::string("FAILED: ") +
+                  (rollbackError.empty() ? "unknown rollback error"
+                                         : rollbackError);
+        return fail(operation, instance, detail, rollbackText);
+    };
+
+    Octree::OctreeNodeDataHandler noop = [](const OctreeNodeData&) {};
+    const Simplifier simplifier(0.05f);
+    const int rawTrunkMaterial =
+        trunkMaterial >= 0 ? trunkMaterial : treebiome::trunkMaterial(family);
+    size_t stamped = 0;
+    for (size_t i = 0; i < instanceCount; ++i) {
+        if (cancel != nullptr &&
+            cancel->load(std::memory_order_acquire)) {
+            return rollbackFailure(i, "cancel",
+                                   "cancelled before this instance");
+        }
+        if (!runTestHook("before_instance", i)) {
+            return rollbackFailure(i, "before_instance",
+                                   "injected before instance stamp");
+        }
+        if (cancel != nullptr &&
+            cancel->load(std::memory_order_acquire)) {
+            return rollbackFailure(i, "cancel",
+                                   "cancelled before instance stamp");
+        }
+        const LayerImpostorInstance& instance = impostor->instances[i];
+        const Transformation transform(glm::vec3(instance.scale),
+                                       instance.position,
+                                       glm::degrees(instance.yaw), 0.0f, 0.0f);
+        try {
+            if (semanticStamp) {
+                std::string stampError;
+                if (!model->tree->applyToOctree(
+                        target, noop, noop, transform, *materialPlan,
+                        simplifier, glm::vec2(1.0f, 1.0f), &stampError)) {
+                    return rollbackFailure(
+                        i, "semantic_stamp",
+                        stampError.empty() ? "unknown error" : stampError);
+                }
+            } else {
+                model->tree->applyToOctree(
+                    target, noop, noop, transform, rawTrunkMaterial,
+                    simplifier, glm::vec2(1.0f, 1.0f));
+            }
+        } catch (const std::exception& e) {
+            return rollbackFailure(i, "stamp_exception", e.what());
+        } catch (...) {
+            return rollbackFailure(i, "stamp_exception",
+                                   "unknown exception");
+        }
+        foliageAsset->transforms.push_back(transform);
+        ++stamped;
+        if (!runTestHook("after_instance", i)) {
+            return rollbackFailure(i, "after_instance",
+                                   "injected after instance stamp");
+        }
+        if (cancel != nullptr &&
+            cancel->load(std::memory_order_acquire)) {
+            return rollbackFailure(i, "cancel",
+                                   "cancelled after instance stamp");
+        }
+    }
+    if (!runTestHook("after_stamps", instanceCount)) {
+        return rollbackFailure(instanceCount, "asset_finalize",
+                               "injected asset finalization failure after stamps");
+    }
+    if (foliageAsset->transforms.size() != instanceCount ||
+        impostor->instances.size() < instanceCount) {
+        return rollbackFailure(instanceCount, "asset_finalize",
+                               "unit asset record count mismatch");
+    }
+    if (!transaction.commit(&transactionError)) {
+        captureStats();
+        return fail("commit_transaction", instanceCount, transactionError,
+                    "FAILED: commit did not complete");
+    }
+    captureStats();
+    foregroundImpostors_[layer] = std::move(impostor);
+    foregroundFoliage_[layer] = std::move(foliageAsset);
+    std::cout << "[MadeiraCinematic] foreground '" << layerName << "': "
+              << stamped << " instances, source=" << sourceLabel
+              << (authored ? " (authored .vktree)" : " (generated fallback)")
+              << ", river=" << riverName << ", terrain height range checked"
+              << std::endl;
+    if (error) error->clear();
+    return true;
 }
 
 void MadeiraCinematicScene::buildForeground(std::vector<Octree*>& octrees) {
@@ -630,75 +836,19 @@ void MadeiraCinematicScene::buildForeground(std::vector<Octree*>& octrees) {
             treeCache_->requestMaterialActivation(materialPlan);
         }
 
-        auto impostor = std::make_shared<LayerImpostor>();
-        impostor->atlasData = model->atlas;
-        impostor->revision = model->atlas->revision;
-        impostor->instances = treeimpostor::makeInstances(
-            *model->atlas, spots, model->worldHeight);
-
-        auto foliageAsset = std::make_shared<LayerFoliage>();
-        foliageAsset->tree = model->tree;
-        foliageAsset->family =
-            static_cast<foliage::TreeFamily>(static_cast<int>(family));
-        foliageAsset->seedBase = model->seedBase;
-        foliageAsset->tint = glm::vec3(1.0f);
-        foliageAsset->settingsHash = foliage::hashSettings(foliage_);
-        foliageAsset->revision =
-            model->atlas->revision ^
-            static_cast<uint64_t>(0x4d414445u + layer);
-        foliageAsset->cards = foliage::FoliageSystem::buildTemplate(
-            *model->tree, foliageAsset->family, foliage_, model->seedBase, -1,
-            foliageAsset->tint, model->foliageWindResponse);
-        foliageAsset->transforms.reserve(impostor->instances.size());
-
-        Octree& target = *octrees[layerIndex];
-        target.setMin(rootMin);
-        target.setLength(mapRootSize);
-        target.reset();
-        Octree::OctreeNodeDataHandler noop = [](const OctreeNodeData&) {};
-        const Simplifier simplifier(0.05f);
         const int trunkMaterial =
             model->trunkMaterial >= 0 ? model->trunkMaterial
                                       : treebiome::trunkMaterial(family);
-        size_t stamped = 0;
-        const size_t instanceCount = std::min(
-            impostor->instances.size(), spots.size());
-        for (size_t i = 0; i < instanceCount; ++i) {
-            const LayerImpostorInstance& instance = impostor->instances[i];
-            const Transformation transform(glm::vec3(instance.scale),
-                                           instance.position,
-                                           glm::degrees(instance.yaw), 0.0f,
-                                           0.0f);
-            if (semanticStamp) {
-                std::string stampError;
-                if (!model->tree->applyToOctree(
-                        target, noop, noop, transform, materialPlan,
-                        simplifier, glm::vec2(1.0f, 1.0f), &stampError)) {
-                    std::cerr << "[MadeiraCinematic] foreground '"
-                              << spec.layerName << "' source=" << sourceLabel
-                              << " semantic stamp failed: " << stampError
-                              << std::endl;
-                    break;
-                }
-            } else {
-                model->tree->applyToOctree(target, noop, noop, transform,
-                                           trunkMaterial, simplifier,
-                                           glm::vec2(1.0f, 1.0f));
-            }
-            foliageAsset->transforms.push_back(transform);
-            ++stamped;
-        }
-        if (semanticStamp && stamped != instanceCount) {
+        std::string unitError;
+        if (!stampForegroundUnit(
+                layer, layerIndex, *octrees[layerIndex], spec.layerName,
+                sourceLabel, authored, family, model, spots,
+                semanticStamp ? &materialPlan : nullptr, semanticStamp,
+                trunkMaterial, rootMin, mapRootSize, riverName, true, nullptr,
+                nullptr, &unitError)) {
             std::cerr << "[MadeiraCinematic] foreground '" << spec.layerName
-                      << "' skipped after semantic stamp failure\n";
-            continue;
+                      << "' skipped after transactional stamp failure"
+                      << std::endl;
         }
-        foregroundImpostors_[layer] = std::move(impostor);
-        foregroundFoliage_[layer] = foliageAsset;
-        std::cout << "[MadeiraCinematic] foreground '" << spec.layerName
-                  << "': " << stamped << " instances, source=" << sourceLabel
-                  << (authored ? " (authored .vktree)" : " (generated fallback)")
-                  << ", river=" << riverName << ", terrain height range "
-                  << "checked" << std::endl;
     }
 }

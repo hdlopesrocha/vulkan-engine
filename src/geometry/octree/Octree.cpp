@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <algorithm>
 #include "src/geometry/octree/OctreeAllocator.hpp"
+#include "src/geometry/octree/OctreeTransaction.hpp"
 #include "src/geometry/octree/OctreeNode.hpp"
 #include "src/geometry/octree/OctreeRefinementControl.hpp"
 #include "src/core/memory/MemoryBudgetController.hpp"
@@ -35,6 +36,485 @@
 //    | 2y--+-3
 //    |/    |/
 //    0-----1x
+
+
+// ── OctreeTransaction: exact bounded mutation journal ───────────────────────
+
+OctreeTransaction::OctreeTransaction(Octree& tree) : tree_(tree) {}
+
+OctreeTransaction::~OctreeTransaction() {
+    if (active_.load(std::memory_order_acquire)) {
+        std::string error;
+        if (!rollback(&error)) {
+            std::fprintf(stderr,
+                         "[OctreeTransaction] destructor rollback failed: %s\n",
+                         error.empty() ? "unknown error" : error.c_str());
+        }
+    }
+}
+
+bool OctreeTransaction::ownsLockForCurrentThread(const Octree& tree) const {
+    return active_.load(std::memory_order_acquire) &&
+           &tree == &tree_ &&
+           ownerThread_ == std::this_thread::get_id();
+}
+
+static double transactionMs(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now() - start)
+        .count();
+}
+
+bool OctreeTransaction::begin(std::string* error) {
+    if (error) error->clear();
+    if (active_.load(std::memory_order_acquire)) {
+        if (error) *error = "octree transaction is already active";
+        return false;
+    }
+    if (tree_.allocator == nullptr) {
+        if (error) *error = "octree has no allocator";
+        return false;
+    }
+    // Reject nested begin on the same thread before attempting a blocking
+    // shared_mutex lock (std::shared_mutex is non-recursive). Owner state is
+    // read under transactionStateMutex, never from another transaction
+    // object's lifetime.
+    const std::thread::id currentThread = std::this_thread::get_id();
+    {
+        std::lock_guard<std::mutex> stateLock(tree_.transactionStateMutex_);
+        if (tree_.activeTransaction_.load(std::memory_order_acquire) != nullptr &&
+            tree_.activeTransactionOwner_ == currentThread) {
+            if (error) *error =
+                "nested octree transaction on the same tree is not supported";
+            return false;
+        }
+    }
+    const auto start = std::chrono::steady_clock::now();
+    treeLock_ = std::unique_lock<std::shared_mutex>(tree_.treeMutex);
+    {
+        std::lock_guard<std::mutex> stateLock(tree_.transactionStateMutex_);
+        // No other transaction can be active once we own the exclusive lock.
+        if (tree_.activeTransaction_.load(std::memory_order_acquire) != nullptr) {
+            treeLock_.unlock();
+            if (error) *error = "another octree transaction is still active";
+            return false;
+        }
+        ownerThread_ = currentThread;
+        tree_.activeTransactionOwner_ = currentThread;
+        tree_.activeTransaction_.store(this, std::memory_order_release);
+    }
+    savedRootMin_ = tree_.getMin();
+    savedRootLength_ = tree_.getLengthX();
+    savedRoot_ = tree_.root;
+    savedStructureGeneration_ =
+        tree_.structureGeneration_.load(std::memory_order_acquire);
+    savedAllocatorActiveSlabs_ = tree_.allocator->memoryStats().activeSlabs;
+    active_.store(true, std::memory_order_release);
+    committed_.store(false, std::memory_order_release);
+    rolledBack_.store(false, std::memory_order_release);
+    rollbackSucceeded_.store(false, std::memory_order_release);
+    structureChanged_.store(false, std::memory_order_release);
+    beginMs_ = transactionMs(start);
+    return true;
+}
+
+void OctreeTransaction::updateJournalBytesLocked() {
+    const std::uint64_t bytes =
+        static_cast<std::uint64_t>(nodeSnapshots_.size()) *
+            (sizeof(NodeSnapshot) + sizeof(std::size_t) + 32u) +
+        static_cast<std::uint64_t>(blockSnapshots_.size()) *
+            (sizeof(BlockSnapshot) + sizeof(std::size_t) + 32u) +
+        static_cast<std::uint64_t>(allocatedNodes_.size()) *
+            (sizeof(AllocatedNode) + sizeof(std::size_t) + 32u) +
+        static_cast<std::uint64_t>(allocatedBlocks_.size()) *
+            (sizeof(AllocatedBlock) + sizeof(std::size_t) + 32u) +
+        static_cast<std::uint64_t>(deferredNodes_.size()) *
+            (sizeof(OctreeNode*) + sizeof(std::size_t) + 32u) +
+        static_cast<std::uint64_t>(deferredBlocks_.size()) *
+            (sizeof(ChildBlock*) + sizeof(std::size_t) + 32u) +
+        static_cast<std::uint64_t>(changedCubes_.size()) *
+            sizeof(BoundingCube);
+    journalBytes_ = bytes;
+    peakJournalBytes_ = std::max(peakJournalBytes_, journalBytes_);
+}
+
+void OctreeTransaction::releaseJournalResourcesLocked() {
+    nodeSnapshots_.clear();
+    nodeSnapshotIndex_.clear();
+    blockSnapshots_.clear();
+    blockSnapshotIndex_.clear();
+    allocatedNodes_.clear();
+    allocatedNodeIndex_.clear();
+    allocatedBlocks_.clear();
+    allocatedBlockIndex_.clear();
+    deferredNodes_.clear();
+    deferredNodeSet_.clear();
+    deferredBlocks_.clear();
+    deferredBlockSet_.clear();
+    changedCubes_.clear();
+}
+
+OctreeTransaction::Stats OctreeTransaction::stats() const {
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    Stats out;
+    out.nodeSnapshots = nodeSnapshotCount_;
+    out.blockSnapshots = blockSnapshotCount_;
+    out.createdNodes = createdNodeCount_;
+    out.createdBlocks = createdBlockCount_;
+    out.deferredNodes = deferredNodeCount_;
+    out.deferredBlocks = deferredBlockCount_;
+    out.changedCubes = changedCubeCount_;
+    out.journalEntries = nodeSnapshotCount_ + blockSnapshotCount_ +
+                         createdNodeCount_ + createdBlockCount_ +
+                         deferredNodeCount_ + deferredBlockCount_;
+    out.journalBytes = journalBytes_;
+    out.peakJournalBytes = peakJournalBytes_;
+    out.beginMs = beginMs_;
+    out.finishMs = finishMs_;
+    out.rollbackSucceeded = rollbackSucceeded_.load(std::memory_order_acquire);
+    return out;
+}
+
+void OctreeTransaction::captureNodeForMutation(OctreeNode* node) {
+    if (!active_.load(std::memory_order_acquire) || node == nullptr) return;
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    if (allocatedNodeIndex_.find(node) != allocatedNodeIndex_.end()) return;
+    if (nodeSnapshotIndex_.find(node) != nodeSnapshotIndex_.end()) return;
+    const std::size_t index = nodeSnapshots_.size();
+    NodeSnapshot entry;
+    entry.pointer = node;
+    entry.saved = *node;
+    nodeSnapshots_.push_back(entry);
+    nodeSnapshotIndex_.emplace(node, index);
+    ++nodeSnapshotCount_;
+    updateJournalBytesLocked();
+}
+
+void OctreeTransaction::captureBlockForMutation(ChildBlock* block) {
+    if (!active_.load(std::memory_order_acquire) || block == nullptr) return;
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    if (allocatedBlockIndex_.find(block) != allocatedBlockIndex_.end()) return;
+    if (blockSnapshotIndex_.find(block) != blockSnapshotIndex_.end()) return;
+    const std::size_t index = blockSnapshots_.size();
+    BlockSnapshot entry;
+    entry.pointer = block;
+    entry.saved = *block;
+    blockSnapshots_.push_back(entry);
+    blockSnapshotIndex_.emplace(block, index);
+    ++blockSnapshotCount_;
+    updateJournalBytesLocked();
+}
+
+void OctreeTransaction::noteNodeAllocated(OctreeNode* node) {
+    if (!active_.load(std::memory_order_acquire) || node == nullptr) return;
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    auto it = allocatedNodeIndex_.find(node);
+    if (it != allocatedNodeIndex_.end()) {
+        allocatedNodes_[it->second].live = true;
+        return;
+    }
+    const std::size_t index = allocatedNodes_.size();
+    allocatedNodes_.push_back({node, true});
+    allocatedNodeIndex_.emplace(node, index);
+    ++createdNodeCount_;
+    updateJournalBytesLocked();
+}
+
+void OctreeTransaction::noteBlockAllocated(ChildBlock* block) {
+    if (!active_.load(std::memory_order_acquire) || block == nullptr) return;
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    auto it = allocatedBlockIndex_.find(block);
+    if (it != allocatedBlockIndex_.end()) {
+        allocatedBlocks_[it->second].live = true;
+        return;
+    }
+    const std::size_t index = allocatedBlocks_.size();
+    allocatedBlocks_.push_back({block, true});
+    allocatedBlockIndex_.emplace(block, index);
+    ++createdBlockCount_;
+    updateJournalBytesLocked();
+}
+
+bool OctreeTransaction::isNodeCreated(const OctreeNode* node) const {
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    return allocatedNodeIndex_.find(node) != allocatedNodeIndex_.end();
+}
+
+bool OctreeTransaction::isBlockCreated(const ChildBlock* block) const {
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    return allocatedBlockIndex_.find(block) != allocatedBlockIndex_.end();
+}
+
+void OctreeTransaction::recordChangedCube(const BoundingCube& cube) {
+    if (!active_.load(std::memory_order_acquire)) return;
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    changedCubes_.push_back(cube);
+    ++changedCubeCount_;
+    structureChanged_.store(true, std::memory_order_release);
+    updateJournalBytesLocked();
+}
+
+void OctreeTransaction::deferNodeDeletion(OctreeNode* node) {
+    if (!active_.load(std::memory_order_acquire) || node == nullptr) return;
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    if (!deferredNodeSet_.insert(node).second) return;
+    deferredNodes_.push_back(node);
+    ++deferredNodeCount_;
+    updateJournalBytesLocked();
+}
+
+void OctreeTransaction::deferBlockDeletion(ChildBlock* block) {
+    if (!active_.load(std::memory_order_acquire) || block == nullptr) return;
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    if (!deferredBlockSet_.insert(block).second) return;
+    deferredBlocks_.push_back(block);
+    ++deferredBlockCount_;
+    updateJournalBytesLocked();
+}
+
+void OctreeTransaction::destroyCreatedSubtree(OctreeNode* node) {
+    if (!active_.load(std::memory_order_acquire) || node == nullptr) return;
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    auto it = allocatedNodeIndex_.find(node);
+    if (it == allocatedNodeIndex_.end()) return;
+    const std::size_t nodeIndex = it->second;
+    if (!allocatedNodes_[nodeIndex].live) return;
+    ChildBlock* block = nullptr;
+    if (node->blockId != UINT_MAX) {
+        block = tree_.allocator->childAllocator.getFromIndex(node->blockId);
+        if (block != nullptr && allocatedBlockIndex_.find(block) !=
+                                   allocatedBlockIndex_.end()) {
+            OctreeNode* children[8] = {nullptr, nullptr, nullptr, nullptr,
+                                       nullptr, nullptr, nullptr, nullptr};
+            tree_.allocator->get(children, block->children);
+            for (int i = 0; i < 8; ++i) {
+                if (children[i] == nullptr) continue;
+                if (allocatedNodeIndex_.find(children[i]) !=
+                    allocatedNodeIndex_.end()) {
+                    // Recursive call locks the recursive mutex; destroy child
+                    // first so its own block is released.
+                    destroyCreatedSubtree(children[i]);
+                } else {
+                    // A created block can temporarily anchor a pre-existing
+                    // subtree (for example an expanded old root). Detach it:
+                    // rollback restores the old root pointer, commit frees it.
+                    deferNodeDeletion(children[i]);
+                }
+            }
+            const auto blockIt = allocatedBlockIndex_.find(block);
+            if (blockIt != allocatedBlockIndex_.end()) {
+                allocatedBlocks_[blockIt->second].live = false;
+                allocatedBlockIndex_.erase(blockIt);
+                tree_.allocator->childAllocator.deallocate(block);
+            }
+        }
+    }
+    allocatedNodes_[nodeIndex].live = false;
+    allocatedNodeIndex_.erase(node);
+    tree_.allocator->deallocate(node);
+    updateJournalBytesLocked();
+}
+
+void OctreeTransaction::clearNodeChildren(OctreeNode* node) {
+    if (!active_.load(std::memory_order_acquire) || node == nullptr) return;
+    std::lock_guard<std::recursive_mutex> lock(journalMutex_);
+    const auto nodeAlloc = allocatedNodeIndex_.find(node);
+    const bool createdNode =
+        nodeAlloc != allocatedNodeIndex_.end() &&
+        allocatedNodes_[nodeAlloc->second].live;
+    if (!createdNode) captureNodeForMutation(node);
+    if (node->blockId == UINT_MAX) return;
+    ChildBlock* block =
+        tree_.allocator->childAllocator.getFromIndex(node->blockId);
+    if (block == nullptr) {
+        node->blockId = UINT_MAX;
+        return;
+    }
+    const auto blockAlloc = allocatedBlockIndex_.find(block);
+    if (blockAlloc != allocatedBlockIndex_.end() &&
+        allocatedBlocks_[blockAlloc->second].live) {
+        // A transaction-created block can contain transaction-created child
+        // nodes; destroy those allocations. Pre-existing children (only
+        // possible for an expanded old root) stay live for restored root
+        // ownership and are intentionally not deallocated.
+        OctreeNode* children[8] = {nullptr, nullptr, nullptr, nullptr,
+                                   nullptr, nullptr, nullptr, nullptr};
+        tree_.allocator->get(children, block->children);
+        for (int i = 0; i < 8; ++i) {
+            if (children[i] == nullptr) continue;
+            if (allocatedNodeIndex_.find(children[i]) !=
+                allocatedNodeIndex_.end()) {
+                destroyCreatedSubtree(children[i]);
+            } else {
+                deferNodeDeletion(children[i]);
+            }
+        }
+        allocatedBlocks_[blockAlloc->second].live = false;
+        allocatedBlockIndex_.erase(blockAlloc);
+        tree_.allocator->childAllocator.deallocate(block);
+        node->blockId = UINT_MAX;
+        updateJournalBytesLocked();
+        return;
+    }
+    if (!createdNode) {
+        captureBlockForMutation(block);
+        deferBlockDeletion(block);
+    }
+    node->blockId = UINT_MAX;
+}
+
+bool OctreeTransaction::commit(std::string* error) {
+    if (error) error->clear();
+    if (!active_.load(std::memory_order_acquire)) {
+        if (error) *error = "octree transaction is not active";
+        return false;
+    }
+    const auto finishStart = std::chrono::steady_clock::now();
+    std::function<void(const Octree&, const std::vector<BoundingCube>&)>
+        callback;
+    std::vector<BoundingCube> changedCubes;
+    bool changed = false;
+    try {
+        {
+            std::lock_guard<std::recursive_mutex> journalLock(journalMutex_);
+            // Release pre-existing detached subtrees only after the complete
+            // unit work is accepted into the tree.
+            for (ChildBlock* block : deferredBlocks_) {
+                if (block == nullptr) continue;
+                block->clear(*tree_.allocator);
+                tree_.allocator->childAllocator.deallocate(block);
+            }
+            deferredBlocks_.clear();
+            deferredBlockSet_.clear();
+            for (OctreeNode* node : deferredNodes_) {
+                if (node == nullptr) continue;
+                node->clear(*tree_.allocator, nullptr);
+                tree_.allocator->deallocate(node);
+            }
+            deferredNodes_.clear();
+            deferredNodeSet_.clear();
+            changedCubes = changedCubes_;
+            changed = structureChanged_.load(std::memory_order_acquire) ||
+                      !changedCubes.empty();
+        }
+        {
+            std::lock_guard<std::mutex> lock(tree_.mutationCallbackMutex_);
+            callback = tree_.mutationCallback_;
+        }
+        if (changed) tree_.noteStructureChanged();
+        {
+            std::lock_guard<std::mutex> stateLock(tree_.transactionStateMutex_);
+            tree_.activeTransaction_.store(nullptr, std::memory_order_release);
+            tree_.activeTransactionOwner_ = std::thread::id{};
+        }
+        active_.store(false, std::memory_order_release);
+        committed_.store(true, std::memory_order_release);
+        if (treeLock_.owns_lock()) treeLock_.unlock();
+        {
+            std::lock_guard<std::recursive_mutex> journalLock(journalMutex_);
+            finishMs_ = transactionMs(finishStart);
+            releaseJournalResourcesLocked();
+        }
+        if (callback && !changedCubes.empty())
+            callback(tree_, changedCubes);
+        return true;
+    } catch (const std::exception& e) {
+        if (error) *error = std::string("octree transaction commit failed: ") + e.what();
+        // Keep ownership state consistent if deferred cleanup threw.
+        {
+            std::lock_guard<std::mutex> stateLock(tree_.transactionStateMutex_);
+            tree_.activeTransaction_.store(nullptr, std::memory_order_release);
+            tree_.activeTransactionOwner_ = std::thread::id{};
+        }
+        active_.store(false, std::memory_order_release);
+        if (treeLock_.owns_lock()) treeLock_.unlock();
+        return false;
+    } catch (...) {
+        if (error) *error = "octree transaction commit failed (unknown error)";
+        {
+            std::lock_guard<std::mutex> stateLock(tree_.transactionStateMutex_);
+            tree_.activeTransaction_.store(nullptr, std::memory_order_release);
+            tree_.activeTransactionOwner_ = std::thread::id{};
+        }
+        active_.store(false, std::memory_order_release);
+        if (treeLock_.owns_lock()) treeLock_.unlock();
+        return false;
+    }
+}
+
+bool OctreeTransaction::rollback(std::string* error) {
+    if (error) error->clear();
+    if (!active_.load(std::memory_order_acquire)) {
+        if (error) {
+            *error = rolledBack_.load(std::memory_order_acquire)
+                ? "octree transaction was already rolled back"
+                : "octree transaction is not active";
+        }
+        return false;
+    }
+    const auto finishStart = std::chrono::steady_clock::now();
+    bool ok = true;
+    std::string failure;
+    {
+        std::lock_guard<std::recursive_mutex> journalLock(journalMutex_);
+        try {
+            // Restore root coordinate frame and pointer first. All pre-existing
+            // nodes/blocks were kept live and unmodified at their allocator
+            // slots (deletions deferred), so snapshots below restore in place.
+            tree_.setMin(savedRootMin_);
+            tree_.setLength(savedRootLength_);
+            tree_.root = savedRoot_;
+            for (const BlockSnapshot& entry : blockSnapshots_) {
+                if (entry.pointer != nullptr) *entry.pointer = entry.saved;
+            }
+            for (const NodeSnapshot& entry : nodeSnapshots_) {
+                if (entry.pointer != nullptr) *entry.pointer = entry.saved;
+            }
+            // Destroy only transaction-owned allocations. Pre-existing
+            // detached objects stay allocated and are now reachable again via
+            // restored root/block snapshots.
+            for (AllocatedNode& entry : allocatedNodes_) {
+                if (!entry.live || entry.pointer == nullptr) continue;
+                entry.live = false;
+                tree_.allocator->deallocate(entry.pointer);
+            }
+            for (AllocatedBlock& entry : allocatedBlocks_) {
+                if (!entry.live || entry.pointer == nullptr) continue;
+                entry.live = false;
+                tree_.allocator->childAllocator.deallocate(entry.pointer);
+            }
+            tree_.structureGeneration_.store(savedStructureGeneration_,
+                                             std::memory_order_release);
+            // Reclaim only slabs that became empty due to transaction-owned
+            // allocations when active slab count grew; live pre-existing slabs
+            // are never touched.
+            if (tree_.allocator->memoryStats().activeSlabs >
+                savedAllocatorActiveSlabs_) {
+                tree_.allocator->reclaimEmptySlabs();
+            }
+            finishMs_ = transactionMs(finishStart);
+            rollbackSucceeded_.store(true, std::memory_order_release);
+            releaseJournalResourcesLocked();
+        } catch (const std::exception& e) {
+            ok = false;
+            failure = std::string("octree transaction rollback failed: ") + e.what();
+        } catch (...) {
+            ok = false;
+            failure = "octree transaction rollback failed (unknown error)";
+        }
+        if (!ok) rollbackSucceeded_.store(false, std::memory_order_release);
+    }
+    {
+        std::lock_guard<std::mutex> stateLock(tree_.transactionStateMutex_);
+        tree_.activeTransaction_.store(nullptr, std::memory_order_release);
+        tree_.activeTransactionOwner_ = std::thread::id{};
+    }
+    active_.store(false, std::memory_order_release);
+    rolledBack_.store(ok, std::memory_order_release);
+    if (treeLock_.owns_lock()) treeLock_.unlock();
+    if (!ok && error) *error = failure;
+    return ok;
+}
 
 Octree::Octree(const BoundingCube &minCube, float chunkSize_,
                MemoryBudgetController *memoryBudget)
@@ -353,18 +833,25 @@ void Octree::expand(const ShapeArgs &args) {
         // along the old cube's coordinate frame; compute the centre from the
         // new bounds before mutating this->min/length.
         const BoundingCube nextCube(newMin, newLength);
+        OctreeTransaction* transaction = args.transaction;
         OctreeNode* newRoot = allocator->allocate();
         if (!newRoot) {
             budgetDeniedApplyCount_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
+        if (transaction != nullptr) transaction->noteNodeAllocated(newRoot);
         // init() resets blockId, so it must run before allocating the child
         // block; allocating the block first orphaned it and detached oldRoot
         // from the new root (erasing the existing tree on the next shape).
         newRoot->init(nextCube.getCenter());
         ChildBlock* newBlock = newRoot->allocate(*allocator);
+        if (transaction != nullptr && newBlock != nullptr)
+            transaction->noteBlockAllocated(newBlock);
         if (!newBlock) {
-            allocator->deallocate(newRoot);
+            if (transaction != nullptr)
+                transaction->destroyCreatedSubtree(newRoot);
+            else
+                allocator->deallocate(newRoot);
             budgetDeniedApplyCount_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
@@ -379,10 +866,18 @@ void Octree::expand(const ShapeArgs &args) {
             bool emptyBlock = (oldBlock == NULL || oldBlock->isEmpty());
 
             if (emptyNode && emptyBlock) {
-                if (oldBlock != NULL) {
-                    oldBlock = oldRoot->clear(*allocator, oldBlock);
+                if (transaction != nullptr) {
+                    if (transaction->isNodeCreated(oldRoot))
+                        transaction->destroyCreatedSubtree(oldRoot);
+                    else
+                        transaction->deferNodeDeletion(oldRoot);
+                    oldRoot = nullptr;
+                } else {
+                    if (oldBlock != NULL) {
+                        oldBlock = oldRoot->clear(*allocator, oldBlock);
+                    }
+                    oldRoot = allocator->deallocate(oldRoot);
                 }
-                oldRoot = allocator->deallocate(oldRoot);
             }
         }
         if (newRoot == oldRoot) {
@@ -393,7 +888,10 @@ void Octree::expand(const ShapeArgs &args) {
             newBlock->set(i, oldRoot, *allocator);
         }
         root = newRoot;
-        noteStructureChanged();
+        if (transaction != nullptr)
+            transaction->markStructureChanged();
+        else
+            noteStructureChanged();
     }
 }
 
@@ -565,8 +1063,45 @@ void Octree::apply(
         OctreeNodeDataHandler &deleteHandler,
         const std::atomic<bool> *cancel
     ) {
+    OctreeTransaction* transaction =
+        activeTransaction_.load(std::memory_order_acquire);
+    if (transaction != nullptr &&
+        transaction->ownsLockForCurrentThread(*this)) {
+        std::vector<BoundingCube> ignoredChanged;
+        std::function<void(const Octree&, const std::vector<BoundingCube>&)>
+            ignoredCallback;
+        applyImpl(transaction, operation, function, painter, coordPainter,
+                  minSize, simplifier, updateHandler, deleteHandler, cancel,
+                  ignoredChanged, ignoredCallback);
+        return;
+    }
     std::unique_lock<std::shared_mutex> writeLock(treeMutex);
+    std::vector<BoundingCube> changedCubes;
+    std::function<void(const Octree&, const std::vector<BoundingCube>&)>
+        callback;
+    applyImpl(nullptr, operation, function, painter, coordPainter, minSize,
+              simplifier, updateHandler, deleteHandler, cancel, changedCubes,
+              callback);
+    if (!changedCubes.empty()) noteStructureChanged();
+    writeLock.unlock();
+    if (callback && !changedCubes.empty()) callback(*this, changedCubes);
+}
 
+void Octree::applyImpl(
+        OctreeTransaction* transaction,
+        const SignedDistanceOperation &operation,
+        const SignedDistanceFunction &function,
+        const BrushPainter &painter,
+        const TextureCoordPainter &coordPainter,
+        float minSize,
+        const Simplifier &simplifier,
+        OctreeNodeDataHandler &updateHandler,
+        OctreeNodeDataHandler &deleteHandler,
+        const std::atomic<bool> *cancel,
+        std::vector<BoundingCube> &outChangedCubes,
+        std::function<void(const Octree&, const std::vector<BoundingCube>&)>
+            &outCallback
+    ) {
     // Memory-budget admission for the refinement itself: compute the
     // degradation policy before any node allocation. Detail reduction raises
     // the leaf size (coarser cells) and the per-apply node allowance bounds
@@ -620,7 +1155,8 @@ void Octree::apply(
             allowance, std::memory_order_relaxed);
     }
 
-    ShapeArgs args = ShapeArgs(operation, function, painter, coordPainter, simplifier, minSize);	
+    ShapeArgs args = ShapeArgs(operation, function, painter, coordPainter, simplifier, minSize);
+    args.transaction = transaction;
     expand(args);
     // Must run after expand(): the root cube (and therefore the lattice
     // origin, leaf length and packed index range) is final then.
@@ -637,13 +1173,17 @@ void Octree::apply(
     NodeOperationResult r = NodeOperationResult();
     std::function<void(const Octree&, const std::vector<BoundingCube>&)>
         mutationCallback;
-    {
+    if (transaction == nullptr) {
         std::lock_guard<std::mutex> lock(mutationCallbackMutex_);
         mutationCallback = mutationCallback_;
     }
     std::mutex mutationMutex;
     std::vector<BoundingCube> changedCubes;
-    if (mutationCallback) {
+    if (transaction != nullptr) {
+        args.onNodeMutated = [transaction](const BoundingCube& cube) {
+            transaction->recordChangedCube(cube);
+        };
+    } else if (mutationCallback) {
         args.onNodeMutated = [&](const BoundingCube& cube) {
             std::lock_guard<std::mutex> lock(mutationMutex);
             changedCubes.push_back(cube);
@@ -664,10 +1204,9 @@ void Octree::apply(
     if (refinement.budgetStopped.load(std::memory_order_acquire)) {
         budgetDeniedApplyCount_.fetch_add(1, std::memory_order_relaxed);
     }
-    if (!changedCubes.empty()) noteStructureChanged();
-    writeLock.unlock();
-    if (mutationCallback && !changedCubes.empty()) {
-        mutationCallback(*this, changedCubes);
+    if (transaction == nullptr) {
+        outChangedCubes = std::move(changedCubes);
+        outCallback = std::move(mutationCallback);
     }
 }
 
@@ -986,6 +1525,8 @@ void Octree::shape(
             }
             return nullptr;
         }
+        if (args.transaction != nullptr)
+            args.transaction->noteNodeAllocated(node);
         return node->init(Vertex(center));
     };
 
@@ -1146,8 +1687,13 @@ void Octree::shape(
                 if (childAllocationFailed) {
                     for (int i = 0; i < 8; ++i) {
                         if (children[i].nodeCreated && children[i].node) {
-                            children[i].node->clear(*allocator, NULL);
-                            allocator->deallocate(children[i].node);
+                            if (args.transaction != nullptr)
+                                args.transaction->destroyCreatedSubtree(
+                                    children[i].node);
+                            else {
+                                children[i].node->clear(*allocator, NULL);
+                                allocator->deallocate(children[i].node);
+                            }
                             children[i].node = NULL;
                         }
                     }
@@ -1267,8 +1813,13 @@ void Octree::shape(
                             for (int c = 0; c < 8; ++c) {
                                 if (children[c].nodeCreated && children[c].node &&
                                     children[c].node != r.node) {
-                                    children[c].node->clear(*allocator, NULL);
-                                    allocator->deallocate(children[c].node);
+                                    if (args.transaction != nullptr)
+                                        args.transaction->destroyCreatedSubtree(
+                                            children[c].node);
+                                    else {
+                                        children[c].node->clear(*allocator, NULL);
+                                        allocator->deallocate(children[c].node);
+                                    }
                                     children[c].node = NULL;
                                     children[c].nodeCreated = false;
                                     childNodes[c] = NULL;
@@ -1290,6 +1841,8 @@ void Octree::shape(
                                     children[i].node = childNode;
                                     children[i].nodeCreated = true;
                                 }
+                                if (args.transaction != nullptr)
+                                    args.transaction->captureNodeForMutation(childNode);
                                 childNode->setType(child.resultType);
                                 childNode->setSDF(child.resultSDF);
                                 childNode->setChunk(false);
@@ -1312,6 +1865,8 @@ void Octree::shape(
                                 }
                                 children[i].node = childNode;
                                 children[i].nodeCreated = true;
+                                if (args.transaction != nullptr)
+                                    args.transaction->captureNodeForMutation(childNode);
                                 childNode->setType(SpaceType::Surface);
                                 childNode->setSDF(child.resultSDF);
                                 childNode->setChunk(child.selectedChunkLod > 0);
@@ -1330,7 +1885,25 @@ void Octree::shape(
                         }
                         bool childrenSet = false;
                         if (!childAllocFailed) {
+                            const bool hadBlock = r.node->blockId != UINT_MAX;
+                            if (args.transaction != nullptr) {
+                                args.transaction->captureNodeForMutation(r.node);
+                                if (hadBlock) {
+                                    ChildBlock* oldBlock =
+                                        r.node->getBlock(*allocator);
+                                    if (oldBlock != nullptr)
+                                        args.transaction
+                                            ->captureBlockForMutation(oldBlock);
+                                }
+                            }
                             childrenSet = r.node->setChildren(*allocator, childNodes);
+                            if (childrenSet && args.transaction != nullptr &&
+                                !hadBlock) {
+                                ChildBlock* newBlock =
+                                    r.node->getBlock(*allocator);
+                                if (newBlock != nullptr)
+                                    args.transaction->noteBlockAllocated(newBlock);
+                            }
                             if (childrenSet && observeMutation) {
                                 for (int ci = 0; ci < 8; ++ci) {
                                     if (childNodes[ci] != oldChildren[ci]) {
@@ -1343,8 +1916,12 @@ void Octree::shape(
                         if (childAllocFailed || !childrenSet) {
                             cleanupCreatedChildren();
                             if (createdNode) {
-                                r.node->clear(*allocator, NULL);
-                                allocator->deallocate(r.node);
+                                if (args.transaction != nullptr)
+                                    args.transaction->destroyCreatedSubtree(r.node);
+                                else {
+                                    r.node->clear(*allocator, NULL);
+                                    allocator->deallocate(r.node);
+                                }
                                 r.node = frame.node;
                                 createdNode = false;
                             }
@@ -1429,7 +2006,10 @@ void Octree::shape(
                                      frame.level + 1, *allocator, deleteHandler);
             }
         }
-        r.node->clear(*allocator, NULL);
+        if (args.transaction != nullptr)
+            args.transaction->clearNodeChildren(r.node);
+        else
+            r.node->clear(*allocator, NULL);
     }
 
     // Materialize this node's properties for both subdivided and terminal nodes.
@@ -1453,8 +2033,13 @@ void Octree::shape(
             }
             if (deleteHandler)
                 reportDeletedSubtree(r.node, frame.cube, frame.level, *allocator, deleteHandler);
-            r.node->clear(*allocator, NULL);
+            if (args.transaction != nullptr)
+                args.transaction->clearNodeChildren(r.node);
+            else
+                r.node->clear(*allocator, NULL);
         }
+        if (args.transaction != nullptr)
+            args.transaction->captureNodeForMutation(r.node);
         r.node->setType(r.resultType);
         r.node->setSDF(r.resultSDF);
         r.node->setChunk(isChunk);

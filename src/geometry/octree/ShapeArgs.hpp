@@ -17,6 +17,7 @@
 #include "src/core/math/geometry/BoundingCube.hpp"
 
 class HeightFieldSurface;
+class OctreeTransaction;
 struct OctreeRefinementControl;
 
 struct ShapeArgs {
@@ -52,8 +53,12 @@ struct ShapeArgs {
 
     // Internal Octree::apply mutation collector. Invoked only for nodes whose
     // stored state/topology actually changed; Octree dispatches the collected
-    // cubes after releasing treeMutex.
+    // cubes after releasing treeMutex (or transaction commit).
     std::function<void(const BoundingCube&)> onNodeMutated;
+
+    // Non-null while apply() runs inside an active OctreeTransaction. Shape
+    // calls its mutation-boundary helpers before first writes/detaches.
+    OctreeTransaction* transaction = nullptr;
 
     ShapeArgs(
         const SignedDistanceOperation &operation,

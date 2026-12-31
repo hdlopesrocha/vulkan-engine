@@ -1,13 +1,18 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "src/core/settings/FoliageSettings.hpp"
 #include "src/world/scenes/BiomeForestBuilder.hpp"
+#include "src/world/scenes/BiomeTreeModel.hpp"
+#include "src/world/trees/TreeImpostorSpot.hpp"
+#include "src/world/trees/TreeMaterialStampPlan.hpp"
 #include "src/world/scenes/SceneContentBuilder.hpp"
 #include "src/world/scenes/SceneCameraPose.hpp"
 #include "src/world/scenes/components/MadeiraTerrain.hpp"
@@ -69,6 +74,19 @@ private:
     };
 
     void buildForeground(std::vector<Octree*>& octrees);
+    bool stampForegroundUnit(
+        size_t layer, size_t layerIndex, Octree& target,
+        const std::string& layerName, const std::string& sourceLabel,
+        bool authored, treebiome::Family family,
+        const std::shared_ptr<const sceneforest::BiomeTreeModel>& model,
+        const std::vector<treeimpostor::Spot>& spots,
+        const tree::TreeMaterialStampPlan* materialPlan,
+        bool semanticStamp, int trunkMaterial,
+        const glm::vec3& rootMin, float mapRootSize,
+        const std::string& riverName, bool resetTargetLayer,
+        std::atomic<bool>* cancel,
+        const std::function<bool(const char*, size_t, size_t)>* testHook,
+        std::string* error);
 
     MadeiraTerrain inner_;
     foliage::FoliageSettings foliage_;
@@ -78,4 +96,30 @@ private:
         foregroundImpostors_{};
     std::array<std::shared_ptr<const LayerFoliage>, kForegroundLayerCount>
         foregroundFoliage_{};
+
+#ifdef MADEIRA_CINEMATIC_SCENE_TEST_SEAM
+public:
+    // Narrow CPU-only failure-injection seam exercising the production
+    // per-layer transactional stamp/publication helper without DEM/scene I/O.
+    using ForegroundUnitTestHook =
+        std::function<bool(const char* phase, size_t layer,
+                           size_t instanceIndex)>;
+    bool stampForegroundUnitForTest(
+        size_t layer, size_t layerIndex, Octree& target,
+        const std::string& layerName, const std::string& sourceLabel,
+        bool authored, treebiome::Family family,
+        const std::shared_ptr<const sceneforest::BiomeTreeModel>& model,
+        const std::vector<treeimpostor::Spot>& spots,
+        const tree::TreeMaterialStampPlan* materialPlan,
+        bool semanticStamp, int trunkMaterial,
+        const glm::vec3& rootMin, float mapRootSize,
+        bool resetTargetLayer, std::atomic<bool>* cancel,
+        const ForegroundUnitTestHook* testHook, std::string* error) {
+        return stampForegroundUnit(
+            layer, layerIndex, target, layerName, sourceLabel, authored,
+            family, model, spots, materialPlan, semanticStamp, trunkMaterial,
+            rootMin, mapRootSize, "test-river", resetTargetLayer, cancel,
+            testHook, error);
+    }
+#endif
 };

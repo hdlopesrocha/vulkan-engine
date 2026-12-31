@@ -9,6 +9,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <thread>
 #include <mutex>
 #include <vector>
 #include "src/geometry/octree/NodeID.hpp"
@@ -19,6 +20,7 @@
 
 class Ray;
 class MemoryBudgetController;
+class OctreeTransaction;
 
 class Octree: public BoundingCube {
     public:
@@ -91,6 +93,7 @@ class Octree: public BoundingCube {
         OctreeNodeDataHandler &deleteHandler,
         const std::atomic<bool> *cancel = nullptr
     );
+
     void reset();
     // Releases fully empty node, child-block and payload slabs. Safe with
     // concurrent allocator operations; never frees slabs with live objects.
@@ -171,7 +174,26 @@ private:
     std::function<void(const Octree&)> resetCallback_;
     std::atomic<std::uint64_t> structureGeneration_{1};
     std::atomic<void*> residencyOwner_{nullptr};
+    std::atomic<OctreeTransaction*> activeTransaction_{nullptr};
+    mutable std::mutex transactionStateMutex_;
+    std::thread::id activeTransactionOwner_{};
+    friend class OctreeTransaction;
 
+    void applyImpl(
+        OctreeTransaction *transaction,
+        const SignedDistanceOperation &operation,
+        const SignedDistanceFunction &function,
+        const BrushPainter &painter,
+        const TextureCoordPainter &coordPainter,
+        float minSize,
+        const Simplifier &simplifier,
+        OctreeNodeDataHandler &updateHandler,
+        OctreeNodeDataHandler &deleteHandler,
+        const std::atomic<bool> *cancel,
+        std::vector<BoundingCube> &outChangedCubes,
+        std::function<void(const Octree&, const std::vector<BoundingCube>&)>
+            &outCallback
+    );
     void buildShapeSDF(const ShapeArgs &args, OctreeNodeFrame &frame, NodeOperationResult &r, NodeOperationResult children[8], OctreeThreadContext * threadContext, bool leafPass) const;
     void buildResultSDF(const bool isLeaf,const ShapeArgs &args, OctreeNodeFrame &frame, NodeOperationResult &r, NodeOperationResult children[8]) const;
     float evaluateSDF(const ShapeArgs &args, OctreeThreadContext * threadContext, glm::vec3 p) const;

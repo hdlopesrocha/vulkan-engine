@@ -1,0 +1,639 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.75cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.6em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=flexible,frame=single}
+
+\title{Botanical Forest and Madeira Unit Stamping\\
+Transactional Rollback Implementation Report (Task 32B)}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Botanical Forest and Madeira Unit Stamping Transactional Rollback Implementation Report Task 32B}
+}
+
+\begin{document}
+\maketitle
+
+\section{Executive summary}
+\label{sec:summary}
+
+Task~32B makes forest and Madeira cinematic foreground tree-unit stamping
+transactional. It addresses the Task~31 audit finding that both scene builders
+could stamp earlier tree instances into a target octree and then fail on a
+later instance after clearing only the published foliage/impostor assets,
+leaving invisible/orphaned tree SDF/material data in the octree.
+
+The implementation is based on Task~32A commit
+\code{5cbce6bbbc191f4dfa73bc8ae3c2e6a80f4ff20b}; the shared master at task start
+was \code{b1e6aa5a}. It introduces a bounded per-unit mutation journal at the
+\code{Octree} mutation boundary (\code{OctreeTransaction}) and uses it for one
+complete forest unit or one complete Madeira foreground layer stamp. Every
+post-preflight failure, cancellation, asset-finalization failure or checked
+semantic stamp failure now rolls back all octree mutations made by that unit,
+including already-stamped earlier instances, and discards all private staged
+unit assets. Previously committed units and pre-existing geometry are not
+modified.
+
+The implementation preserves the Task~30 semantic contract: a reusable
+\code{TreeMaterialStampPlan} is still preflighted before any mutation;
+non-empty unavailable/invalid bindings still fail closed; empty bindings keep
+the explicit legacy raw policy; each instance still builds one tree
+geometry/union and executes exactly one \code{Octree::apply}; tree geometry,
+BVH, brush resolution, material identity and transforms are unchanged.
+\code{activatePendingBrushes}/{ProceduralMaterialGenerator}, Task~32C
+\code{windResponse}, Task~32D model-set caching, RADV/shader work and
+production assets were not touched.
+
+All focused forest/Madeira failure-injection tests and the requested CPU
+regression suites pass. The decisive checks compare an exact octree snapshot
+before and after injected first/middle/last failures, pre/post-mutation
+cancellations and asset-finalization failure, including topology, root/child
+block indices, node bits/LOD/chunkLOD/version, brush/texture/UV/HSV/SDF payload
+bits and payload pointers, root bounds, structure generation, mutation
+callback count and allocator live/capacity/used/reclaimable accounting. A
+previously committed unit remains exact while a different unit rolls back,
+and retry matches a deterministic reference build. No GPU validation was run
+or claimed for this CPU/octree control-flow task.
+
+The implementation commit (this task's own files only) is recorded in the task
+completion response and \fpath{logs/botanical-forest-madeira-transactional/commit.log}.
+
+\section{Baseline, scope and audited pre-transaction behavior}
+\label{sec:baseline}
+
+\subsection{Repository state}
+\label{sec:repo}
+
+\begin{itemize}
+\item Task~32B baseline: \code{5cbce6bbbc191f4dfa73bc8ae3c2e6a80f4ff20b}
+(Task~32A activation/readiness correction); Task~31 audit:
+\code{210b4b704f2f47094e8b971f57c0ce2973c01c63}.
+\item Actual shared master at task start: \code{b1e6aa5a} (unrelated anatomy
+and progressive-streaming commits after Task~32A). The shared worktree was
+also dirty from active Live stadium fidelity, Phase~6B Task G and Task~07
+agents. No unrelated dirty file was staged, reverted or edited; Task~32B
+changes were committed selectively with a temporary index so only task-owned
+files/hunks enter the task commit.
+\item Task~32B logs are under
+\fpath{logs/botanical-forest-madeira-transactional/}. Report build
+intermediates/PDF are outside the repository under
+\fpath{/tmp/opencode/botanical-forest-madeira-transactional-stamping/}.
+\item Task~32B production/API/test files:
+\fpath{src/geometry/octree/OctreeTransaction.hpp} (new),
+\fpath{src/geometry/octree/Octree.hpp/.cpp},
+\fpath{src/geometry/octree/ShapeArgs.hpp},
+\fpath{src/world/scenes/BiomeForestBuilder.hpp/.cpp},
+\fpath{src/world/scenes/components/MadeiraCinematicScene.hpp/.cpp},
+\fpath{tests/biome_forest_material_test.cpp},
+\fpath{tests/madeira_foreground_transaction_test.cpp} (new),
+\fpath{scripts/test_biome_forest_material.sh},
+\fpath{scripts/test_madeira_foreground_transaction.sh} (new),
+\fpath{scripts/runtime_tree_test_common.sh}. Folder READMEs/API.md files
+and this report were updated for the new transaction API, seams and test
+runners.
+\end{itemize}
+
+\subsection{Pre-transaction forest behavior}
+\label{sec:pre_forest}
+
+Before this task, \code{BiomeForestBuilder} had nine units in
+\code{treeLayerId} order (three families $\times$ three generations). After
+placement and semantic material preflight, the builder:
+
+\begin{enumerate}
+\item constructed \code{LayerImpostor} and \code{LayerFoliage} assets and
+immediately wrote them into the global \code{Assets::impostors}/
+\code{Assets::foliage} arrays before stamping;
+\item created a shared card template and looped each instance in the unit's
+\code{impostor->instances}, calling
+\code{TreeHandler::applyToOctree(...)} once per instance;
+\item on semantic stamp failure only set \code{unit.stampFailed} and later
+reset the failed unit's global asset slots; earlier instance mutations in
+\code{targetOctrees[unit.index]} remained in the octree;
+\item on cancellation returned false without rolling back any already-stamped
+instance; unit scheduling could run up to one worker per unit, normally each
+with its own target octree, with no serialized mutation boundary against
+another transaction targeting the same octree.
+\end{enumerate}
+
+\subsection{Pre-transaction Madeira behavior}
+\label{sec:pre_madeira}
+
+\code{MadeiraCinematicScene::buildForeground} builds three foreground layers
+(tropical canopy, banana plants, riverbank trees). For each non-empty layer it
+selected/authored or generated a model, preflighted the six-slot semantic
+material plan when non-empty, constructed private \code{LayerImpostor}/
+\code{LayerFoliage} locals and a shared card template, reset the dedicated
+target octree to the full Madeira map cube, then looped the layer's instances.
+A semantic apply failure broke the loop and skipped assigning the local assets
+to \code{foregroundImpostors_}/\code{foregroundFoliage_}, but did not remove
+the earlier instances' octree nodes. The legacy raw overload returns
+\code{void}, and no cancellation path existed for the foreground loop.
+
+\subsection{Existing octree mutation APIs audited}
+\label{sec:api_audit}
+
+\code{Octree::apply} acquires \code{treeMutex} exclusively and recursively
+calls \code{shape}, which can create/delete nodes and child blocks, rewrite
+node payloads through immutable \code{OctreeNodePayload} interning, clear
+children on collapsed/non-surface nodes, increment chunk node versions and
+call \code{expand} (root growth). \code{OctreeNode} stores control fields
+(\code{blockId}, \code{bits}, \code{lod}, \code{chunkLod}, \code{version}) and
+a pointer to an interned payload containing brush, texture, UV, HSV and SDF
+corners. \code{ChildBlock::children[8]} stores stable allocator indices.
+\code{OctreeAllocator} uses non-compacting slab slots; deallocating a
+pre-existing node could allow a new allocation to reuse its index, which would
+make snapshot-based in-place restoration unsafe unless pre-existing deletions
+are deferred. Existing \code{ChunkOctreeAttachment} is a file/chunk page
+attach/detach serializer, not a general in-memory multi-apply transaction, so
+a narrowly scoped \code{OctreeTransaction} was added at the mutation boundary.
+
+\section{Transaction boundary and ownership}
+\label{sec:boundary}
+
+A transaction unit is:
+
+\begin{itemize}
+\item \textbf{Forest}: one existing \code{(family, generation)} unit
+(\code{Unit.index}, one target octree \code{targetOctrees[unit.index]}, one
+impostor instance vector, one foliage asset/card template and all transforms
+created for that unit). The transaction covers all instance
+\code{Octree::apply} calls, all parent/child/topology changes made by those
+applies and any root expansion they cause. Semantic preflight, placement and
+private asset construction occur before the transaction; root reset from
+\code{BuildSettings::rootSize} remains the caller-scene preparation performed
+before unit workers start, exactly as before.
+\item \textbf{Madeira}: one foreground layer unit (\code{layer},
+\code{layerIndex}, target octree, model/spots/material plan, its impostor and
+foliage assets and transforms). Semantic preflight occurs before asset
+construction/reset; the existing dedicated-layer reset
+(\code{setMin}/\code{setLength}/\code{reset}) is layer preparation before the
+stamp transaction begins. All instance \code{applyToOctree} calls and their
+octree mutations are in the transaction.
+\end{itemize}
+
+The state transition is: prepare model/assets privately $\rightarrow$
+preflight set/material plan $\rightarrow$ begin transaction (exclusive target
+octree lock) $\rightarrow$ stamp instances $1\ldots N$ $\rightarrow$ validate
+unit asset records $\rightarrow$ commit or rollback. A unit is marked published
+only after commit succeeds. Nothing from the failed/cancelled unit is exposed
+through the completion callback or final asset snapshot, and previously
+committed units retain their octree nodes and asset bindings.
+
+\section{Exact bounded rollback mechanism}
+\label{sec:journal}
+
+\subsection{\code{OctreeTransaction} journal}
+
+The new \fpath{src/geometry/octree/OctreeTransaction.hpp} class (implementation
+in \fpath{Octree.cpp} at the same mutation boundary so existing test runners
+linking \code{Octree.cpp} need no new source link unit) journals only actual
+mutation-boundary entries in a unit:
+
+\begin{longtable}{L{0.30\linewidth}L{0.63\linewidth}}
+\toprule
+Journal record & Captured/restored state \\
+\midrule
+\code{NodeSnapshot} & Full \code{OctreeNode} copy of a pre-existing node
+before its first transaction mutation: \code{blockId}, \code{bits},
+\code{lod}, \code{chunkLod}, \code{version} and the retained immutable payload
+pointer/value (brush index, texture type, UV `data`, HSV, all 8 SDF corner bit
+patterns). The copy retains the original payload pointer through the pool so
+rollback restores the exact payload identity and contents, not an approximation. \\
+\code{BlockSnapshot} & Full \code{ChildBlock} copy (all 8 stable allocator child
+indices) of a pre-existing block before first child-link write or detach. \\
+Allocated node/block entries & Transaction-owned allocations created by
+\code{Octree::apply}/\code{expand} are tracked; their allocator slots are
+destroyed on rollback and removed on mid-apply cleanup. \\
+Deferred pre-existing nodes/blocks & Pre-existing detached child blocks (and
+an empty old root removed during expansion) are not deallocated during the
+transaction; they remain live at their original indices. Rollback leaves them
+untouched for restored links; commit frees the detached subtrees. \\
+Root/frame metadata & Root minimum/length bit values, root pointer,
+\code{structureGeneration} and pre-transaction active-slab baseline. \\
+Notification metadata & Changed cube list and structure-change marker are
+aggregated by the transaction; rollback discards them and emits no mutation
+callback; commit bumps structure generation once and dispatches one aggregated
+mutation callback after unlocking. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Why this is exact and bounded}
+
+\begin{itemize}
+\item No whole-octree copy, reset, layer-clear or inverse-brush replay is
+used. The journal is proportional to nodes/child blocks actually written or
+detached plus transaction-owned allocations; unaffected terrain/other unit
+nodes are neither copied nor traversed.
+\item Existing nodes/blocks are never deallocated during the transaction, so
+their stable allocator indices/pointers cannot be reused by new allocations
+before rollback. This preserves exact topology, payload pointers and child
+index arrays.
+\item Payload copy-on-write is intercepted by copying the whole node before
+its first mutation; old payload refcount is retained by the snapshot, so a
+node setter cannot release/recycle the original payload before rollback.
+\item \code{Octree::apply} was split into a lock-owning wrapper and an
+\code{applyImpl} path shared with active transactions; \code{ShapeArgs}
+carries the transaction pointer. Every \code{shape}/\code{expand} mutation
+site was instrumented: node materialization setters, child materialization,
+\code{setChildren} child-block reuse/allocation, promoted-surface and
+non-surface child clears, \code{expand} root allocation/bounds/old-root
+detach, version increments and created-node cleanup paths.
+\item Rollback restores root bounds/pointer, all captured child blocks then
+nodes, destroys transaction-owned nodes then blocks (child nodes have no
+external ownership and their blocks are tracked separately), restores
+\code{structureGeneration}, reclaims only empty slabs when transaction
+allocation increased active slabs, and leaves deferred pre-existing objects
+live. A rollback exception sets \code{rollbackSucceeded=false} and returns the
+severe failure diagnostic; the destructor logs this failure rather than
+silently reporting restoration.
+\item Commit frees deferred pre-existing detached blocks/nodes after unit
+success, clears journal entries (releasing snapshot payload references),
+bumps structure generation once if needed, releases the tree lock and then
+dispatches the aggregated mutation callback outside the lock. No rollback
+notifications are emitted.
+\end{itemize}
+
+\section{Concurrency and locking policy}
+\label{sec:locking}
+
+\code{OctreeTransaction::begin()} acquires the target octree's
+\code{treeMutex} exclusively and holds that lock through the entire unit
+mutation, asset finalization validation, commit or rollback. Every
+\code{Octree::apply} on the owning thread detects the active transaction
+through the octree's atomic transaction pointer plus owner-thread check and
+runs the same implementation without re-locking (avoiding non-recursive
+\code{std::shared_mutex} deadlock). Nested same-thread begin is rejected
+before attempting a blocking lock; the active owner is tracked under a small
+\code{transactionStateMutex} so no other transaction object's lifetime is read
+without protection. Other threads calling \code{apply()}, transaction begin or
+readers using the shared tree lock block normally until the transaction
+releases the lock. A second transaction targeting the same octree therefore
+cannot interleave writes or roll back over another committed transaction.
+
+Forest unit model/template preparation and foliage card template building happen
+outside the octree lock; units targeting distinct octrees retain their parallel
+worker execution. Units that share a target octree (or a transaction racing a
+normal \code{apply}) are serialized by that target's exclusive lock. Madeira
+foreground layers target distinct layer octrees; their preparation remains
+independent and mutation/commit/rollback is serialized per target. The cost of
+holding the exclusive lock during stamping is the measured transaction overhead
+in Section~\ref{sec:measurements}; no GPU wait/device-idle was added.
+
+\section{Atomic asset staging and publication}
+\label{sec:assets}
+
+\subsection{Forest}
+\code{Unit} now owns private \code{std::shared_ptr<LayerImpostor> impostor}
+and \code{foliage}; the old pre-stamp write into
+\code{assets.impostors[unit.index]}/\code{assets.foliage[unit.index]} was
+removed. A unit's template/transforms and asset record counts are finalized
+and validated (including the test-seam finalization phase) before commit.
+After \code{OctreeTransaction::commit} succeeds, the unit's asset pointers are
+published into the \code{Assets} arrays before the worker posts completion;
+the callback/final snapshot synchronization then observes a complete committed
+unit. Failed or cancelled units leave their \code{Assets} slots null and drop
+private pointers. Other unit slots are unaffected.
+
+\subsection{Madeira}
+\code{stampForegroundUnit()} constructs impostor/foliage assets and card
+template as locals, stamps under one transaction, validates transform/instance
+counts, commits, and only then assigns
+\code{foregroundImpostors_[layer]} and \code{foregroundFoliage_[layer]}. A
+failed/cancelled layer never replaces or exposes partial assets; successful
+other layers/bindings and the inner terrain/forest assets remain untouched.
+
+\section{Failure, cancellation and diagnostic propagation}
+\label{sec:failure}
+
+Every post-preflight operation participates in the unit result:
+unavailable/missing tree model or atlas, invalid semantic stamp plan,
+geometry/stamp setup exceptions, semantic \code{applyToOctree} false result,
+legacy raw apply exceptions, asset template construction/finalization
+exceptions or validation failure, cancellation before or after any instance,
+and transaction begin/commit/rollback failure. The stamping loop checks the
+existing forest cancellation flag before the first stamp, before each
+instance, after the before-instance hook, after each stamped instance and
+after the test hook; Madeira's helper accepts the same optional cancellation
+token for deterministic test injection while production caller passes null
+(no existing Madeira cancellation interface was added to the scene API).
+
+Failure diagnostics include unit identity (forest layer name/unit index or
+Madeira layer name/layer index/source), failing instance index where one
+exists, operation kind (\code{asset_template},
+\code{before_instance}, \code{semantic_stamp}, \code{stamp_exception},
+\code{after_instance}, \code{asset_finalize}, \code{commit_transaction},
+\code{cancel}, etc.), error detail, rollback status
+(\code{completed}, \code{not-required} for pre-mutation failures, or
+\code{FAILED: <reason>} if rollback throws) and transaction journal/timing
+metrics. Forest preflight failures preserve their existing slot/key/species
+diagnostics and leave octrees/assets unchanged. Madeira semantic preflight
+failures preserve the existing fail-closed behavior and never enter the
+transaction.
+
+\section{Semantic contract preservation}
+\label{sec:semantic}
+
+The transaction wraps existing per-instance stamp calls only. It does not
+combine tree geometry or replace per-instance \code{Octree::apply}:
+\code{TreeHandler::applyToOctree} still builds one \code{TreeGeometry} with
+one \code{MultiUnionDistanceFunction}/conservative AABB, selects the existing
+\code{SimpleBrush}/\code{TreeMaterialBrush}, and calls \code{Octree::apply}
+once per instance. \code{TreeMaterialStampPlan}, \code{TreeMaterialBrush},
+BVH/brush resolution, tree geometry/segments/SDF, material identity, UV scale,
+transforms and foliage card template remain unchanged. Empty-binding legacy
+raw overloads still work, and the Madeira generated fallback explicitly clears
+its binding and uses the legacy raw path. Generated/existing semantic and
+legacy paths are both covered by the Madeira transaction test.
+
+\section{Failure-injection tests and exact parity assertions}
+\label{sec:tests}
+
+\subsection{Test seams}
+
+Two narrow compile-time seams are not compiled into production builds:
+\code{BIOME_FOREST_BUILDER_TEST_SEAM} exposes
+\code{sceneforest::UnitStampTestHook} and
+\code{buildWithTestSeam(...)} with phases \code{before_transaction},
+\code{before_instance}, \code{after_instance}, \code{after_stamps};
+\code{MADEIRA_CINEMATIC_SCENE_TEST_SEAM} exposes
+\code{MadeiraCinematicScene::ForegroundUnitTestHook} and
+\code{stampForegroundUnitForTest(...)} calling the same production helper.
+No production environment flag was added for failure injection.
+
+\subsection{Exact snapshot comparison}
+
+Both transaction tests capture the complete target octree before/after and
+compare vectors with exact equality (no epsilon):
+\begin{itemize}
+\item root minimum/length float bits, root pointer and structure generation;
+\item pre-order traversal with node pointer, \code{blockId}, packed bits,
+\code{lod}, \code{chunkLod}, \code{version}, brush index, texture type, UV and
+HSV float bits, all 8 SDF corner float bits, payload SDF pointer;
+\item child-block pointer, all 8 raw child allocator indices, explicit child
+slot markers and recursive child snapshots;
+\item allocator memory stats relevant to transaction restoration: node live,
+capacity, blocks, empty slabs, reserved/live bytes; child live, capacity,
+blocks, empty slabs, reserved/live bytes; payload unique/live references/
+slots/capacity/reserved/used bytes; aggregate active/empty slabs and
+reserved/used/live bytes;
+\item mutation callback count and structure-generation behavior.
+\end{itemize}
+Forest retry comparison additionally uses a canonical structural/value snapshot
+(excluding allocator addresses/indices) to compare a failed-then-retried unit
+against a deterministic reference build on an identically pre-stamped target.
+
+\subsection{Forest checks (\code{tests/biome_forest_material_test.cpp}, 30 checks, 0 failures)}
+
+\begin{itemize}
+\item Existing semantic plan/six-slot/activation-dedup/unavailable-family/
+cancellation tests remain passing.
+\item Probe forest with 18 trees/family selects non-empty units with multiple
+instances.
+\item In one build, deterministic hooks fail distinct pre-existing-geometry
+target units at: first instance before mutation, second instance before
+mutation after first instance stamped, after last instance stamped, and after
+all stamps at asset finalization. Every failed unit matches its exact
+pre-build octree snapshot, publishes no impostor/foliage assets, logs
+unit index/operation/rollback=completed, while non-failing units commit both
+octree mutations and assets.
+\item Cancellation with the flag already true before the build leaves all
+octree snapshots exact and all asset slots null.
+\item Cancellation set after the first stamped instance of a selected unit
+rolls back the unit bit-exactly, discards assets and reports
+operation=cancel/rollback=completed.
+\item Retry of the previously failed unit succeeds and matches the reference
+build for that unit's canonical octree structure/values, with committed assets
+and no duplicate nodes/stale assets.
+\item Existing pre-stamped box geometry is preserved exactly throughout
+rollback; committed other units remain present.
+\end{itemize}
+
+\subsection{Madeira checks (\code{tests/madeira_foreground_transaction_test.cpp}, 36 checks, 0 failures)}
+
+\begin{itemize}
+\item Authored cork-oak-young model + semantic plan on three spots over a
+pre-existing box target; first instance stamps, second fails
+\code{before_instance}: exact snapshot parity, no mutation callback, no
+foliage/impostor bindings, diagnostics with instance/operation/completed
+rollback; retry publishes both complete assets and mutation callback.
+\item Pre-mutation cancellation leaves target/assets unchanged; cancellation
+after first instance rolls back bit-exactly, discards assets and logs
+operation=cancel/completed rollback.
+\item Asset-finalization failure after all stamps for three instances rolls
+back all writes and assets; legacy raw failure after first instance rolls back
+and publishes nothing; legacy raw success publishes assets; invalid semantic
+plan preflight fails before transaction with target/assets unchanged.
+\item Committed foreground layer~0 assets/octree remain exact while layer~1
+fails and rolls back; production \code{resetTargetLayer=true} path succeeds
+and publishes assets.
+\item Transaction journal/timing metric line is parsed by the test.
+\end{itemize}
+
+\section{Performance and peak memory measurements}
+\label{sec:measurements}
+
+\subsection{Synthetic unit benchmark}
+
+\fpath{/tmp/opencode/bench_unit_transaction.cpp} (compiled against the same
+runtime tree object set) compares six tree instances stamped directly through
+\code{TreeHandler::applyToOctree} versus the same six instances inside one
+\code{OctreeTransaction} over 9 repetitions on identical fresh octrees. Actual
+measured values (\fpath{logs/botanical-forest-madeira-transactional/benchmark_unit_transaction.log}):
+
+\begin{longtable}{L{0.42\linewidth}L{0.46\linewidth}}
+\toprule
+Metric & Measured value \\
+\midrule
+Plain six-instance stamping & min 139.6201 ms, median 142.0965 ms, max 184.9964 ms \\
+Transactional six-instance stamping (incl. begin/commit) & min 139.9882 ms, median 148.0618 ms, max 178.9971 ms \\
+Median transaction overhead vs plain & +4.198\% (about +5.97 ms on 142.1 ms stamping) \\
+\code{begin()} lock/setup & min 0.0007 ms, median 0.0010 ms, max 0.0014 ms \\
+\code{commit()} finish & min 0.0459 ms, median 0.0835 ms, max 0.1248 ms \\
+Journal entries / logical bytes per unit (6 instances) & 30,790 entries / 2,051,600 B peak logical journal \\
+Transaction-owned allocations & 27,368 nodes, 3,421 child blocks \\
+\bottomrule
+\end{longtable}
+
+The +4.2\% median overhead includes all per-node/per-block snapshot capture and
+allocation/deferred bookkeeping; pure begin+commit overhead is about 0.085 ms
+median, below one tenth of a millisecond on a 150 ms-scale six-tree stamp.
+The measured rollback costs at different applied-instance positions (same
+fresh target shape, 6-instance unit) were:
+
+\begin{longtable}{L{0.22\linewidth}L{0.26\linewidth}L{0.24\linewidth}L{0.20\linewidth}}
+\toprule
+Applied before rollback & Rollback duration & Journal entries / bytes & Post-rollback allocator state \\
+\midrule
+0 (first-instance failure before mutation) & 0.0002 ms & 0 / 0 B & nodeLive 1, payload refs 1, active slabs 2 \\
+1 instance & 1.7114 ms & 5,131 / 341,552 B & nodeLive 1, payload refs 1, active slabs 2 \\
+3 instances (middle) & 5.3215 ms & 15,337 / 1,023,128 B & nodeLive 1, payload refs 1, active slabs 2 \\
+6 instances (last/pre-commit) & 10.5289 ms & 30,790 / 2,051,600 B & nodeLive 1, payload refs 1, active slabs 2 \\
+\bottomrule
+\end{longtable}
+
+\subsection{Forest test workload measurements}
+
+The forest transaction test logs aggregate/per-unit measurements in
+\fpath{logs/botanical-forest-madeira-transactional/test_biome_forest_material.log}:
+
+\begin{itemize}
+\item Reference pre-stamped-target build (9 units, 6 instances/unit, 18
+trees/family): 320,571 journal entries and 21,352,584 B logical journal total
+across 9 units; peak per unit 8,511,744 B. Successful unit finish/commit
+overhead logged per unit was approximately 0.004--0.31 ms (for units with
+one existing root snapshot and thousands of transaction-created node/block
+records); per-instance stamping itself is 0.3--1.1 s in this test workload.
+\item Failure build (4 intentional post-preflight failures among 9 units):
+failure diagnostics show first-instance failure journal 0 entries/0 B and
+rollback 0.00068 ms; middle failure after one stamped instance 4,977
+entries/329,592 B and 9.35 ms rollback; last-instance/after-all-stamped
+failure 127,572 entries/8,511,744 B and 130.20 ms rollback; asset-finalize
+failure 34,116 entries/2,278,176 B and 19.94 ms rollback; aggregate rollback
+across failed units 159.49 ms.
+\item Post-mutation cancellation build (9 units cancelled after partial
+stamping): 76,962 entries/5,116,032 B total across cancelled units and
+62.83 ms aggregate rollback; every unit reported rollback=completed.
+\item Largest existing test workload peak: retry-success re-stamping units on
+already-populated targets reached 319,924 entries / 25,183,088 B total and
+10,247,720 B peak logical journal per unit (larger than reference peak
+8,511,744 B because pre-existing forest nodes plus new stamp allocations are
+tracked). All post-rollback tests restored live node/child/payload accounting
+exactly.
+\end{itemize}
+
+\subsection{Madeira test workload measurements}
+
+\fpath{logs/botanical-forest-madeira-transactional/test_madeira_foreground_transaction.log}
+reports per-transaction lines for the three-instance authored tree unit (with
+pre-existing box): typical initial journal 434 entries/35,056 B, finish
+0.13--0.20 ms for early failure rollback; a full three-instance rollback after
+all stamps tracked 11,538 entries/809,016 B with finish 0.03--4.61 ms; a
+largest retry/reset workload reached 15,598 entries/1,039,808 B logical peak
+1,039,808 B, createdNodes 13,864, changedCubes 6,929, finish 0.039 ms. All
+exact-parity checks passed. An additional focused core octree transaction harness
+exercised a large pre-existing box/subtree replacement with 1,720 deferred
+pre-existing child blocks and root expansion, confirming exact before/after
+parity and post-rollback live/capacity accounting
+(\fpath{logs/botanical-forest-madeira-transactional/octree_transaction_core_verification.log}). A concurrent-apply check confirmed another thread's \code{Octree::apply} blocks while a transaction owns the tree lock, and after rollback completes the other apply produces the exact same canonical result as a reference tree stamped by that apply alone (\fpath{logs/botanical-forest-madeira-transactional/octree_transaction_concurrency_verification.log}).
+
+\subsection{Peak temporary memory interpretation}
+
+\code{peakJournalBytes} is the logical transaction tracking payload estimate
+including snapshot copies, allocation/deferred vectors and per-entry map/index
+overhead (not a process RSS measurement). Peak observed under the largest
+existing unit workload was 10.25 MB (forest retry-success); reference forest
+units peaked at 8.51 MB; synthetic 6-tree unit peaked at 2.05 MB. Transaction
+owned node/block objects are the normal stamping allocations while the unit is
+in flight; rollback destroys and reclaims transaction-created allocations so
+post-rollback allocator live/capacity/reclaimable state matches pre-stamp
+(verified exactly in snapshots). No whole-octree snapshot/copy appears in
+memory.
+
+\section{Regression evidence}
+\label{sec:regressions}
+
+All commands below were executed in this session; logs are under
+\fpath{logs/botanical-forest-madeira-transactional/}.
+
+\begin{longtable}{L{0.43\linewidth}L{0.48\linewidth}}
+\toprule
+Command & Actual result \\
+\midrule
+\code{scripts/test_biome_forest_material.sh} & PASS. \code{biome forest material test: 30 checks, 0 failure(s)}. \\
+\code{scripts/test_madeira_foreground_transaction.sh} & PASS. \code{madeira foreground transaction test: 36 checks, 0 failure(s)}. \\
+\code{scripts/test_tree_material_stamp.sh} & PASS. \code{tree material stamp test: 3944 checks, 0 failure(s)}. \\
+\code{scripts/test_tree_material_runtime_integration.sh} & PASS. \code{tree material runtime integration test: 42 checks, 0 failure(s)}. \\
+\code{scripts/test_tree_lab_validation_material.sh} & PASS. \code{tree lab validation material test: 44 checks, 0 failure(s)}. \\
+\code{scripts/test_biome_tree_cache.sh} & PASS. \code{biome tree cache test: 50 checks, 0 failure(s)}. \\
+\code{scripts/test_madeira_cinematic.sh} & PASS. \code{madeira cinematic test: 124 checks, 0 failure(s)}. \\
+\code{scripts/test_persistence_aware_chunk_residency.sh} & PASS. \code{persistence_aware_chunk_residency_test: 345 checks, 0 failures}. \\
+\code{scripts/test_allocator_slab_reclamation.sh} & PASS. \code{allocator_slab_reclamation_test: 3050 checks, 0 failures}. \\
+\code{scripts/test_octree_payload_pool.sh} & PASS. \code{octree_payload_pool_test: 12 checks, 0 failures}. \\
+\code{scripts/test_octree_paint.sh} & PASS. \code{ok: octree paint refinement test (18 checks, 0 failures)}. \\
+\code{scripts/test_tree_union.sh} & PASS. \code{tree union test: 27214 checks, 0 failure(s)}. \\
+\code{scripts/test_memory_budget.sh} & PASS. \code{memory_budget_test: 85 checks, 0 failures}. \\
+\bottomrule
+\end{longtable}
+
+No GPU validation was required or run for this CPU/octree transaction
+implementation.
+
+\section{Strict compilation and build}
+\label{sec:build}
+
+Changed production/test files were syntax-compiled with
+\code{-std=c++23 -O2 -Wall -Wextra -Wshadow -Werror}:
+\begin{itemize}
+\item PASS: \fpath{src/geometry/octree/Octree.cpp},
+\fpath{src/world/scenes/BiomeForestBuilder.cpp} (including transaction header
+and strict warnings).
+\item PASS: \fpath{src/world/scenes/components/MadeiraCinematicScene.cpp} +
+\fpath{tests/madeira_foreground_transaction_test.cpp} with
+\code{-DMADEIRA_CINEMATIC_SCENE_TEST_SEAM}.
+\item PASS: \fpath{tests/biome_forest_material_test.cpp} with
+\code{-DBIOME_FOREST_BUILDER_TEST_SEAM}.
+\item PASS: \fpath{OctreeTransaction.hpp} and all modified headers through the
+above translation units; strict test runner compilation uses section GC and
+the seam define only in test builds.
+\end{itemize}
+
+\textbf{Shared debug build status:} \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock make -j8 debug}
+completed successfully with exit status 0 after waiting for the shared build
+lock. The build compiled the current task sources (task guard objects newer
+than their sources), linked \fpath{bin/app} and produced no \code{warning:} or
+\code{error:} lines; exact log:
+\fpath{logs/botanical-forest-madeira-transactional/make_debug.log}. The
+unrelated shared dirty files were left untouched.
+
+\section{Limitations and deferred work}
+\label{sec:limitations}
+
+\begin{itemize}
+\item Transactions are per stamping unit and hold the target octree's exclusive
+\code{treeMutex} during mutation/commit/rollback; this serializes units that
+share one octree and blocks readers of that octree during a unit stamp, while
+preserving parallel preparation/units on distinct target octrees. This is the
+intended safe policy and its transaction overhead was measured above.
+\item The journal captures exact in-memory mutations made by \code{Octree}
+\code{apply}/\code{shape}/\code{expand}; it does not change or wrap
+\code{Octree::reset} (forest/Madeira perform layer/root reset before the stamp
+transaction) or external \code{updateHandler}/\code{deleteHandler} callbacks
+(forest/Madeira pass no-op handlers as before). Mutation callback dispatch is
+suppressed on rollback and aggregated on commit.
+\item Rollback failure is represented by \code{rollbackSucceeded=false} and a
+severe diagnostic; the transaction destructor logs an active rollback failure
+rather than throwing across worker boundaries. Normal tested rollback/commit
+paths succeed exactly.
+\item No GPU validation, RADV/shader/device-loss investigation, Task~32C
+wind-response correction, Task~32D cache snapshot optimization, semantic tree
+catalog/tree generation/foliage geometry changes, \code{BiomeTreeCache}
+artifact redesign, whole-scene snapshotting, allocator redesign or production
+asset regeneration was done. Task~32B shared worktree dirty files were not
+touched.
+\end{itemize}
+
+\end{document}

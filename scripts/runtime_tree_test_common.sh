@@ -53,7 +53,11 @@ build_runtime_tree_test_common() {
         printf '%s\0' "${todo[@]}" | xargs -0 -P "$jobs" -n 1 bash -c '
             src="$1"
             obj="$TREE_RUNTIME_TEST_OBJ_DIR/${src//\//_}.o"
-            g++ -std=c++23 -O2 -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. -Ithird_party -c "$src" -o "$obj"
+            extra=()
+            if [[ "$src" == "src/world/scenes/BiomeForestBuilder.cpp" ]]; then
+                extra=(-DBIOME_FOREST_BUILDER_TEST_SEAM)
+            fi
+            g++ -std=c++23 -O2 -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. -Ithird_party "${extra[@]}" -c "$src" -o "$obj"
         ' _
     fi
     local extra=()

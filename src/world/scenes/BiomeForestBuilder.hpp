@@ -79,6 +79,28 @@ Assets build(const HeightFunction& heightFunction,
              float rootSize = 0.0f,
              const UnitCompleteCallback& onUnitComplete = {});
 
+#ifdef BIOME_FOREST_BUILDER_TEST_SEAM
+// Narrow CPU-only failure-injection seam for transactional unit stamping.
+// Phase names: "before_transaction", "before_instance", "after_instance",
+// "after_stamps". Returning false injects a deterministic operation failure at
+// that point. Not compiled into production builds.
+using UnitStampTestHook = std::function<bool(const char* phase,
+                                             size_t unitIndex,
+                                             size_t instanceIndex)>;
+Assets buildWithTestSeam(const HeightFunction& heightFunction,
+                         const BoundingBox& heightBounds, float heightStep,
+                         const BoundingSphere& mapVolume,
+                         std::span<Octree* const> targetOctrees,
+                         const std::shared_ptr<BiomeTreeCache>& treeCache,
+                         const BuildSettings& settings,
+                         std::atomic<bool>* cancel,
+                         const char* logName, const char* phaseName,
+                         const glm::vec3& rootMin,
+                         float rootSize,
+                         const UnitCompleteCallback& onUnitComplete,
+                         const UnitStampTestHook& testHook);
+#endif
+
 // One biome-forest build running on its own thread, so a scene loader can
 // return from loadScene() and let the far units finish while the camera is
 // live.

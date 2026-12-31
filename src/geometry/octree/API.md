@@ -23,6 +23,13 @@ Root `BoundingCube` plus `chunkSize`; owns nodes, the allocator, the thread pool
 - `bool isChunkNode(float nodeLength) const` — `chunkSize/2 < nodeLength <= chunkSize`.
 - `bool isThreadNode(float nodeLength, float minSize, int threadSize) const` — whether a node falls in the fork band `(minSize*threadSize/4, minSize*threadSize]`.
 
+### `OctreeTransaction` (`OctreeTransaction.hpp`)
+- `explicit OctreeTransaction(Octree&)`, `~OctreeTransaction()` (active destructor rolls back, logging severe rollback failure).
+- `bool begin(std::string* error = nullptr)`, `bool commit(std::string* error = nullptr)`, `bool rollback(std::string* error = nullptr)` — exclusive `treeMutex` transaction lifecycle; commit frees deferred pre-existing detaches, bumps `structureGeneration` once and dispatches the aggregated mutation callback after unlocking; rollback restores root bounds/pointer, pre-existing node/child-block snapshots, `structureGeneration`, destroys transaction-owned allocations, leaves deferred pre-existing objects live and emits no mutation callback.
+- `bool active() const`, `bool committed() const`, `bool rolledBack() const`, `bool rollbackSucceeded() const`, `Stats stats() const` — state/metrics (`journalEntries`, `nodeSnapshots`, `blockSnapshots`, `createdNodes`, `createdBlocks`, `deferredNodes`, `deferredBlocks`, `changedCubes`, logical `journalBytes`/`peakJournalBytes`, `beginMs`, `finishMs`, `rollbackSucceeded`).
+- Mutation-boundary helpers: `captureNodeForMutation()`, `captureBlockForMutation()`, `noteNodeAllocated()`, `noteBlockAllocated()`, `isNodeCreated()`, `isBlockCreated()`, `recordChangedCube()`, `markStructureChanged()`, `clearNodeChildren()`, `destroyCreatedSubtree()`, `deferNodeDeletion()`, `deferBlockDeletion()`, `ownsLockForCurrentThread()`.
+- `Octree::apply()` routes through the active transaction when the caller owns its lock; `expand()`/`shape()` use the same journal for node/child-block field writes, child topology, root growth, deferred detach and transaction-owned allocation cleanup. Rollback restores exact payload values/pointers, node bits/lod/chunkLod/version, blockId/child indices, allocator live/used/capacity accounting and structure generation; mutation callbacks are suppressed during rollback and aggregated on commit.
+
 ### `OctreeNode` (`OctreeNode.hpp`) / `OctreeNodePayload` / `OctreeNodePayloadPool`
 One lattice node control record plus an immutable shared `OctreeNodePayload` (SDF corners + brush/texture/UV/HSV) interned in `OctreeNodePayloadPool`.
 - Public control fields: `uint blockId`, `uint8_t bits`, `uint8_t lod`, `uint8_t chunkLod`, `uint version`. Geometry/material values are accessed through methods: `int getBrush() const`, `void setBrush(int)`, `int getTextureType() const`, `void setTextureType(int)`, `glm::vec2 getData() const`, `void setData(glm::vec2)`, `glm::vec3 getHSV() const`, `void setHSV(glm::vec3)`, `const float* sdfData() const`, `void copySdf(float out[8]) const`, `void setSDF(float value[8])`, `void setState(SpaceType, const float[8], bool chunk, uint8_t lod, uint8_t chunkLod, int brush, glm::vec3 hsv, int textureType, glm::vec2 data)`.
@@ -82,7 +89,7 @@ Result of combining one apply operation with a node.
 
 ### `ShapeArgs` (`ShapeArgs.hpp`)
 Inputs of one `Octree::apply`.
-- Public fields: `const SignedDistanceOperation *operation`, `const SignedDistanceFunction &function`, `const BrushPainter &painter`, `const TextureCoordPainter &coordPainter`, `const Simplifier &simplifier`, `float minSize`, `glm::vec3 cacheOrigin`, `float cacheSpacing`, `uint32_t cacheGeneration`, `const HeightFieldSurface *heightField`.
+- Public fields: `const SignedDistanceOperation *operation`, `const SignedDistanceFunction &function`, `const BrushPainter &painter`, `const TextureCoordPainter &coordPainter`, `const Simplifier &simplifier`, `float minSize`, `glm::vec3 cacheOrigin`, `float cacheSpacing`, `uint32_t cacheGeneration`, `const HeightFieldSurface *heightField`, `OctreeTransaction *transaction` (non-null only while an active transaction owns `treeMutex`).
 - `ShapeArgs(const SignedDistanceOperation &operation, const SignedDistanceFunction &function, const BrushPainter &painter, const TextureCoordPainter &coordPainter, const Simplifier &simplifier, float minSize)`
 
 ### `ShapeSdfCache` (`ShapeSdfCache.hpp`)
