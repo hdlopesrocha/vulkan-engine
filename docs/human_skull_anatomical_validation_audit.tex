@@ -1,0 +1,513 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{{\ttfamily\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}\sloppy
+\title{Vulkan Engine --- Deep Cranial Anatomical Validation, Visual Inspection and Refinement}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},pdftitle={Vulkan Engine -- Deep Cranial Anatomical Validation, Visual Inspection and Refinement}}
+\begin{document}\maketitle\tableofcontents\newpage
+
+\section{Executive summary and verdict}
+This report documents TASK 03: deep anatomical, geometric, numerical, CPU/GPU,
+visual and runtime validation and refinement of the Task 02 analytical-SDF skull.
+The audit found and corrected five evidence-supported defects without changing
+the primitive count (183 skull primitives), cut count (35 cuts), domain count
+(10), packed-word count (2,749 skull words) or CSG capacity (32 cuts/domain):
+(1) double stature scaling of frame-derived vault/basicranial/plate/orbit-roof
+primitives; (2) missing lateral facial-width scaling causing broad-cranium
+orbital lateral wall loss and zygomatic arch erosion by the cranial cavity;
+(3) an absent posterior orbital floor beyond the maxilla body; (4) high-vault
+nasal passage/floor occlusion from absolute cribriform/palate placement; and
+(5) failure of exact side-suffixed ossicle bone-key isolation parsing in
+\code{VULKAN_HUMAN_ANATOMY_SKULL_ISOLATE}. Task 03 also added 35 deep
+validation cameras (catalogue 253$\to$288) and a 1,040-check focused validation
+suite. All eight executed suites pass (9,658 checks, 0 failures). Genuine
+Maximum baseline/final captures (89 PNGs each across 10 groups) are
+validation-clean (0 error lines). \textbf{Verdict: PASS} for the validation and
+refinement scope, with explicit limitations listed in Section~\ref{sec:limitations}.
+Task 10 and all non-craniofacial tasks were not started.
+
+\section{Baseline, final HEADs and repository safety}
+Task 02 reference: implementation \code{255a3942df61eb659cec2244771d7bacbc6a3b1d},
+cleanup \code{6e3e8eb2377ed9592518095e809a836a45dcf9d0}, report
+\code{43052a92480a2db329883b3d4a38bd50db7d2281}. Task-start master HEAD was
+exactly \code{43052a92480a2db329883b3d4a38bd50db7d2281} and all Task 02 commits
+are ancestors. The shared working tree contained only the pre-existing unrelated
+dirty \fpath{docs/handbook/figures/charts/*} files and
+\fpath{src/app/controllers/RaymarchBuildResult.hpp}; they were never modified,
+reverted, staged or committed by Task 03. Work was isolated in clean detached
+worktree \fpath{/tmp/opencode/t03-wt} on branch \code{t03}. Task 03
+implementation commit is \code{d92786c9e032ddacedb91e5d069204f86860c98f}; the
+report/docs commit is separate and the final landed master HEAD is reported in
+the delivery summary. Task 03 source HEAD (before landing) is \code{d92786c9}.
+Compile-only prerequisites copied from the shared worktree without committing:
+dirty RaymarchBuildResult fields and ignored third-party ImGui/VMA content.
+Task 02 report and evidence under \fpath{logs/human-skull-reconstruction/} were
+preserved untouched.
+
+\section{Isolation procedure and concurrent state}
+No concurrent code commits landed after \code{43052a92} during Task 03; only the
+pre-existing dirty files above were present. Builds and captures used
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock}. The baseline capture
+binary was compiled from \code{43052a92} geometry with the identical Task 03
+288-camera catalogue and controller key-lookup fix, in the same
+\fpath{/tmp/opencode/t03-wt} worktree/assets/scene/profile/runtime; the final
+capture binary differed only by the Task 03 craniofacial geometry corrections.
+Both binaries were rebuilt sequentially by swapping only
+\fpath{src/geometry/character/CharacterCraniofacialGeometry.cpp}, so the paired
+baseline/final image sets are controlled geometry comparisons, not cross-branch
+comparisons. This distinction is recorded in every capture \fpath{config.txt}.
+
+\section{Task 02 reference and preserved architecture}
+Task 02's \code{CharacterCraniofacialGeometry::build} remains the sole
+craniofacial builder delegated from \code{CharacterSkeletalGeometry::build},
+using existing analytical primitives (\code{Ellipsoid}, \code{RoundedBox},
+\code{TaperedCapsule}, \code{SweptTube}, \code{CurvedPlate}), 30 stable skull
+bone identities, shared \code{kSkullBone} smooth shell, hard-min
+\code{kSkullInternal} internal detail domain, separate mandible/hyoid/ossicle
+groups, \code{CharacterSdfModel} CPU/packed-GPU evaluation and conservative
+BVH. No mesh, Marching Cubes, Surface Nets, Dual Contouring, QEF, new primitive
+kind or GPU cut evaluator kind was introduced. Task 03 changes are localized to
+one builder file, the isolation-key parser, camera catalogue/scene JSONs, tests
+and docs; Task 09 and other completed anatomy were untouched.
+
+\section{CSG capacity, cut metadata and 32/33-cut boundary}
+\label{sec:csg}
+The per-domain capacity remains exactly 32 in CPU
+\fpath{CharacterSdfModel.cpp} and GPU
+\fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl}. Production skull cuts
+remain: 31 in \code{kSkullBone} (15 cavity/foramen cuts + 16 suture capsule
+segments), 4 in the mandible group (bilateral mental/mandibular foramina), 0 in
+\code{kSkullInternal}; total 35, truncation 0, main shell headroom 1 cut.
+Packed group metadata \code{(cutStart<<8)|cutCount} was inspected for every
+group: both cut domains are in range, main count 31 and mandible count 4.
+The focused Task 03 test verifies a synthetic 32-cut domain has zero truncation
+and packed count 32, while a 33-cut domain reports exactly one truncated cut
+and packs count 32 with an in-range cut span. No Task 03 correction required a
+subtractive change; no cut was added or redefined, no capacity increase was
+made, and no cut metadata/packing change was needed.
+
+\section{Cranial vault, sutures and cranial cavity}
+Task 03 reviewed the curved-plate frontal, parietal, temporal and occipital
+plates, hollow vault core, cranial cavity cut and five sutures. The 15-profile
+matrix and radial vault probes confirm the cranial cavity is open, an outer
+shell band exists along multiple oblique directions avoiding poles/sutures, and
+the exterior is air outside the skull. Confirmed defect: Task 02 applied
+\code{base} both in frame-derived dimensions (\code{CharacterSkullFrame}
+neurocranium already scales with stature) and again via primitive scale/radii,
+giving quadratic stature scaling. Non-neutral female/short/tall profiles showed
+vault shell failures and tall-profile TMJ fill from the over-scaled vault core.
+Correction: removed the second \code{base} factor from vault core, basicranial
+floor, four vault plates and orbit-roof radii. Neutral geometry is unchanged;
+vault/brain/cavity and TMJ relationships now hold across the stature matrix.
+Sutures remain stylised capsule-segment incisions (16 segments); no new
+interlocking or wormian detail was added.
+
+\section{Orbits, rims, walls, apex and optic canal}
+All 29 Task 02 + 35 Task 03 cameras include anterior, L/R close-up, inferior,
+medial-oblique and deep orbital views. Ray probes from each orbital cavity hit
+solid medial, lateral, roof and floor walls within 45\,mm; cavity and deep
+orbital probes are air and roof/floor/walls solid. Confirmed defects found:
+(1) the posterior orbital floor was absent beyond the small maxilla body core
+(neutral/female/narrow/broad/asymmetric profiles gave air at $z=oc.z-0.012$ for
+all sampled $y$); correction extended the existing maxilla body posteriorly
+(\code{z center -0.002$\to$-0.008*base}, \code{z radius
+0.009$\to$0.018*base}), closing the floor with no new primitive; (2) broad
+cranium moved the frame orbital anchor outward while lateral/medial rim and
+wall x coordinates stayed fixed, erasing the lateral wall (lateral ray had no
+solid hit) and leaving the wall plate inside the cut/cranial cavity; correction
+applied the shared frame-derived \code{faceX} horizontal factor to facial and
+orbital lateral x coordinates. Apex/optic canal and hard-min internal plates
+remain intact; medial wall solid and posterior wall/sphenoid relationship
+passed all matrix variants. {\em Limitation}: orbital walls remain smooth
+analytical curved plates, not thin cortical bone histology.
+
+\section{Nasal skeleton, septum, conchae and cribriform}
+Cameras cover piriform aperture, L/R passages, septum, conchae, ethmoid
+cribriform and high/low/inferior nasal views. Probes confirm open piriform
+aperture, bilateral passages, solid midline septum separating passages, solid
+inferior/middle/superior concha geometry, cribriform/crista and continuous hard
+palate. Confirmed defect: under high vault ($cranialHeightScale=1.12$,
+$cranialLengthScale=1.12$) the cribriform plate at absolute
+\code{c.y-0.047*base} shifted into the nasal passage (probe turned solid,
+blocking passage), and concha vs hard-palate clearance collapsed because the
+hard palate stayed at absolute \code{c.y-0.0605*base} while nasal landmarks
+moved with vault height. Correction: positioned cribriform/crista relative to
+\code{nasal.y} (neutral-equivalent offsets) and positioned maxillary/palatine
+hard-palate and perpendicular plates relative to \code{nasal.y}; probes now
+pass in neutral and high/low/narrow/broad/stature variants. {\em Limitation}:
+conchae are stylised scrolls without mucosal/turbinate detail; cribriform is a
+single curved plate.
+
+\section{Maxillae, hard palate and infraorbital foramina}
+Anterior, left/right maxilla, infraorbital left/right and posterior hard-palate
+views plus probes confirm curved maxillary panels, tucked body cores, frontal/
+zygomatic processes, alveolar support, infraorbital foramen openings and
+continuous maxillary/palatine palate with nasal-floor air above and oral air
+below. The posterior orbital-floor extension is the only maxilla-body change.
+No block cheeks or palatal gaps were found after correction. Dental integration
+is preserved; teeth were not modified.
+
+\section{Zygomatic bodies, arches and temporal/infratemporal fossae}
+Curved malar plates, body cores, zygomaticomaxillary buttress, continuous
+anterior zygomatic + posterior temporal arch sweeps, temporal root capsule and
+temporal/mastoid boss were inspected. Confirmed defect: broad cranium
+($cranialWidth=facialWidth=1.12$) left the arch x positions fixed while the
+cranial cavity grew, so the posterior arch lay inside the cranial-cavity cut
+and was erased (probe $+0.0037$\,m air), and temporal fossa became solid;
+correction applies \code{faceX} to facial/zygomatic/temporal x coordinates,
+restoring arch solidity and open temporal fossa. The 15-profile matrix now
+passes all arch/temporal probes. {\em Limitation}: under maximum high-vault
+profile ($cranialHeight/Length=1.12$) the posterior arch remains solid but thin
+near the cranial-cavity boundary; no cut rearrangement or capacity change was
+justified for this borderline thickness. Zygomatic arches retain the Task 02
+flattened superelliptic sweep (not rods); section remains stylised smooth.
+
+\section{Sphenoid, ethmoid, pterygoid and basicranium}
+Inspection includes basicranium, clivus, pterygoid plates, EAC, temporal fossa
+and mastoid/styloid views. Probes confirm sphenoid body at basicranial level,
+greater/lesser wings and optic strut, solid medial/lateral pterygoid plates,
+solid ethmoid cribriform, broad basicranial floor, temporal/mastoid/acoustic
+meatus and mandibular fossa. External acoustic meatus cuts are open bilaterally.
+Sphenoid body/wings and pterygoid x positions now use \code{faceX} so they stay
+aligned with the scaled maxilla/orbit. {\em Limitation}: clivus/pterygoid
+close-ups are partially crowded by intact mandible/teeth; no sphenoid sinus or
+additional unsupported foramina were added merely to raise detail/count.
+
+\section{Foramen magnum, occipital condyles and C1}
+The genuine foramen magnum subtraction is open at centre and at $\pm12$\,mm
+along the basicranial floor thickness across the full 15-profile matrix.
+Occipital condyles are solid bilaterally; full-skeletal scans from condyle
+centre down through the craniovertebral junction find a positive air gap
+between skull condyle and C1 in every profile, including short/tall stature and
+low/high vault; C1 lateral masses do not penetrate the skull. The double-base
+vault correction removed the tall-profile TMJ/vault crowding that had obscured
+this relation. {\em Limitation}: condyles remain simplified ellipsoid/neck
+forms, not exact articular facet surfaces; craniovertebral clearance is a
+probe/scan validation, not a joint-contact solver.
+
+\section{Mandible, TMJ, notch and foramina}
+Inspection covers anterior, left/right lateral, superior, inferior, posterior
+oblique, left/right TMJ/notch, mental and mandibular foramen views plus
+mandible isolation. Probes confirm solid chin/symphysis, broad ramus, condyle
+and coronoid processes, open mandibular notch, TMJ air gap above the condyle,
+mental and mandibular foramen openings, and preservation of the existing
+mandible pivot semantics. Task 03's \code{faceX} scaling keeps mandible width,
+ramus x and condyle aligned with temporal mandibular fossa for narrow/broad
+profiles; neutral geometry remains unchanged for the mandible. {\em
+Limitation}: condylar/coronoid tips remain simple sweep/ellipsoid forms; the
+intact mandible/teeth necessarily occlude some inferior basicranial and
+posterior mandible camera views.
+
+\section{Hyoid and auditory ossicles}
+Hyoid body, greater/lesser horns, malleus head/neck/manubrium, incus body/long
+and short crura, stapes head/crura/footplate remain in stable separate bone
+groups with distinct visual forms. Captures include hyoid isolation, whole
+ossicle isolation and individual left malleus/incus/stapes isolation. Confirmed
+defect: \code{VULKAN_HUMAN_ANATOMY_SKULL_ISOLATE=skeleton.ear.malleus.left}
+stripped the \code{.left} suffix before bone-key lookup, leaving
+\code{skeleton.ear.malleus} which failed silently and rendered the full skull.
+Correction in \fpath{HumanCharacterStudioController.cpp}: try the exact full
+lower-cased token as a bone key before side stripping; capture logs now record
+\code{isolated skull bone=195/196/197} and isolated PNGs show individual
+malleus/incus/stapes. {\em Limitation}: ossicles are proportioned analytical
+SDF shapes (small beads/capsule crura/ellipsoid footplate), not scan-accurate
+micro-anatomy; isolated camera framing leaves them small in frame.
+
+\section{Spatial relationships (20 explicit probe groups)}
+The focused suite (Section~\ref{sec:tests}) explicitly validates: (1) cranial
+cavity vs vault shell thickness; (2) orbital cavity vs cranial cavity via wall
+ray hits; (3) orbital medial wall vs ethmoid/lacrimal; (4) orbital apex vs
+sphenoid posterior wall; (5) nasal vs oral cavity through hard palate; (6)
+septum vs bilateral passages; (7) nasal floor vs hard palate; (8) maxillary
+body vs zygomatic buttress; (9) zygomatic arch vs temporal root; (10) temporal
+fossa vs arch; (11) sphenoid vs pterygoid plates; (12) clivus/basilar part vs
+foramen magnum; (13) foramen magnum vs condyles; (14) condyles vs C1 air gap;
+(15) mandibular condyle vs temporal mandibular fossa/TMJ gap; (16) notch vs
+coronoid/condyle; (17) mandibular foramina vs ramus; (18) hyoid vs mandible/
+cervical context (solid hyoid, separation); (19) ossicles vs temporal/EAM and
+separation; and (20) neutral symmetry vs intentional morphology asymmetry
+(asymmetry shifts paired x by side factor while cavities remain valid). All
+pass. These are coarse analytic SDF geometric probes; they are not patient-
+specific attachment/ligament proofs, and exact soft-tissue attachments remain
+outside scope.
+
+\section{Visual inspection findings and baseline/final comparison}
+Every individual image was inspected via the 64-view contact sheet (navigation
+only) and targeted full-resolution PNGs; both 89-PNG sets were compared.
+Baseline vs final differ in 85/89 PNGs (4 identical images are symmetric or
+unchanged views); the neutral visible changes are subtle posterior orbital
+floor fill and palate/nasal placement, with the principal fixes exercised by
+the morphology matrix. Individual visual findings: recognizable skull with real
+recessed orbits and nasal aperture, curved vault/sutures, zygomatic arches,
+mandibular ramus/condyle/notch, hyoid and separated ossicles; remaining visual
+limitations are smooth stylised surfaces, crowded inferior close-ups and
+simplified ossicle/condyle detail. Representative images: Figures~\ref{fig:context}
+and~\ref{fig:contact}; all individual PNGs are retained, contact sheets are
+explicitly navigation-only derived composites.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.49\textwidth]{logs/human-skull-validation/final/skull_views/frame_000033.png}\hfill
+\includegraphics[width=0.49\textwidth]{logs/human-skull-validation/final/skull_views/frame_000035.png}
+\caption{Actual individual final Maximum captures: left deep orbital view (left)
+and left nasal passage close-up (right), 1280$\times$720, RADV REMBRANDT.}
+\label{fig:deep}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.49\textwidth]{logs/human-skull-validation/final/context_skeleton/frame_000000.png}\hfill
+\includegraphics[width=0.49\textwidth]{logs/human-skull-validation/final/isolate_stapes_left/frame_000000.png}
+\caption{Actual individual final Maximum captures: skull with upper cervical
+spine/body context using genuine \code{skeleton} mode (left), and isolated left
+stapes after the bone-key isolation parsing correction (right).}
+\label{fig:context}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.98\textwidth]{logs/human-skull-validation/diagnostics/final_skull_views_contact.png}
+\caption{Derived navigation-only contact sheet of the 64 actual individual final
+skull-view PNGs (not a simultaneous render). Exact individual files are under
+\fpath{logs/human-skull-validation/final/skull_views/}.}
+\label{fig:contact}
+\end{figure}
+
+\section{Confirmed defects, corrections and rejected/deferred changes}
+Corrections implemented (all minimal, neutral-preserving or documented):
+\begin{enumerate}[leftmargin=1.2em]
+\item \textbf{Double stature scaling} in \fpath{CharacterCraniofacialGeometry.cpp}:
+removed extra \code{base} on already frame-derived vault core/basicranial
+floor/vault plates/orbit roof; evidence: female/short/tall vault shell and tall
+TMJ/condyle probes; regression: 15-profile matrix + existing tests.
+\item \textbf{Missing facial horizontal scaling} for broad/narrow profiles:
+added \code{faceX=clamp(0.96*cranialWidthScale+0.04*facialWidthScale)} and
+\code{fxBase=base*faceX}, applied to facial/orbital/zygomatic/temporal/
+mandibular x coordinates; evidence: broad orbit lateral wall ray no-hit,
+posterior arch swallowed by cranial cavity, temporal fossa solid; regression:
+deep matrix + Task 02 134 checks. Neutral \code{faceX=1}.
+\item \textbf{Posterior orbital floor gap}: extended existing maxilla body
+posteriorly; evidence: floor y/z scan air at $z=oc.z-0.012$ for all variants;
+regression: orbital wall/floor probe and depth evidence. No primitive added.
+\item \textbf{High-vault nasal crowding}: cribriform/crista and hard palate/
+palatine plates repositioned relative to \code{nasal.y}; evidence: high profile
+passage closed and floor probe solid; regression: matrix nasal/palate probes.
+\item \textbf{Ossicle isolation key parsing}: exact full bone-key lookup before
+side-suffix stripping in \fpath{HumanCharacterStudioController.cpp}; evidence:
+capture log lacked isolated bone and PNG showed full skull; regression:
+individual ossicle capture logs now show bone=195/196/197 and isolated renders.
+\end{enumerate}
+Deliberately not done: no cuts added/reassigned to the 31/32 main shell or 4-cut
+mandible; no capacity increase above 32; no GPU cut-evaluator expansion; no new
+primitive kind/domain; no Task 09 or other-region modification; no artificial
+sharpening or unsupported anatomical detail. Deferred limitations are listed in
+Section~\ref{sec:limitations}.
+
+\section{Morphology/profile robustness matrix}
+The focused suite runs 15 sanitized profiles plus neutral: neutral, male,
+female, narrowCranial ($cranialWidth=facialWidth=0.88$), broadCranial (1.12),
+highVault ($cranialHeight/Length=1.12$), lowVault (0.88), prominentBrow
+(1.35, slope 26), reducedBrow (0.65, slope 4), prominentChin (1.25),
+reducedChin (0.75), asymmetry +1/-1, shortStature 1.50\,m, tallStature
+2.00\,m. Each checks primitive finiteness/count/cuts, cavity/wall/passage/
+concha/hard-palate/arch/temporal-fossa/FM/condyle/C1/TMJ/mandible relationships,
+packed cut metadata, zero truncation and determinism/identity; all 15 pass
+(1,040 checks overall). Worst-case configs identified and fixed: broad cranium
+(arch/wall), high vault (nasal/palate), non-1.75 stature (double scale/TMJ).
+No morphology parameter was arbitrarily clamped.
+
+\section{SDF/numerical validation, BVH and CPU/GPU parity}
+\label{sec:numerical}
+All geometry remains analytical and evaluates through \code{CharacterSdfModel}.
+Checks: all primitives finite; sign conventions/cavities verified; unit finite
+normals over 64 cranial samples; sampled Lipschitz slope bounded ($\le1.25$,
+diagnostic measured max well below; existing Task 02 suite checks $\le1.22$);
+conservative model bounds contain every primitive bounds box; packed CPU word
+evaluation matches direct CPU evaluation within $10^{-4}$ around cavities,
+thin plate and suture probes; packed cut ranges valid for every domain; both
+32-cut no-truncation and 33-cut explicit-one-truncation boundaries verified.
+Task 02 CurvedPlate BVH lower-bound slope correction remains in place; no
+BVH/tolerance was weakened. GPU evaluation uses the shared packed words in
+Maximum renders; no direct GPU numeric readback probe exists in the engine, so
+\"CPU/GPU parity\" here means direct CPU vs packed-GPU-representation CPU
+mirror within $1e-4$ plus validation-clean GPU render evidence, not a claimed
+numeric GPU readback.
+
+\section{Automated tests and exact results}
+\label{sec:tests}
+All tests were recompiled/run fresh in the isolated worktree after corrections.
+\begin{longtable}{@{}p{6.2cm}r p{7.0cm}@{}}
+\toprule Suite / runner & Checks & Result / log \\ \midrule
+\code{test_human_skull_deep_validation.sh} (new) & 1,040 & 0 failures; \fpath{logs/human-skull-validation/tests/human_skull_deep_validation_test.log} \\
+\code{test_human_skull_anatomy.sh} & 134 & 0 failures; Task 02 focused suite \\
+\code{test_human_skeleton_cranial_anatomy.sh} & 729 & 0 failures; 5,474 primitives/113,358 words \\
+\code{test_human_anatomy.sh} & 3,165 & 0 failures \\
+\code{test_human_anatomy_validation.sh} & 2,427 & 0 failures; 288-view catalogue \\
+\code{test_human_character.sh} & 2,050 & 0 failures \\
+\code{test_human_upper_limbs_hands.sh} & 55 & 0 failures; 288 views/5,474 primitives \\
+\code{test_human_lower_limbs_feet.sh} & 58 & 0 failures; 288 views/5,474 primitives \\
+\midrule Total & 9,658 & 0 failures \\ \bottomrule
+\end{longtable}
+No existing test was deleted or weakened; Task 02 134-check suite was kept and
+passes. Validation-test expected view count/messages were updated 253$\to$288
+for the appended Task 03 cameras; the deeper suite adds morphology, spatial,
+CSG boundary and numerical coverage.
+
+\section{Maximum capture inventory, Vulkan validation and runtime logs}
+\label{sec:captures}
+Device/driver/runtime: Xwayland \code{:93} (DRI3/Present, host display,
+Xauthority \fpath{/tmp/opencode/t02-xauth}), AMD Radeon Graphics (RADV
+REMBRANDT), Vulkan 1.4, debug object tree, \code{VULKAN_GRAPHICS_QUALITY=maximum},
+1280$\times$720 PNG, scene
+\fpath{assets/scenes/human-anatomy-validation.vkscene}, profile \code{custom}.
+Evidence root \fpath{logs/human-skull-validation/} with
+\fpath{baseline/}, \fpath{final/}, \fpath{diagnostics/}, \fpath{metadata/},
+\fpath{logs/}, \fpath{comparisons/}, \fpath{tests/}.
+
+Each phase has 10 groups and 89 PNGs: \code{skull_views} (64 views = 29 Task 02
++ 35 Task 03 deep-validation views), \code{isolate_vault} (4),
+\code{isolate_face} (4), \code{isolate_mandible} (7), \code{isolate_hyoid} (1),
+\code{isolate_ossicles} (2), \code{isolate_malleus_left} (1),
+\code{isolate_incus_left} (1), \code{isolate_stapes_left} (1), and
+\code{context_skeleton} (mode=\code{skeleton}, views
+\code{skull-cervical-context,front,three-quarter,skull-anterior}; includes
+upper cervical spine/full-body context). The 64-view list covers vault
+(anterior/posterior/lateral/superior/inferior/obliques), orbits (bilateral
+close-up/inferior/medial-oblique/deep), nasal (aperture, L/R passages, septum,
+conchae, cribriform/inferior/superior), maxilla/palate (anterior, L/R,
+infraorbital L/R, hard palate + posterior), zygomatic/temporal (L/R arches,
+L/R temporal fossa, infratemporal, mastoid/styloid L/R), basicranium (inferior,
+foramen magnum, condyles, clivus, sphenoid, pterygoid, L/R EAC), mandible
+(anterior, L/R lateral, superior, inferior, posterior oblique, L/R TMJ,
+L/R notch, L/R mental and mandibular foramina), hyoid and ossicles.
+Every group has \fpath{config.txt} (phase, mode, exact view list, extra env,
+quality, profile, scene, binary/source head, display), \fpath{render.log},
+\fpath{manifest.json}, \fpath{status.txt}, \fpath{time.txt} and original PNGs.
+Camera keyframes in baseline/final \fpath{.vkanim} projects confirm identical
+288-view catalogue and identical 64 selected skull camera positions
+(including corrected deep orbit camera at distance $>0.12$\,m). All 20 capture
+logs (10 baseline + 10 final) scanned: \code{rc=0}, \code{89/89} PNGs,
+\textbf{0} validation-error/VUID/device-loss/failed-frame lines; metadata in
+\fpath{metadata/capture_manifest.json} and
+\fpath{logs/validation_scan.log}. Summary logs
+\fpath{logs/baseline_capture.log} and \fpath{logs/final_capture.log} preserve
+per-group rc/png/wall/RSS; note the initial capture command's first outer tee
+failed before \fpath{logs/} existed, so baseline per-group evidence is in
+\fpath{metadata/capture_manifest.json} and each group's status/config/logs
+(no evidence was fabricated or discarded). Build logs are preserved in
+\fpath{logs/build_final_make.log}, \fpath{logs/build_baseline_swap.log},
+\fpath{logs/build_final.log}; fresh Task 03 build succeeds with 0 Task 03
+warnings; the full build log contains 16 pre-existing unrelated warnings in
+other modules (animation clothing compression architecture botany trees etc.),
+which were not touched/suppressed.
+
+\section{Performance and memory}
+\label{sec:perf}
+Equivalent probe configuration (same host, \code{bench_probe} 7-run medians,
+neutral 1.75\,m profile, same geometry/query set) compares Task 02 baseline
+(historical Task 02 evidence \fpath{logs/human-skull-reconstruction/diagnostics/bench_final.txt})
+with Task 03 final (\fpath{logs/human-skull-validation/diagnostics/bench_final.txt}).
+Counts remain identical: skull 183 primitives, 30 bones, 35 cuts, 2,749 words
+(43,984\,B), 10 domains/groups, 94/19 BVH nodes, 0 truncated; full anatomy
+5,474 primitives, 113,358 words (1,813,728\,B), 1,823 domains/1,599 groups,
+3,411/3,645 BVH nodes, 0 truncated, cap 32. CPU medians Task 02$\to$Task 03:
+\code{buildAll} 10.15$\to$9.75\,ms; skull SDF build 0.0713$\to$0.0718\,ms;
+skull pack 0.00464$\to$0.00437\,ms; full SDF build 2.691$\to$2.595\,ms; full
+pack 0.911$\to$0.920\,ms; 20k skull queries 185.9$\to$184.2\,ms; 20k full
+queries 1,299.8$\to$1,284.5\,ms (all within normal host variance; no
+regression). Capture-process peak RSS in the 64-view group: baseline 580,208\,kB,
+final 581,124\,kB. Logged headless per-frame submission \code{lastRender}
+distribution (61/63 logged progress frames, not steady-state game benchmark):
+baseline P50 5.66\,ms, P95 6.39, P99 6.68, max 7.03; final P50 5.67, P95 6.65,
+P99 7.16, max 7.31; both groups wall ~3\,min including PNG readback/encode.
+GPU device-local memory and dedicated steady-state interactive frame timings
+were not instrumented; no value is claimed for them. Task 03 baseline/final
+capture timings are comparable to Task 02 headless evidence and reported with
+their readback caveat.
+
+\section{Known limitations and remaining risks}
+\label{sec:limitations}
+\begin{itemize}
+\item Stylised analytical SDF, not scan/cortical fidelity: smooth temporal/
+malar junctions, simplified ossicles/condyle/coronoid tips, capsule-segment
+sutures and absent palatal rugae/extra foramina/nasal mucosa remain.
+\item High-vault posterior zygomatic arch is solid/continuous but thin near the
+cranial-cavity boundary; further cut/domain redesign was not justified.
+\item Some inferior basicranial/mandible close-ups are occluded by intact
+mandible/teeth; individual ossicle images remain small in frame.
+\item CPU/GPU numerical parity is direct CPU vs packed CPU mirror plus
+validation-clean GPU rendering; no GPU numeric readback instrumentation.
+\item GPU device memory, shader compile-time/perf regressions and steady-state
+frame distribution were not measured with dedicated counters; only packed
+word bytes, RSS, process build/query medians and headless capture render
+submission timings are reported.
+\item 31/32 main-shell cut headroom remains; any future subtractive refinement
+must reuse/adjust cuts or explicitly justify capacity/domain changes with
+CPU/GPU parity/packing/truncation/BVH/performance evidence.
+\item Task 04--16 and other skeletal/soft-tissue reconstruction were not
+started.
+\end{itemize}
+
+\section{Acceptance table}
+\begin{longtable}{@{}p{4.8cm}p{1.6cm}p{9.0cm}@{}}
+\toprule Criterion & Status & Evidence \\ \midrule
+A Repository integrity & PASS & baseline 43052a92; Task02 preserved; isolated t03 worktree; unrelated dirty preserved; commits clean \\
+B Anatomical validation & PASS & regions A--I validated; 20 relationships; defects corrected or explicitly deferred; no unsupported precision claims \\
+C SDF/numerical & PASS & analytical architecture preserved; BVH conservative; normals/Lipschitz/parity; CSG 31+4 cuts zero truncation; 32/33 tests; morphology valid \\
+D Visual evidence & PASS & genuine Maximum RADV baseline/final 89 PNGs each, identical configs, 64-view catalogue + isolation + genuine skeleton-mode cervical/context; traceable metadata/logs; 0 VUID/errors; individual inspection \\
+E Regression & PASS & 8 suites 9,658 checks 0 failures; existing Task02 134 intact; no weakened/deleted tests \\
+F Performance & PASS (with limits) & comparable CPU/query/RSS/capture timing; GPU memory and steady-state marked unavailable; no fabricated claims \\
+G Documentation & PASS & 25-section LaTeX audit, PDF compiled, docs/README/spec/API/handbook camera counts and Task03 report updated; make docs verified \\
+H Git & PASS & task-only commits via make commit; shared dirty untouched; final SHAs reported; parent pushes \\
+\midrule Final verdict & \textbf{PASS} & Validation/refinement scope complete; limitations explicit \\ \bottomrule
+\end{longtable}
+
+\section{Changed-file index and evidence index}
+\label{sec:index}
+Implementation commit \code{d92786c9}: \fpath{src/geometry/character/CharacterCraniofacialGeometry.cpp}
+(stature/facial-width scaling, orbital floor, nasal-frame placement);
+\fpath{src/app/controllers/HumanCharacterStudioController.cpp} (exact
+side-suffixed skull bone-key isolation parsing);
+\fpath{src/core/character/CharacterAnatomyValidation.cpp} (35 Task 03 cameras);
+\fpath{assets/scenes/human-anatomy-validation.vkscene} and
+\fpath{assets/scenes/human-character.vkscene} (288 views);
+\fpath{tests/human_skull_deep_validation_test.cpp} (new);
+\fpath{scripts/test_human_skull_deep_validation.sh} (new);
+updated view-count assertions in \fpath{tests/human_anatomy_validation_test.cpp},
+\fpath{tests/human_skeleton_cranial_anatomy_test.cpp},
+\fpath{tests/human_upper_limbs_hands_test.cpp},
+\fpath{tests/human_lower_limbs_feet_test.cpp}. Docs/report commit:
+\fpath{docs/human_skull_anatomical_validation_audit.tex} (this report),
+\fpath{docs/README.md}, \fpath{docs/specs/human-anatomy-validation.md},
+\fpath{docs/specs/human-skeletal-cranial-anatomy.md},
+\fpath{docs/handbook/chapters/quality/24-validation-and-testing.tex},
+\fpath{docs/handbook/chapters/quality/25-performance-method-and-measurements.tex},
+\fpath{docs/handbook/chapters/quality/26-decision-register.tex},
+\fpath{docs/handbook/chapters/world/18-scenes-and-worlds.tex},
+\fpath{docs/handbook/chapters/world/22-services-and-media.tex},
+\fpath{docs/handbook/appendices/b-runtime-controls.tex},
+\fpath{scripts/README.md}, \fpath{src/geometry/character/README.md},
+\fpath{src/geometry/character/API.md}, \fpath{src/core/character/README.md},
+\fpath{src/core/character/API.md}, \fpath{src/app/README.md},
+\fpath{src/app/API.md}. Evidence: \fpath{logs/human-skull-validation/baseline/}
+and \fpath{final/} (10 groups, 89 PNGs each), \fpath{diagnostics/} (contact sheets, \code{bench_final.txt}), \fpath{metadata/} (\code{capture_manifest.json}, \code{render_timing_summary.json}), \fpath{logs/} (capture/build/validation-scan logs),
+\fpath{comparisons/summary.json}, \fpath{tests/} (all suite logs), report PDF at
+\fpath{logs/reports/human-skull-validation/human_skull_anatomical_validation_audit.pdf}.
+Task 02 evidence preserved at \fpath{logs/human-skull-reconstruction/}.
+\end{document}

@@ -121,7 +121,7 @@ every stable bone ID has bone-layer geometry:
   and trapezius yoke sweeps bridge neck/chest/shoulder/upper-arm skin.
 - Visualization: 41 modes including `skin-skeleton`, `skin-muscles`,
   `muscles-skeleton` (controller visualization-only cutaways; seven facial CSG
-  cuts unchanged); 253 validation cameras including the 21 Task 05 vertebral inspection views, 15 Task 06 thoracic cage views, 15 Task 07 pelvic-girdle views, 15 Task 04 shoulder-girdle views, 15 Task 08 upper-limb views, 15 Task 09 lower-limb views and 29 Task 02 craniofacial views, `brain-posterior`, shoulder
+  cuts unchanged); 288 validation cameras including the 21 Task 05 vertebral inspection views, 15 Task 06 thoracic cage views, 15 Task 07 pelvic-girdle views, 15 Task 04 shoulder-girdle views, 15 Task 08 upper-limb views, 15 Task 09 lower-limb views and 29 Task 02 craniofacial views + 35 Task 03 deep-validation views, `brain-posterior`, shoulder
   front/back/side/three-quarter and skeleton shoulder back/three-quarter.
 - Spine: 7 cervical, 12 thoracic and 5 lumbar geometrically distinct
   vertebrae (C1 arches/lateral masses, C2 dens, bifid C2–C6 and prominent C7
@@ -215,7 +215,7 @@ preserving scene camera/lighting for identical-view comparisons.
 ## Validation views, tests and performance
 
 34 skeletal/dental/brain camera views append after the preserved 87-view
-baseline plus Task 05 vertebral, Task 06 thoracic, Task 07 pelvic, Task 08 upper-limb and Task 09 lower-limb views, and 29 appended Task 02 craniofacial views (`CharacterAnatomyValidation::cameraViews` → 253 views, mirrored in
+baseline plus Task 05 vertebral, Task 06 thoracic, Task 07 pelvic, Task 08 upper-limb and Task 09 lower-limb views, and 29 appended Task 02 craniofacial views (`CharacterAnatomyValidation::cameraViews` → 288 views, mirrored in
 `assets/scenes/human-anatomy-validation.vkscene` and
 `assets/scenes/human-character.vkscene`). The dedicated CPU suite is
 `tests/human_skeleton_cranial_anatomy_test.cpp` via

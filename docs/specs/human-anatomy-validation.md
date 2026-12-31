@@ -180,7 +180,7 @@ with far plane 200 m (authored `yawDeg 44.4`, `pitchDeg -7.1`).
   `squatting`, `sitting`, `forward-bending`, `head-rotation`, `smile`, `frown`,
   `surprise`, `angry`, `sadness`)
 - `visualizationMode`: `"complete"`
-- `views`: the 253 catalogue views (121 previous views + 7 integration brain/shoulder views + 21 Task 05 vertebral views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic girdle views + 15 Task 04 shoulder-girdle views + 15 Task 08 upper-limb views + 15 Task 09 lower-limb views + 29 Task 02 craniofacial views) with `key`, `displayName`, `position`,
+- `views`: the 288 catalogue views (121 previous views + 7 integration brain/shoulder views + 21 Task 05 vertebral views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic girdle views + 15 Task 04 shoulder-girdle views + 15 Task 08 upper-limb views + 15 Task 09 lower-limb views + 29 Task 02 craniofacial views + 35 Task 03 deep-validation views) with `key`, `displayName`, `position`,
   `target`, `fovDeg`, `focusRegion` and `closeUp`. The original 17 remain
   first in order (`front`, `back`, `left`, `right`, `three-quarter`, `top`,
   `closeup-face`, `closeup-hand-left`, `closeup-hand-right`,
@@ -225,8 +225,8 @@ The validation contract accepts FOV 8--45 deg and target distances
 builds a clean (empty `overlayLayers`, no branding banner) PNG `ImageSequence`
 project with constant `camera.position`/`camera.target`/`camera.fov` tracks:
 
-- empty `viewKey`: 253 frames (`frame_000000.png`..`frame_000252.png`), one per
-  catalogue view in catalogue order, project duration `253/30 s` at 30 FPS;
+- empty `viewKey`: 288 frames (`frame_000000.png`..`frame_000287.png`), one per
+  catalogue view in catalogue order, project duration `288/30 s` at 30 FPS;
 - one catalogue key: 1 frame, duration `1/30 s`; unknown keys return an empty
   project.
 
@@ -268,7 +268,7 @@ VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 \
 `assets/animations/human_walk_4s.vkanim` / `human_walk_in_place_4s.vkanim`
 projects; `VULKAN_ANIMATION_PREVIEW_FRAME=<n>` selects one PNG still.
 
-All 253 validation views in one run (clean PNG stills + manifest + saved
+All 288 validation views in one run (clean PNG stills + manifest + saved
 validation project under `logs/human-anatomy/validation/`):
 
 ```bash
@@ -700,7 +700,7 @@ left superficial vs right deep comparison) and `MuscleContraction`
 
 The validation catalogue appends 34 views after the preserved 87-view baseline,
 plus 7 integration views (`brain-posterior`, `shoulder-front/back/side/three-quarter`,
-`skeleton-shoulder-back/three-quarter`), the 21 Task 05 vertebral views (`vertebral-column-posterior` .. `vertebral-context-posterior`) and the 15 Task 06 thoracic views (`thoracic-cage-anterior/posterior/lateral/oblique`, `thoracic-upper-ribs`, `thoracic-mid-ribs`, `thoracic-lower-ribs`, `thoracic-floating-ribs`, `thoracic-sternum-anterior/lateral`, `thoracic-costochondral`, `thoracic-costovertebral`, `thoracic-costotransverse`, `thoracic-cross-section`, `thoracic-context`) and the 15 Task 07 pelvic views (`pelvic-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `pelvic-acetabular-closeup`, `pelvic-sacroiliac-closeup`, `pelvic-pubic-symphysis-closeup`, `pelvic-obturator-foramina-closeup`, `pelvic-inlet`, `pelvic-outlet`, `pelvic-floor-context`, `pelvic-context`) the 15 Task 04 shoulder views (`shoulder-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `shoulder-glenoid-closeup`, `shoulder-acromioclavicular-closeup`, `shoulder-sternoclavicular-closeup`, `shoulder-coracoid-closeup`, `shoulder-scapulothoracic-cross-section`, `shoulder-rotator-cuff`, `shoulder-context`, `shoulder-scapular-posterior-closeup`) and the 15 Task 08 upper-limb views (`upper-limbs-anterior/posterior/left-lateral/medial/superior/inferior/oblique`, `upper-limb-elbow-closeup`, `upper-limb-wrist-closeup`, `upper-limb-carpal-tunnel`, `upper-limb-palm`, `upper-limb-dorsal-hand`, `upper-limb-thumb`, `upper-limb-finger-joints`, `upper-limb-context`) and the 15 Task 09 lower-limb views (`lower-limbs-anterior/posterior/left-lateral/medial/superior/inferior/oblique`, `lower-limb-hip-closeup`, `lower-limb-knee-closeup`, `lower-limb-ankle-closeup`, `lower-limb-foot-plantar`, `lower-limb-foot-dorsal`, `lower-limb-foot-arch`, `lower-limb-toes-closeup`, `lower-limb-context`), and the 29 Task 02 craniofacial views (`skull-anterior`, `skull-posterior`, `skull-left/right-lateral`, `skull-left/right-three-quarter`, `skull-superior`, `skull-inferior`, `skull-base-inferior-oblique`, `skull-orbit-left/right`, `skull-nasal-aperture`, `skull-zygomatic-left/right`, `skull-mandible-anterior/left-lateral`, `skull-mandibular-notch-left`, `skull-tmj-condyle-left`, `skull-foramen-magnum`, `skull-occipital-condyles`, `skull-sphenoid-basicranium`, `skull-ethmoid-cribriform`, `skull-hard-palate`, `skull-temporal-left`, `skull-sutures-superior-oblique`, `skull-cervical-context`, `skull-hyoid`, `skull-ossicles-left/right`), for 253 total; the authored validation scenes
+`skeleton-shoulder-back/three-quarter`), the 21 Task 05 vertebral views (`vertebral-column-posterior` .. `vertebral-context-posterior`) and the 15 Task 06 thoracic views (`thoracic-cage-anterior/posterior/lateral/oblique`, `thoracic-upper-ribs`, `thoracic-mid-ribs`, `thoracic-lower-ribs`, `thoracic-floating-ribs`, `thoracic-sternum-anterior/lateral`, `thoracic-costochondral`, `thoracic-costovertebral`, `thoracic-costotransverse`, `thoracic-cross-section`, `thoracic-context`) and the 15 Task 07 pelvic views (`pelvic-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `pelvic-acetabular-closeup`, `pelvic-sacroiliac-closeup`, `pelvic-pubic-symphysis-closeup`, `pelvic-obturator-foramina-closeup`, `pelvic-inlet`, `pelvic-outlet`, `pelvic-floor-context`, `pelvic-context`) the 15 Task 04 shoulder views (`shoulder-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `shoulder-glenoid-closeup`, `shoulder-acromioclavicular-closeup`, `shoulder-sternoclavicular-closeup`, `shoulder-coracoid-closeup`, `shoulder-scapulothoracic-cross-section`, `shoulder-rotator-cuff`, `shoulder-context`, `shoulder-scapular-posterior-closeup`) and the 15 Task 08 upper-limb views (`upper-limbs-anterior/posterior/left-lateral/medial/superior/inferior/oblique`, `upper-limb-elbow-closeup`, `upper-limb-wrist-closeup`, `upper-limb-carpal-tunnel`, `upper-limb-palm`, `upper-limb-dorsal-hand`, `upper-limb-thumb`, `upper-limb-finger-joints`, `upper-limb-context`) and the 15 Task 09 lower-limb views (`lower-limbs-anterior/posterior/left-lateral/medial/superior/inferior/oblique`, `lower-limb-hip-closeup`, `lower-limb-knee-closeup`, `lower-limb-ankle-closeup`, `lower-limb-foot-plantar`, `lower-limb-foot-dorsal`, `lower-limb-foot-arch`, `lower-limb-toes-closeup`, `lower-limb-context`), and the 29 Task 02 craniofacial views + 35 Task 03 deep-validation views (`skull-anterior`, `skull-posterior`, `skull-left/right-lateral`, `skull-left/right-three-quarter`, `skull-superior`, `skull-inferior`, `skull-base-inferior-oblique`, `skull-orbit-left/right`, `skull-nasal-aperture`, `skull-zygomatic-left/right`, `skull-mandible-anterior/left-lateral`, `skull-mandibular-notch-left`, `skull-tmj-condyle-left`, `skull-foramen-magnum`, `skull-occipital-condyles`, `skull-sphenoid-basicranium`, `skull-ethmoid-cribriform`, `skull-hard-palate`, `skull-temporal-left`, `skull-sutures-superior-oblique`, `skull-cervical-context`, `skull-hyoid`, `skull-ossicles-left/right`), for 288 total; the authored validation scenes
 (`assets/scenes/human-anatomy-validation.vkscene` and
 `assets/scenes/human-character.vkscene`) mirror the complete catalogue:
 `skeleton-head-front/side/three-quarter`, `skeleton-spine-front/side`,
@@ -828,7 +828,7 @@ The Task 09 dedicated suite is `scripts/test_human_lower_limbs_feet.sh`
 (`tests/human_lower_limbs_feet_test.cpp`), and evidence is stored under
 `logs/human-lower-limbs-feet/`.
 
-Task 02 appends 29 craniofacial cameras (224 -> 253 total) covering anterior,
+Task 02 appends 29 craniofacial cameras (224 -> 288 total) covering anterior,
 posterior, left/right lateral, left/right three-quarter, superior, inferior,
 inferior-oblique base, left/right orbital, nasal aperture, left/right
 zygomatic, mandible anterior/left-lateral, left mandibular notch/condyle, left

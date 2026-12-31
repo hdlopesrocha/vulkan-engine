@@ -745,10 +745,10 @@ modes \code{skin-albedo}, \code{skin-pores}, \code{skin-normals},
 inspection ids 1--7, plus the appended skeletal/dental/brain/muscular/
 Task 05 vertebral, Task 06 thoracic, Task 07 pelvic, Task 04 shoulder, Task 08 upper-limb and Task 09 lower-limb-mode sets), 46 continuous left/right
 facial action controls with 18 action-composed expression presets, coherent
-47-anchor facial landmarks and 253 validation cameras (87 previous + 34
+47-anchor facial landmarks and 288 validation cameras (87 previous + 34
 skeletal/dental/brain views including head/spine/ribs/shoulder/pelvis/hands/
 feet, dentition external/internal layers and brain views + 7 integration
-views + 21 Task 05 vertebral views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic-girdle views + 15 Task 04 shoulder-girdle views + 15 Task 08 upper-limb views + 15 Task 09 lower-limb views + 29 Task 02 craniofacial views; capture-only \code{VULKAN_HUMAN_ANATOMY_SKULL_ISOLATE} region/bone isolation). The complete anatomy upgrade adds centralized male/female/custom \code{SkeletalMorphology} presets/warp, 237 stable bone identifiers, complete skull/vertebral column with 23 discs/24 ribs/20 costal cartilages/sternum/shoulder girdle/dimorphic pelvis/limbs/hands/feet, 32-tooth permanent dentition (enamel/dentin/pulp/cementum/ligament/alveolar layers, optional primary/third-molar/visibility masks), brain inside the cranial cavity, 6 layers (21) and styles 27--34, and the Studio \emph{Skeletal Profile, Dentition \& Brain} section (24 sections total). The
+views + 21 Task 05 vertebral views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic-girdle views + 15 Task 04 shoulder-girdle views + 15 Task 08 upper-limb views + 15 Task 09 lower-limb views + 29 Task 02 craniofacial views + 35 Task 03 deep-validation views; capture-only \code{VULKAN_HUMAN_ANATOMY_SKULL_ISOLATE} region/bone isolation). The complete anatomy upgrade adds centralized male/female/custom \code{SkeletalMorphology} presets/warp, 237 stable bone identifiers, complete skull/vertebral column with 23 discs/24 ribs/20 costal cartilages/sternum/shoulder girdle/dimorphic pelvis/limbs/hands/feet, 32-tooth permanent dentition (enamel/dentin/pulp/cementum/ligament/alveolar layers, optional primary/third-molar/visibility masks), brain inside the cranial cavity, 6 layers (21) and styles 27--34, and the Studio \emph{Skeletal Profile, Dentition \& Brain} section (24 sections total). The
 calibrated 1.75\,m default profile now builds \textbf{1,460 layered primitives}
 across all layers and \textbf{581 Complete-mask primitives} in a seven-run
 median of \textasciitilde2.31\,ms CPU build (Face-region build
@@ -919,7 +919,7 @@ two lighting frames (\code{keydir_grazing_cheek} at \code{closeup-skin-cheek},
 0.95,-0.12,-0.02; \code{keydir_backlight_eyelid} at \code{closeup-skin-eyelid},
 0.10,-0.25,0.92) and 16 eye/nail state frames (squint, wide-open/frontalis,
 fold/margin/tearline low/high pairs, four gaze directions, three eye
-expressions and nail grazing), 14 musculature frames and five articulated muscle poses, and 36 facial frames (18 expression presets, asymmetric/combined actions, structural asymmetry, jaw/lip/nostril actions and six facial key-light views) through an optional per-frame view sequence and per-frame profile commits; the catalogue now has 253 views (87 previous + 34 skeletal/dental/brain views + 7 integration views + 21 Task 05 vertebral column views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic-girdle views + 15 Task 04 shoulder-girdle views + 15 Task 08 upper-limb views + 15 Task 09 lower-limb views + 29 Task 02 craniofacial views), with capture-only Task 02 skull region/bone isolation via \code{VULKAN_HUMAN_ANATOMY_SKULL_ISOLATE}. Interactive hooks are \code{VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom}, \code{VULKAN_HUMAN_ANATOMY_SCENE=1} (or
+expressions and nail grazing), 14 musculature frames and five articulated muscle poses, and 36 facial frames (18 expression presets, asymmetric/combined actions, structural asymmetry, jaw/lip/nostril actions and six facial key-light views) through an optional per-frame view sequence and per-frame profile commits; the catalogue now has 288 views (87 previous + 34 skeletal/dental/brain views + 7 integration views + 21 Task 05 vertebral column views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic-girdle views + 15 Task 04 shoulder-girdle views + 15 Task 08 upper-limb views + 15 Task 09 lower-limb views + 29 Task 02 craniofacial views + 35 Task 03 deep-validation views), with capture-only Task 02 skull region/bone isolation via \code{VULKAN_HUMAN_ANATOMY_SKULL_ISOLATE}. Interactive hooks are \code{VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom}, \code{VULKAN_HUMAN_ANATOMY_SCENE=1} (or
 \code{VULKAN_HUMAN_ANATOMY_VALIDATION_SCENE=1}),
 \code{VULKAN_HUMAN_ANATOMY_VIEW}, \code{VULKAN_HUMAN_ANATOMY_POSE},
 \code{VULKAN_HUMAN_ANATOMY_MODE}, skin/eyelash/blink config overrides
@@ -965,7 +965,7 @@ skin-contour changes and 68-view/107-frame Maximum-mode before/after captures)
 is reported in \fpath{docs/human_muscle_anatomy_upgrade.tex} with evidence
 under \fpath{logs/human-muscle-anatomy-upgrade/}; the facial anatomy and
 expression upgrade (47 landmarks, 46 actions/18 presets, CSG cavities,
-366-muscle catalogue, 253-view catalogue/185-frame sweep) is reported in
+366-muscle catalogue, 288-view catalogue/185-frame sweep) is reported in
 \fpath{docs/human_facial_anatomy_upgrade.tex} with evidence under
 \fpath{logs/human-facial-anatomy-upgrade/}; the complete skeletal, dentition,
 cranial and profile upgrade is reported in
