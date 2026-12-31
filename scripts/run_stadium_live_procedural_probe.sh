@@ -7,12 +7,12 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 PORT="${VULKAN_RENDER_PORT:-8102}"
-OUT="${ROOT}/logs/stadium-material-correction/live"
+OUT="${VULKAN_STADIUM_PROBE_OUT:-${ROOT}/logs/stadium-material-correction/live}"
 mkdir -p "${OUT}"
 rm -f "${OUT}/probe.json" "${OUT}/live_probe.png" "${OUT}/result.txt"
 (
     cd "${ROOT}/bin"
-    exec env \
+    exec env -u VULKAN_DISABLE_PROCEDURAL_SHADING \
         VULKAN_GRAPHICS_QUALITY=maximum \
         VULKAN_HIDE_WINDOW=1 VULKAN_HIDE_UI=1 \
         VULKAN_WINDOW_WIDTH=1280 VULKAN_WINDOW_HEIGHT=720 \
@@ -45,6 +45,11 @@ fi
     echo "server_status=${server_status}"
     echo "server_state=${server_state}"
     echo "flat_compatibility_env=unset"
+    echo "scene=assets/scenes/football-stadium.vkscene"
+    echo "quality=maximum"
+    echo "resolution=1280x720"
+    echo "port=${PORT}"
+    echo "command=VULKAN_GRAPHICS_QUALITY=maximum VULKAN_SERVE=1 VULKAN_TIME=Afternoon VULKAN_WEATHER=PartlyCloudy VULKAN_CLOUDS=1 VULKAN_SIM_PAUSED=1 ./app --serve=${PORT} --headless --local --scene assets/scenes/football-stadium.vkscene"
 } > "${OUT}/result.txt"
 cat "${OUT}/result.txt"
 exit 0
