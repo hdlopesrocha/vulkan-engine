@@ -607,23 +607,35 @@ Skeletal SDF model build median (ms) & 0.229 & 0.300 & 1.31$\times$ \\
 GPU word pack median (ms) & 0.013 & 0.017 & 1.26$\times$ \\
 \bottomrule
 \end{tabular}
-\caption{Before/after CPU construction and packed-field cost, same source benchmark linked against baseline and reconstructed character objects (\code{t05_bench.cpp}, default 1.75 m profile). Ratios are new/old; model-build and pack medians include host load variance.}
+\caption{Before/after CPU construction and packed-field cost, same source benchmark linked against baseline and reconstructed character objects (\code{t05_bench.cpp}, default 1.75 m profile); timing columns are medians of three interleaved baseline/reconstructed runs. Ratios are new/old; model-build and pack medians include host load variance.}
 \label{tab:perf}
 \end{table}
 
 Measured skeletal SDF words grow 25.9\% (16,131 words = 258,096 B) and
 primitive BVH nodes grow 207 (521$\rightarrow$728) because each vertebra now
-has 24--33 primitives instead of 12--13. Geometry construction rises by
-0.242 ms median (0.105$\rightarrow$0.347 ms); the full anatomy build remains
-essentially unchanged (28.031$\rightarrow$27.596 ms, within host noise). The
-one-off SDF model build and packing medians are sub-millisecond and vary with
-host contention; no persistent per-frame regression is indicated. Capture
-process RSS and wall/render timing are reported in
-Section~\ref{sec:captures}. Baseline and reconstructed binaries both ran on
-the same RADV REMBRANDT device (Vulkan driver 25.2.8) with the debug build and
-Maximum preset; the renderer codebase between the AIB-02 baseline metadata and
-this task includes unrelated workstreams, so frame-time comparisons are
-reported as separate measurements with that caveat.
+has 24--33 primitives instead of 12--13. The table and this paragraph report
+the same three interleaved baseline/reconstructed benchmark runs
+(\fpath{logs/human-vertebral-column/tools/bench_runs/} and
+\fpath{logs/human-vertebral-column/performance_comparison.json}): geometry
+construction rises by 0.038 ms median (0.065$\rightarrow$0.103 ms,
+1.58$\times$), the full anatomy build changes by +1.1\%
+(9.304$\rightarrow$9.406 ms), the one-off skeletal SDF model build rises
+0.229$\rightarrow$0.300 ms (+31\% with primitive nodes 521$\rightarrow$728),
+and GPU word packing changes 0.013$\rightarrow$0.017 ms. An earlier
+non-interleaved baseline run (\fpath{logs/human-vertebral-column/tools/bench_baseline.json})
+recorded 0.105 ms geometry and 28.031 ms full-anatomy build under higher host
+load; the earlier draft's 0.347 ms reconstructed geometry and 27.596 ms
+full-anatomy figures came from a preliminary reconstructed run that was
+replaced before final evidence collection and are not part of the retained
+measurement set. The retained single reconstructed run
+(\fpath{logs/human-vertebral-column/tools/bench_new.json}) records 0.1035 ms
+and 9.304 ms and agrees with the interleaved medians. Capture process RSS and
+wall/render timing are reported in Section~\ref{sec:captures}. Baseline and
+reconstructed binaries both ran on the same RADV REMBRANDT device (Vulkan
+driver 25.2.8) with the debug build and Maximum preset; the renderer codebase
+between the AIB-02 baseline metadata and this task includes unrelated
+workstreams, so frame-time comparisons are reported as separate measurements
+with that caveat.
 
 
 \section{Known limitations and deferred anatomy}
