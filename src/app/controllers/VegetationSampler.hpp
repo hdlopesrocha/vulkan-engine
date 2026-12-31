@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -49,6 +51,8 @@ bool buildVegetationSamples(
     const VegetationDensityField* densityField = nullptr,
     const LinearFeatureNetwork* linearFeatures = nullptr,
     const EcosystemField* ecosystemField = nullptr,
-    const EcologicalRenderSnapshot* ecologicalSnapshot = nullptr);
+    const EcologicalRenderSnapshot* ecologicalSnapshot = nullptr,
+    const std::array<uint64_t, 2>* grassMaskOverride = nullptr,
+    std::span<const uint32_t> extraGrassMaterials = {});
 
 } // namespace app

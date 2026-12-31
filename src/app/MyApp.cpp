@@ -501,6 +501,9 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
     const RaymarchDirtyRegion dirty = job->dirty;
     const bool scoped = job->scoped;
     const uint64_t generation = job->generation;
+    const bool overrideGrassMask = job->overrideGrassMask;
+    const auto sceneGrassMask = job->grassMask;
+    const auto extraGrassMaterials = job->extraGrassMaterials;
     raymarchSamplesFuture_ = std::async(
         std::launch::async,
         [table = std::move(table), previous = std::move(previous),
@@ -508,7 +511,8 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
          linearFeatures = std::move(linearFeatures),
          ecosystemField = std::move(ecosystemField),
          ecologicalSnapshot = std::move(ecologicalSnapshot), dirty, scoped,
-         generation, vegContext = vegetationContext_.get()]() {
+         generation, overrideGrassMask, sceneGrassMask, extraGrassMaterials,
+         vegContext = vegetationContext_.get()]() {
             RaymarchSamplesResult result;
             result.generation = generation;
             const auto sampleStart = std::chrono::steady_clock::now();
@@ -520,7 +524,9 @@ void MyApp::startRaymarchSamples(std::unique_ptr<PendingRaymarchSamples> job) {
                                    densityField.get(),
                                    linearFeatures.get(),
                                    ecosystemField.get(),
-                                   ecologicalSnapshot.get());
+                                   ecologicalSnapshot.get(),
+                                   overrideGrassMask ? &sceneGrassMask : nullptr,
+                                   extraGrassMaterials);
             result.sampleMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - sampleStart).count();
             result.bucketCount = result.buckets ? result.buckets->size() : 0;
@@ -640,6 +646,24 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
                     sampleTab->builder()->ecosystemField();
                 job->ecologicalSnapshot =
                     sampleTab->builder()->ecologicalRenderSnapshot();
+            }
+            {
+                scene::SceneTab* sampleTab = activeSceneTab();
+                const SceneDocument* sampleDoc =
+                    sampleTab ? sampleTab->document().get() : nullptr;
+                if (sampleDoc && sampleDoc->sceneType == "football-stadium") {
+                    // Appended stadium profiles reuse slots 113..166, which
+                    // overlap legacy terrain-mix grass-mask indices. Use a
+                    // stadium-only mask: zero legacy bits, allow only the
+                    // dedicated stadium grass ground/dry profile slots so
+                    // paving, concrete, roofs and interiors never sprout tufts.
+                    job->overrideGrassMask = true;
+                    job->grassMask = {0u, 0u};
+                    uint32_t ground = 143u, dry = 144u;
+                    StadiumMaterialProfiles::findSlot("Stadium_Grass_Ground", ground);
+                    StadiumMaterialProfiles::findSlot("Stadium_Grass_Dry", dry);
+                    job->extraGrassMaterials = {ground, dry};
+                }
             }
             const bool samplesPending = static_cast<bool>(job->table);
             raymarchSamplesPublished_ = !samplesPending;

@@ -34,7 +34,9 @@ bool buildVegetationSamples(
         const VegetationDensityField* densityField,
         const LinearFeatureNetwork* linearFeatures,
         const EcosystemField* ecosystemField,
-        const EcologicalRenderSnapshot* ecologicalSnapshot) {
+        const EcologicalRenderSnapshot* ecologicalSnapshot,
+        const std::array<uint64_t, 2>* grassMaskOverride,
+        std::span<const uint32_t> extraGrassMaterials) {
     (void)dirty;
     totalSamples = 0;
     grassPatches = 0;
@@ -49,7 +51,14 @@ bool buildVegetationSamples(
     // for a denser field: the original 1-per-100-area-unit rate.
     constexpr float kDensity = 0.04f;
     constexpr uint32_t kMaxPerPatch = 2048;
-    const auto grassMask = sceneGrassBrushMask();
+    const auto grassMask =
+        grassMaskOverride ? *grassMaskOverride : sceneGrassBrushMask();
+    const auto isGrassMaterialForScene = [&](int material) {
+        if (grass::isGrassMaterial(grassMask, material)) return true;
+        for (uint32_t extra : extraGrassMaterials)
+            if (material == static_cast<int>(extra)) return true;
+        return false;
+    };
 
     using ChunkCoord = std::array<int32_t, 3>;
     struct ChunkCoordHash {
@@ -150,7 +159,7 @@ bool buildVegetationSamples(
         // Original creation rule: only blade-bearing grass-biome materials
         // seed tufts (sceneGrassBrushMask). Rock/snow/painted surfaces stay
         // bare instead of being covered uniformly.
-        if (!grass::isGrassMaterial(grassMask, material)) return;
+        if (!isGrassMaterialForScene(material)) return;
         if (n.y < 0.35f) return; // cliffs stay bare
 
         // Material-driven density: the same two-level blend the terrain

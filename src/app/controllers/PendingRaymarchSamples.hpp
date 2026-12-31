@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -27,6 +28,14 @@ struct PendingRaymarchSamples {
     RaymarchDirtyRegion dirty;
     uint64_t generation = 0;
     bool scoped = false;
+    // Optional per-scene grass mask override: the Football Stadium uses
+    // appended material slots 113..166 that overlap legacy terrain-mix mask
+    // bits, so its sampler supplies zero legacy bits plus only the dedicated
+    // stadium grass profile slots (143/144). Other scenes keep the default
+    // sceneGrassBrushMask().
+    bool overrideGrassMask = false;
+    std::array<uint64_t, 2> grassMask{{0u, 0u}};
+    std::vector<uint32_t> extraGrassMaterials;
 };
 
 } // namespace app

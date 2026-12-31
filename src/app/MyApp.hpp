@@ -127,6 +127,8 @@
 #include "src/render/passes/foliage/FoliageRenderer.hpp"
 #include "src/render/passes/vegetation/ImpostorService.hpp"
 #include "src/render/gpu/resources/procedural/ProceduralMaterialGenerator.hpp"
+#include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
+#include "src/world/scenes/StadiumWeatherControls.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
 #include "src/ui/widgets/textures/TextureViewerWidget.hpp"
 #include "src/render/passes/video/VideoTextureService.hpp"
@@ -858,6 +860,8 @@ public:
     // Per-material ordered SurfaceEffectStacks (persisted versioned JSON and
     // uploaded to the screenshot-safe GPU sidecar binding 47/48).
     SurfaceEffectStore surfaceEffectStore;
+    StadiumWeatherControls stadiumWeatherControls_{};
+    const SceneDocument* stadiumWeatherDocument_ = nullptr;
     // First of the fourteen secondary-SDF pattern materials
     // (materialCount - 14). MusicScene reconfigures this range; other loads
     // restore the defaults.
@@ -1573,13 +1577,15 @@ public:
         // the end of the table.
         const size_t mixBrushCount = std::max<size_t>(materialCount, 64);
         const size_t brushMapCount = std::max<size_t>(
-            mixBrushCount, kProceduralBrushMapOffset + sourceCount);
+            mixBrushCount,
+            kProceduralBrushMapOffset + StadiumMaterialProfiles::kSlotCount);
         brushMap.resize(brushMapCount);
         for (size_t i = 0; i < brushMapCount; ++i) {
             if (i < mixBrushCount)
                 brushMap[i] = BrushImage{ImageType::Image, static_cast<uint32_t>(i)};
             else if (i >= kProceduralBrushMapOffset &&
-                     i < kProceduralBrushMapOffset + sourceCount)
+                     i < kProceduralBrushMapOffset +
+                             StadiumMaterialProfiles::kSlotCount)
                 brushMap[i] = BrushImage{ImageType::Image,
                                          static_cast<uint32_t>(i - kProceduralBrushMapOffset)};
             else
@@ -5385,13 +5391,22 @@ public:
         // fields used by the sky, raster, water and GI paths.
         if (lighting::LightCollection* lights = activeLightCollection()) {
             const TreeLightEmitter treeEmitter = activeTreeLightEmitter();
+            float spotNightFactor = 1.0f;
+            if (const lighting::DirectionalLight* sun = lights->firstEnabledDirectional()) {
+                // Day sun direction.y is negative (above horizon); night sun is
+                // below the horizon (positive y). Keep authored stadium
+                // floodlight banks off in daylight and fade them in at dusk.
+                spotNightFactor = glm::smoothstep(-0.04f, 0.18f,
+                                                  sun->getDirection().y);
+            }
             fillLightingUniform(
                 uboStatic, *lights,
                 treeEmitter.enabled ? treeEmitter.position : glm::vec3(0.0f),
                 treeEmitter.enabled
                     ? treeEmitter.color * treeEmitter.intensity
                     : glm::vec3(0.0f),
-                treeEmitter.enabled ? treeEmitter.range : 0.0f);
+                treeEmitter.enabled ? treeEmitter.range : 0.0f,
+                spotNightFactor);
         } else {
             uboStatic.lightDirection = glm::vec3(0.0f, 1.0f, 0.0f);
             uboStatic.lightElevation = 1.0f;
@@ -5618,8 +5633,30 @@ public:
         uboStatic.displacementAOEnabled =
             (settings.displacementAOEnabled && anyMaterialDisplacement) ? 1u : 0u;
         uboStatic.displacementMaxBound = maxMaterialDisplacementBound;
-        uboStatic.surfaceRuntime = glm::uvec4(
-            anySurfaceEffectGeometry ? 1u : 0u, 0u, 0u, 0u);
+        {
+            const SceneDocument* activeDocument = nullptr;
+            if (sceneManager_ && sceneManager_->tabCount() > 0) {
+                const auto& doc = sceneManager_->activeTab().document();
+                activeDocument = doc.get();
+            }
+            if (activeDocument != stadiumWeatherDocument_) {
+                stadiumWeatherDocument_ = activeDocument;
+                stadiumWeatherControls_ = StadiumWeatherControls::defaults();
+                if (activeDocument) {
+                    if (const geojson::Value* block = documentJsonMember(
+                            activeDocument->sceneConfiguration,
+                            "proceduralWeathering");
+                        block && block->isObject()) {
+                        stadiumWeatherControls_.load(*block);
+                    }
+                }
+            }
+            const glm::uvec3 weatherPacked =
+                stadiumWeatherControls_.packedYZW();
+            uboStatic.surfaceRuntime = glm::uvec4(
+                anySurfaceEffectGeometry ? 1u : 0u,
+                weatherPacked.x, weatherPacked.y, weatherPacked.z);
+        }
         // CPU primary-only root visibility inputs (evaluated inside the
         // renderer against the exact per-slot revision it binds). Snow bounds
         // mirror the shader's snowActive()/snowHeightBound() definition.
