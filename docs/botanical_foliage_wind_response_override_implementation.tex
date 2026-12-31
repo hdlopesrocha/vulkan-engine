@@ -1,0 +1,404 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.75cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.6em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=flexible,frame=single}
+
+\title{Explicit Foliage Wind-Response Override Semantics\\
+Zero-Value Correction Implementation Report (Task 32C)}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Explicit Foliage Wind-Response Override Semantics Zero-Value Correction Implementation Report Task 32C}
+}
+
+\begin{document}
+\maketitle
+
+\section{Executive summary}
+\label{sec:summary}
+
+Task~32C corrects the numeric sentinel in the public
+\code{FoliageSystem::buildTemplate()}, \code{buildTree()} and
+\code{appendTree()} wind-response override API. The old parameter was
+\code{float windResponseOverride = 0.0f} and the implementation selected the
+tree handler value whenever \code{windResponseOverride > 0.0f} was false. As a
+result an explicitly supplied \code{0.0f} override was indistinguishable from
+an omitted argument and could read stale \code{tree.params.foliage.windResponse}
+from a shared geometry \code{TreeHandler} instead of using the material-only
+view's effective \code{BiomeTreeModel::foliageWindResponse} value.
+
+The API now uses \code{std::optional<float> windResponseOverride =
+std::nullopt} on all three public entry points. Presence is explicit:
+\code{std::nullopt} reads the tree parameter; any supplied value, including
+explicit \code{0.0f}, is an override and then follows the existing
+\code{[0.1f, 4.0f]} clamp and unchanged stiffness formula. Non-finite explicit
+overrides resolve deterministically to neutral \code{1.0f} rather than falling
+back to the shared handler. Existing \code{float} call sites remain
+source-compatible through optional conversion, so material-view callers do not
+need churn and no tree parameters, handlers, cached geometry artifacts or
+\code{BiomeTreeModel} views are mutated.
+
+The decisive regression scenario was added to
+\fpath{tests/procedural_tree_framework_test.cpp}: shared
+\code{TreeHandler} wind response \code{3.0f} with material-view effective value
+\code{0.0f} produces card stiffness corresponding to explicit override
+\code{0.0f} clamped to \code{0.1f}, differs from no override (which selects
+\code{3.0f}), and would fail the old \code{>0.0f} sentinel implementation.
+The focused framework suite passes \textbf{755 checks, 0 failures}; all
+relevant CPU regressions and strict compilation pass. No GPU validation is
+required or claimed for this CPU card-generation API correction.
+
+The Task~32C commit is recorded in the task completion response and
+\fpath{logs/botanical-foliage-wind-response-override/commit.log}.
+
+\section{Baseline and working-tree state}
+\label{sec:baseline}
+
+\begin{itemize}
+\item Required baseline: Task~32B commit
+\code{d97e239f2a9d33a8ceb9e66372b9c39e0a20c30d}, present on master at task
+start (current master and working tree were inspected before editing).
+\item Reference reports: Task~32B
+\fpath{docs/botanical_forest_madeira_transactional_stamping_implementation.tex}
+and Task~31 audit
+\fpath{docs/botanical_tree_semantic_material_runtime_validation.tex} were not
+modified.
+\item Shared worktree contained unrelated active Task~G, Task~07, Vehicle Lab,
+Civilization Labs and Speech validation changes. None were staged, reverted or
+modified; Task~32C files were staged/committed selectively with a temporary
+index.
+\item Task~32C logs are under
+\fpath{logs/botanical-foliage-wind-response-override/}. Report build
+intermediates and PDF are outside the repository under
+\fpath{/tmp/opencode/botanical-foliage-wind-response-override/}.
+\item Task~32C files changed:
+\fpath{src/world/trees/foliage/FoliageSystem.hpp/.cpp},
+\fpath{tests/procedural_tree_framework_test.cpp},
+\fpath{src/world/trees/foliage/README.md}, \fpath{src/world/trees/foliage/API.md},
+\fpath{docs/specs/foliage.md},
+\fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex},
+\fpath{tests/README.md}, \fpath{scripts/README.md}, and this report. No
+production assets, shaders, renderer, cache or scene transaction source was
+changed.
+\end{itemize}
+
+\section{Root cause: numeric sentinel collapsed explicit zero}
+\label{sec:root_cause}
+
+Before Task~32C, all three public APIs ended in a plain float default:
+
+\begin{lstlisting}
+buildTree(..., float windResponseOverride = 0.0f);
+buildTemplate(..., float windResponseOverride = 0.0f);
+appendTree(..., float windResponseOverride = 0.0f);
+\end{lstlisting}
+
+and \code{appendTree()} computed, per card:
+
+\begin{lstlisting}
+const float windResponse = glm::clamp(
+    windResponseOverride > 0.0f
+        ? windResponseOverride
+        : tree.params.foliage.windResponse,
+    0.1f, 4.0f);
+if (windResponse != 1.0f) {
+    stiffness = glm::clamp(stiffness / std::sqrt(windResponse),
+                           0.05f, 1.0f);
+}
+\end{lstlisting}
+
+\code{0.0f} therefore meant both ``no override supplied'' and ``explicit
+override value zero''. That is incorrect for material-only views:
+\code{BiomeTreeModel::foliageWindResponse} belongs to the material view while
+\code{BiomeTreeModel::tree} may point to a shared geometry \code{TreeHandler}
+whose \code{params.foliage.windResponse} can retain another material view's
+value (for example \code{3.0f}). Calling \code{buildTemplate()} with the
+material view's explicit \code{0.0f} silently selected the shared handler's
+\code{3.0f} instead of selecting zero and applying the documented existing
+lower clamp \code{0.1f}. The same sentinel ambiguity existed in
+\code{buildTree()} and \code{appendTree()}, which also defaulted to
+\code{0.0f} and forwarded the float value.
+
+\section{Corrected public API and resolution semantics}
+\label{sec:api}
+
+\subsection{Signatures}
+
+\fpath{src/world/trees/foliage/FoliageSystem.hpp} now includes
+\code{<optional>} and declares the exact matching contract in all three entry
+points:
+
+\begin{lstlisting}
+static std::vector<FoliageInstance> buildTree(
+    const tree::TreeHandler& tree, const Transformation& model,
+    TreeFamily family, const FoliageSettings& settings,
+    std::uint32_t seed = 0u, int leafTypeOverride = -1,
+    const glm::vec3& tint = glm::vec3(1.0f),
+    float viewDistance = 0.0f,
+    std::optional<float> windResponseOverride = std::nullopt);
+
+static std::shared_ptr<const std::vector<FoliageInstance>> buildTemplate(
+    const tree::TreeHandler& tree, TreeFamily family,
+    const FoliageSettings& settings, std::uint32_t seed = 0u,
+    int leafTypeOverride = -1, const glm::vec3& tint = glm::vec3(1.0f),
+    std::optional<float> windResponseOverride = std::nullopt);
+
+static void appendTree(std::vector<FoliageInstance>& out,
+    const tree::TreeHandler& tree, const Transformation& model,
+    TreeFamily family, const FoliageSettings& settings,
+    std::uint32_t seed = 0u, int leafTypeOverride = -1,
+    const glm::vec3& tint = glm::vec3(1.0f),
+    float viewDistance = 0.0f,
+    std::optional<float> windResponseOverride = std::nullopt);
+\end{lstlisting}
+
+Definitions in \fpath{FoliageSystem.cpp} match these declarations exactly.
+\code{buildTemplate()} forwards to \code{buildTree()}; \code{buildTree()}
+forwards to \code{appendTree()}; no second card-generation path was added.
+Existing callers passing a plain \code{float} (including \code{0.0f})
+construct an engaged \code{std::optional<float>} through the standard
+conversion; callers omitting the argument continue to pass \code{std::nullopt}.
+
+\subsection{Single override-resolution helper}
+
+One internal helper at the \code{FoliageSystem.cpp} card-builder boundary
+selects and clamps the effective value once per \code{appendTree()} call:
+
+\begin{lstlisting}
+float resolveWindResponse(const tree::TreeHandler& tree,
+                          const std::optional<float>& override) {
+    if (override.has_value()) {
+        if (!std::isfinite(*override)) return 1.0f;
+        return glm::clamp(*override, 0.1f, 4.0f);
+    }
+    return glm::clamp(tree.params.foliage.windResponse, 0.1f, 4.0f);
+}
+\end{lstlisting}
+
+The effective value then feeds the unchanged existing stiffness formula:
+\code{stiffness = clamp(stiffness / sqrt(effective), 0.05f, 1.0f)} only when
+\code{effective != 1.0f}; otherwise historical stiffness is preserved
+verbatim. No \code{>0}, \code{!=0} or other numeric sentinel exists for
+override presence.
+
+\begin{longtable}{L{0.28\linewidth}L{0.62\linewidth}}
+\toprule
+Input & Effective result \\
+\midrule
+Omitted argument / \code{std::nullopt} & Reads
+\code{tree.params.foliage.windResponse}, clamped to \code{[0.1f, 4.0f]}. \\
+Explicit finite float (positive, zero, negative) & Uses the supplied value
+regardless of sign/zero, clamped to \code{[0.1f, 4.0f]}. Explicit \code{0.0f}
+therefore becomes \code{0.1f}; explicit values above \code{4.0f} become
+\code{4.0f}; explicit \code{0.1f} and \code{0.0f} select the same effective
+value. \\
+Explicit non-finite (\code{NaN}, \code{+\infty}, \code{-\infty}) & Deterministic
+fail-safe neutral \code{1.0f} at the override-resolution boundary. It remains
+an explicit override: it never becomes \code{std::nullopt} and never falls back
+to the shared tree handler. This is the only non-finite policy added and does
+not broaden general tree/foliage parameter validation. \\
+No override with tree handler value 3.0 (fixture) & Effective \code{3.0f};
+unchanged historical behavior. \\
+\bottomrule
+\end{longtable}
+
+\section{Production call-site audit}
+\label{sec:callsites}
+
+Every current \code{buildTemplate()}, \code{buildTree()} and
+\code{appendTree()} call site in the repository was inspected. Existing
+\code{float} arguments compile unchanged with the optional parameter and now
+carry explicit presence, including zero.
+
+\begin{longtable}{L{0.28\linewidth}L{0.62\linewidth}}
+\toprule
+Call site & Audit result \\
+\midrule
+\fpath{BiomeForestBuilder.cpp} & Passes \code{unit.foliageWindResponse}, copied
+from \code{model.foliageWindResponse}; explicit view zero remains engaged.
+Task~32B private asset staging / transaction flow unchanged. \\
+\fpath{MadeiraCinematicScene.cpp} & Passes
+\code{model->foliageWindResponse}; explicit view zero remains engaged. Task~32B
+asset template/transaction flow unchanged. \\
+\fpath{TreeLabValidationScene.cpp} (actual current path) & Passes
+\code{model->foliageWindResponse}; explicit view zero remains engaged; stage
+preflight/stamp/asset behavior unchanged. \\
+\fpath{DesertBiome.cpp} & Uses \code{PlantCache::ModelSet}-backed plant models
+outside the botanical semantic material-binding system and intentionally omits
+the override, selecting the tree handler parameter; unchanged. \\
+\fpath{src/app/MyApp.cpp} & Transform-only/TestScene card rebuild path has no
+per-model material-view wind response value available and intentionally omits
+the override, selecting \code{asset->tree} parameters; unchanged. \\
+\fpath{FoliageSystem.cpp::buildAll()} & Calls \code{appendTree()} without the
+override, selecting tree parameters as before; unchanged. \\
+\fpath{tests/tree_botanical_library_test.cpp} and existing framework tests &
+Existing omitted-override calls compile unchanged and retain nullopt semantics. \\
+\bottomrule
+\end{longtable}
+
+No \code{BiomeTreeModel}, \code{TreeHandler}, \code{TreeParameters},
+\code{BiomeTreeCache} geometry/atlas artifact or cache key was modified. No
+material-view scalar was copied into shared handlers as a workaround.
+
+\section{Regression tests}
+\label{sec:tests}
+
+\fpath{tests/procedural_tree_framework_test.cpp} adds
+\code{testFoliageWindResponseOverrideSemantics()} (14 new observable checks;
+\fpath{scripts/test_procedural_tree_framework.sh} total becomes
+\textbf{755 checks, 0 failures}). The fixture uses a shared geometry handler
+with \code{tree.params.foliage.windResponse = 3.0f}, a neutral handler with
+\code{1.0f}, and compares exact card fields and the documented stiffness
+formula against a neutral \code{1.0f} baseline.
+
+\begin{enumerate}
+\item \textbf{No override / nullopt:} \code{buildTemplate()} with omitted
+argument and with explicit \code{std::nullopt} produce identical cards; both
+match the tree parameter \code{3.0f} stiffness formula and differ from neutral
+\code{1.0f}.
+\item \textbf{Explicit zero (decisive):} explicit \code{0.0f} on shared
+handler \code{3.0f} produces identical non-stiffness card data to no override,
+but stiffness differs from no override and matches explicit \code{0.1f} and
+the formula for clamped zero \code{0.1f}. The old \code{>0.0f} sentinel would
+select the shared handler \code{3.0f}, making explicit-zero stiffness equal to
+no-override and failing the difference/min-clamp checks. Explicit \code{0.0f}
+and \code{0.1f} produce identical full cards.
+\item \textbf{Positive override:} explicit \code{2.5f} matches the existing
+formula on the same non-stiffness card data and differs from no override.
+\item \textbf{Default response and determinism:} explicit \code{1.0f} matches
+neutral historical cards exactly; repeated explicit-zero template builds are
+identical in all 80-byte fields/order.
+\item \textbf{All public entry points:} \code{buildTemplate()},
+\code{buildTree()} and \code{appendTree()} are exercised with omitted override
+and explicit \code{0.0f}; \code{buildTree()} matches \code{buildTemplate()},
+\code{appendTree()} output matches equivalent \code{buildTree()} for
+identical identity inputs, and appended explicit-zero cards differ from
+appended omitted-override cards.
+\item \textbf{Material-view stale-handler case:} shared handler remains
+\code{3.0f} (unchanged after the call); an explicit material-view effective
+\code{0.0f} passed to \code{buildTemplate()} produces cards equivalent to
+explicit override \code{0.0f}/\code{0.1f} clamp and not the shared handler.
+\item \textbf{Non-finite edge cases:} explicit quiet NaN, \code{+inf} and
+\code{-inf} each resolve deterministically to neutral \code{1.0f} (match
+explicit \code{1.0f}, all stiffness finite, differ from omitted-override
+tree \code{3.0f}, and never fall back to the tree handler).
+\end{enumerate}
+
+A pre-existing variable shadowing warning in
+\fpath{procedural_tree_framework_test.cpp} (\code{a} loop variable in
+\code{testNoiseDensityMasks}) was renamed in the same test file so the changed
+test translation unit compiles cleanly under \code{-Wshadow -Werror}.
+
+\section{Validation evidence}
+\label{sec:evidence}
+
+\subsection{Strict compilation}
+
+Compiled with \code{-std=c++23 -O2 -Wall -Wextra -Wshadow -Werror}:
+\begin{itemize}
+\item \fpath{src/world/trees/foliage/FoliageSystem.cpp} — PASS.
+\item \fpath{src/world/scenes/BiomeForestBuilder.cpp},
+\fpath{src/world/scenes/components/MadeiraCinematicScene.cpp},
+\fpath{src/world/scenes/components/TreeLabValidationScene.cpp},
+\fpath{src/world/scenes/components/DesertBiome.cpp} call-site syntax check —
+PASS.
+\item \fpath{tests/procedural_tree_framework_test.cpp} — PASS.
+\end{itemize}
+
+\subsection{CPU regressions}
+
+All commands executed in this session; logs are under
+\fpath{logs/botanical-foliage-wind-response-override/}.
+
+\begin{longtable}{L{0.44\linewidth}L{0.47\linewidth}}
+\toprule
+Command & Actual result \\
+\midrule
+\code{scripts/test_procedural_tree_framework.sh} & PASS.
+\code{procedural_tree_framework_test: 755 checks, 0 failures}. \\
+\code{scripts/test_tree_botanical_library.sh} & PASS.
+\code{tree_botanical_library_test: 733 checks, 0 failures}. \\
+\code{scripts/test_biome_tree_cache.sh} & PASS.
+\code{biome tree cache test: 50 checks, 0 failure(s)}. \\
+\code{scripts/test_tree_material_runtime_integration.sh} & PASS.
+\code{tree material runtime integration test: 42 checks, 0 failure(s)}. \\
+\code{scripts/test_tree_lab_validation_material.sh} & PASS.
+\code{tree lab validation material test: 44 checks, 0 failure(s)}. \\
+\code{scripts/test_biome_forest_material.sh} & PASS.
+\code{biome forest material test: 30 checks, 0 failure(s)} (Task~32B
+transaction tests preserved). \\
+\code{scripts/test_madeira_foreground_transaction.sh} & PASS.
+\code{madeira foreground transaction test: 36 checks, 0 failure(s)}
+(Task~32B preserved with optional call-site conversion). \\
+\code{scripts/test_plants.sh} & PASS. \code{246 checks, 0 failures}. \\
+\code{scripts/test_tree_parameter_dependency.sh} & PASS.
+\code{3140 checks, 0 failures}. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Debug build}
+
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock make -j8 debug}
+completed successfully with exit status 0. The build recompiled the affected
+call sites and \fpath{src/world/trees/foliage/FoliageSystem.cpp}, linked
+\fpath{bin/app}, and produced no \code{warning:} or \code{error:} lines in
+\fpath{logs/botanical-foliage-wind-response-override/make_debug.log}. The
+shared build lock was waited on while unrelated active work used it; no
+unrelated dirty file was staged or modified.
+
+\section{Compatibility, scope boundaries and limitations}
+\label{sec:limitations}
+
+\begin{itemize}
+\item \textbf{Compatibility:} all existing C++ callers passing a plain
+\code{float} or omitting the argument compile unchanged; the optional
+conversion is source-compatible and marks explicit zero as present. The
+function signature/ABI changed from \code{float} to
+\code{std::optional<float>} as required by Task~32C; no GPU/renderer shader ABI,
+\code{FoliageInstance} layout or atlas data changed, so the existing 80-byte
+card record and renderer path remain unchanged.
+\item \textbf{Unchanged semantics:} default effective response \code{1.0f},
+positive override behavior, the \code{[0.1f, 4.0f]} clamp, the
+\code{stiffness / sqrt(windResponse)} stiffness formula and its
+\code{[0.05f, 1.0f]} floor are unchanged. Explicit zero now selects the
+existing \code{0.1f} lower clamp instead of falling back to the shared handler.
+\item \textbf{Non-finite boundary:} explicit non-finite overrides use the
+deterministic neutral \code{1.0f} fail-safe documented above. No general
+\code{FoliageParameters}/\code{TreeParameters} validation change was made;
+\code{std::nullopt} continues to read and clamp the handler value as before.
+\item \textbf{No workaround mutation:} material-view callers pass the model
+value directly; no shared handler/cache/model/parameter mutation occurs.
+\item \textbf{Out of scope and untouched:} Task~32D authored model-set
+snapshot caching; \code{BiomeTreeCache} keys/model-set loading;
+\code{BiomeTreeModel} architecture/ownership; tree geometry, parameters,
+hashing, foliage placement/density/shape/card count/seed/RNG sequence;
+\code{FoliageInstance}/renderer/shader/GPU upload; atlas/material selection/
+texture arrays; forest/Madeira transaction implementation; RADV/device-loss/
+procedural shading work; production assets and unrelated scenes. No GPU
+validation was run or claimed.
+\end{itemize}
+
+\end{document}

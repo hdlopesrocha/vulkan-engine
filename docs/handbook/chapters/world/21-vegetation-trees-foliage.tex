@@ -607,10 +607,14 @@ validation minimum-size formula and independent fail-closed stages while
 preserving transforms, height scaling, foliage/impostor, ground slab and
 cameras. \code{MadeiraCinematicScene} semantically stamps authored foreground
 assets and explicitly clears bindings on generated fallbacks under legacy raw
-policy. \code{FoliageSystem::buildTemplate()}/\code{appendTree()} accept a
-positive \code{windResponseOverride}; builders pass the view's
-\code{foliageWindResponse}, preventing stale material-group wind scalars when
-geometry handlers are shared across material-only views. \code{PlantCache},
+policy. \code{FoliageSystem::buildTemplate()}/\code{appendTree()} accept
+\code{std::optional<float> windResponseOverride} defaulting to
+\code{std::nullopt}; omitted/\code{nullopt} reads the tree handler parameter,
+while any supplied value including explicit \code{0.0f} is an override clamped
+to the existing \code{[0.1f, 4.0f]} range (explicit zero selects \code{0.1f};
+non-finite explicit values resolve to neutral \code{1.0f}). Builders pass the
+view's \code{foliageWindResponse}, preventing stale material-group wind scalars
+when geometry handlers are shared across material-only views. \code{PlantCache},
 \code{DesertBiome} plant layers and Test Object catalogues remain outside the
 botanical semantic binding system.
 

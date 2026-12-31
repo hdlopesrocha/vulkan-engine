@@ -41,7 +41,7 @@ their mip chains cannot bleed into a neighbouring spray.
 
 ## Build contract
 
-- `FoliageSystem::buildTemplate()`, `buildTree()` and `appendTree()` accept an optional positive `windResponseOverride`; `BiomeForestBuilder`, `TreeLabValidationScene` and `MadeiraCinematicScene` pass `BiomeTreeModel::foliageWindResponse` so material-only cache views never reuse a stale `windResponse` from shared geometry handlers.
+- `FoliageSystem::buildTemplate()`, `buildTree()` and `appendTree()` accept `std::optional<float> windResponseOverride = std::nullopt`: `std::nullopt` reads `tree.params.foliage.windResponse`; any supplied value (including `0.0f`) is an explicit override and is clamped to the existing `[0.1f, 4.0f]` range before the unchanged stiffness formula. Explicit non-finite overrides deterministically resolve to neutral `1.0f` and never fall back to the shared handler. `BiomeForestBuilder`, `TreeLabValidationScene` and `MadeiraCinematicScene` pass `BiomeTreeModel::foliageWindResponse` so material-only cache views never reuse a stale `windResponse` from shared geometry handlers, including an explicit zero view value. `DesertBiome` (plant cache) and `MyApp` transform-only card rebuilds intentionally omit the override and use the tree handler parameter; `FoliageSystem::buildAll()`/`appendTree()` likewise use the tree parameter unless supplied.
 - `FoliageSystem::buildTree()` / `appendTree()` read
   `tree.generator.foliage` and the generator's crown dimensions. They do not
   regenerate or modify the tree.

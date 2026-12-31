@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -127,6 +128,41 @@ tree::TreeParameters smallParameters() {
     p.foliage.maxClusters = 80;
     p.foliage.size = 0.055f;
     return p;
+}
+
+bool sameCardFields(const foliage::FoliageInstance& a,
+                    const foliage::FoliageInstance& b,
+                    bool compareStiffness = true) {
+    return a.center == b.center && a.size == b.size &&
+           a.axisX == b.axisX && a.axisY == b.axisY &&
+           a.axisZ == b.axisZ && a.windPhase == b.windPhase &&
+           a.atlasCell == b.atlasCell && a.tint == b.tint &&
+           a.fade == b.fade &&
+           (!compareStiffness || a.stiffness == b.stiffness);
+}
+
+bool sameCards(const std::vector<foliage::FoliageInstance>& a,
+               const std::vector<foliage::FoliageInstance>& b,
+               bool compareStiffness = true) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (!sameCardFields(a[i], b[i], compareStiffness)) return false;
+    return true;
+}
+
+bool stiffnessMatchesResponse(
+    const std::vector<foliage::FoliageInstance>& cards,
+    const std::vector<foliage::FoliageInstance>& neutralCards,
+    float response) {
+    if (cards.size() != neutralCards.size()) return false;
+    for (size_t i = 0; i < cards.size(); ++i) {
+        const float expected = response != 1.0f
+            ? std::clamp(neutralCards[i].stiffness / std::sqrt(response),
+                         0.05f, 1.0f)
+            : neutralCards[i].stiffness;
+        if (!nearEqual(cards[i].stiffness, expected, 1.0e-6f)) return false;
+    }
+    return true;
 }
 
 void testLegacyPresets() {
@@ -497,8 +533,8 @@ void testNoiseDensityMasks() {
     tree::AttractorField heightField;
     heightField.populate(mp, 44u);
     bool heightOk = true;
-    for (const auto& a : heightField.points)
-        heightOk = heightOk && a.position.y >= 1.35f;
+    for (const auto& point : heightField.points)
+        heightOk = heightOk && point.position.y >= 1.35f;
     check(heightOk, "height mask rejects points below threshold");
     auto proc = mp;
     proc.distributionParams.mask.useHeight = false;
@@ -865,6 +901,152 @@ void testFoliageArchitectures() {
     }
 }
 
+void testFoliageWindResponseOverrideSemantics() {
+    tree::TreeParameters p = smallParameters();
+    p.foliage.maxClusters = 40;
+    p.foliage.density = 1.0f;
+    p.foliage.windResponse = 3.0f;
+    tree::TreeHandler sharedHandler;
+    sharedHandler.params = p;
+    sharedHandler.generate();
+
+    tree::TreeParameters neutralParams = p;
+    neutralParams.foliage.windResponse = 1.0f;
+    tree::TreeHandler neutralHandler;
+    neutralHandler.params = neutralParams;
+    neutralHandler.generate();
+
+    foliage::FoliageSettings settings;
+    settings.cardsPerCluster = 4;
+    constexpr std::uint32_t seed = 11u;
+    const glm::vec3 tint(1.0f);
+    const auto neutral = foliage::FoliageSystem::buildTemplate(
+        neutralHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint);
+    check(neutral && neutral->size() > neutralHandler.generator.foliage.size(),
+          "wind-response fixture builds a deterministic neutral card set");
+    if (!neutral || neutral->empty()) return;
+
+    // No override / explicit nullopt both read tree.params.foliage.windResponse.
+    const auto omitted = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint);
+    const auto explicitNullopt = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint,
+        std::nullopt);
+    check(omitted && sameCards(*omitted, *explicitNullopt),
+          "omitted and std::nullopt windResponse override select tree param identically");
+    check(omitted && sameCards(*omitted, *neutral, false) &&
+              stiffnessMatchesResponse(*omitted, *neutral, 3.0f) &&
+              omitted->front().stiffness != neutral->front().stiffness,
+          "no override uses tree windResponse 3.0 and preserves existing stiffness");
+
+    // Decisive explicit zero: presence overrides shared handler's 3.0, then
+    // existing [0.1, 4.0] clamp selects 0.1 (old >0 sentinel would pick 3.0).
+    const auto explicitZero = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint,
+        0.0f);
+    const auto explicitMin = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint,
+        0.1f);
+    bool zeroDiffersFromNoOverride = false;
+    if (explicitZero && omitted) {
+        for (size_t i = 0; i < explicitZero->size() && i < omitted->size(); ++i) {
+            if ((*explicitZero)[i].stiffness != (*omitted)[i].stiffness)
+                zeroDiffersFromNoOverride = true;
+        }
+    }
+    check(explicitZero && omitted &&
+              sameCards(*explicitZero, *omitted, false) &&
+              !sameCards(*explicitZero, *omitted, true) &&
+              zeroDiffersFromNoOverride,
+          "explicit 0.0f override selects zero and changes stiffness instead of falling back to tree 3.0");
+    check(explicitZero && explicitMin &&
+              sameCards(*explicitZero, *explicitMin) &&
+              stiffnessMatchesResponse(*explicitZero, *neutral, 0.1f),
+          "explicit zero then follows existing 0.1 lower clamp and stiffness formula");
+
+    // Positive/default overrides preserve existing values and stiffness formula.
+    const auto positive = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint,
+        2.5f);
+    const auto explicitDefault = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint,
+        1.0f);
+    check(positive && sameCards(*positive, *omitted, false) &&
+              stiffnessMatchesResponse(*positive, *neutral, 2.5f) &&
+              positive->front().stiffness != omitted->front().stiffness,
+          "explicit positive 2.5f preserves existing override stiffness");
+    check(explicitDefault && sameCards(*explicitDefault, *neutral) &&
+              explicitDefault->front().stiffness == neutral->front().stiffness,
+          "explicit 1.0f matches historical default card stiffness deterministically");
+
+    // All three public entry points: buildTemplate/buildTree/appendTree.
+    const auto zeroRepeat = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint,
+        0.0f);
+    check(zeroRepeat && sameCards(*zeroRepeat, *explicitZero),
+          "explicit zero template output is deterministic");
+    const Transformation identity;
+    const auto treeZero = foliage::FoliageSystem::buildTree(
+        sharedHandler, identity, foliage::TreeFamily::CorkOak, settings, seed,
+        -1, tint, 0.0f, 0.0f);
+    const auto treeOmitted = foliage::FoliageSystem::buildTree(
+        sharedHandler, identity, foliage::TreeFamily::CorkOak, settings, seed);
+    check(explicitZero && sameCards(treeZero, *explicitZero) &&
+              omitted && sameCards(treeOmitted, *omitted),
+          "buildTree explicit zero and omitted override match buildTemplate");
+    std::vector<foliage::FoliageInstance> appendedZero;
+    foliage::FoliageSystem::appendTree(
+        appendedZero, sharedHandler, identity, foliage::TreeFamily::CorkOak,
+        settings, seed, -1, tint, 0.0f, 0.0f);
+    std::vector<foliage::FoliageInstance> appendedOmitted;
+    foliage::FoliageSystem::appendTree(
+        appendedOmitted, sharedHandler, identity, foliage::TreeFamily::CorkOak,
+        settings, seed);
+    check(sameCards(appendedZero, treeZero) &&
+              sameCards(appendedOmitted, treeOmitted) &&
+              !sameCards(appendedZero, appendedOmitted),
+          "appendTree explicit zero matches buildTree and preserves override presence");
+
+    // Material-view stale-handler regression: shared TreeHandler carries 3.0
+    // while the material-only BiomeTreeModel view supplies 0.0f.
+    const float sharedHandlerWindResponse =
+        sharedHandler.params.foliage.windResponse;
+    const float materialViewModelWindResponse = 0.0f;
+    const auto materialCards = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint,
+        materialViewModelWindResponse);
+    check(sharedHandler.params.foliage.windResponse ==
+              sharedHandlerWindResponse &&
+              materialCards && sameCards(*materialCards, *explicitZero) &&
+              !sameCards(*materialCards, *omitted, true) &&
+              stiffnessMatchesResponse(*materialCards, *neutral, 0.1f),
+          "material-view explicit 0.0f overrides stale shared TreeHandler 3.0 without mutation");
+
+    // Explicit non-finite override is deterministic neutral fail-safe (1.0),
+    // never reinterpreted as nullopt / stale handler fallback.
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const float ninf = -std::numeric_limits<float>::infinity();
+    const auto nanCards = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint, nan);
+    const auto infCards = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint, inf);
+    const auto ninfCards = foliage::FoliageSystem::buildTemplate(
+        sharedHandler, foliage::TreeFamily::CorkOak, settings, seed, -1, tint, ninf);
+    bool finiteStiff = true;
+    for (const auto* cards : {nanCards.get(), infCards.get(), ninfCards.get()}) {
+        if (!cards) { finiteStiff = false; continue; }
+        for (const auto& card : *cards)
+            if (!std::isfinite(card.stiffness)) finiteStiff = false;
+    }
+    check(nanCards && infCards && ninfCards && finiteStiff &&
+              sameCards(*nanCards, *explicitDefault) &&
+              sameCards(*infCards, *explicitDefault) &&
+              sameCards(*ninfCards, *explicitDefault) &&
+              !sameCards(*nanCards, *omitted, true),
+          "non-finite explicit overrides fail safe deterministically to 1.0 not tree fallback");
+}
+
 void testGeometryAndHash() {
     tree::TreeParameters p = smallParameters();
     p.maxNodes = 120;
@@ -993,6 +1175,7 @@ int main() {
     testGrowthStrategies();
     testBranchingAndLod();
     testFoliageArchitectures();
+    testFoliageWindResponseOverrideSemantics();
     testGeometryAndHash();
     testBiomeCatalogueScale();
     std::printf("procedural_tree_framework_test: %d checks, %d failures\n",

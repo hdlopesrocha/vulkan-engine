@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -38,6 +39,11 @@ public:
     // measured from the view the LOD was chosen for (metres). The default 0
     // keeps the near tier, so a caller that does not use the LOD gets the full
     // card set.
+    // `windResponseOverride` follows optional presence: std::nullopt reads
+    // tree.params.foliage.windResponse; any supplied float (including 0.0f)
+    // is an explicit override, clamped to [0.1f, 4.0f]. Explicit non-finite
+    // overrides resolve deterministically to the neutral 1.0f instead of
+    // falling back to the tree handler.
     static std::vector<FoliageInstance> buildTree(
         const tree::TreeHandler& tree,
         const Transformation& model,
@@ -47,7 +53,7 @@ public:
         int leafTypeOverride = -1,
         const glm::vec3& tint = glm::vec3(1.0f),
         float viewDistance = 0.0f,
-        float windResponseOverride = 0.0f);
+        std::optional<float> windResponseOverride = std::nullopt);
 
     // Builds one shared card arrangement for a tree model in normalized tree
     // space. Every instance of the model references this set and applies its
@@ -60,7 +66,7 @@ public:
         std::uint32_t seed = 0u,
         int leafTypeOverride = -1,
         const glm::vec3& tint = glm::vec3(1.0f),
-        float windResponseOverride = 0.0f);
+        std::optional<float> windResponseOverride = std::nullopt);
 
     // Append variant used by buildAll() and by loaders that already own the
     // destination vector. See buildTree() for the card-LOD distance.
@@ -73,7 +79,8 @@ public:
                            int leafTypeOverride = -1,
                            const glm::vec3& tint = glm::vec3(1.0f),
                            float viewDistance = 0.0f,
-                           float windResponseOverride = 0.0f);
+                           std::optional<float> windResponseOverride =
+                               std::nullopt);
 
     // Builds every spot into one flat instance vector. Spots must use the same
     // tree transform that stamps the SDF geometry and the baked impostor.

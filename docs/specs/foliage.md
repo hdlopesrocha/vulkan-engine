@@ -271,7 +271,12 @@ immutable geometry and atlas artifacts separately from semantic material views;
 card templates consume `BiomeTreeModel::foliageWindResponse` (passed as the
 `FoliageSystem::buildTemplate`/`appendTree` wind-response override) so a
 material-only view never reuses stale `windResponse` from a shared geometry
-handler. Automatic tree placement/stamp builders validate one reusable
+handler. The override is `std::optional<float>` defaulting to `std::nullopt`:
+`std::nullopt` reads `tree.params.foliage.windResponse`; any supplied value,
+including explicit `0.0f`, is an override and then follows the existing
+`[0.1f, 4.0f]` clamp and stiffness formula (so explicit zero selects `0.1f`,
+not the shared handler). Explicit non-finite overrides resolve to neutral
+`1.0f` and never fall back to `tree.params`. Automatic tree placement/stamp builders validate one reusable
 `TreeMaterialStampPlan` per unit, fail closed on unavailable non-empty bindings,
 and forward procedural activation requests to the main/render-thread generator.
 Each forest model now owns **one** local-space card set (its clusters ×
