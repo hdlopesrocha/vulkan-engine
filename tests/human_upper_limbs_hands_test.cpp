@@ -1247,7 +1247,7 @@ int main() {
         "upper-limb-wrist-closeup", "upper-limb-carpal-tunnel",
         "upper-limb-palm", "upper-limb-dorsal-hand", "upper-limb-thumb",
         "upper-limb-finger-joints", "upper-limb-context"};
-    bool viewsOk = views.size() == 224u;
+    bool viewsOk = views.size() == 253u;
     for (size_t i = 0; i < 15u; ++i) {
         const std::string key = requiredViews[i];
         const auto* cam = CharacterAnatomyValidation::findCamera(key.c_str());
@@ -1260,7 +1260,7 @@ int main() {
     }
     check(viewsOk,
           "validation camera catalogue appends 15 upper-limb views "
-          "(194 -> 209 -> 224 total) with valid framing");
+          "(194 -> 209 -> 224 -> 253 total) with valid framing");
 
     std::cout << "[UpperLimbBenchmark] upperPrimitives=" << upper.size()
               << " lod=" << lodCounts[0] << "/" << lodCounts[1] << "/"

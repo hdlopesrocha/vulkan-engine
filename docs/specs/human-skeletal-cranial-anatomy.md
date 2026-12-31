@@ -91,14 +91,25 @@ scapulothoracic, forearm pronation and patellar motion.
 primitives in the morphed rest frame (no meshes, no new primitive kinds);
 every stable bone ID has bone-layer geometry:
 
-- Skull: unified `kSkullBone` smooth-union craniofacial shell built around a
-  smooth ellipsoidal neurocranium with thin frontal/parietal/occipital/temporal
-  plates, brow/glabellar ridge, orbital roof/rims, zygomatic body/arch,
-  flat-topped maxillary cheek slabs, alveolar arches, hard palate, nasal bridge,
-  vomer, ethmoid/sphenoid plates, lacrimal/palatine/concha details and a
-  U-shaped mandible with ramus/condyle/coronoid/angle/chin in a separate group;
-  hyoid and auditory ossicles remain distinct. Per-bone IDs stay stable while
-  the shared group gives one continuous skull surface.
+- Skull (Task 02, `CharacterCraniofacialGeometry::build`): unified
+  `kSkullBone` smooth-union craniofacial shell with curved-plate frontal,
+  parietal, occipital and temporal vault plates, shallow sagittal/coronal/
+  lambdoid sutural cuts, a genuine subtractive cranial cavity enclosing the
+  brain envelope, a broad basicranial floor, brow/glabellar ridge, orbital
+  roofs/rims/floor/lateral walls, subtractive quadrilateral orbital cavities
+  with apex/optic-canal cuts, thin hard-min medial orbital wall plates and
+  concave posterior sphenoid walls (`kSkullInternal`), curved nasal bone
+  plates, piriform aperture, left/right nasal passages with midline septum/
+  vomer, ethmoid cribriform and superior/middle/inferior conchae, continuous
+  hard palate/palatine plates, curved maxilla/zygomatic plates with
+  infraorbital foramina, flattened superelliptic zygomatic arches, sphenoid
+  body/wings/pterygoid plates, temporal/mastoid/styloid/acoustic-meatus and
+  mandibular-fossa region, occipital base with genuine foramen magnum and
+  occipital condyles, and a broad-plate mandible with ramus/angle/condyle/
+  coronoid/open mental notch and mental/mandibular foramina; hyoid body/horns
+  and differentiated malleus/incus/stapes keep distinct bone identities.
+  Per-bone IDs stay stable; CSG uses a controlled 32-cut-per-domain CPU/GPU
+  capacity with explicit truncation reporting.
 - Brain: bilateral hemisphere groups with recessed lobe cores and procedural
   gyral swept ribbons (4 superior + 5 lateral arcs per hemisphere), cerebellar
   hemispheres with transverse folia ribbons, three midline vermis folia, and
@@ -110,7 +121,7 @@ every stable bone ID has bone-layer geometry:
   and trapezius yoke sweeps bridge neck/chest/shoulder/upper-arm skin.
 - Visualization: 41 modes including `skin-skeleton`, `skin-muscles`,
   `muscles-skeleton` (controller visualization-only cutaways; seven facial CSG
-  cuts unchanged); 224 validation cameras including the 21 Task 05 vertebral inspection views, 15 Task 06 thoracic cage views, 15 Task 07 pelvic-girdle views, 15 Task 04 shoulder-girdle views, 15 Task 08 upper-limb views and 15 Task 09 lower-limb views, `brain-posterior`, shoulder
+  cuts unchanged); 253 validation cameras including the 21 Task 05 vertebral inspection views, 15 Task 06 thoracic cage views, 15 Task 07 pelvic-girdle views, 15 Task 04 shoulder-girdle views, 15 Task 08 upper-limb views, 15 Task 09 lower-limb views and 29 Task 02 craniofacial views, `brain-posterior`, shoulder
   front/back/side/three-quarter and skeleton shoulder back/three-quarter.
 - Spine: 7 cervical, 12 thoracic and 5 lumbar geometrically distinct
   vertebrae (C1 arches/lateral masses, C2 dens, bifid C2–C6 and prominent C7
@@ -204,7 +215,7 @@ preserving scene camera/lighting for identical-view comparisons.
 ## Validation views, tests and performance
 
 34 skeletal/dental/brain camera views append after the preserved 87-view
-baseline plus Task 05 vertebral, Task 06 thoracic, Task 07 pelvic, Task 08 upper-limb and Task 09 lower-limb views (`CharacterAnatomyValidation::cameraViews` → 224 views, mirrored in
+baseline plus Task 05 vertebral, Task 06 thoracic, Task 07 pelvic, Task 08 upper-limb and Task 09 lower-limb views, and 29 appended Task 02 craniofacial views (`CharacterAnatomyValidation::cameraViews` → 253 views, mirrored in
 `assets/scenes/human-anatomy-validation.vkscene` and
 `assets/scenes/human-character.vkscene`). The dedicated CPU suite is
 `tests/human_skeleton_cranial_anatomy_test.cpp` via

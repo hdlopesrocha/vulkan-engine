@@ -98,6 +98,11 @@ struct CharacterSurfaceGroupId {
     // mandible and ossicles remain in their own groups for articulation and
     // bone-identity filtering.
     static constexpr uint32_t kSkullBone = 3021u;
+    // Task 02: internal craniofacial detail (nasal conchae, ethmoid
+    // cribriform, medial orbital wall plates and concave posterior orbital
+    // walls) evaluated in a separate hard-min domain so the kSkullBone
+    // cranial-cavity and nasal-passage subtractions do not erase them.
+    static constexpr uint32_t kSkullInternal = 3022u;
 
     static constexpr uint32_t bone(uint32_t boneIndex) {
         return kBoneBase + boneIndex;

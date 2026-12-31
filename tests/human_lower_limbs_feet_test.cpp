@@ -1223,7 +1223,7 @@ int main() {
         "lower-limb-foot-plantar", "lower-limb-foot-dorsal",
         "lower-limb-foot-arch", "lower-limb-toes-closeup",
         "lower-limb-context"};
-    bool viewsOk = views.size() == 224u;
+    bool viewsOk = views.size() == 253u;
     for (size_t i = 0; i < 15u; ++i) {
         const std::string key = requiredViews[i];
         const auto* cam = CharacterAnatomyValidation::findCamera(key.c_str());
@@ -1236,7 +1236,7 @@ int main() {
     }
     check(viewsOk,
           "validation camera catalogue appends 15 lower-limb views "
-          "(209 -> 224 total) with valid framing");
+          "(209 -> 224 -> 253 total; lower-limb block indices 209..223 preserved) with valid framing");
 
     std::cout << "[LowerLimbBenchmark] lowerPrimitives=" << lower.size()
               << " lowerBoneOnly=" << lowerBone.size()

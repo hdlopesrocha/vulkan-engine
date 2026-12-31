@@ -447,7 +447,10 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               bool lowerLimbHipCrossSection = false,
                               bool lowerLimbKneeCrossSection = false,
                               bool lowerLimbAnkleCrossSection = false,
-                              bool lowerLimbFootCrossSection = false) {
+                              bool lowerLimbFootCrossSection = false,
+                              int isolatedSkullBone = -1,
+                              int isolatedSkullRegion = 0,
+                              int isolatedSkullSide = 0) {
     if (!instance.initialized()) return false;
     const uint64_t layerMask =
         (profile.effectiveLayerMask() | extraLayerMask) &
@@ -723,6 +726,99 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                         break;
                 }
                 if (!match) continue;
+            }
+        }
+        const bool skullMode =
+            mode == CharacterVisualizationMode::Skull ||
+            mode == CharacterVisualizationMode::SkullAndBrain;
+        if (skullMode &&
+            (isolatedSkullBone >= 0 || isolatedSkullRegion != 0 ||
+             isolatedSkullSide != 0)) {
+            if (prim.layer != AnatomicalLayer::Bone) continue;
+            const bool isSkullBone =
+                prim.bone == CharacterBoneId::Skull ||
+                prim.bone == CharacterBoneId::Mandible ||
+                (prim.bone >= CharacterBoneId::Frontal &&
+                 prim.bone <= CharacterBoneId::RightStapes) ||
+                prim.bone == CharacterBoneId::Hyoid;
+            if (!isSkullBone) continue;
+            if (isolatedSkullBone >= 0 &&
+                static_cast<int>(prim.bone) != isolatedSkullBone)
+                continue;
+            if (isolatedSkullRegion != 0) {
+                bool match = false;
+                switch (isolatedSkullRegion) {
+                    case 1:
+                        match = prim.bone == CharacterBoneId::Skull ||
+                                prim.bone == CharacterBoneId::Frontal ||
+                                prim.bone == CharacterBoneId::LeftParietal ||
+                                prim.bone == CharacterBoneId::RightParietal ||
+                                prim.bone == CharacterBoneId::Occipital ||
+                                prim.bone == CharacterBoneId::LeftTemporal ||
+                                prim.bone == CharacterBoneId::RightTemporal;
+                        break;
+                    case 2:
+                        match = prim.bone == CharacterBoneId::Sphenoid ||
+                                prim.bone == CharacterBoneId::Ethmoid ||
+                                prim.bone == CharacterBoneId::Vomer ||
+                                prim.bone == CharacterBoneId::LeftZygomatic ||
+                                prim.bone == CharacterBoneId::RightZygomatic ||
+                                prim.bone == CharacterBoneId::LeftMaxilla ||
+                                prim.bone == CharacterBoneId::RightMaxilla ||
+                                prim.bone == CharacterBoneId::LeftNasal ||
+                                prim.bone == CharacterBoneId::RightNasal ||
+                                prim.bone == CharacterBoneId::LeftLacrimal ||
+                                prim.bone == CharacterBoneId::RightLacrimal ||
+                                prim.bone == CharacterBoneId::LeftPalatine ||
+                                prim.bone == CharacterBoneId::RightPalatine ||
+                                prim.bone == CharacterBoneId::LeftInferiorNasalConcha ||
+                                prim.bone == CharacterBoneId::RightInferiorNasalConcha;
+                        break;
+                    case 3: match = prim.bone == CharacterBoneId::Mandible; break;
+                    case 4: match = prim.bone == CharacterBoneId::Hyoid; break;
+                    case 5:
+                        match = prim.bone >= CharacterBoneId::LeftMalleus &&
+                                prim.bone <= CharacterBoneId::RightStapes;
+                        break;
+                    case 6:
+                        match = prim.bone == CharacterBoneId::Skull ||
+                                prim.bone == CharacterBoneId::Occipital ||
+                                prim.bone == CharacterBoneId::Sphenoid ||
+                                prim.bone == CharacterBoneId::Ethmoid ||
+                                prim.bone == CharacterBoneId::LeftTemporal ||
+                                prim.bone == CharacterBoneId::RightTemporal;
+                        break;
+                    default: break;
+                }
+                if (!match) continue;
+            }
+            if (isolatedSkullSide != 0) {
+                // Paired skull bones use the standard left/right keys;
+                // midline bones (Skull, Frontal, Occipital, Sphenoid,
+                // Ethmoid, Vomer, Mandible, Hyoid) have no side.
+                const bool isPaired =
+                    prim.bone == CharacterBoneId::LeftParietal ||
+                    prim.bone == CharacterBoneId::RightParietal ||
+                    prim.bone == CharacterBoneId::LeftTemporal ||
+                    prim.bone == CharacterBoneId::RightTemporal ||
+                    prim.bone == CharacterBoneId::LeftZygomatic ||
+                    prim.bone == CharacterBoneId::RightZygomatic ||
+                    prim.bone == CharacterBoneId::LeftMaxilla ||
+                    prim.bone == CharacterBoneId::RightMaxilla ||
+                    prim.bone == CharacterBoneId::LeftNasal ||
+                    prim.bone == CharacterBoneId::RightNasal ||
+                    prim.bone == CharacterBoneId::LeftLacrimal ||
+                    prim.bone == CharacterBoneId::RightLacrimal ||
+                    prim.bone == CharacterBoneId::LeftPalatine ||
+                    prim.bone == CharacterBoneId::RightPalatine ||
+                    prim.bone == CharacterBoneId::LeftInferiorNasalConcha ||
+                    prim.bone == CharacterBoneId::RightInferiorNasalConcha ||
+                    (prim.bone >= CharacterBoneId::LeftMalleus &&
+                     prim.bone <= CharacterBoneId::RightStapes);
+                if (isPaired &&
+                    (characterBoneIsLeft(prim.bone) ? 1 : -1) !=
+                        isolatedSkullSide)
+                    continue;
             }
         }
         if (!instance.isRegionVisible(prim.region)) continue;
@@ -2226,6 +2322,139 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
                   << isolatedShoulderRegion_ << " side="
                   << isolatedShoulderSide_ << " crossSection="
                   << shoulderCrossSection_ << std::endl;
+    }
+    isolatedSkullBone_ = -1;
+    isolatedSkullRegion_ = 0;
+    isolatedSkullSide_ = 0;
+    if (const char* skullEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_SKULL_ISOLATE");
+        skullEnv && *skullEnv) {
+        const auto parseSkullSide = [](std::string token) {
+            std::transform(token.begin(), token.end(), token.begin(),
+                           [](unsigned char c) {
+                               return static_cast<char>(std::tolower(c));
+                           });
+            if (token == "left" || token == ".left" || token == "_left" ||
+                token == "-left" || token == "l")
+                return 1;
+            if (token == "right" || token == ".right" || token == "_right" ||
+                token == "-right" || token == "r")
+                return -1;
+            return 0;
+        };
+        std::string value(skullEnv);
+        size_t startPos = 0;
+        while (startPos <= value.size()) {
+            const size_t comma = value.find(',', startPos);
+            std::string token = value.substr(
+                startPos, comma == std::string::npos ? std::string::npos
+                                                     : comma - startPos);
+            std::transform(token.begin(), token.end(), token.begin(),
+                           [](unsigned char c) {
+                               return static_cast<char>(std::tolower(c));
+                           });
+            while (!token.empty() &&
+                   std::isspace(static_cast<unsigned char>(token.front())))
+                token.erase(token.begin());
+            while (!token.empty() &&
+                   std::isspace(static_cast<unsigned char>(token.back())))
+                token.pop_back();
+            if (!token.empty()) {
+                const int sideOnly = parseSkullSide(token);
+                if (sideOnly != 0) {
+                    isolatedSkullSide_ = sideOnly;
+                } else {
+                    int side = 0;
+                    std::string baseToken = token;
+                    for (const char* prefix : {"left-", "left_"}) {
+                        if (baseToken.rfind(prefix, 0) == 0) {
+                            side = 1;
+                            baseToken = baseToken.substr(std::strlen(prefix));
+                            break;
+                        }
+                    }
+                    if (side == 0) {
+                        for (const char* prefix : {"right-", "right_"}) {
+                            if (baseToken.rfind(prefix, 0) == 0) {
+                                side = -1;
+                                baseToken = baseToken.substr(std::strlen(prefix));
+                                break;
+                            }
+                        }
+                    }
+                    const size_t dot = baseToken.rfind('.');
+                    if (dot != std::string::npos && dot + 1 < baseToken.size()) {
+                        const int s = parseSkullSide(baseToken.substr(dot));
+                        if (s != 0) {
+                            side = s;
+                            baseToken = baseToken.substr(0, dot);
+                        }
+                    }
+                    int region = 0;
+                    if (baseToken == "vault" || baseToken == "cranium" ||
+                        baseToken == "neurocranium")
+                        region = 1;
+                    else if (baseToken == "face" ||
+                             baseToken == "viscerocranium")
+                        region = 2;
+                    else if (baseToken == "mandible" || baseToken == "jaw")
+                        region = 3;
+                    else if (baseToken == "hyoid")
+                        region = 4;
+                    else if (baseToken == "ossicles" ||
+                             baseToken == "auditory_ossicles")
+                        region = 5;
+                    else if (baseToken == "basicranium" ||
+                             baseToken == "base")
+                        region = 6;
+                    if (region != 0) {
+                        isolatedSkullRegion_ = region;
+                        if (side != 0) isolatedSkullSide_ = side;
+                    } else {
+                        CharacterBoneId bone = CharacterBoneId::Root;
+                        bool found = characterBoneFromKey(baseToken.c_str(), bone);
+                        if (!found) {
+                            for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+                                const auto candidate =
+                                    static_cast<CharacterBoneId>(i);
+                                std::string display =
+                                    characterBoneDisplayName(candidate);
+                                std::transform(display.begin(), display.end(),
+                                               display.begin(),
+                                               [](unsigned char c) {
+                                                   return static_cast<char>(
+                                                       std::tolower(c));
+                                               });
+                                if (display == baseToken) {
+                                    bone = candidate;
+                                    found = true;
+                                    break;
+                                }
+                            }
+                        }
+                        const bool skullBone =
+                            bone == CharacterBoneId::Skull ||
+                            bone == CharacterBoneId::Mandible ||
+                            (bone >= CharacterBoneId::Frontal &&
+                             bone <= CharacterBoneId::RightStapes) ||
+                            bone == CharacterBoneId::Hyoid;
+                        if (found && skullBone) {
+                            isolatedSkullBone_ = static_cast<int>(bone);
+                            if (side != 0) isolatedSkullSide_ = side;
+                        }
+                    }
+                }
+            }
+            if (comma == std::string::npos) break;
+            startPos = comma + 1;
+        }
+    }
+    if (isolatedSkullBone_ >= 0 || isolatedSkullRegion_ != 0 ||
+        isolatedSkullSide_ != 0) {
+        std::cout << "[HumanCharacter] isolated skull bone="
+                  << isolatedSkullBone_ << " region="
+                  << isolatedSkullRegion_ << " side="
+                  << isolatedSkullSide_ << std::endl;
     }
     if (const char* bodyTypeEnv = std::getenv(
             "VULKAN_HUMAN_ANATOMY_BODY_TYPE")) {
@@ -6286,7 +6515,9 @@ void HumanCharacterStudioController::rebuildBodies() {
                              lowerLimbHipCrossSection_,
                              lowerLimbKneeCrossSection_,
                              lowerLimbAnkleCrossSection_,
-                             lowerLimbFootCrossSection_);
+                             lowerLimbFootCrossSection_,
+                             isolatedSkullBone_, isolatedSkullRegion_,
+                             isolatedSkullSide_);
     const CharacterSdfModel& model = primaryInfo.model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;

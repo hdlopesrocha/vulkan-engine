@@ -403,6 +403,27 @@ public:
         refreshAfterEdit();
     }
     int isolatedShoulderSide() const { return isolatedShoulderSide_; }
+    // Capture-only craniofacial isolation (exact skull bone, region 1=vault,
+    // 2=viscerocranium, 3=mandible, 4=hyoid, 5=ossicles, 6=basicranium, and/or
+    // side +1 left / -1 right for paired structures).
+    void setIsolatedSkullBone(int boneValue) {
+        isolatedSkullBone_ = boneValue;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedSkullBone() const { return isolatedSkullBone_; }
+    void setIsolatedSkullRegion(int region) {
+        isolatedSkullRegion_ = region;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedSkullRegion() const { return isolatedSkullRegion_; }
+    void setIsolatedSkullSide(int side) {
+        isolatedSkullSide_ = side;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedSkullSide() const { return isolatedSkullSide_; }
     void setShoulderCrossSection(bool enabled) {
         shoulderCrossSection_ = enabled;
         bodiesDirty_ = true;
@@ -508,6 +529,9 @@ private:
     int isolatedShoulderBone_ = -1;
     int isolatedShoulderRegion_ = 0;
     int isolatedShoulderSide_ = 0;
+    int isolatedSkullBone_ = -1;
+    int isolatedSkullRegion_ = 0;
+    int isolatedSkullSide_ = 0;
     bool shoulderCrossSection_ = false;
     ShoulderGirdleMotion shoulderMotion_{};
     bool hasShoulderMotion_ = false;

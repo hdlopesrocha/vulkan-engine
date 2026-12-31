@@ -4117,6 +4117,499 @@
           "fovDeg": 40.0,
           "focusRegion": "left-thigh",
           "closeUp": true
+        },
+        {
+          "key": "skull-anterior",
+          "displayName": "Skull Anterior",
+          "position": [
+            0.0,
+            1.67,
+            0.64
+          ],
+          "target": [
+            0.0,
+            1.66,
+            0.02
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-posterior",
+          "displayName": "Skull Posterior",
+          "position": [
+            0.0,
+            1.67,
+            -0.64
+          ],
+          "target": [
+            0.0,
+            1.66,
+            -0.01
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-left-lateral",
+          "displayName": "Skull Left Lateral",
+          "position": [
+            0.64,
+            1.67,
+            0.02
+          ],
+          "target": [
+            0.0,
+            1.66,
+            0.01
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-right-lateral",
+          "displayName": "Skull Right Lateral",
+          "position": [
+            -0.64,
+            1.67,
+            0.02
+          ],
+          "target": [
+            0.0,
+            1.66,
+            0.01
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-left-three-quarter",
+          "displayName": "Skull Left Three-Quarter",
+          "position": [
+            0.42,
+            1.7,
+            0.46
+          ],
+          "target": [
+            0.0,
+            1.66,
+            0.01
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-right-three-quarter",
+          "displayName": "Skull Right Three-Quarter",
+          "position": [
+            -0.42,
+            1.7,
+            0.46
+          ],
+          "target": [
+            0.0,
+            1.66,
+            0.01
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-superior",
+          "displayName": "Skull Superior",
+          "position": [
+            0.0,
+            2.16,
+            0.01
+          ],
+          "target": [
+            0.0,
+            1.68,
+            0.01
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-inferior",
+          "displayName": "Skull Inferior",
+          "position": [
+            0.0,
+            1.18,
+            0.01
+          ],
+          "target": [
+            0.0,
+            1.68,
+            0.01
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-base-inferior-oblique",
+          "displayName": "Skull Base Inferior Oblique",
+          "position": [
+            0.22,
+            1.32,
+            -0.2
+          ],
+          "target": [
+            0.0,
+            1.63,
+            -0.01
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-orbit-left",
+          "displayName": "Left Orbital Cavity Close-Up",
+          "position": [
+            0.12,
+            1.655,
+            0.24
+          ],
+          "target": [
+            0.032,
+            1.636,
+            0.072
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-orbit-right",
+          "displayName": "Right Orbital Cavity Close-Up",
+          "position": [
+            -0.12,
+            1.655,
+            0.24
+          ],
+          "target": [
+            -0.032,
+            1.636,
+            0.072
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-nasal-aperture",
+          "displayName": "Nasal Aperture and Cavity Close-Up",
+          "position": [
+            0.0,
+            1.612,
+            0.29
+          ],
+          "target": [
+            0.0,
+            1.605,
+            0.082
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "skull-zygomatic-left",
+          "displayName": "Left Zygomatic Arch Close-Up",
+          "position": [
+            0.3,
+            1.655,
+            0.18
+          ],
+          "target": [
+            0.054,
+            1.62,
+            0.02
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "skull-zygomatic-right",
+          "displayName": "Right Zygomatic Arch Close-Up",
+          "position": [
+            -0.3,
+            1.655,
+            0.18
+          ],
+          "target": [
+            -0.054,
+            1.62,
+            0.02
+          ],
+          "fovDeg": 20.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "skull-mandible-anterior",
+          "displayName": "Mandible Anterior Close-Up",
+          "position": [
+            0.0,
+            1.575,
+            0.46
+          ],
+          "target": [
+            0.0,
+            1.575,
+            0.045
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "skull-mandible-left-lateral",
+          "displayName": "Mandible Left Lateral Close-Up",
+          "position": [
+            0.42,
+            1.59,
+            0.18
+          ],
+          "target": [
+            0.03,
+            1.575,
+            0.02
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "skull-mandibular-notch-left",
+          "displayName": "Left Mandibular Notch and Condyle Close-Up",
+          "position": [
+            0.25,
+            1.612,
+            0.035
+          ],
+          "target": [
+            0.043,
+            1.6,
+            0.03
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "skull-tmj-condyle-left",
+          "displayName": "Left TMJ Condyle Close-Up",
+          "position": [
+            0.24,
+            1.61,
+            0.0
+          ],
+          "target": [
+            0.043,
+            1.596,
+            0.02
+          ],
+          "fovDeg": 16.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "skull-foramen-magnum",
+          "displayName": "Foramen Magnum Close-Up",
+          "position": [
+            0.07,
+            1.4,
+            -0.06
+          ],
+          "target": [
+            0.0,
+            1.58,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-occipital-condyles",
+          "displayName": "Occipital Condyles Close-Up",
+          "position": [
+            0.1,
+            1.45,
+            -0.15
+          ],
+          "target": [
+            0.0,
+            1.568,
+            0.006
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-sphenoid-basicranium",
+          "displayName": "Sphenoid and Basicranium Close-Up",
+          "position": [
+            0.14,
+            1.48,
+            0.1
+          ],
+          "target": [
+            0.01,
+            1.586,
+            0.02
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-ethmoid-cribriform",
+          "displayName": "Ethmoid and Cribriform Region Close-Up",
+          "position": [
+            0.05,
+            1.52,
+            0.15
+          ],
+          "target": [
+            0.0,
+            1.603,
+            0.05
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-hard-palate",
+          "displayName": "Hard Palate Close-Up",
+          "position": [
+            0.0,
+            1.43,
+            0.14
+          ],
+          "target": [
+            0.0,
+            1.59,
+            0.04
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "face",
+          "closeUp": true
+        },
+        {
+          "key": "skull-temporal-left",
+          "displayName": "Left Temporal and Mastoid Close-Up",
+          "position": [
+            0.32,
+            1.64,
+            0.06
+          ],
+          "target": [
+            0.06,
+            1.605,
+            -0.005
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-sutures-superior-oblique",
+          "displayName": "Skull Vault Sutures Superior Oblique",
+          "position": [
+            0.14,
+            1.93,
+            0.16
+          ],
+          "target": [
+            0.0,
+            1.7,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-cervical-context",
+          "displayName": "Skull with Upper Cervical Context",
+          "position": [
+            0.42,
+            1.54,
+            0.42
+          ],
+          "target": [
+            0.0,
+            1.56,
+            0.0
+          ],
+          "fovDeg": 34.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-hyoid",
+          "displayName": "Hyoid Bone Close-Up",
+          "position": [
+            0.0,
+            1.5,
+            0.32
+          ],
+          "target": [
+            0.0,
+            1.515,
+            0.036
+          ],
+          "fovDeg": 18.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-ossicles-left",
+          "displayName": "Left Auditory Ossicles Close-Up",
+          "position": [
+            0.22,
+            1.64,
+            0.12
+          ],
+          "target": [
+            0.064,
+            1.615,
+            -0.01
+          ],
+          "fovDeg": 14.0,
+          "focusRegion": "head",
+          "closeUp": true
+        },
+        {
+          "key": "skull-ossicles-right",
+          "displayName": "Right Auditory Ossicles Close-Up",
+          "position": [
+            -0.22,
+            1.64,
+            0.12
+          ],
+          "target": [
+            -0.064,
+            1.615,
+            -0.01
+          ],
+          "fovDeg": 14.0,
+          "focusRegion": "head",
+          "closeUp": true
         }
       ]
     }

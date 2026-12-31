@@ -30,6 +30,12 @@ public:
     bool valid() const;
 
     uint32_t primitiveCount() const;
+    // Maximum subtractive CSG cuts packed/evaluated per composition domain
+    // (authoritative CPU/GPU cap; mirrored by RaymarchDynamicSdf.glsl).
+    uint32_t csgCutCapacityPerDomain() const;
+    // Number of subtractive cuts dropped because a domain exceeded the cap or
+    // the packed primitive range. Zero for all valid production skull models.
+    uint32_t truncatedCsgCutCount() const;
     uint32_t surfaceGroupCount() const;
     uint32_t domainCount() const;
     uint32_t primitiveNodeCount() const;

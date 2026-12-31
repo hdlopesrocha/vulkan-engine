@@ -1109,7 +1109,10 @@ float rmCharEvalGroup(vec3 p, uint groupIndex, uint primOffset,
         }
     }
     if (current < 1.0e29 && cutCount > 0u) {
-        const uint kMaxCuts = 8u;
+        // Must match kMaxGpuCsgCutsPerDomain in CharacterSdfModel.cpp
+        // (packed cutCount is 8 bits; the loop exits at nCuts so groups with
+        // <= 8 cuts pay no extra iterations).
+        const uint kMaxCuts = 32u;
         uint nCuts = min(cutCount, kMaxCuts);
         for (uint ci = 0u; ci < kMaxCuts; ++ci) {
             if (ci >= nCuts) break;

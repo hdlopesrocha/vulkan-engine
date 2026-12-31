@@ -6799,8 +6799,8 @@ static void testFacialAnatomyUpgrade() {
                   "teeth align with the gingival arch at non-default faceWidth");
         }
 
-        // GPU cut budget: more than 8 cuts in one domain is truncated
-        // identically in CPU and packed-word evaluation.
+        // GPU cut budget: controlled 32-cut extension preserves a 9-cut
+        // domain and reports any >32-cut truncation explicitly.
         std::vector<CharacterPrimitive> manyCuts;
         CharacterPrimitive baseSphere = makeTestSphere(
             {0.0f, 0.0f, 0.0f}, 0.02f, CharacterMaterialStyle::SkinEpidermis,
@@ -6828,8 +6828,10 @@ static void testFacialAnatomyUpgrade() {
             packedCutCount = static_cast<uint32_t>(
                 cutWords[cutField.groupOffset + 3u].w + 0.5f) & 0xffu;
         }
-        check(packedCutCount == 8u,
-              "GPU cut metadata caps a domain at 8 subtractive cuts");
+        check(packedCutCount == 9u &&
+                  cutModel.csgCutCapacityPerDomain() == 32u &&
+                  cutModel.truncatedCsgCutCount() == 0u,
+              "GPU cut metadata preserves 9 cuts within the 32-cut domain cap");
         bool cutCapParity = true;
         for (int i : {0, 7, 8}) {
             const glm::vec3 probe = manyCuts[static_cast<size_t>(i + 1)].center;
@@ -6839,7 +6841,22 @@ static void testFacialAnatomyUpgrade() {
             if (std::abs(direct - packed) > 1.0e-5f) cutCapParity = false;
         }
         check(cutCapParity,
-              "truncated >8-cut domain evaluates identically in GPU words");
+              ">8-cut domain evaluates identically in CPU and GPU words");
+        std::vector<CharacterPrimitive> overCuts = manyCuts;
+        for (int i = 0; i < 24; ++i) {
+            CharacterPrimitive cut = makeTestSphere(
+                {0.0f, -0.030f + 0.002f * i, -0.017f}, 0.0012f,
+                CharacterMaterialStyle::SkinEpidermis,
+                AnatomicalLayer::SkinEpidermis, CharacterRegion::Face,
+                CharacterBoneId::Skull);
+            cut.subtractive = true;
+            cut.surfaceGroup = CharacterSurfaceGroupId::kSkinBody;
+            overCuts.push_back(cut);
+        }
+        CharacterSdfModel overModel;
+        overModel.build(overCuts);
+        check(overModel.truncatedCsgCutCount() == 1u,
+              ">32-cut domain reports explicit truncation instead of silent loss");
 
         // The canal dermis lining is the visible surface inside the carved
         // ear canal (skin cuts must not hide it behind skin/cartilage).

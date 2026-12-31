@@ -1429,11 +1429,21 @@ void testVisualizationAndIntegration() {
     CharacterAnatomyValidation::validateProfile(
         CharacterAnatomyProfile::defaultHuman());
     const auto views = CharacterAnatomyValidation::cameraViews();
-    check(views.size() == 224,
-          "validation camera catalogue has 224 views (87 baseline + 34 "
-          "skeletal/dental/brain + 7 integration views)");
+    check(views.size() == 253,
+          "validation camera catalogue has 253 views (87 baseline + 34 "
+          "skeletal/dental/brain + 7 integration + 81 regional + 15 Task 09 "
+          "lower-limb + 29 Task 02 skull)");
     bool hasNewView = true;
-    for (const char* key : {"skeleton-head-front", "skeleton-spine-side",
+    for (const char* key : {"skeleton-head-front", "skull-anterior",
+                            "skull-posterior", "skull-left-lateral",
+                            "skull-right-lateral", "skull-superior",
+                            "skull-inferior", "skull-orbit-left",
+                            "skull-orbit-right", "skull-nasal-aperture",
+                            "skull-zygomatic-left",
+                            "skull-mandible-left-lateral",
+                            "skull-foramen-magnum",
+                            "skull-cervical-context",
+                            "skeleton-spine-side",
                             "skeleton-ribs-front", "skeleton-shoulder-front",
                             "skeleton-pelvis-front", "skeleton-hand-left",
                             "skeleton-foot-left", "dentition-front",

@@ -172,7 +172,13 @@ struct RawPrimitive {
     bool subtractive = false;
 };
 
-constexpr uint32_t kMaxGpuCsgCutsPerDomain = 8u;
+// Task 02: the packed group metadata stores the cut count in 8 bits and the
+// PRIMITIVE index range (cutStart < 65536) leaves ample room. Raise the static
+// per-domain cap from 8 to 32 so the continuous craniofacial domain can carry
+// orbits, nasal cavity, foramen magnum, foramina and temporal recesses without
+// splitting the shared kSkullBone smooth shell. Existing domains with <= 8
+// cuts keep the exact same evaluation cost (the shader loop breaks at nCuts).
+constexpr uint32_t kMaxGpuCsgCutsPerDomain = 32u;
 
 float smoothMaxDistance(float a, float b, float blendRadius) {
     return -smoothMinDistance(-a, -b, blendRadius);
@@ -448,9 +454,21 @@ float cullSlopeFor(const CharacterPrimitive& p) {
         return std::max(slope, 1.0e-4f);
     }
     if (p.kind == CharacterPrimitiveKind::CurvedPlate) {
-        // The conservative curved-plate field is scaled by 0.90; keep a
-        // safety margin below 1 for conservative BVH lower bounds.
-        return 0.78f;
+        // The curved-plate field is scaled by 0.90 and its plan-form metric
+        // grows with the smaller plan dimension (or the shorter axis when
+        // elongated); the thickness gradient is bounded by zScale <= 0.86.
+        // Using a fixed 0.78 could overestimate the lower bound for
+        // elongated/thin plates and let BVH pruning skip the nearest
+        // primitive (returning kInf in sparse domains). Keep a conservative
+        // min-bound covering both plan axes and the thickness axis.
+        const float W = std::max(p.radii.x, 1.0e-4f);
+        const float L = std::max(p.radii.y, 1.0e-4f);
+        const float power = std::clamp(p.profilePower, 2.0f, 4.0f);
+        const float planScale =
+            std::min(W, L) * std::pow(2.0f, 0.5f - 1.0f / power) * 0.82f;
+        const float planSlope =
+            0.90f * planScale / std::max(W, L) * 0.75f;
+        return std::clamp(std::min(planSlope, 0.70f), 0.05f, 0.70f);
     }
     return 1.0f;
 }
@@ -630,6 +648,7 @@ struct CharacterSdfModel::Impl {
     uint32_t primitiveRoot = 0u;
     uint32_t groupRoot = 0u;
     uint32_t surfaceGroupCount = 0u;
+    uint32_t truncatedCsgCutCount = 0u;
     float maxBlend = 0.0f;
     glm::vec3 boundsMin{0.0f};
     glm::vec3 boundsMax{0.0f};
@@ -983,13 +1002,19 @@ void CharacterSdfModel::build(const std::vector<CharacterPrimitive>& primitives,
         impl->primitives.insert(impl->primitives.end(), domainPrims.begin(),
                                 domainPrims.end());
         const uint32_t cutStart = static_cast<uint32_t>(impl->primitives.size());
+        const size_t requestedCuts = domainContent.subtractive.size();
         uint32_t cutCount = static_cast<uint32_t>(
-            std::min<size_t>(domainContent.subtractive.size(),
-                             kMaxGpuCsgCutsPerDomain));
-        // Packed metadata stores cutStart in 24 bits? The shader unpacks
-        // (cutStart << 8) | cutCount from a float word, so primitive starts
-        // must stay below 2^16 (current character models are < 2,000).
-        if (cutStart >= 65536u) cutCount = 0u;
+            std::min<size_t>(requestedCuts, kMaxGpuCsgCutsPerDomain));
+        if (requestedCuts > kMaxGpuCsgCutsPerDomain)
+            impl->truncatedCsgCutCount += static_cast<uint32_t>(
+                requestedCuts - kMaxGpuCsgCutsPerDomain);
+        // Packed metadata stores (cutStart << 8) | cutCount in a float word,
+        // so primitive starts must stay below 2^16 and counts below 256
+        // (current cap 32; authoritative for CPU and GPU).
+        if (cutStart >= 65536u) {
+            impl->truncatedCsgCutCount += cutCount;
+            cutCount = 0u;
+        }
         if (cutCount > 0u)
             impl->primitives.insert(impl->primitives.end(),
                                     domainContent.subtractive.begin(),
@@ -1034,6 +1059,14 @@ bool CharacterSdfModel::valid() const {
 
 uint32_t CharacterSdfModel::primitiveCount() const {
     return impl_ ? static_cast<uint32_t>(impl_->primitives.size()) : 0u;
+}
+
+uint32_t CharacterSdfModel::csgCutCapacityPerDomain() const {
+    return kMaxGpuCsgCutsPerDomain;
+}
+
+uint32_t CharacterSdfModel::truncatedCsgCutCount() const {
+    return impl_ ? impl_->truncatedCsgCutCount : 0u;
 }
 
 uint32_t CharacterSdfModel::surfaceGroupCount() const {
