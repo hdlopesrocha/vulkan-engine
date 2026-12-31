@@ -12,7 +12,10 @@ void proc3EvaluateMetalCategory(const ProceduralTextureParamsGpu p, vec3 q, vec3
     vec4 recipeC = vec4(0.0);
     vec4 recipeD = vec4(0.0);
     const int sub = int(p.header.z + 0.5);
-    if (sub == 11) {
+    const int stadiumProfile = proc3StadiumProfileId(p);
+    if (stadiumProfile == 123 || stadiumProfile == 124 || stadiumProfile == 156) {
+    #include "Stadium_Brushed_Metal.glsl"
+    } else if (sub == 11) {
     #include "Painted_Metal.glsl"
     } else if (sub == 12) {
     #include "Corroded_Metal.glsl"

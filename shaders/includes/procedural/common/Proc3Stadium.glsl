@@ -3,20 +3,19 @@
 
 #if !defined(OCTREE_PROCEDURAL_GEOMETRY_ONLY) && !defined(OCTREE_NO_PROCEDURAL_SDF)
 
-// Dedicated appended Football Stadium profile behaviour (slots 113..157).
-// This file is pure GLSL (no bindings) so the same evaluator feeds the live
-// scene shading path and the procedural preview/bake compute shaders. The
-// 288-byte ProceduralTextureParamsGpu layout and coordinate semantics are
-// unchanged: stadium identity is carried by header.x (profile slot), while
-// physical controls remain the authored profile fields.
+// Dedicated Football Stadium profile behaviour. The canonical authored
+// profiles occupy slots 113..166, while scene material/brush bases 199..252
+// map one-to-one onto those profile IDs (see Proc3Math.glsl). This file is
+// pure GLSL (no bindings) so the same evaluator feeds the live scene shading
+// path and the procedural preview/bake compute shaders. The 288-byte
+// ProceduralTextureParamsGpu layout and coordinate semantics are unchanged:
+// stadium identity is carried by header.x (material base) and mapped to the
+// canonical profile ID for the material-specific helpers below.
 //
 // Material-specific microgeometry is intentionally analytic and periodic:
 // features are band-limited by the shared qPixel Nyquist budget, use the same
 // continuous 3D coordinate as the base recipe, and only perturb shading
 // height/roughness/albedo (the geometric SDF field stays geometry-authored).
-
-const int PROC3_STADIUM_BASE = 113;
-const int PROC3_STADIUM_LAST = 166;
 
 // Appended slot ids (mirrors assets/materials/stadium.vkprocedural order).
 const int PROC3_ST_CONCRETE_CAST = 113;
@@ -138,13 +137,11 @@ Proc3WeatherControls proc3StadiumDecodeWeather(uvec4 runtime) {
 }
 
 bool proc3StadiumSlot(const ProceduralTextureParamsGpu p) {
-    const int id = int(p.header.x);
-    return id >= PROC3_STADIUM_BASE && id <= PROC3_STADIUM_LAST;
+    return proc3StadiumMaterialSlot(p);
 }
 
 int proc3StadiumId(const ProceduralTextureParamsGpu p) {
-    const int id = int(p.header.x);
-    return (id >= PROC3_STADIUM_BASE && id <= PROC3_STADIUM_LAST) ? id : 0;
+    return proc3StadiumProfileId(p);
 }
 
 bool proc3StadiumIsConcrete(int id) { return id >= 113 && id <= 117; }

@@ -8,6 +8,18 @@
 
 const int PROC_GRAPH_MAX_NODES = 24;
 const uint PROC_GRAPH_NO_INPUT = 0xFFFFFFFFu;
+// Fixed table sizes in ProceduralLabGpuTable (shaders/types/ProceduralLabGpu.glsl).
+// Graph-less material bases (for example the dedicated stadium slots 199..252)
+// must never index definitionGraphs[]; every graph lookup goes through this
+// bounds check so the live procedural shader cannot read past the 113-entry
+// definition table or the 8-entry live table.
+const int PROC_GRAPH_DEFINITION_COUNT = 113;
+const int PROC_GRAPH_ENTRY_COUNT = 8;
+bool procGraphIndexValid(bool useEntryGraphs, int graphIndex) {
+    return graphIndex >= 0 &&
+           graphIndex < (useEntryGraphs ? PROC_GRAPH_ENTRY_COUNT
+                                        : PROC_GRAPH_DEFINITION_COUNT);
+}
 
 // Mirrors src/geometry/procedural/ProceduralSdfNodeOp.hpp.
 const uint PROC_GRAPH_OP_TRANSFORM = 0u;

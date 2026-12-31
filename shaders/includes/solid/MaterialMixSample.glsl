@@ -147,7 +147,8 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
     for (int i = 0; i < mixResult.count; ++i) {
         const MixContribution pc = mixResult.contributions[i];
         float gh = 0.5;
-        if (proc3BrushEnabled(pc.material)) {
+        if (proc3BrushEnabled(pc.material) &&
+            proc3BrushLiveSampleEnabled(pc.material)) {
             procSamples[i] = proc3EvaluateBrushSampleAndHeightLodAt(
                 pc.material, pos, uvScale, pc.scale, procPixelWorld,
                 surfaceN, ubo.surfaceRuntime, gh);
@@ -295,7 +296,8 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         float procMetallic = 0.0;
         vec3 procEmissive = vec3(0.0);
 #ifndef OCTREE_NO_PROCEDURAL_SDF
-        const bool p3 = proc3BrushEnabled(m);
+        const bool p3 = proc3BrushEnabled(m) &&
+                        proc3BrushLiveSampleEnabled(m);
         if (p3) {
             // Per-sample distance LOD was evaluated once with the contribution.
             Proc3Sample ps = procSamples[i];

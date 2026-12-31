@@ -21,6 +21,31 @@ bool proc3SurfaceShift(const ProceduralTextureParamsGpu p) {
     return proc3Technique(p) == PROC3_TECH_SURFACE_SHIFT;
 }
 
+// Dedicated Football Stadium material bases 199..252 map one-to-one to the
+// canonical authored profile slots 113..166. Keeping this mapping in the
+// always-included Proc3 math header lets geometry-only trace, generator bake
+// and shading category dispatch select the same recipe while the scene-wide
+// profile table stores header.x = material base (CPU/GPU index agreement).
+const int PROC3_STADIUM_MATERIAL_BASE = 199;
+const int PROC3_STADIUM_MATERIAL_LAST = 252;
+const int PROC3_STADIUM_PROFILE_BASE = 113;
+const int PROC3_STADIUM_PROFILE_LAST = 166;
+
+bool proc3StadiumMaterialSlot(const ProceduralTextureParamsGpu p) {
+    const int id = int(p.header.x);
+    return id >= PROC3_STADIUM_MATERIAL_BASE &&
+           id <= PROC3_STADIUM_MATERIAL_LAST;
+}
+
+int proc3StadiumProfileId(const ProceduralTextureParamsGpu p) {
+    const int id = int(p.header.x);
+    if (id < PROC3_STADIUM_MATERIAL_BASE ||
+        id > PROC3_STADIUM_MATERIAL_LAST)
+        return 0;
+    return PROC3_STADIUM_PROFILE_BASE +
+           (id - PROC3_STADIUM_MATERIAL_BASE);
+}
+
 // Cheap analytic periodic 3D wave field. Every coordinate frequency is an
 // integer, so all three nested sine couplings repeat exactly at the tile
 // boundary. This is the fast structural-field primitive used by the geometry

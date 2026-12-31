@@ -11,13 +11,14 @@ void proc3EvaluateMasonryCategory(const ProceduralTextureParamsGpu p, vec3 q, ve
     vec4 recipeB = vec4(0.0);
     vec4 recipeC = vec4(0.0);
     vec4 recipeD = vec4(0.0);
+    const int stadiumProfile = proc3StadiumProfileId(p);
     if (int(p.header.z + 0.5) == 11) {
     #include "Rough_Concrete.glsl"
     } else if (int(p.header.z + 0.5) == 12) {
     #include "Cracked_Concrete.glsl"
     } else if (int(p.header.z + 0.5) == 13) {
     #include "Mortar.glsl"
-    } else if (int(p.header.z + 0.5) == 14) {
+    } else if (int(p.header.z + 0.5) == 14 && stadiumProfile != 117) {
     #include "Worn_Brick.glsl"
     } else if (int(p.header.z + 0.5) == 15) {
     #include "Weathered_Brick.glsl"
@@ -39,7 +40,7 @@ void proc3EvaluateMasonryCategory(const ProceduralTextureParamsGpu p, vec3 q, ve
     #include "Portuguese_Floor_001.glsl"
     } else if (p.header.x == 59u) {
     #include "Pavement_005.glsl"
-    } else if (p.header.x == 60u) {
+    } else if (p.header.x == 60u || stadiumProfile == 117) {
     #include "Pavement_006.glsl"
     } else if (p.header.x == 75u) {
     #include "Stone_Path_001.glsl"

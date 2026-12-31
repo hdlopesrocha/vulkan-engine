@@ -40,10 +40,10 @@ float proc3TableReliefMeters(int base) {
 float procGraphShiftWorld(bool useEntryGraphs, int graphIndex, uint paramsSeed,
                           vec3 q, float reliefMeters) {
     bool hasGraph;
-    if (useEntryGraphs)
-        hasGraph = proceduralLab.entryGraphs[graphIndex].header.x > 0u;
-    else
-        hasGraph = proceduralLab.definitionGraphs[graphIndex].header.x > 0u;
+    hasGraph = procGraphIndexValid(useEntryGraphs, graphIndex) &&
+               (useEntryGraphs
+                    ? proceduralLab.entryGraphs[graphIndex].header.x > 0u
+                    : proceduralLab.definitionGraphs[graphIndex].header.x > 0u);
     if (!hasGraph) {
 #ifdef OCTREE_NO_LEGACY_PROCEDURAL
         return 0.0;
@@ -141,10 +141,10 @@ Proc3Sample procEntrySampleLodAt(bool allowGraph, bool useEntryGraphs,
                                  vec3 worldNormal, uvec4 surfaceRuntime) {
     if (allowGraph) {
         bool hasGraph;
-        if (useEntryGraphs)
-            hasGraph = proceduralLab.entryGraphs[graphIndex].header.x > 0u;
-        else
-            hasGraph = proceduralLab.definitionGraphs[graphIndex].header.x > 0u;
+        hasGraph = procGraphIndexValid(useEntryGraphs, graphIndex) &&
+                   (useEntryGraphs
+                        ? proceduralLab.entryGraphs[graphIndex].header.x > 0u
+                        : proceduralLab.definitionGraphs[graphIndex].header.x > 0u);
         if (hasGraph) {
             const ProcGraphSample s = procGraphEvaluateStudioLod(
                 useEntryGraphs, graphIndex, paramsSeed, q, qPixel);
@@ -186,10 +186,10 @@ Proc3Sample procEntrySampleAndGeoReliefAt(
     geoRelief = 0.0;
     if (allowGraph) {
         bool hasGraph;
-        if (useEntryGraphs)
-            hasGraph = proceduralLab.entryGraphs[graphIndex].header.x > 0u;
-        else
-            hasGraph = proceduralLab.definitionGraphs[graphIndex].header.x > 0u;
+        hasGraph = procGraphIndexValid(useEntryGraphs, graphIndex) &&
+                   (useEntryGraphs
+                        ? proceduralLab.entryGraphs[graphIndex].header.x > 0u
+                        : proceduralLab.definitionGraphs[graphIndex].header.x > 0u);
         if (hasGraph) {
             const ProcGraphSample s = procGraphEvaluateStudioLod(
                 useEntryGraphs, graphIndex, paramsSeed, q, qPixel);
@@ -233,7 +233,7 @@ void procEntryRaw(bool allowGraph, bool useEntryGraphs, int graphIndex,
                   out float sd, out float height) {
     uint graphCount = 0u;
     uint graphOut = PROC_GRAPH_NO_INPUT;
-    if (allowGraph) {
+    if (allowGraph && procGraphIndexValid(useEntryGraphs, graphIndex)) {
         if (useEntryGraphs) {
             graphCount = proceduralLab.entryGraphs[graphIndex].header.x;
             graphOut = proceduralLab.entryGraphs[graphIndex].header.w;
@@ -309,6 +309,27 @@ bool proc3BrushEnabled(int brush) {
     return proceduralMaterialParams[base].componentB.w > 0.5;
 }
 
+// True when the live Graph-backed evaluator can serve this brush. Under
+// OCTREE_NO_LEGACY_PROCEDURAL (base procedural octree shading modules) legacy
+// Proc3 profiles without a definition graph must fall back to the generated
+// procedural cache layer instead of returning a neutral sample. The flat
+// OCTREE_NO_PROCEDURAL_SDF path never calls this helper.
+bool proc3BrushHasGraph(int brush) {
+    if (proc3IsLabBrush(brush)) return true;
+    if (!brushIsProcedural(brush) || brushBaseIndex(brush) < 0) return false;
+    const int base = brushBaseIndex(brush);
+    return procGraphIndexValid(false, base) &&
+           proceduralLab.definitionGraphs[base].header.x > 0u;
+}
+
+bool proc3BrushLiveSampleEnabled(int brush) {
+#ifdef OCTREE_NO_LEGACY_PROCEDURAL
+    return proc3BrushHasGraph(brush);
+#else
+    return true;
+#endif
+}
+
 // World-space tile frequency for a procedural contribution. The 2D loaded
 // texture path uses per-vertex UV scales; the 3D evaluator keeps the same
 // world tiling density but uses an isotropic 3D coordinate so it is seamless
@@ -370,10 +391,10 @@ float procEntryGeometrySd(bool allowGraph, bool useEntryGraphs, int graphIndex,
                           uint paramsSeed, vec3 q) {
     if (allowGraph) {
         bool hasGraph;
-        if (useEntryGraphs)
-            hasGraph = proceduralLab.entryGraphs[graphIndex].header.x > 0u;
-        else
-            hasGraph = proceduralLab.definitionGraphs[graphIndex].header.x > 0u;
+        hasGraph = procGraphIndexValid(useEntryGraphs, graphIndex) &&
+                   (useEntryGraphs
+                        ? proceduralLab.entryGraphs[graphIndex].header.x > 0u
+                        : proceduralLab.definitionGraphs[graphIndex].header.x > 0u);
         if (hasGraph)
             return procGraphEvaluateGeometrySdf(useEntryGraphs, graphIndex,
                                                 paramsSeed, q);
@@ -499,7 +520,8 @@ float proc3BrushShiftLipschitzWorld(int brush, vec2 uvScale,
     const float worldScale = proc3CoordinateWorldScaleField(
         proceduralMaterialParams[base].lipParams.z, ws);
     const float relief = proc3TableReliefMeters(base);
-    const bool hasGraph = proceduralLab.definitionGraphs[base].header.x > 0u;
+    const bool hasGraph = procGraphIndexValid(false, base) &&
+                          proceduralLab.definitionGraphs[base].header.x > 0u;
     const float baseBound = proc3ShiftLipschitzWorld(
         proceduralMaterialParams[base], relief, worldScale);
     if (hasGraph) {
@@ -538,7 +560,8 @@ float proc3BrushDisplacementMaxAbs(int brush, vec2 uvScale,
     int base = clamp(brushBaseIndex(brush), 0, last);
     const float relief = proc3TableReliefMeters(base);
     if (proc3BrushIsSurfaceShift(brush) ||
-        proceduralLab.definitionGraphs[base].header.x > 0u) {
+        (procGraphIndexValid(false, base) &&
+         proceduralLab.definitionGraphs[base].header.x > 0u)) {
         return proc3ProfileSurfaceShiftMaxAbs(proceduralMaterialParams[base],
                                               relief);
     }
@@ -549,7 +572,8 @@ bool proc3BrushIsSurfaceShift(int brush) {
     if (proc3IsLabBrush(brush)) return true;
     int last = max(int(proceduralMaterialParams.length()) - 1, 0);
     int base = clamp(brushBaseIndex(brush), 0, last);
-    if (proceduralLab.definitionGraphs[base].header.x > 0u) return true;
+    if (procGraphIndexValid(false, base) &&
+        proceduralLab.definitionGraphs[base].header.x > 0u) return true;
     const int technique = clamp(
         int(proceduralMaterialParams[base].componentB.z + 0.5), 0, 2);
     return technique == PROC3_TECH_SURFACE_SHIFT;

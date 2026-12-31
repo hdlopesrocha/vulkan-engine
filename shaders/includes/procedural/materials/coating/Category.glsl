@@ -12,6 +12,13 @@ void proc3EvaluateCoatingCategory(const ProceduralTextureParamsGpu p, vec3 q, ve
     vec4 recipeC = vec4(0.0);
     vec4 recipeD = vec4(0.0);
     const int sub = int(p.header.z + 0.5);
+    const int stadiumProfile = proc3StadiumProfileId(p);
+    const bool stadiumSmooth =
+        stadiumProfile == 125 || stadiumProfile == 126 ||
+        stadiumProfile == 128 || (stadiumProfile >= 129 && stadiumProfile <= 132) ||
+        stadiumProfile == 134 || stadiumProfile == 145 ||
+        stadiumProfile == 148 || stadiumProfile == 155 ||
+        (stadiumProfile >= 158 && stadiumProfile <= 161);
     if (sub == 9) {
     #include "Rough_Concrete.glsl"
     } else if (sub == 10) {
@@ -20,6 +27,10 @@ void proc3EvaluateCoatingCategory(const ProceduralTextureParamsGpu p, vec3 q, ve
     #include "Mortar.glsl"
     } else if (sub == 12) {
     #include "Worn_Paint.glsl"
+    } else if (stadiumSmooth) {
+    #include "Stadium_Smooth_Coating.glsl"
+    } else if (stadiumProfile == 151 || p.header.x == 92u) {
+    #include "Plaster_002.glsl"
     } else if (sub == 3 || p.header.x == 13u) {
     #include "Asphalt_001.glsl"
     } else if (sub == 4 || p.header.x == 6u) {
@@ -28,8 +39,6 @@ void proc3EvaluateCoatingCategory(const ProceduralTextureParamsGpu p, vec3 q, ve
     #include "Wall_Plaster_001.glsl"
     } else if (p.header.x == 91u) {
     #include "Plaster_Rough_001.glsl"
-    } else if (p.header.x == 92u) {
-    #include "Plaster_002.glsl"
     } else if (sub == 0 || p.header.x == 93u) {
     #include "Plaster_001.glsl"
         }
