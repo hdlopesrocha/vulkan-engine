@@ -1247,7 +1247,7 @@ int main() {
         "upper-limb-wrist-closeup", "upper-limb-carpal-tunnel",
         "upper-limb-palm", "upper-limb-dorsal-hand", "upper-limb-thumb",
         "upper-limb-finger-joints", "upper-limb-context"};
-    bool viewsOk = views.size() == 253u;
+    bool viewsOk = views.size() == 288u;
     for (size_t i = 0; i < 15u; ++i) {
         const std::string key = requiredViews[i];
         const auto* cam = CharacterAnatomyValidation::findCamera(key.c_str());

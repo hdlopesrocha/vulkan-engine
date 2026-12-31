@@ -2412,7 +2412,11 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
                         if (side != 0) isolatedSkullSide_ = side;
                     } else {
                         CharacterBoneId bone = CharacterBoneId::Root;
-                        bool found = characterBoneFromKey(baseToken.c_str(), bone);
+                        // Exact bone keys (e.g. skeleton.ear.malleus.left)
+                        // already carry their side suffix; try the full
+                        // lower-cased token before side stripping.
+                        bool found = characterBoneFromKey(token.c_str(), bone) ||
+                                     characterBoneFromKey(baseToken.c_str(), bone);
                         if (!found) {
                             for (size_t i = 0; i < kCharacterBoneCount; ++i) {
                                 const auto candidate =

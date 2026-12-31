@@ -1223,7 +1223,7 @@ int main() {
         "lower-limb-foot-plantar", "lower-limb-foot-dorsal",
         "lower-limb-foot-arch", "lower-limb-toes-closeup",
         "lower-limb-context"};
-    bool viewsOk = views.size() == 253u;
+    bool viewsOk = views.size() == 288u;
     for (size_t i = 0; i < 15u; ++i) {
         const std::string key = requiredViews[i];
         const auto* cam = CharacterAnatomyValidation::findCamera(key.c_str());

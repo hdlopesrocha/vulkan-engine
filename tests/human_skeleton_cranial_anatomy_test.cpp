@@ -1429,8 +1429,8 @@ void testVisualizationAndIntegration() {
     CharacterAnatomyValidation::validateProfile(
         CharacterAnatomyProfile::defaultHuman());
     const auto views = CharacterAnatomyValidation::cameraViews();
-    check(views.size() == 253,
-          "validation camera catalogue has 253 views (87 baseline + 34 "
+    check(views.size() == 288,
+          "validation camera catalogue has 288 views (87 baseline + 34 "
           "skeletal/dental/brain + 7 integration + 81 regional + 15 Task 09 "
           "lower-limb + 29 Task 02 skull)");
     bool hasNewView = true;
