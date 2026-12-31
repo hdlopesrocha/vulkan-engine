@@ -139,3 +139,14 @@ immutable GPU resources/metadata (per-slot revision selection, source/version/
 publication sequence, completion state) and add its shader/traversal runtime
 integration without duplicating Task F upload planning, staging, frame-slot
 retirement or Task E residency/epoch coordination.
+
+
+## Task G integration follow-up
+
+Task G keeps this Task F contract (including its planner/mirror/coordinator,
+owned staging, immutable revision transfer and frame-slot retirement) intact.
+It adds the pre-publication `ProgressiveRaymarchTableValidator` gate in the
+renderer and validates real successive Task D/E/F refinements through all
+production ray-marching consumers; see
+`docs/specs/progressive_raymarch_integration.md` and
+`docs/camera_prioritized_morton_task_g_implementation.tex`.

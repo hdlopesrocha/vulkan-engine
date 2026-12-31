@@ -112,7 +112,10 @@ Opt-in (default off) production surface added for Task F:
 - `const ProgressiveGpuStreamingCoordinator* progressiveGpuCoordinator() const`
 - `int publishRevision(const OctreeRaymarchTable&, const
   ProgressiveGpuRepresentationMetadata* progressiveMetadata=nullptr)` (private;
-  attaches immutable Task F metadata to the shared GPU revision).
+  attaches immutable Task F metadata to the shared GPU revision and, for
+  progressive metadata, runs Task G `ProgressiveRaymarchTableValidator` plus
+  ABI/count/table-hash agreement before allocating buffers; mismatch logs
+  `Task G refused progressive table revision` and returns -1).
 
 `VULKAN_PROGRESSIVE_GPU_STREAMING=1` enables the path; `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1`
 in MyApp additionally allows a headless diagnostic initial Task D capture. Once
@@ -121,4 +124,8 @@ is ignored for that renderer until `resetProgressiveGpuStreaming()`/table clear;
 Task E source invalidation preserves the published revision and requires a
 fresh base. Logs report `Task F progressive GPU published ...` with version,
 publication sequence, source epoch, node/root counts, plan full/incremental,
-changed/avoided bytes, operation count and retired count.
+changed/avoided bytes, operation count and retired count. Task G logs
+`[OctreeRaymarchRenderer] Task G frame slot=<fi> revision=<r>
+publicationSeq=<n> sourceEpoch=<e> nodes=<n> roots=<u>
+tableRev=<hi>:<lo>` once per slot/publication binding; no public API or GPU ABI
+changed.

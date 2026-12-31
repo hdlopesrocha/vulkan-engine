@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <string>
 #include <utility>
 
 #include "src/geometry/octree/raymarch/progressive/ProgressiveTableBuilder.hpp"
 #include "src/geometry/octree/raymarch/progressive/gpu/ProgressiveGpuAbi.hpp"
+#include "src/geometry/octree/raymarch/progressive/ProgressiveTableParity.hpp"
 #include "src/geometry/octree/raymarch/progressive/gpu/ProgressiveGpuUploadPlanBuilder.hpp"
 
 namespace {
@@ -393,10 +395,36 @@ ProgressiveGpuStreamingStatus ProgressiveGpuStreamingCoordinator::completeUpload
     }
     if (pending.outstanding.empty() &&
         pending.completedOperations == pending.plan.operations.size()) {
-        if (!pending.workingMirror.exactMatches(pending.targetTable) ||
-            !pending.workingMirror.semanticMatches(pending.targetTable)) {
-            lastDiagnostic_ = "CPU mirror parity mismatch after all uploads";
-            return failPending("CPU mirror parity mismatch", result);
+        const bool exact = pending.workingMirror.exactMatches(pending.targetTable);
+        const ProgressiveTableParityResult parity =
+            exact ? ProgressiveTableParity::compare(
+                        pending.workingMirror.table(), pending.targetTable)
+                  : ProgressiveTableParityResult{};
+        if (!exact || !parity.equal) {
+            std::string reason = !exact
+                ? "CPU mirror exact byte mismatch after uploads"
+                : "CPU mirror semantic parity mismatch after uploads";
+            if (!exact) {
+                reason += " (mirrorNodes=" +
+                    std::to_string(pending.workingMirror.nodeCount()) +
+                    " targetNodes=" +
+                    std::to_string(pending.targetTable.nodes.size()) +
+                    " mirrorRoots=" +
+                    std::to_string(pending.workingMirror.rootCount()) +
+                    " targetRoots=" +
+                    std::to_string(pending.targetTable.layerRoots.size()) +
+                    ")";
+            } else {
+                reason += " (structureValid=" +
+                    std::to_string(parity.structureValid ? 1 : 0) +
+                    " mismatchedNodes=" +
+                    std::to_string(parity.mismatchedNodes) +
+                    " mismatchedRoots=" +
+                    std::to_string(parity.mismatchedRoots) +
+                    " brushMetadataEqual=" +
+                    std::to_string(parity.brushMetadataEqual ? 1 : 0) + ")";
+            }
+            return failPending(reason.c_str(), result);
         }
         pending.ready = true;
         pending.metadata.state =

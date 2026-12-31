@@ -204,3 +204,7 @@ mixed-paged-out, deferred-resumption, epoch-invalidation and failure-heavy
 coordinator workloads (median/p95 and counters) under the same log directory;
 measurements are host-dependent CPU orchestration timings, not GPU or runtime
 frame-time claims.
+
+
+## Task G consumer boundary
+Task G preserves Task E source-identity/epoch invalidation and fresh-base recovery semantics and uses those Task E/F boundaries in the opt-in production progressive ray-marching validation driver; it adds no residency demand, paging or replacement scheduler. See `docs/specs/progressive_raymarch_integration.md`.

@@ -1,18 +1,23 @@
 # `src/geometry/octree/raymarch/progressive/`
 
 Vulkan-free Phase 6B Task D progressive LOD refinement and parent-to-child
-representation transition model. This directory implements pure CPU value
-representation, validation, immutable deltas/deterministic versioning, exact
-source capture from existing octree data, fallback policy, a last-valid
-preserving transition controller and a deterministic CPU bridge to the
-existing 96-byte `OctreeRaymarchTable` layout. It has no Vulkan/GPU, renderer,
+representation transition model plus Task G shader-visible table validation.
+This directory implements pure CPU value representation, validation, immutable
+deltas/deterministic versioning, exact source capture from existing octree
+data, fallback policy, a last-valid preserving transition controller and a
+deterministic CPU bridge to the existing 96-byte `OctreeRaymarchTable` layout.
+Task G adds `ProgressiveRaymarchTableValidator` and
+`ProgressiveRaymarchShaderContract` as a host-only publication gate over the
+complete shader-visible root/child graph; it changes no Task D representation,
+delta, version, readiness or fallback semantics. It has no Vulkan/GPU, renderer,
 frame-slot publication, residency manager, disk paging, worker-thread, async or
 runtime enablement dependency.
 
 **API reference:** [API.md](API.md)  
 **Contract:** [`docs/specs/progressive_lod_refinement.md`](../../../../../docs/specs/progressive_lod_refinement.md)
 
-**Task F GPU streaming:** [`gpu/README.md`](gpu/README.md) and [`gpu/API.md`](gpu/API.md)
+**Task F GPU streaming:** [`gpu/README.md`](gpu/README.md) and [`gpu/API.md`](gpu/API.md)  
+**Task G ray-marching integration:** [`docs/specs/progressive_raymarch_integration.md`](../../../../../docs/specs/progressive_raymarch_integration.md)
 
 ## Contents
 
@@ -36,6 +41,10 @@ runtime enablement dependency.
 | `ProgressiveOctreeCapture.hpp/.cpp` | Short-read-lock immutable capture adapter from existing `Octree`/`OctreeNode` values (root node set, direct children, and Task E path-based `captureDirectChildrenAtPath` under one shared lock); copies everything under lock and retains no pointers/locks. |
 | `ProgressiveTableBuilder.hpp/.cpp` | CPU-only deterministic bridge to existing `OctreeRaymarchTable` (96-byte records, compact child masks/base, non-surface type bits, pruned/fallback bits, roots/surface AABB, host brush provenance), explicit cap failure with untouched output. |
 | `ProgressiveTableParityResult.hpp`, `ProgressiveTableParity.hpp/.cpp` | Normalized semantic table parity comparison (canonical root/BFS addressing normalization, exact payload/mask/brush comparison). |
+| `ProgressiveRaymarchShaderContract.hpp` | Task G audited shader contract constants: set 2 bindings 0/1, 96 B node / 48 B root ABI and alignment, `RM_MAX_ROOTS=32`, `RM_MAX_STACK=24`, leaf/payload/pruned/child-type bit shifts and buffer-size helpers. |
+| `ProgressiveRaymarchTableValidationStatus.hpp` | Typed Task G validator rejection statuses (empty table, root limit/range/kind, unreachable/shared/cyclic node, child mask/base/range/type, pruned mask, leaf-with-children, non-finite node, non-dyadic child cube, depth exceeded). |
+| `ProgressiveRaymarchTableValidationResult.hpp` | Validator result: valid/status/message, node/root/reachable counts, surface/pruned/non-surface slot counts, max depth and failing root/node/slot. |
+| `ProgressiveRaymarchTableValidator.hpp/.cpp` | Complete CPU shader-table publication gate: validates every root node index/kind/bounds, unique reachable BFS graph, exact dyadic child cube/Morton layout, child mask/base contiguity and ranges, distinct stored/pruned/non-surface type bits, leaf consistency, finite SDF/cube values and depth <= shader stack. |
 
 ## Task E integration boundary
 
@@ -73,6 +82,13 @@ enabled.
   two-layer octree fixture capture, baseline vs progressive table build,
   normalized parity, repeated refinement and readiness policy; raw JSON/log
   under `logs/camera-prioritized-morton/task-d/`).
+- `scripts/test_progressive_raymarch_integration.sh` →
+  `tests/progressive_raymarch_integration_test.cpp` (Task G shader contract,
+  full table graph validator, parent-fallback/classification bounds, immutable
+  revision/frame-slot coherence, fresh-base recovery and all shader consumer
+  bindings; 70 checks, 0 failures normal + ASan/UBSan; TSan runtime unavailable
+  in this container with `unexpected memory mapping`; logs under
+  `logs/camera-prioritized-morton/task-g/`).
 
 
 ## Task F GPU streaming boundary
@@ -84,3 +100,19 @@ F never changes Task D node-set/delta/readiness/version/fallback semantics; the
 production Vulkan owner executes the validated plan through the existing
 immutable raymarch table revision transfer. See
 [`docs/specs/progressive_gpu_streaming.md`](../../../../../docs/specs/progressive_gpu_streaming.md).
+
+
+## Task G ray-marching integration boundary
+
+`ProgressiveRaymarchTableValidator` inspects the complete shader-visible
+`OctreeRaymarchTable` before the renderer may publish a progressive immutable
+revision. It enforces the existing 96 B/48 B ABI, 16 B record alignment,
+`RM_MAX_ROOTS`/stack bounds, root range/kind, unique reachable graph, contiguous
+child indices, exact dyadic child cubes, mutually exclusive stored/pruned/
+non-surface child encoding and finite payload/cube values. The shader traversal
+continues to use the validated Task D table encoding: stored surface children
+descend, pruned/unavailable surface slots keep parent trilinear fallback,
+exact Empty/Solid children skip by classification and invalid tables never
+publish. Task G adds no second revision/upload/frame-slot system and preserves
+Task F's opt-in default-off production lifecycle and full-table fallback. See
+[`docs/specs/progressive_raymarch_integration.md`](../../../../../docs/specs/progressive_raymarch_integration.md).

@@ -148,7 +148,7 @@ Only compiled into `OctreeRaymarchVirtualTrace.frag` via `OCTREE_VIRTUAL_SDF_OCT
 
 ### Primary march and helpers (`RaymarchPrelude.glsl`)
 
-- `bool rmMarchRoot(...)` — primary exact march; under `OCTREE_VIRTUAL_SDF_OCTREE` calls `rmVsoAdvance()` for procedural nodes before the exact sample, with unresolved leaves/exact march fallback; also counts exact samples for the SVSO stats. The local sample cache remains the exact `(node,t)` cache. Hit validation uses a bounded hit-attempt state machine with one `rmHitAllowed()` static call site.
+- `bool rmMarchRoot(...)` — primary exact march; under `OCTREE_VIRTUAL_SDF_OCTREE` calls `rmVsoAdvance()` for procedural nodes before the exact sample, with unresolved leaves/exact march fallback; also counts exact samples for the SVSO stats. The local sample cache remains the exact `(node,t)` cache. Hit validation uses a bounded hit-attempt state machine with one `rmHitAllowed()` static call site. Child descent checks `uint(child) < pc.nodeCount`; an invalid stored child index is treated as parent-field fallback (never a table read outside the bound immutable revision) and is kept distinct from an exact Empty/Solid classification.
 - `bool rmShadowMarchRoot(...)` — LOD-locked shadow march; now carries the last positive `(node,t)` sample forward (exact reuse, no field/march semantics change). The samplePhase loop keeps one `rmFieldExLip()` static call site.
 - `bool rmRootVisible(uint root)` — `hiddenRootMask` gate for the impostor hand-off.
 - `float rmPixelWorldSize(float t)` — world size of one pixel at ray distance `t`.

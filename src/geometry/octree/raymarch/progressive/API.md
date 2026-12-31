@@ -194,3 +194,42 @@ Result fields `equal`, `structureValid`, `brushMetadataEqual`, `comparedNodes`,
   normalizing `meta.y` childBase and root `nodeIndex`; ignores version/
   incremental-signature; preserves exact records/roots/masks/brush metadata.
 - `static ProgressiveTableParityResult compare(progressive, baseline)`.
+
+
+## Task G shader-table validation contract
+
+### `ProgressiveRaymarchShaderContract` (`ProgressiveRaymarchShaderContract.hpp`)
+Header-only constants mirroring the production shader ABI:
+- `kSetIndex=2`, `kNodeBufferBinding=0`, `kRootBufferBinding=1`;
+- `kMaxRoots=32`, `kMaxStackDepth=24`;
+- `kNodeBytes=ProgressiveGpuAbi::kNodeBytes` (96), `kRootBytes` (48),
+  `kNodeAlignment=16`, `kRootAlignment=16`;
+- `kFlagLeaf`, `kFlagPayload`, `kPrunedChildShift=8`,
+  `kChildTypeShift=16`, `kTypeEmpty=0`, `kTypeSurface=1`, `kTypeSolid=2`;
+- `rootCountFor(table)`, `nodeCountFor(table)`, `nodeBufferBytes(table)`,
+  `rootBufferBytes(table)`.
+
+### `ProgressiveRaymarchTableValidationStatus` (`ProgressiveRaymarchTableValidationStatus.hpp`)
+`enum class ProgressiveRaymarchTableValidationStatus : std::uint8_t { Ok,
+EmptyTable, TooManyRoots, RootIndexOutOfRange, InvalidRootKind,
+UnreachableNode, SharedOrCyclicNode, InvalidChildMask, InvalidChildBase,
+ChildOutOfRange, InvalidPrunedMask, InvalidChildType, LeafWithChildren,
+NonFiniteNode, InvalidChildCube, DepthExceeded }`; name helper
+`progressiveRaymarchTableValidationStatusName(status)`.
+
+### `ProgressiveRaymarchTableValidationResult` (`ProgressiveRaymarchTableValidationResult.hpp`)
+Fields `status`, `valid`, `message`, `nodeCount`, `rootCount`,
+`reachableNodes`, `surfaceChildLinks`, `nonSurfaceChildSlots`,
+`prunedChildSlots`, `maxDepth`, `failingRoot`, `failingNode`, `failingSlot`.
+
+### `ProgressiveRaymarchTableValidator` (`ProgressiveRaymarchTableValidator.hpp/.cpp`)
+- `static ProgressiveRaymarchTableValidationResult validate(const
+  OctreeRaymarchTable& table, std::uint32_t maxRoots =
+  ProgressiveRaymarchShaderContract::kMaxRoots, std::uint32_t maxStackDepth =
+  ProgressiveRaymarchShaderContract::kMaxStackDepth)` — validates host layer
+  provenance counts, each root index/kind/surface AABB, finiteness and exact
+  cube/SDF values, leaf/presence consistency, child base/count and index
+  bounds, no shared/cyclic/unreachable nodes, exact dyadic child cubes,
+  stored surface children with non-surface type bits rejected, pruned stored
+  conflicts rejected, absent slots only Empty/Solid unless marked pruned/
+  unavailable surface fallback, and depth within the shader traversal stack.

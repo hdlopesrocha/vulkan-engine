@@ -489,6 +489,50 @@ public:
     bool progressiveGpuTestBootstrapped_ = false;
     ProgressiveVersion progressiveGpuLastVersion_{};
     ProgressiveSourceIdentity progressiveGpuLastSource_{};
+    struct ProgressiveGpuTestStep {
+        std::int32_t layerId = -1;
+        std::vector<std::uint8_t> path;
+        std::uint64_t treeGeneration = 0u;
+    };
+    struct ProgressiveGpuTestStageLog {
+        std::size_t count = 0u;
+        std::string name;
+    };
+    ProgressiveRepresentationController progressiveGpuTestController_;
+    std::vector<ProgressiveGpuTestStep> progressiveGpuTestSteps_;
+    std::vector<ProgressiveGpuTestStageLog> progressiveGpuTestStages_;
+    ProgressiveSourceIdentity progressiveGpuTestSource_{};
+    std::size_t progressiveGpuTestNextStep_ = 0u;
+    std::size_t progressiveGpuTestPublishedStep_ = 0u;
+    std::size_t progressiveGpuTestTargetStep_ = 0u;
+    std::string progressiveGpuTestTargetName_;
+    bool progressiveGpuTestDriverReady_ = false;
+    bool progressiveGpuTestInvalidated_ = false;
+    // Task G production GPU benchmark gate: after the requested progressive
+    // stage is published (or immediately in full-table mode), skip warmup
+    // frames so every slot has rebounded, then accumulate production
+    // GpuProfiler timestamps for exactly the requested steady-state window.
+    bool progressiveGpuBenchRequested_ = false;
+    uint64_t progressiveGpuBenchTargetFrames_ = 0u;
+    uint64_t progressiveGpuBenchWarmupFrames_ = 8u;
+    uint64_t progressiveGpuBenchWarmupSeen_ = 0u;
+    uint64_t progressiveGpuBenchFramesSeen_ = 0u;
+    bool progressiveGpuBenchStageReady_ = false;
+    bool progressiveGpuBenchCompleted_ = false;
+    double progressiveGpuBenchSumGpu_ = 0.0;
+    double progressiveGpuBenchSumTraversal_ = 0.0;
+    double progressiveGpuBenchSumSolidShade_ = 0.0;
+    double progressiveGpuBenchSumWaterShade_ = 0.0;
+    double progressiveGpuBenchSumPost_ = 0.0;
+    double progressiveGpuBenchSumSky_ = 0.0;
+    double progressiveGpuBenchSumSolid_ = 0.0;
+    double progressiveGpuBenchSumWater_ = 0.0;
+    double progressiveGpuBenchSumCpuUpdate_ = 0.0;
+    double progressiveGpuBenchSumCpuRecord_ = 0.0;
+    std::vector<double> progressiveGpuBenchGpuSamples_;
+    std::vector<double> progressiveGpuBenchTraversalSamples_;
+    std::vector<double> progressiveGpuBenchSolidShadeSamples_;
+    std::vector<double> progressiveGpuBenchWaterShadeSamples_;
     LocalScene* coordinatedResidencyScene_ = nullptr;
     ChunkResidencyManager* coordinatedResidencyManager_ = nullptr;
     std::atomic<std::uint32_t> layerDispatchInFlight_{0};
@@ -3151,6 +3195,29 @@ public:
             const long frames = std::atol(env);
             benchExitAfterFrames_ = frames > 0 ? static_cast<uint64_t>(frames) : 0;
         }
+        if (const char* env =
+                std::getenv("VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_BENCH_FRAMES")) {
+            const long frames = std::atol(env);
+            if (frames > 0) {
+                progressiveGpuBenchRequested_ = true;
+                progressiveGpuBenchTargetFrames_ =
+                    static_cast<uint64_t>(frames);
+                progressiveGpuBenchGpuSamples_.reserve(
+                    static_cast<size_t>(frames));
+                progressiveGpuBenchTraversalSamples_.reserve(
+                    static_cast<size_t>(frames));
+                progressiveGpuBenchSolidShadeSamples_.reserve(
+                    static_cast<size_t>(frames));
+                progressiveGpuBenchWaterShadeSamples_.reserve(
+                    static_cast<size_t>(frames));
+            }
+        }
+        if (const char* env = std::getenv(
+                "VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_BENCH_WARMUP")) {
+            const long frames = std::atol(env);
+            progressiveGpuBenchWarmupFrames_ =
+                frames > 0 ? static_cast<uint64_t>(frames) : 0u;
+        }
         // VULKAN_SCENE_WINDOW=1: open the active scene in a tiled scene window
         // once content is ready (headless window-workspace validation).
         if (std::getenv("VULKAN_SCENE_WINDOW") != nullptr)
@@ -3827,6 +3894,10 @@ public:
                 if (preset == tree::TreePreset::Count) return;
                 commandManager.queue(std::make_shared<SelectTestShapeCommand>(
                     testShapeForTreePreset(preset)));
+            },
+            [this](const std::string&) {
+                if (biomeTreeCache_)
+                    biomeTreeCache_->invalidateAuthoredLibrarySnapshot();
             });
         // Open World-only terrain panel. The apply callback snapshots the
         // settings on the main thread and queues the deferred SceneManager
@@ -4519,6 +4590,10 @@ public:
     // bounded residency maintenance unless SceneServer blocks transitions.
     void pumpChunkResidency();
     bool pumpProgressiveGpuStreaming(uint32_t frameIndex);
+    bool pumpProgressiveGpuValidationDriver(uint32_t frameIndex);
+    bool initializeProgressiveGpuValidationDriver();
+    bool applyProgressiveGpuValidationStep(std::size_t stepIndex);
+    void resetProgressiveGpuValidationDriver();
     void consumeChunkResidencyInvalidations();
     uint64_t currentSceneContentEpoch() const;
     bool isRaymarchResultCurrent(const RaymarchBuildResult& result,
@@ -5028,11 +5103,17 @@ public:
                 const uint64_t frameIndex = getCurrentFrame();
                 OctreeRaymarchRenderer& raymarch =
                     *sceneRenderer->octreeRaymarchRenderer;
-                const bool progressiveActive =
-                    raymarch.progressiveGpuStreamingEnabled() &&
-                    (raymarch.hasPublishedProgressiveGpuRepresentation() ||
-                     pumpProgressiveGpuStreaming(
-                         static_cast<uint32_t>(frameIndex)));
+                bool progressiveActive =
+                    raymarch.hasPublishedProgressiveGpuRepresentation();
+                if (raymarch.progressiveGpuStreamingEnabled()) {
+                    // Always pump after publication too: this drives Task G
+                    // successive refinements and Task F frame-slot rebinding/
+                    // completion for every frame (the earlier short-circuit
+                    // skipped both whenever a representation was published).
+                    if (pumpProgressiveGpuStreaming(
+                            static_cast<uint32_t>(frameIndex)))
+                        progressiveActive = true;
+                }
                 if (!progressiveActive)
                     raymarch.upload(frameIndex, raymarchTable_);
                 refreshCompressedTable(frameIndex);
@@ -5476,6 +5557,92 @@ public:
             benchCpuRecordSamples_.push_back(static_cast<double>(t.cpuRecord));
             benchFrames_ += 1;
             benchSampledReadyFrames_ = benchReadyFrames_;
+        }
+        // Task G steady-state production GPU benchmark after the requested
+        // progressive stage has been published (or on the default full-table
+        // path). Warmup rebinds all frame slots to the target revision before
+        // sampling; every value below comes from production GpuProfiler
+        // timestamps recorded in the real frame command buffers.
+        if (progressiveGpuBenchRequested_ && profiler_.enabled() &&
+            benchSceneReady && !progressiveGpuBenchCompleted_) {
+            const bool progressiveMode =
+                sceneRenderer && sceneRenderer->octreeRaymarchRenderer &&
+                sceneRenderer->octreeRaymarchRenderer
+                    ->progressiveGpuStreamingEnabled();
+            if (!progressiveMode) progressiveGpuBenchStageReady_ = true;
+            if (progressiveGpuBenchStageReady_) {
+                if (progressiveGpuBenchWarmupSeen_ <
+                    progressiveGpuBenchWarmupFrames_) {
+                    ++progressiveGpuBenchWarmupSeen_;
+                } else {
+                    const app::GpuProfiler::Times& t = profiler_.times();
+                    progressiveGpuBenchSumGpu_ += t.gpuTotal();
+                    progressiveGpuBenchSumTraversal_ += t.octreeTraversal;
+                    progressiveGpuBenchSumSolidShade_ += t.octreeSolidShade;
+                    progressiveGpuBenchSumWaterShade_ += t.octreeWaterShade;
+                    progressiveGpuBenchSumPost_ += t.postProcess;
+                    progressiveGpuBenchSumSky_ += t.sky;
+                    progressiveGpuBenchSumSolid_ += t.solidDraw;
+                    progressiveGpuBenchSumWater_ += t.water;
+                    progressiveGpuBenchSumCpuUpdate_ += t.cpuUpdate;
+                    progressiveGpuBenchSumCpuRecord_ += t.cpuRecord;
+                    progressiveGpuBenchGpuSamples_.push_back(
+                        static_cast<double>(t.gpuTotal()));
+                    progressiveGpuBenchTraversalSamples_.push_back(
+                        static_cast<double>(t.octreeTraversal));
+                    progressiveGpuBenchSolidShadeSamples_.push_back(
+                        static_cast<double>(t.octreeSolidShade));
+                    progressiveGpuBenchWaterShadeSamples_.push_back(
+                        static_cast<double>(t.octreeWaterShade));
+                    ++progressiveGpuBenchFramesSeen_;
+                    if (progressiveGpuBenchFramesSeen_ >=
+                        progressiveGpuBenchTargetFrames_) {
+                        const double n =
+                            static_cast<double>(progressiveGpuBenchFramesSeen_);
+                        const std::string stageName = progressiveMode
+                            ? progressiveGpuTestTargetName_
+                            : std::string("full");
+                        std::cout
+                            << "[Task G Bench] stage=" << stageName
+                            << " frames=" << progressiveGpuBenchFramesSeen_
+                            << " warmup=" << progressiveGpuBenchWarmupSeen_
+                            << " gpu_mean=" << progressiveGpuBenchSumGpu_ / n
+                            << " gpu_median="
+                            << percentile(progressiveGpuBenchGpuSamples_, 50.0)
+                            << " gpu_p95="
+                            << percentile(progressiveGpuBenchGpuSamples_, 95.0)
+                            << " traversal_mean="
+                            << progressiveGpuBenchSumTraversal_ / n
+                            << " traversal_median="
+                            << percentile(progressiveGpuBenchTraversalSamples_, 50.0)
+                            << " traversal_p95="
+                            << percentile(progressiveGpuBenchTraversalSamples_, 95.0)
+                            << " solid_shade_mean="
+                            << progressiveGpuBenchSumSolidShade_ / n
+                            << " solid_shade_median="
+                            << percentile(progressiveGpuBenchSolidShadeSamples_, 50.0)
+                            << " solid_shade_p95="
+                            << percentile(progressiveGpuBenchSolidShadeSamples_, 95.0)
+                            << " water_shade_mean="
+                            << progressiveGpuBenchSumWaterShade_ / n
+                            << " water_shade_median="
+                            << percentile(progressiveGpuBenchWaterShadeSamples_, 50.0)
+                            << " water_shade_p95="
+                            << percentile(progressiveGpuBenchWaterShadeSamples_, 95.0)
+                            << " post_mean=" << progressiveGpuBenchSumPost_ / n
+                            << " sky_mean=" << progressiveGpuBenchSumSky_ / n
+                            << " solid_mean=" << progressiveGpuBenchSumSolid_ / n
+                            << " water_mean=" << progressiveGpuBenchSumWater_ / n
+                            << " cpu_update_mean="
+                            << progressiveGpuBenchSumCpuUpdate_ / n
+                            << " cpu_record_mean="
+                            << progressiveGpuBenchSumCpuRecord_ / n
+                            << std::endl;
+                        progressiveGpuBenchCompleted_ = true;
+                        requestClose();
+                    }
+                }
+            }
         }
         if (sceneRenderer && sceneRenderer->sdfRenderer) {
             sceneRenderer->sdfRenderer->readProfile(frameIdx);

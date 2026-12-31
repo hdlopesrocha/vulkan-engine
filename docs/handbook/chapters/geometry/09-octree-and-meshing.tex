@@ -1617,5 +1617,38 @@ headless validation of the opt-in production path on the Test scene exercised
 real progressive GPU publication and frame-slot binding with no validation
 errors; details and limitations are in
 \fpath{docs/camera_prioritized_morton_task_f_implementation.tex} and the
-contract in \fpath{docs/specs/progressive_gpu_streaming.md}. Task G shader/
-raymarch traversal integration remains separate.
+contract in \fpath{docs/specs/progressive_gpu_streaming.md}.
+
+\subsection{Progressive GPU ray-marching integration (Phase 6B Task G)}
+\label{sec:progressive-raymarch-integration}
+Task G consumes the Task F immutable published revisions in the production
+octree ray-marching pipeline without adding a second revision/upload/frame-slot
+system. The renderer already binds set-2 \code{RaymarchNodes} (binding 0) and
+\code{RaymarchRoots} (binding 1) together from one \code{SharedRevision} and
+derives push-constant counts/version from that same revision for primary,
+solid/water shading, shadow, reflection/refraction, compact continuity/GI/AO,
+telemetry, virtual-trace and derive stages. Task G adds the host-only
+\code{ProgressiveRaymarchTableValidator} publication gate before GPU buffer
+allocation: it verifies root indices/kinds/AABBs, reachable acyclic BFS/root
+graph, contiguous child masks/bases/ranges, exact dyadic child cubes,
+stored-versus-pruned-versus-non-surface child encoding, finiteness and stack
+depth, plus Task F metadata ABI/count/hash agreement. Invalid tables are
+refused before publication; the existing 96-byte node / 48-byte root ABI and
+16-byte record alignment are unchanged.
+
+Shader traversal preserves the Task D encoding: stored surface children
+descend; \code{rmNodeChildPruned}/unavailable surface slots keep parent
+trilinear fallback (never empty/solid) with missing-LOD diagnosis in shadows;
+exact Empty/Solid child classifications skip separately; primary descent
+bounds-checks \code{pc.nodeCount}. All consumers share the same bound
+immutable revision; no secondary consumer owns an independent table copy.
+The default-off \code{VULKAN_PROGRESSIVE_GPU_STREAMING=1} opt-in and full-table
+fallback are preserved. For headless validation and measurement,
+\code{VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1} drives real Task D captures and
+Task E/F successive refinements (initial, first, intermediate, further,
+converged; optional source invalidation/fresh base), and
+\code{..._BENCH_FRAMES}/\code{..._BENCH_WARMUP} measure post-warmup production
+GPU timestamps. CPU contract tests, Maximum-quality GPU captures/convergence
+and production GPU timing results are in
+\fpath{docs/camera_prioritized_morton_task_g_implementation.tex} and
+\fpath{docs/specs/progressive_raymarch_integration.md}.

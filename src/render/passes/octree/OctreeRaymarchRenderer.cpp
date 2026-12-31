@@ -1,6 +1,8 @@
 #include "src/render/passes/octree/OctreeRaymarchRenderer.hpp"
 
 #include "src/render/passes/octree/ProceduralShadeMode.hpp"
+#include "src/geometry/octree/raymarch/progressive/ProgressiveRaymarchShaderContract.hpp"
+#include "src/geometry/octree/raymarch/progressive/ProgressiveRaymarchTableValidator.hpp"
 
 #include <chrono>
 
@@ -2130,6 +2132,7 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     progressiveGpuCoordinator_.reset();
     progressiveGpuStreamingEnabled_ = false;
     progressiveGpuSlotTokens_.fill(0u);
+    progressiveGpuSlotBoundSequence_.fill(0u);
     progressiveRevisionIndex_ = -1;
     app_ = nullptr;
     // The layout/pool/pipeline are registered with VulkanResourceManager at
@@ -2230,6 +2233,23 @@ bool OctreeRaymarchRenderer::bindSlotRevision(uint32_t fi, int revision) {
     }
     ++rev.users;
     slotRevision_[fi] = revision;
+    if (rev.hasProgressiveMetadata &&
+        progressiveGpuSlotBoundSequence_[fi] !=
+            rev.progressiveMetadata.publicationSequence) {
+        progressiveGpuSlotBoundSequence_[fi] =
+            rev.progressiveMetadata.publicationSequence;
+        std::cout << "[OctreeRaymarchRenderer] Task G frame slot=" << fi
+                  << " revision=" << rev.version
+                  << " publicationSeq="
+                  << rev.progressiveMetadata.publicationSequence
+                  << " sourceEpoch="
+                  << rev.progressiveMetadata.sourceIdentity.contentEpoch
+                  << " nodes=" << rev.nodeCount
+                  << " roots=" << rev.rootCount
+                  << " tableRev=" << rev.progressiveMetadata.version.primary
+                  << ":" << rev.progressiveMetadata.version.secondary
+                  << std::endl;
+    }
     return true;
 }
 
@@ -2726,6 +2746,43 @@ int OctreeRaymarchRenderer::publishRevision(
     const OctreeRaymarchTable& table,
     const ProgressiveGpuRepresentationMetadata* progressiveMetadata) {
     if (!app_ || table.nodes.empty() || table.layerRoots.empty()) return -1;
+    if (progressiveMetadata) {
+        const ProgressiveRaymarchTableValidationResult validation =
+            ProgressiveRaymarchTableValidator::validate(
+                table, SHADER_MAX_ROOTS,
+                ProgressiveRaymarchShaderContract::kMaxStackDepth);
+        if (!validation.valid) {
+            std::cerr << "[OctreeRaymarchRenderer] Task G refused progressive "
+                         "table revision: "
+                      << progressiveRaymarchTableValidationStatusName(
+                             validation.status)
+                      << " (" << validation.message << ") node="
+                      << validation.failingNode << " slot="
+                      << validation.failingSlot << " root="
+                      << validation.failingRoot << std::endl;
+            return -1;
+        }
+        if (progressiveMetadata->abiVersion !=
+                ProgressiveGpuAbi::kAbiVersion ||
+            progressiveMetadata->nodeCount != table.nodes.size() ||
+            progressiveMetadata->rootCount != table.layerRoots.size() ||
+            progressiveMetadata->tableHash !=
+                octreeRaymarchTableHash(table)) {
+            std::cerr << "[OctreeRaymarchRenderer] Task G refused progressive "
+                         "revision metadata/table mismatch"
+                      << std::endl;
+            return -1;
+        }
+        std::cout << "[OctreeRaymarchRenderer] Task G validated nodes="
+                  << validation.nodeCount
+                  << " roots=" << validation.rootCount
+                  << " reachable=" << validation.reachableNodes
+                  << " surfaceLinks=" << validation.surfaceChildLinks
+                  << " nonSurfaceSlots="
+                  << validation.nonSurfaceChildSlots
+                  << " prunedSlots=" << validation.prunedChildSlots
+                  << " maxDepth=" << validation.maxDepth << std::endl;
+    }
     const size_t nodeCount = table.nodes.size();
     const size_t rootCount = table.layerRoots.size();
     if (nodeCount > maxNodes_ || rootCount > SHADER_MAX_ROOTS) return -1;
@@ -3617,6 +3674,7 @@ bool OctreeRaymarchRenderer::hasPublishedProgressiveGpuRepresentation() const {
 void OctreeRaymarchRenderer::resetProgressiveGpuStreamingInternal() {
     if (progressiveGpuCoordinator_) progressiveGpuCoordinator_->reset();
     progressiveGpuSlotTokens_.fill(0u);
+    progressiveGpuSlotBoundSequence_.fill(0u);
     progressiveRevisionIndex_ = -1;
     if (nextProgressiveGpuBindingToken_ != 0u)
         progressiveGpuBindingToken_ = nextProgressiveGpuBindingToken_++;
@@ -3724,8 +3782,14 @@ bool OctreeRaymarchRenderer::uploadProgressive(
         return false;
     }
     ProgressiveGpuStreamingResult completed;
-    if (coordinator.completeUpload(batchId, true, uploadSerial_, &completed) !=
-        ProgressiveGpuStreamingStatus::Ok) {
+    const ProgressiveGpuStreamingStatus completeStatus =
+        coordinator.completeUpload(batchId, true, uploadSerial_, &completed);
+    if (completeStatus != ProgressiveGpuStreamingStatus::Ok) {
+        std::cerr << "[OctreeRaymarchRenderer] Task F upload completion failed "
+                     "status="
+                  << progressiveGpuStreamingStatusName(completeStatus)
+                  << " diagnostic=" << coordinator.lastDiagnostic()
+                  << std::endl;
         if (static_cast<size_t>(revisionIndex) < revisions_.size() &&
             revisions_[static_cast<size_t>(revisionIndex)].users == 0)
             destroyRevisionBuffers(

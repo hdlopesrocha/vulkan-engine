@@ -277,3 +277,11 @@ Vulkan-free planner/mirror/coordinator lives under
 path executes the validated immutable table transfer and frame-slot
 publication. See `docs/specs/progressive_gpu_streaming.md`; Task G shader/
 raymarch traversal integration remains separate.
+
+
+## Task G consumer boundary
+Task G adds the host-side `ProgressiveRaymarchTableValidator`/`ProgressiveRaymarchShaderContract` in the same module to validate the complete shader-visible table graph before progressive GPU publication. It consumes the Task D node set/table/fallback encoding without changing representation, delta, version, readiness or parent-fallback semantics; see `docs/specs/progressive_raymarch_integration.md`.
+
+Task G corrected `ProgressiveTableParity::normalize` to accept the full
+8-bit child mask including 255 (all eight surface children stored); see
+`docs/specs/progressive_raymarch_integration.md`.

@@ -909,6 +909,7 @@ private:
     bool progressiveGpuStreamingEnabled_ = false;
     std::unique_ptr<ProgressiveGpuStreamingCoordinator> progressiveGpuCoordinator_;
     std::array<uint64_t, RAYMARCH_FRAMES> progressiveGpuSlotTokens_{};
+    std::array<uint64_t, RAYMARCH_FRAMES> progressiveGpuSlotBoundSequence_{};
     uint64_t nextProgressiveGpuFrameToken_ = 1u;
     uint64_t nextProgressiveGpuBindingToken_ = 1u;
     uint64_t progressiveGpuBindingToken_ = 1u;

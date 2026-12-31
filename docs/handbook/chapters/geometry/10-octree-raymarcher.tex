@@ -828,6 +828,28 @@ slab and opt-in ACES filmic composite. See \fpath{docs/sdf_wall_destruction.tex}
 and \fpath{docs/brick_destruction_lighting_and_masonry.tex} for the physics,
 fracture/masonry and film reports.
 
+\section{Progressive immutable table revisions}
+\label{sec:progressive-raymarch-consumption}
+The production raymarcher consumes progressive SDF revisions through the same
+96-byte node/48-byte root table and unchanged raymarch algorithms. Each frame
+slot binds set-2 \code{RaymarchNodes} and \code{RaymarchRoots} together from one
+immutable \code{SharedRevision}, with matching \code{pc.nodeCount},
+\code{pc.rootCount} and \code{pc.tableVersion}; the primary trace, solid/water
+shading, shadow, reflection/refraction, continuation/GI/AO, telemetry and
+derive passes therefore share one complete revision and a slot retains it until
+its fence-safe rebind. A host-side validation gate
+(\code{ProgressiveRaymarchTableValidator}) checks the complete root/child graph,
+dyadic cubes, compact masks/indices, fallback/type-bit encoding and finiteness
+before a progressive revision may be published. Stored surface children
+descend, pruned unavailable surface children continue sampling the parent
+trilinear field (never Empty/Solid), exact Empty/Solid children skip by
+existing classification, and primary descent bounds-checks child indices
+against \code{pc.nodeCount}. Default runtime remains full-table upload; the
+opt-in \code{VULKAN_PROGRESSIVE_GPU_STREAMING=1} path uses Task F publication
+and Task G validation/diagnostics. Details and measured results are in
+\fpath{docs/camera_prioritized_morton_task_g_implementation.tex} and
+\fpath{docs/specs/progressive_raymarch_integration.md}.
+
 \section{Debug views and telemetry}
 
 The raymarch path exposes a large debug catalogue. The thirteen march-local

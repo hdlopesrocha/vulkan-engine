@@ -99,8 +99,10 @@ bool ProgressiveTableParity::normalize(const OctreeRaymarchTable& input,
             const Pending current = queue[q];
             const OctreeRaymarchNode& oldNode = input.nodes[current.oldIndex];
             const float maskFloat = oldNode.hsv1.w + 0.5f;
+            // hsv1.w is an integer 0..255; after +0.5 a full 8-child mask
+            // (255) is 255.5 and must still be accepted here.
             if (!std::isfinite(maskFloat) || maskFloat < 0.0f ||
-                maskFloat > 255.0f) {
+                maskFloat > 255.5f) {
                 valid = false;
                 break;
             }

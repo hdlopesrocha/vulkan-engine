@@ -476,5 +476,14 @@ lifecycle; `MyApp::pumpProgressiveGpuStreaming` wires it to Task E/Task D or the
 explicit `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1` headless base-capture
 diagnostic. Tests/benchmark live under `scripts/test_progressive_gpu_streaming.sh`
 and `scripts/bench_progressive_gpu_streaming.sh` (logs under
-`logs/camera-prioritized-morton/task-f/`). Task G shader/traversal integration
-remains separate.
+`logs/camera-prioritized-morton/task-f/`).
+
+Task G adds the pre-publication `ProgressiveRaymarchTableValidator` gate inside
+`publishRevision()` for progressive metadata (complete root/child graph,
+bounds/dyadic/encoding/finiteness checks); it refuses an invalid table before
+allocating GPU buffers and checks metadata ABI/version/count/hash agreement.
+The existing per-slot descriptor update already binds the immutable
+`SharedRevision` node/root buffers together for every primary/secondary shader
+consumer, and Task G logs `Task G frame slot=...` bindings for validation and
+benchmark evidence without adding a second revision or retirement system. See
+`docs/specs/progressive_raymarch_integration.md`.

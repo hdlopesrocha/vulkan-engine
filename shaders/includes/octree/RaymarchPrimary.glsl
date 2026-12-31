@@ -165,7 +165,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
             cellExit = min(nodeExit, tn + c1);
             int child = rmNodeChild(node, slot);
 
-            if (child >= 0) {
+            if (child >= 0 && uint(child) < pc.nodeCount) {
                 if (depth < RM_MAX_STACK) {
                     stackNode[depth] = node;
                     stackExit[depth] = nodeExit;
@@ -188,7 +188,7 @@ bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                     }
                     continue; // p is already inside the child: keep t
                 }
-            } else if (!rmNodeChildPruned(node, slot) &&
+            } else if (child < 0 && !rmNodeChildPruned(node, slot) &&
                        rmNodeChildType(node, slot) != RM_TYPE_SURFACE) {
                 // Empty (all-outside) or Solid (all-inside): the unbumped
                 // isosurface cannot pass through, so skip to the child's
