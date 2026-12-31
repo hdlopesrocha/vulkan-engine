@@ -185,7 +185,7 @@ scene loading.
 - `AnimationAppSceneHost::hostReset()` applies the recipe weather first, then explicit environment blocks including the cloud `raymarchSteps`/`lightSteps` fields, and preserves/prepares the dynamic layer id/name mapping for recipe rebuilds.
 - `OfflineFrameCapture::pollCompleted()` invalidates the staging allocation with `vmaInvalidateAllocation()` before CPU readback so non-coherent VMA memory is safely read.
 
-Thunderstorm/surface-water integration: `MyApp` prepares the `app::SurfaceWaterController` on the main thread in `preRenderPass` (window/region/params/SkyUniform tail), records its compute passes in the solid command buffer before shading, polls `WeatherSystem::popThunderEvent()` for delayed thunder one-shots and resets/steps the simulation deterministically in offline rendering.
+Thunderstorm/surface-water integration: `MyApp` prepares the `app::SurfaceWaterController` on the main thread in `preRenderPass` (window/region/params/SkyUniform tail), records its compute passes in the solid command buffer before shading, polls `WeatherSystem::popThunderEvent()` for delayed thunder one-shots and resets/steps the simulation deterministically in offline rendering. Loading/transition frames that skip prepare call `SurfaceWaterController::cancelPending()`, so a stale prepared frame (including its previous frame-slot timestamp context) is never recorded during scene switches (Task H validation-clean fix).
 - **Human-environment interaction validation (`human_environment_interaction_validation`):** `VULKAN_ANIMATION_AUTOTEST=human_environment_interaction_validation` (aliases `human-environment-interaction-validation`, `human_environment_interaction`, `human_interaction`) requests `human-environment-interaction-validation` (`assets/scenes/human-environment-interaction-validation.vkscene`), builds/saves `HumanEnvironmentInteractionValidationProject` (12 demonstrations × four front/side/rear/three-quarter views = 48 sequences: pick small object, precision pinch, power grasp, one/two-hand carry, hand transfer, push/pull, place on table, chair sit/stand, wall lean, kneel/recover, uneven-ground carry; baked 30 FPS `Character.*`, 132-bone, 24-muscle, camera/environment and dynamic object transform tracks plus `Character.Interaction.Enabled` false playback metadata), renders all sequences or one via `VULKAN_HUMAN_INTERACTION_SEQUENCE=<key|index>`, supports `VULKAN_HUMAN_INTERACTION_STILLS=1` single representative frame per sequence, `VULKAN_ANIMATION_WIDTH/HEIGHT/PREVIEW_FRAME`; `VULKAN_HUMAN_INTERACTION_SCENE=1` selects the scene at setup, `VULKAN_GENERATE_SCENE=human-environment-interaction-validation` is accepted, and `VULKAN_HUMAN_INTERACTION_*` intent overrides (`ENABLE`, `TARGET`, `ACTION`, `GRASP`, `LEFT_HAND`, `RIGHT_HAND`, `TWO_HANDED`, `CONTACT`, `GRASP_ACTIVE`, `ENVIRONMENT`, `ENV_OBJECT`, `STRENGTH`, `MASS_SCALE`, `REACH_TARGET=x,y,z`) drive the live Studio runtime.
 - **Human social interaction validation (`human_social_interaction_validation`):** `VULKAN_ANIMATION_AUTOTEST=human_social_interaction_validation` (aliases `human-social-interaction-validation`, `human_social_interaction`, `human-social-interaction`, `human_social`, `human-social`) requests `human-social-interaction-validation` (`assets/scenes/human-social-interaction-validation.vkscene`), builds/saves `HumanSocialInteractionValidationProject` (12 demonstrations × four front/side/rear/three-quarter views = 48 sequences: noticing, approach and eye contact, wave greeting, coordinated handshake, conversation, explaining, listening, four-person group conversation, joining, leaving, pointing at an object and supportive physical greeting; baked 30 FPS primary `Character.*` and additional `Character.Social.Participant.<n>.*` tracks for root/pelvis, all 236 non-root bones, 47 facial actions, gaze/blink/jaw, social metadata, camera/environment, with `Character.Social.Enabled=false` baked playback metadata), renders all sequences or one via `VULKAN_HUMAN_SOCIAL_SEQUENCE=<key|index>`, supports `VULKAN_HUMAN_SOCIAL_STILLS=1` single representative frame per sequence and `VULKAN_ANIMATION_WIDTH/HEIGHT/PREVIEW_FRAME`; `VULKAN_HUMAN_SOCIAL_SCENE=1` / `VULKAN_HUMAN_SOCIAL_INTERACTION_SCENE=1` selects the scene at setup and `VULKAN_GENERATE_SCENE=human-social-interaction-validation` is accepted. The Human Character Studio widget adds a 22nd Social Interaction section with multi-character runtime/authoring controls and optional debug visualization.
 - **Human voice and speech validation (`human_voice_speech_validation`):**
@@ -274,12 +274,18 @@ coordinator, the explicit diagnostic env
 `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1` captures an initial layer base via
 Task D `ProgressiveOctreeCapture::captureInitialNodeSet` to exercise the
 production upload path. Default behavior is unchanged (opt-in off) and source
-invalidation/fresh recovery remain owned by Tasks D/E. Task G's headless
+invalidation/fresh recovery remain owned by Tasks D/E. Task G/H's headless
 validation driver extends `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1` to run real
-Task D direct-child successes through Task E/F publication
+Task D direct-child captures through Task E/F publication
 (`VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_STAGE=initial|first|intermediate|further|converged`,
-optional `..._MAX_STEPS`, `..._INVALIDATE` for source-epoch/fresh-base
-recovery), and gates a production `GpuProfiler` timestamp benchmark
-(`..._BENCH_FRAMES`, `..._BENCH_WARMUP`) after the requested stage and frame-slot
-warmup. The driver and benchmark are opt-in diagnostics only; default
-full-table behavior and real Task E coordinator consumption are unchanged.
+optional `..._MAX_STEPS`, `..._PUBLISH_CHUNK` for bounded groups per published
+revision, `..._INVALIDATE`/`..._INVALIDATE_CYCLES` for repeated source-epoch/
+fresh-base recovery). Task H batches the captured direct-child expansions through
+`ProgressiveNodeSet::expandParentChildrenBatch`/`applyRefinementBatch` so
+multi-root water convergence uses one immutable candidate per published boundary
+instead of per-parent O(N^2) copies. The driver gates a production `GpuProfiler`
+timestamp benchmark (`..._BENCH_FRAMES`, `..._BENCH_WARMUP`) after the requested
+stage and frame-slot warmup, and `VULKAN_TASK_H_FRAME_TRACE=1` records per-frame
+`[Task H Frame]` production timestamps for stress runs. The driver and benchmark
+are opt-in diagnostics only; default full-table behavior and real Task E
+coordinator consumption are unchanged.

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "src/geometry/octree/raymarch/progressive/ProgressiveChildExpansion.hpp"
 #include "src/geometry/octree/raymarch/progressive/ProgressiveChildGroup.hpp"
 #include "src/geometry/octree/raymarch/progressive/ProgressiveDiagnostic.hpp"
 #include "src/geometry/octree/raymarch/progressive/ProgressiveLayerRoot.hpp"
@@ -39,6 +40,17 @@ public:
         const WorkIdentity& parent,
         const ProgressiveChildGroup& group,
         const std::vector<ProgressiveNode>& directChildRecords,
+        ProgressiveNodeSet& out,
+        ProgressiveDiagnostic* diagnostic = nullptr);
+
+    // Deterministic batched variant: validates all expansions against the
+    // immutable base in canonical parent order (ancestors before descendants),
+    // applies them atomically, then creates one immutable candidate. Equivalent
+    // to repeated single-parent expansion in canonical parent order; any
+    // failure leaves base and out untouched.
+    static ProgressiveStatus expandParentChildrenBatch(
+        const ProgressiveNodeSet& base,
+        const std::vector<ProgressiveChildExpansion>& expansions,
         ProgressiveNodeSet& out,
         ProgressiveDiagnostic* diagnostic = nullptr);
 

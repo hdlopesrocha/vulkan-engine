@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "src/geometry/octree/raymarch/progressive/NodeSetDelta.hpp"
+#include "src/geometry/octree/raymarch/progressive/ProgressiveChildExpansion.hpp"
 #include "src/geometry/octree/raymarch/progressive/ProgressiveChildGroup.hpp"
 #include "src/geometry/octree/raymarch/progressive/ProgressiveDiagnostic.hpp"
 #include "src/geometry/octree/raymarch/progressive/ProgressiveNode.hpp"
@@ -57,6 +58,14 @@ public:
     ProgressiveStatus stageRefinement(
         const WorkIdentity& parent, const ProgressiveChildGroup& group,
         const std::vector<ProgressiveNode>& directChildRecords,
+        const ProgressiveSourceIdentity& capturedSource);
+
+    // Deterministic atomic batch refinement: validates one or more exact
+    // parent expansions against current in canonical parent order, replaces
+    // current only on complete success, retains the previous snapshot in
+    // retiredSnapshots(), and leaves current valid on every failure.
+    ProgressiveStatus applyRefinementBatch(
+        const std::vector<ProgressiveChildExpansion>& expansions,
         const ProgressiveSourceIdentity& capturedSource);
 
     ProgressiveStatus evaluateEligibility(

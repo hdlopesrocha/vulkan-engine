@@ -150,3 +150,15 @@ renderer and validates real successive Task D/E/F refinements through all
 production ray-marching consumers; see
 `docs/specs/progressive_raymarch_integration.md` and
 `docs/camera_prioritized_morton_task_g_implementation.tex`.
+
+## Task H lifecycle validation diagnostics
+
+Task H changes no Task F planner/mirror/coordinator, staging owner, revision
+transfer or frame-slot retirement semantics. It adds opt-in diagnostic fields
+used to validate them on the production GPU path: `publishMs` and `tableHash`
+on Task F publication logs, `bindMs` on Task G frame-slot binding logs, and
+progressive `publicationSeq`/`sourceEpoch`/node count on revision-release logs.
+The production stress driver publishes bounded chunks and verifies from the
+ordered log that old revisions stay alive while any slot references them and
+are released only after the last slot migrates; full evidence and closure are
+in `docs/camera_prioritized_morton_task_h_implementation.tex`.

@@ -527,6 +527,177 @@ ProgressiveStatus ProgressiveNodeSet::expandParentChildren(
                   std::move(groups), out, diagnostic);
 }
 
+
+ProgressiveStatus ProgressiveNodeSet::expandParentChildrenBatch(
+    const ProgressiveNodeSet& base,
+    const std::vector<ProgressiveChildExpansion>& expansions,
+    ProgressiveNodeSet& out,
+    ProgressiveDiagnostic* diagnostic) {
+    if (!base.initialized_) {
+        setDiagnostic(diagnostic, ProgressiveStatus::NoCurrentRepresentation);
+        return ProgressiveStatus::NoCurrentRepresentation;
+    }
+    if (expansions.empty()) {
+        setDiagnostic(diagnostic, ProgressiveStatus::InvalidArgument);
+        return ProgressiveStatus::InvalidArgument;
+    }
+    const ProgressiveStatus baseStatus = base.validate(diagnostic);
+    if (baseStatus != ProgressiveStatus::Ok) return baseStatus;
+
+    // Canonical parent order makes ancestor-before-descendant batches valid
+    // regardless of capture order and makes failure diagnostics deterministic.
+    std::vector<const ProgressiveChildExpansion*> ordered;
+    ordered.reserve(expansions.size());
+    for (const ProgressiveChildExpansion& expansion : expansions)
+        ordered.push_back(&expansion);
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const ProgressiveChildExpansion* a,
+                        const ProgressiveChildExpansion* b) {
+                         return a->group.parent < b->group.parent;
+                     });
+
+    std::vector<ProgressiveLayerRoot> roots = base.roots_;
+    std::vector<ProgressiveNode> nodes = base.nodes_;
+    std::vector<ProgressiveChildGroup> groups = base.groups_;
+    std::size_t addedNodes = 0u;
+    for (const ProgressiveChildExpansion* expansion : ordered)
+        addedNodes += expansion->directChildRecords.size();
+    nodes.reserve(nodes.size() + addedNodes);
+    groups.reserve(groups.size() + ordered.size());
+
+    std::unordered_map<WorkIdentity, std::size_t, WorkIdentityHash> nodeIndex;
+    nodeIndex.reserve(nodes.size() + addedNodes);
+    for (std::size_t i = 0u; i < base.nodes_.size(); ++i)
+        nodeIndex.emplace(base.nodes_[i].identity, i);
+    std::unordered_set<WorkIdentity, WorkIdentityHash> expandedParents;
+    expandedParents.reserve(base.groups_.size() + ordered.size());
+    for (const ProgressiveChildGroup& group : base.groups_)
+        expandedParents.insert(group.parent);
+
+    for (const ProgressiveChildExpansion* expansion : ordered) {
+        const ProgressiveChildGroup& group = expansion->group;
+        const WorkIdentity& parent = group.parent;
+        const auto parentIt = nodeIndex.find(parent);
+        if (parentIt == nodeIndex.end()) {
+            setDiagnostic(diagnostic, ProgressiveStatus::MissingNode, parent);
+            return ProgressiveStatus::MissingNode;
+        }
+        if (expandedParents.find(parent) != expandedParents.end()) {
+            setDiagnostic(diagnostic, ProgressiveStatus::ParentAlreadyExpanded,
+                          parent);
+            return ProgressiveStatus::ParentAlreadyExpanded;
+        }
+        const ProgressiveNodeRecord parentRecord =
+            nodes[parentIt->second].record;
+        if (parentRecord.sourceLeaf) {
+            setDiagnostic(diagnostic, ProgressiveStatus::ParentNotExpandable,
+                          parent);
+            return ProgressiveStatus::ParentNotExpandable;
+        }
+        const ProgressiveStatus groupStatus =
+            group.validateStructure(diagnostic);
+        if (groupStatus != ProgressiveStatus::Ok) {
+            if (diagnostic) diagnostic->identity = parent;
+            return groupStatus;
+        }
+
+        const BoundingCube parentCube(parentRecord.cubeMin,
+                                      parentRecord.cubeSize);
+        const float expectedChildSize = parentRecord.cubeSize * 0.5f;
+        std::map<WorkIdentity, const ProgressiveNode*> supplied;
+        for (const ProgressiveNode& record :
+             expansion->directChildRecords) {
+            if (!record.identity.valid()) {
+                setDiagnostic(diagnostic, ProgressiveStatus::InvalidIdentity,
+                              record.identity);
+                return ProgressiveStatus::InvalidIdentity;
+            }
+            const ProgressiveStatus recordStatus =
+                record.record.validate(diagnostic);
+            if (recordStatus != ProgressiveStatus::Ok) {
+                if (diagnostic) diagnostic->identity = record.identity;
+                return recordStatus;
+            }
+            if (!supplied.emplace(record.identity, &record).second) {
+                setDiagnostic(diagnostic, ProgressiveStatus::DuplicateNode,
+                              record.identity);
+                return ProgressiveStatus::DuplicateNode;
+            }
+            if (nodeIndex.find(record.identity) != nodeIndex.end()) {
+                setDiagnostic(diagnostic, ProgressiveStatus::DuplicateNode,
+                              record.identity);
+                return ProgressiveStatus::DuplicateNode;
+            }
+        }
+
+        std::size_t expectedChildCount = 0u;
+        std::vector<ProgressiveNode> children;
+        children.reserve(expansion->directChildRecords.size());
+        for (std::size_t slot = 0u; slot < 8u; ++slot) {
+            if (group.slotReadiness[slot] !=
+                RefinementReadiness::ExactSurface)
+                continue;
+            ++expectedChildCount;
+            const WorkIdentity& childIdentity = *group.slotChild[slot];
+            const auto it = supplied.find(childIdentity);
+            if (it == supplied.end()) {
+                setDiagnostic(diagnostic, ProgressiveStatus::MissingChildRecord,
+                              childIdentity, static_cast<std::int32_t>(slot));
+                return ProgressiveStatus::MissingChildRecord;
+            }
+            MortonCode expectedMorton;
+            if (!parent.mortonCode().tryChild(
+                    static_cast<std::uint8_t>(slot), expectedMorton) ||
+                childIdentity.mortonCode() != expectedMorton) {
+                setDiagnostic(diagnostic,
+                              ProgressiveStatus::InvalidChildMorton,
+                              childIdentity, static_cast<std::int32_t>(slot));
+                return ProgressiveStatus::InvalidChildMorton;
+            }
+            const ProgressiveNodeRecord& record = it->second->record;
+            if (record.cubeSize != expectedChildSize) {
+                setDiagnostic(diagnostic,
+                              ProgressiveStatus::NonDyadicChildBounds,
+                              childIdentity, static_cast<std::int32_t>(slot));
+                return ProgressiveStatus::NonDyadicChildBounds;
+            }
+            const BoundingCube expectedCube =
+                parentCube.getChild(static_cast<int>(slot));
+            if (record.cubeMin != expectedCube.getMin()) {
+                setDiagnostic(diagnostic,
+                              ProgressiveStatus::InvalidChildBounds,
+                              childIdentity, static_cast<std::int32_t>(slot));
+                return ProgressiveStatus::InvalidChildBounds;
+            }
+            children.push_back(*it->second);
+        }
+        if (supplied.size() != expectedChildCount) {
+            for (const auto& [identity, record] : supplied) {
+                (void)record;
+                if (std::none_of(children.begin(), children.end(),
+                                 [&](const ProgressiveNode& node) {
+                                     return node.identity == identity;
+                                 })) {
+                    setDiagnostic(diagnostic,
+                                  ProgressiveStatus::UnexpectedChildRecord,
+                                  identity);
+                    return ProgressiveStatus::UnexpectedChildRecord;
+                }
+            }
+        }
+
+        for (const ProgressiveNode& child : children) {
+            const std::size_t index = nodes.size();
+            nodes.push_back(child);
+            nodeIndex.emplace(child.identity, index);
+        }
+        groups.push_back(group);
+        expandedParents.insert(parent);
+    }
+    return create(base.source_, std::move(roots), std::move(nodes),
+                  std::move(groups), out, diagnostic);
+}
+
 const ProgressiveNode* ProgressiveNodeSet::findNode(
     const WorkIdentity& identity) const {
     const auto it = std::lower_bound(

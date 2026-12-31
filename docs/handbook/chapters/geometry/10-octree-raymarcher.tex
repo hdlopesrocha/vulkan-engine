@@ -846,9 +846,13 @@ trilinear field (never Empty/Solid), exact Empty/Solid children skip by
 existing classification, and primary descent bounds-checks child indices
 against \code{pc.nodeCount}. Default runtime remains full-table upload; the
 opt-in \code{VULKAN_PROGRESSIVE_GPU_STREAMING=1} path uses Task F publication
-and Task G validation/diagnostics. Details and measured results are in
-\fpath{docs/camera_prioritized_morton_task_g_implementation.tex} and
-\fpath{docs/specs/progressive_raymarch_integration.md}.
+and Task G validation/diagnostics. Task H preserves these consumer contracts
+and adds deterministic batched validation capture for full multi-root/water
+convergence; details, stress/cold-cache evidence and the final Phase 6B
+acceptance/closure decision are in
+\fpath{docs/camera_prioritized_morton_task_h_implementation.tex} and
+\fpath{docs/specs/progressive_raymarch_integration.md}, with Task G historical
+results in \fpath{docs/camera_prioritized_morton_task_g_implementation.tex}.
 
 \section{Debug views and telemetry}
 

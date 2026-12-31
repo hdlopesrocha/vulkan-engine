@@ -102,6 +102,20 @@ candidate; base and prior snapshots are untouched. Direct child records may be
 passed in any order; missing/extra/duplicate records are rejected with typed
 statuses.
 
+Task H adds `ProgressiveChildExpansion` (one `ProgressiveChildGroup` plus its
+exact captured child records) and
+`ProgressiveNodeSet::expandParentChildrenBatch(base, expansions, out)`: it
+sorts parent groups by canonical `WorkIdentity` order (ancestor before
+descendant, independent of capture order), applies every complete group
+atomically against the immutable base, and constructs one validated candidate.
+Any failure — duplicate/already-expanded parent, missing parent, incomplete or
+invalid group, duplicate record — returns the same typed status as the
+single-parent path and leaves `base` and `out` untouched. Equivalence, content
+and version identity with canonical sequential expansion are covered by
+`tests/progressive_task_h_test.cpp`. This is a deterministic batched expansion
+of the same representation semantics, not a new representation or delta
+format.
+
 `NodeSetDelta::create(base, candidate, parent, out)` verifies candidate differs
 from base only by the atomic parent group replacement plus exact surface child
 records. It stores previous/new versions, source, parent record, group,
@@ -148,6 +162,13 @@ delta and retained superseded snapshots.
   returns `Retired`, immutable and still valid), installs candidate as current,
   state `Published`. `NotEligible`, stale source, failed validation leaves
   current unchanged.
+- `applyRefinementBatch(expansions, capturedSource)` is the Task H atomic batch
+  counterpart for callers holding exact direct-child expansions: it checks the
+  source, calls `expandParentChildrenBatch`, retires the previous current into
+  `retiredSnapshots()`, installs the new current as `Published`, clears staged
+  state, and records the canonical-largest expanded parent as `detailTarget`.
+  Incomplete readiness sets `DataUnavailable`; stale/invalid batches set
+  `Rejected`; every failure preserves the previous valid current.
 - `rejectStaged()`, `cancelStaged()` preserve current and clear staged.
 - `setSourceIdentity(next)` updates expected token; incompatible staged
   candidate is invalidated (`StaleSource`, state `Rejected`) while current

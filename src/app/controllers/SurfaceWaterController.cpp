@@ -408,6 +408,11 @@ void SurfaceWaterController::prepare(
     (void)windowD;
 }
 
+void SurfaceWaterController::cancelPending() {
+    pending_ = SurfaceWaterSim::FrameConfig{};
+    hasPending_ = false;
+}
+
 void SurfaceWaterController::record(VkCommandBuffer cmd) {
     if (!hasPending_ || !sim_ || !pending_.enabled || cmd == VK_NULL_HANDLE) return;
     if (!sim_->ready()) return;

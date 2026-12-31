@@ -30,6 +30,7 @@ runtime enablement dependency.
 | `ProgressiveVersion.hpp` | Deterministic dual-word content-derived node-set version. |
 | `ProgressiveNodeRecord.hpp/.cpp` | Immutable exact source node payload record (SDF corners, cube, material/brush/HSV/UV, LOD/chunkLod, Lipschitz, derived-payload flags, source leaf/type); validates finite metadata/NaN rejection with documented +INF SDF sentinel preservation. |
 | `ProgressiveNode.hpp` | Stable `WorkIdentity` + exact record value. |
+| `ProgressiveChildExpansion.hpp` | Value input (`ProgressiveChildGroup` + exact captured child records) for deterministic batched Task D expansion. |
 | `ProgressiveLayerRoot.hpp` | Root identity/layer ID/renderer kind value. |
 | `ProgressiveChildGroup.hpp/.cpp` | Eight-slot readiness/child-identity classification, completeness, surface/fallback/pruned masks and child type codes. |
 | `ParentFallbackDisposition.hpp`, `ParentFallbackPolicy.hpp/.cpp` | Pure policy preserving existing shader parent-field fallback semantics; unknown/loading/unavailable never map to Empty/Solid; node-cap pruning and progressive deferral remain distinct host dispositions. |
@@ -89,6 +90,11 @@ enabled.
   bindings; 70 checks, 0 failures normal + ASan/UBSan; TSan runtime unavailable
   in this container with `unexpected memory mapping`; logs under
   `logs/camera-prioritized-morton/task-g/`).
+- `scripts/test_progressive_task_h.sh` → `tests/progressive_task_h_test.cpp`
+  (Task H deterministic batched expansion equivalence/failure atomicity plus
+  malformed shader-table and Task F stale-source/frame-slot failure injection;
+  logs and failure-injection JSON under
+  `logs/camera-prioritized-morton/task-h/validation/`).
 
 
 ## Task F GPU streaming boundary

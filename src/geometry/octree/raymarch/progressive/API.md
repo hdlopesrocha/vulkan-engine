@@ -58,6 +58,12 @@ Public fields: `cubeMin` (`glm::vec3`), `cubeSize` (`float`), `sdf`
 ### `ProgressiveNode` (`ProgressiveNode.hpp`)
 `WorkIdentity identity; ProgressiveNodeRecord record;` equality.
 
+### `ProgressiveChildExpansion` (`ProgressiveChildExpansion.hpp`)
+`ProgressiveChildGroup group; std::vector<ProgressiveNode>
+directChildRecords;` — value-only input for deterministic batched Task D
+expansion. Each group identifies its own canonical parent; records carry the
+exact immutable child values captured for that parent.
+
 ### `ProgressiveLayerRoot` (`ProgressiveLayerRoot.hpp`)
 `WorkIdentity identity; std::int32_t layerId; std::uint32_t rendererKind;`
 (0 solid, 1 water); equality.
@@ -89,6 +95,15 @@ Immutable value; default uninitialized.
   directChildRecords, out, diagnostic=nullptr)` — validates complete direct-child
   group and exact child records against base parent record/cube/Morton/layer,
   returns new immutable candidate (base untouched).
+- `static ProgressiveStatus expandParentChildrenBatch(base, expansions, out,
+  diagnostic=nullptr)` — validates one or more `ProgressiveChildExpansion`
+  inputs against the same immutable base, canonically sorts parents so an
+  ancestor-before-descendant batch is accepted regardless of capture order,
+  applies all expansions atomically and creates one immutable candidate.
+  Deterministically equivalent to repeated single-parent expansion in canonical
+  order; rejects duplicate/already-expanded parents, missing parents,
+  incomplete/invalid groups and duplicate records with the same status codes;
+  any failure leaves `base` and `out` unchanged.
 - Getters `initialized()`, `sourceIdentity()`, `version()`, `roots()`, `nodes()`,
   `childGroups()`, counts, `findNode`, `findChildGroup`, `findLayerRoot`.
 - `verifyVersion()`, `validate(diagnostic*)`, `sameContent(other)`, equality.
@@ -143,6 +158,13 @@ name helper.
   checks source/base/parent/group; incomplete (`Loading`/`Unknown`) moves to
   `DataUnavailable`, stale/invalid/spatial errors move to `Rejected`, all preserve
   current; complete candidate -> `Staged`.
+- `applyRefinementBatch(expansions, capturedSource)` — deterministic atomic
+  batch counterpart of stage/commit for callers holding exact direct-child
+  expansions: validates source then expands via
+  `ProgressiveNodeSet::expandParentChildrenBatch`, installs the new immutable
+  current on success and retains the previous snapshot in `retiredSnapshots()`;
+  incomplete groups set `DataUnavailable`, stale/invalid batches set `Rejected`
+  and preserve current; detail target is the canonical-largest expanded parent.
 - `evaluateEligibility(currentSource)` -> `Eligible` or `Rejected` preserving
   current; `commit(currentSource)` only from `Eligible`, revalidates source/delta/
   candidate, moves previous snapshot to retired and candidate to current

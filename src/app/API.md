@@ -338,16 +338,23 @@ headless diagnostics only, `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1` captures
 an initial base through Task D capture) and returns true when a progressive GPU
 representation owns the slot so full-table `upload()` is skipped. State resets
 on residency unbind/scene table clear/unbind; default behavior and fallback are
-unchanged. Task G adds private validation helpers
-`initializeProgressiveGpuValidationDriver`, `applyProgressiveGpuValidationStep`,
+unchanged. Task G/H adds private validation helpers
+`initializeProgressiveGpuValidationDriver`,
+`applyProgressiveGpuValidationSteps(beginStep, endStep)` (Task H deterministic
+batched capture plus `ProgressiveRepresentationController::applyRefinementBatch`),
 `pumpProgressiveGpuValidationDriver` and `resetProgressiveGpuValidationDriver`:
 when `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1` and no Task E coordinator is
 active, the driver captures real `Octree` direct children/roots via Task D,
-stages/commits them through `ProgressiveRepresentationController`, and publishes
-them via the renderer's Task F path. Environment controls:
+applies the captured groups atomically through the immutable Task D batch API,
+and publishes them via the renderer's Task F path. Environment controls:
 `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_STAGE` (`initial|first|intermediate|further|converged`),
 `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_MAX_STEPS`,
-`VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_INVALIDATE`,
+`VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_PUBLISH_CHUNK` (bounded groups per
+published revision instead of stage boundaries),
+`VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_INVALIDATE` and
+`..._INVALIDATE_CYCLES` (repeated source invalidation/fresh-base cycles),
 `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_BENCH_FRAMES` and
 `..._BENCH_WARMUP` (steady-state `[Task G Bench]` production GPU timestamp
-summary, warmup after stage publication, then clean exit).
+summary with mean/median/p95/max, warmup after stage publication, then clean
+exit). `VULKAN_TASK_H_FRAME_TRACE=1` opts into one `[Task H Frame]` production
+GpuProfiler sample per ready frame for camera/publication stress profiling.

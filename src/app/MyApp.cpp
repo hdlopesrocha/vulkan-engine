@@ -11497,6 +11497,9 @@ void MyApp::resetProgressiveGpuValidationDriver() {
     progressiveGpuTestTargetName_.clear();
     progressiveGpuTestDriverReady_ = false;
     progressiveGpuTestInvalidated_ = false;
+    progressiveGpuTestPublishChunk_ = 0u;
+    progressiveGpuTestInvalidateCycles_ = 0u;
+    progressiveGpuTestInvalidationsDone_ = 0u;
     progressiveGpuBenchWarmupSeen_ = 0u;
     progressiveGpuBenchFramesSeen_ = 0u;
     progressiveGpuBenchStageReady_ = false;
@@ -11517,72 +11520,98 @@ void MyApp::resetProgressiveGpuValidationDriver() {
     progressiveGpuBenchWaterShadeSamples_.clear();
 }
 
-bool MyApp::applyProgressiveGpuValidationStep(std::size_t stepIndex) {
-    if (!world || stepIndex >= progressiveGpuTestSteps_.size()) return false;
-    const ProgressiveGpuTestStep step = progressiveGpuTestSteps_[stepIndex];
+bool MyApp::applyProgressiveGpuValidationSteps(std::size_t beginStep,
+                                                std::size_t endStep) {
+    if (endStep <= beginStep) return true;
+    if (!world || endStep > progressiveGpuTestSteps_.size()) return false;
     Scene& scene = world->activeScene();
-    Layer* layer = nullptr;
-    for (size_t i = 0; i < scene.layerCount(); ++i) {
-        Layer* candidate = scene.layerAt(i);
-        if (candidate && candidate->id() == step.layerId) {
-            layer = candidate;
-            break;
+    const auto captureStart = std::chrono::steady_clock::now();
+    std::vector<ProgressiveChildExpansion> expansions;
+    expansions.reserve(endStep - beginStep);
+    for (std::size_t stepIndex = beginStep; stepIndex < endStep;
+         ++stepIndex) {
+        const ProgressiveGpuTestStep& step =
+            progressiveGpuTestSteps_[stepIndex];
+        Layer* layer = nullptr;
+        for (size_t i = 0; i < scene.layerCount(); ++i) {
+            Layer* candidate = scene.layerAt(i);
+            if (candidate && candidate->id() == step.layerId) {
+                layer = candidate;
+                break;
+            }
         }
-    }
-    if (!layer || !layer->hasOctree()) return false;
-    std::shared_ptr<Octree> tree = layer->octreeRef();
-    if (!tree || !tree->root || !tree->allocator) return false;
-    const std::uint32_t layerId = static_cast<std::uint32_t>(step.layerId);
-    WorkIdentity parent(MortonCode::root(), layerId, 1u);
-    for (std::uint8_t slot : step.path) {
-        MortonCode childCode;
-        if (!parent.mortonCode().tryChild(slot, childCode)) return false;
-        const std::uint64_t workId =
-            parent.workId() * 9u + static_cast<std::uint64_t>(slot + 1u);
-        parent = WorkIdentity(childCode, layerId, workId);
-    }
-    std::array<WorkIdentity, 8> childIds{};
-    for (int slot = 0; slot < 8; ++slot) {
-        MortonCode childCode;
-        if (!parent.mortonCode().tryChild(static_cast<std::uint8_t>(slot),
-                                          childCode)) {
-            childIds[static_cast<std::size_t>(slot)] = WorkIdentity{};
-            continue;
+        if (!layer || !layer->hasOctree()) return false;
+        std::shared_ptr<Octree> tree = layer->octreeRef();
+        if (!tree || !tree->root || !tree->allocator) return false;
+        const std::uint32_t layerId =
+            static_cast<std::uint32_t>(step.layerId);
+        WorkIdentity parent(MortonCode::root(), layerId, 1u);
+        for (std::uint8_t slot : step.path) {
+            MortonCode childCode;
+            if (!parent.mortonCode().tryChild(slot, childCode)) return false;
+            const std::uint64_t workId =
+                parent.workId() * 9u +
+                static_cast<std::uint64_t>(slot + 1u);
+            parent = WorkIdentity(childCode, layerId, workId);
         }
-        const std::uint64_t workId =
-            parent.workId() * 9u + static_cast<std::uint64_t>(slot + 1u);
-        childIds[static_cast<std::size_t>(slot)] =
-            WorkIdentity(childCode, layerId, workId);
+        std::array<WorkIdentity, 8> childIds{};
+        for (int slot = 0; slot < 8; ++slot) {
+            MortonCode childCode;
+            if (!parent.mortonCode().tryChild(
+                    static_cast<std::uint8_t>(slot), childCode)) {
+                childIds[static_cast<std::size_t>(slot)] = WorkIdentity{};
+                continue;
+            }
+            const std::uint64_t workId =
+                parent.workId() * 9u +
+                static_cast<std::uint64_t>(slot + 1u);
+            childIds[static_cast<std::size_t>(slot)] =
+                WorkIdentity(childCode, layerId, workId);
+        }
+        ProgressiveChildGroup group;
+        std::vector<ProgressiveNode> children;
+        ProgressiveSourceIdentity captureSource =
+            progressiveGpuTestSource_;
+        // Task D validates each capture against the tree's actual generation;
+        // combined multi-layer node sets carry an aggregate source token.
+        captureSource.treeGeneration = step.treeGeneration;
+        const ProgressiveStatus captureStatus =
+            ProgressiveOctreeCapture::captureDirectChildrenAtPath(
+                *tree, step.path, parent, childIds, captureSource, group,
+                children);
+        if (captureStatus != ProgressiveStatus::Ok) {
+            std::cerr << "[Task G] progressive validation capture failed "
+                         "layer="
+                      << layerId << " pathLen=" << step.path.size()
+                      << " status=" << progressiveStatusName(captureStatus)
+                      << std::endl;
+            return false;
+        }
+        expansions.push_back(ProgressiveChildExpansion{
+            std::move(group), std::move(children)});
     }
-    ProgressiveChildGroup group;
-    std::vector<ProgressiveNode> children;
-    ProgressiveSourceIdentity captureSource = progressiveGpuTestSource_;
-    // Task D validates each capture against the tree's actual generation;
-    // combined multi-layer node sets carry an aggregate source token instead.
-    captureSource.treeGeneration = step.treeGeneration;
-    const ProgressiveStatus captureStatus =
-        ProgressiveOctreeCapture::captureDirectChildrenAtPath(
-            *tree, step.path, parent, childIds,
-            captureSource, group, children);
-    if (captureStatus != ProgressiveStatus::Ok) {
-        std::cerr << "[Task G] progressive validation capture failed layer="
-                  << layerId << " pathLen=" << step.path.size() << " status="
-                  << progressiveStatusName(captureStatus) << std::endl;
-        return false;
-    }
-    if (progressiveGpuTestController_.stageRefinement(
-            parent, group, children, progressiveGpuTestSource_) !=
-        ProgressiveStatus::Ok) {
-        std::cerr << "[Task G] progressive validation stage rejected layer="
-                  << layerId << " pathLen=" << step.path.size() << std::endl;
-        return false;
-    }
-    if (progressiveGpuTestController_.evaluateEligibility(
-            progressiveGpuTestSource_) != ProgressiveStatus::Ok ||
-        progressiveGpuTestController_.commit(progressiveGpuTestSource_) !=
-            ProgressiveStatus::Ok) {
-        std::cerr << "[Task G] progressive validation commit failed layer="
-                  << layerId << " pathLen=" << step.path.size() << std::endl;
+    const auto captureEnd = std::chrono::steady_clock::now();
+    const ProgressiveStatus status =
+        progressiveGpuTestController_.applyRefinementBatch(
+            expansions, progressiveGpuTestSource_);
+    const auto applyEnd = std::chrono::steady_clock::now();
+    const double captureMs = std::chrono::duration<double, std::milli>(
+        captureEnd - captureStart).count();
+    const double applyMs =
+        std::chrono::duration<double, std::milli>(applyEnd - captureEnd)
+            .count();
+    std::cout << "[Task G] refinementBatch steps="
+              << (endStep - beginStep) << " captureMs=" << captureMs
+              << " applyMs=" << applyMs << " nodes="
+              << progressiveGpuTestController_.current().nodeCount()
+              << std::endl;
+    if (status != ProgressiveStatus::Ok) {
+        std::cerr << "[Task G] progressive validation batch rejected status="
+                  << progressiveStatusName(status) << " steps="
+                  << (endStep - beginStep) << " diagnostic="
+                  << progressiveStatusName(
+                         progressiveGpuTestController_.lastDiagnostic().status)
+                  << std::endl;
         return false;
     }
     return true;
@@ -11700,6 +11729,27 @@ bool MyApp::initializeProgressiveGpuValidationDriver() {
     if (const char* env = std::getenv("VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_MAX_STEPS")) {
         const long value = std::atol(env);
         if (value > 0) maxSteps = static_cast<std::size_t>(value);
+    }
+    progressiveGpuTestPublishChunk_ = 0u;
+    if (const char* env = std::getenv(
+            "VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_PUBLISH_CHUNK")) {
+        const long value = std::atol(env);
+        if (value > 0)
+            progressiveGpuTestPublishChunk_ =
+                static_cast<std::size_t>(value);
+    }
+    progressiveGpuTestInvalidateCycles_ = 0u;
+    progressiveGpuTestInvalidationsDone_ = 0u;
+    if (std::getenv("VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_INVALIDATE") !=
+        nullptr) {
+        progressiveGpuTestInvalidateCycles_ = 1u;
+        if (const char* env = std::getenv(
+                "VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_INVALIDATE_CYCLES")) {
+            const long value = std::atol(env);
+            if (value > 0)
+                progressiveGpuTestInvalidateCycles_ =
+                    static_cast<std::size_t>(value);
+        }
     }
     std::vector<ProgressiveGpuTestStep> rootSteps;
     std::vector<ProgressiveGpuTestStep> descendantSteps;
@@ -11835,7 +11885,9 @@ bool MyApp::pumpProgressiveGpuValidationDriver(uint32_t frameIndex) {
         progressiveGpuLastVersion_ = progressiveGpuTestController_.current().version();
         progressiveGpuLastSource_ = progressiveGpuTestSource_;
         progressiveGpuBenchStageReady_ =
-            progressiveGpuTestPublishedStep_ >= progressiveGpuTestTargetStep_;
+            progressiveGpuTestPublishedStep_ >= progressiveGpuTestTargetStep_ &&
+            progressiveGpuTestInvalidationsDone_ >=
+                progressiveGpuTestInvalidateCycles_;
         logStage("initial", 0u);
         return true;
     }
@@ -11850,14 +11902,28 @@ bool MyApp::pumpProgressiveGpuValidationDriver(uint32_t frameIndex) {
         return true;
     }
 
-    const bool invalidateScenario =
-        std::getenv("VULKAN_PROGRESSIVE_GPU_STREAMING_TEST_INVALIDATE") != nullptr;
-    if (invalidateScenario && !progressiveGpuTestInvalidated_ &&
-        progressiveGpuTestPublishedStep_ == 0u) {
+    const bool cyclesRemain =
+        progressiveGpuTestInvalidationsDone_ <
+        progressiveGpuTestInvalidateCycles_;
+    const bool invalidateNow =
+        cyclesRemain &&
+        ((progressiveGpuTestPublishedStep_ == 0u &&
+          progressiveGpuTestInvalidationsDone_ == 0u) ||
+         (progressiveGpuTestTargetStep_ == 0u &&
+          progressiveGpuTestPublishedStep_ == 0u) ||
+         (progressiveGpuTestTargetStep_ > 0u &&
+          progressiveGpuTestPublishedStep_ >=
+              progressiveGpuTestTargetStep_));
+    if (invalidateNow) {
         progressiveGpuTestInvalidated_ = true;
+        ++progressiveGpuTestInvalidationsDone_;
+        std::cout << "[Task G] invalidation cycle="
+                  << progressiveGpuTestInvalidationsDone_ << "/"
+                  << progressiveGpuTestInvalidateCycles_ << std::endl;
         ProgressiveSourceIdentity fresh = progressiveGpuTestSource_;
         fresh.contentEpoch = progressiveGpuTestSource_.contentEpoch + 1u;
-        fresh.sourceSnapshotId = progressiveGpuTestSource_.sourceSnapshotId + 1u;
+        fresh.sourceSnapshotId =
+            progressiveGpuTestSource_.sourceSnapshotId + 1u;
         renderer.invalidateProgressiveGpuSource(fresh.contentEpoch);
         Scene& scene = world->activeScene();
         std::vector<ProgressiveLayerRoot> roots;
@@ -11886,8 +11952,8 @@ bool MyApp::pumpProgressiveGpuValidationDriver(uint32_t frameIndex) {
                     *tree, oldRoot.layerId, oldRoot.rendererKind, rootIdentity,
                     layerSource, captured) != ProgressiveStatus::Ok)
                 continue;
-            freshGenerations.emplace_back(
-                oldRoot.layerId, tree->structureGeneration());
+            freshGenerations.emplace_back(oldRoot.layerId,
+                                          tree->structureGeneration());
             roots.push_back(captured.roots().front());
             nodes.push_back(captured.nodes().front());
         }
@@ -11931,7 +11997,10 @@ bool MyApp::pumpProgressiveGpuValidationDriver(uint32_t frameIndex) {
                     true))
                 return false;
             progressiveGpuBenchStageReady_ =
-                progressiveGpuTestPublishedStep_ >= progressiveGpuTestTargetStep_;
+                progressiveGpuTestPublishedStep_ >=
+                    progressiveGpuTestTargetStep_ &&
+                progressiveGpuTestInvalidationsDone_ >=
+                    progressiveGpuTestInvalidateCycles_;
             logStage("fresh", 0u);
             return true;
         }
@@ -11939,25 +12008,32 @@ bool MyApp::pumpProgressiveGpuValidationDriver(uint32_t frameIndex) {
 
     if (progressiveGpuTestPublishedStep_ < progressiveGpuTestTargetStep_) {
         std::size_t nextBoundary = progressiveGpuTestTargetStep_;
-        std::vector<std::size_t> uniqueCounts;
-        for (const ProgressiveGpuTestStageLog& stage : progressiveGpuTestStages_)
-            uniqueCounts.push_back(stage.count);
-        std::sort(uniqueCounts.begin(), uniqueCounts.end());
-        uniqueCounts.erase(std::unique(uniqueCounts.begin(), uniqueCounts.end()),
-                           uniqueCounts.end());
-        for (std::size_t count : uniqueCounts) {
-            if (count > progressiveGpuTestPublishedStep_ &&
-                count <= progressiveGpuTestTargetStep_) {
-                nextBoundary = count;
-                break;
+        if (progressiveGpuTestPublishChunk_ > 0u) {
+            nextBoundary = std::min(
+                progressiveGpuTestTargetStep_,
+                progressiveGpuTestPublishedStep_ +
+                    progressiveGpuTestPublishChunk_);
+        } else {
+            std::vector<std::size_t> uniqueCounts;
+            for (const ProgressiveGpuTestStageLog& stage :
+                 progressiveGpuTestStages_)
+                uniqueCounts.push_back(stage.count);
+            std::sort(uniqueCounts.begin(), uniqueCounts.end());
+            uniqueCounts.erase(
+                std::unique(uniqueCounts.begin(), uniqueCounts.end()),
+                uniqueCounts.end());
+            for (std::size_t count : uniqueCounts) {
+                if (count > progressiveGpuTestPublishedStep_ &&
+                    count <= progressiveGpuTestTargetStep_) {
+                    nextBoundary = count;
+                    break;
+                }
             }
         }
-        while (progressiveGpuTestNextStep_ < nextBoundary) {
-            if (!applyProgressiveGpuValidationStep(
-                    progressiveGpuTestNextStep_))
-                return false;
-            ++progressiveGpuTestNextStep_;
-        }
+        if (!applyProgressiveGpuValidationSteps(
+                progressiveGpuTestNextStep_, nextBoundary))
+            return false;
+        progressiveGpuTestNextStep_ = nextBoundary;
         if (!renderer.uploadProgressive(
                 frameIndex, progressiveGpuTestController_.current(),
                 progressiveGpuTestSource_, false))
@@ -11973,13 +12049,18 @@ bool MyApp::pumpProgressiveGpuValidationDriver(uint32_t frameIndex) {
                 logStage(stage.name, stage.count);
         }
         progressiveGpuBenchStageReady_ =
-            progressiveGpuTestPublishedStep_ >= progressiveGpuTestTargetStep_;
+            progressiveGpuTestPublishedStep_ >=
+                progressiveGpuTestTargetStep_ &&
+            progressiveGpuTestInvalidationsDone_ >=
+                progressiveGpuTestInvalidateCycles_;
         return true;
     }
 
     const bool rebound = renderer.pumpProgressiveGpuStreaming(frameIndex);
     progressiveGpuBenchStageReady_ =
-        progressiveGpuTestPublishedStep_ >= progressiveGpuTestTargetStep_;
+        progressiveGpuTestPublishedStep_ >= progressiveGpuTestTargetStep_ &&
+        progressiveGpuTestInvalidationsDone_ >=
+            progressiveGpuTestInvalidateCycles_;
     if (rebound) return true;
     return renderer.hasPublishedProgressiveGpuRepresentation();
 }

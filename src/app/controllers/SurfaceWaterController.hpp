@@ -54,6 +54,12 @@ public:
     // offline single-time command buffer).
     void record(VkCommandBuffer cmd);
 
+    // Drops the prepared-but-not-yet-recorded frame config. Called when a
+    // frame has no valid prepare (scene transition/loading or no sky pass) so
+    // a previous frame's config, including its timestamp frame-slot context,
+    // can never record into the new frame's command buffer.
+    void cancelPending();
+
     // Marks the terrain SDF as edited: next prepare rebuilds the region table
     // and resamples ground while preserving dynamic water fields.
     void notifyTerrainChanged() { terrainDirty_ = true; }

@@ -219,6 +219,60 @@ ProgressiveStatus ProgressiveRepresentationController::stageRefinement(
     return ProgressiveStatus::Ok;
 }
 
+ProgressiveStatus ProgressiveRepresentationController::applyRefinementBatch(
+    const std::vector<ProgressiveChildExpansion>& expansions,
+    const ProgressiveSourceIdentity& capturedSource) {
+    if (!current_.initialized()) {
+        setDiagnostic(ProgressiveStatus::NoCurrentRepresentation);
+        return ProgressiveStatus::NoCurrentRepresentation;
+    }
+    if (capturedSource != sourceIdentity_ ||
+        current_.sourceIdentity() != sourceIdentity_) {
+        clearStaged();
+        state_ = ProgressiveRepresentationState::Rejected;
+        setDiagnostic(ProgressiveStatus::StaleSource);
+        return ProgressiveStatus::StaleSource;
+    }
+    if (expansions.empty()) {
+        setDiagnostic(ProgressiveStatus::InvalidArgument);
+        return ProgressiveStatus::InvalidArgument;
+    }
+    ProgressiveNodeSet candidate;
+    ProgressiveDiagnostic expandDiagnostic;
+    const ProgressiveStatus expandStatus =
+        ProgressiveNodeSet::expandParentChildrenBatch(
+            current_, expansions, candidate, &expandDiagnostic);
+    if (expandStatus != ProgressiveStatus::Ok) {
+        clearStaged();
+        if (expandStatus == ProgressiveStatus::IncompleteChildGroup) {
+            state_ = ProgressiveRepresentationState::DataUnavailable;
+        } else {
+            state_ = ProgressiveRepresentationState::Rejected;
+        }
+        lastDiagnostic_ = expandDiagnostic;
+        return expandStatus;
+    }
+    if (candidate.sourceIdentity() != sourceIdentity_) {
+        clearStaged();
+        state_ = ProgressiveRepresentationState::Rejected;
+        setDiagnostic(ProgressiveStatus::StaleSource);
+        return ProgressiveStatus::StaleSource;
+    }
+    retired_.push_back(std::move(current_));
+    current_ = std::move(candidate);
+    clearStaged();
+    WorkIdentity detailTarget = expansions.front().group.parent;
+    for (const ProgressiveChildExpansion& expansion : expansions) {
+        if (detailTarget < expansion.group.parent)
+            detailTarget = expansion.group.parent;
+    }
+    detailTarget_ = detailTarget;
+    hasPublished_ = true;
+    state_ = ProgressiveRepresentationState::Published;
+    setDiagnostic(ProgressiveStatus::Ok, detailTarget_.value_or(WorkIdentity{}));
+    return ProgressiveStatus::Ok;
+}
+
 ProgressiveStatus ProgressiveRepresentationController::evaluateEligibility(
     const ProgressiveSourceIdentity& currentSource) {
     if (!hasStaged_) {

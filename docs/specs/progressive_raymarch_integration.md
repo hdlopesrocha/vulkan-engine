@@ -1,6 +1,6 @@
 # Progressive GPU ray-marching integration contract (Phase 6B Task G)
 
-Status: **Task G integration implemented and validated**; Task H final
+Status: **Task G integration implemented and validated; Task H final validation and closure evidence recorded below**; Task H final
 stress/acceptance remains separate. Task G consumes the immutable progressive
 representations and GPU revisions owned by Tasks D/E/F without changing Morton,
 camera priority, hierarchical scheduling, progressive node-set/delta/version/
@@ -127,13 +127,26 @@ publicationSeq=...`) and an opt-in headless validation driver in `MyApp`:
   Task E multi-tree source capture remains a documented limitation.
   `..._STAGE=initial|first|intermediate|further|converged` selects the target
   boundary; each boundary is published as a separate complete immutable
-  revision. `..._MAX_STEPS` bounds deterministic BFS capture; `..._INVALIDATE`
-  invalidates the source epoch through Task F, publishes a fresh base, and
-  refines from it.
-- `..._BENCH_FRAMES` / `..._BENCH_WARMUP` gate a steady-state Task G
+  revision. `..._MAX_STEPS` bounds deterministic BFS capture (set high enough
+  for water-environments full convergence); Task H captures a boundary's
+  expansions and applies them through `applyRefinementBatch`, producing one
+  immutable candidate per published boundary instead of one per parent.
+  `..._PUBLISH_CHUNK` bounds groups per incremental publication for frame-slot
+  migration stress; `..._INVALIDATE` plus `..._INVALIDATE_CYCLES` repeats
+  source-epoch invalidation/fresh-base recovery cycles, with the final
+  converged/fresh stage logged per cycle.
+- `..._BENCH_FRAMES` / `..._BENCH_WARMUP` gate a steady-state Task G/H
   benchmark after the target stage is published and warmup frames have let all
   frame slots rebind; it reports production `GpuProfiler` timestamp means/
-  medians/p95 in `[Task G Bench]` and exits cleanly.
+  medians/p95/max in `[Task G Bench]` and exits cleanly.
+- Task H diagnostics (no ABI or renderer behavior change): `publishMs` and
+  `tableHash` on Task F publication logs, `bindMs` on Task G frame-slot
+  binding logs, progressive metadata on revision-release logs, and opt-in
+  `VULKAN_TASK_H_FRAME_TRACE=1` per-ready-frame `[Task H Frame]` production
+  timestamps for stress analysis. `scripts/validate_progressive_raymarching_stress.py`
+  drives frame-slot, camera-motion and scene-switch scenarios over the real
+  agent WebSocket API and records raw logs plus structured JSON under
+  `logs/camera-prioritized-morton/task-h/stress/`.
 - Default disabled mode uses the unchanged full-table `upload()` path; scene
   switch/unbind/table clear resets progressive ownership and returns to the
   full-table path. `resetProgressiveGpuStreaming()`/renderer cleanup release
@@ -160,6 +173,21 @@ publicationSeq=...`) and an opt-in headless validation driver in `MyApp`:
 
 Detailed measured results, captures, performance tables and limitations are in
 `docs/camera_prioritized_morton_task_g_implementation.tex`.
+
+## Task H final validation and closure evidence
+
+Task H preserves Task G's validator/metadata/A-frame checks and Task F
+ownership while adding the deterministic batched Task D expansion path used by
+the validation driver for full multi-root water convergence
+(`ProgressiveChildExpansion`, `expandParentChildrenBatch`,
+`applyRefinementBatch`). The surrounding integration, failure injection,
+multi-slot/camera stress, invalidation/fresh-base, cold/warm cache, shader
+validation and final acceptance/closure evidence are recorded in
+`docs/camera_prioritized_morton_task_h_implementation.tex` and
+`logs/camera-prioritized-morton/task-h/`. Default behavior remains unchanged:
+`VULKAN_PROGRESSIVE_GPU_STREAMING` is off unless explicitly enabled, the
+full-table upload remains the fallback, no automatic page-in/paging is enabled,
+and Task F remains the sole upload/staging/revision/frame-slot owner.
 
 
 ## Minimal prerequisite correction

@@ -1445,6 +1445,15 @@ never a hole). Exact validation enforces same-layer strict Morton ancestry,
 exact CUBE\_CORNERS child slot, exact dyadic bounds, unique children and
 complete eight-slot classification before replacement.
 
+Task H adds the deterministic batch API
+\code{ProgressiveNodeSet::expandParentChildrenBatch} and
+\code{ProgressiveRepresentationController::applyRefinementBatch} over the
+existing Task D value types: groups are canonically parent-sorted, validated
+and applied atomically into one immutable candidate with the same failure
+statuses and source/readiness checks, and the previous snapshot is retained as
+retired. This removes per-parent $O(N^2)$ copying for validation capture while
+preserving exact representation semantics and Task E/F ownership.
+
 \code{ProgressiveTableBuilder} deterministically converts a valid node set to
 the existing \code{OctreeRaymarchTable} layout (canonical root/BFS ordering,
 child masks/base, exact Empty/Solid type bits, pruned fallback bits, coarse
@@ -1652,3 +1661,23 @@ GPU timestamps. CPU contract tests, Maximum-quality GPU captures/convergence
 and production GPU timing results are in
 \fpath{docs/camera_prioritized_morton_task_g_implementation.tex} and
 \fpath{docs/specs/progressive_raymarch_integration.md}.
+
+\subsection{Final validation and Phase 6B closure (Task H)}
+\label{sec:progressive-phase6b-closure}
+Task H is the final acceptance gate for Tasks A--G. It preserves the Task G
+validator/ABI/consumer guarantees and Task F upload/staging/revision/frame-slot
+ownership while adding deterministic batched Task D expansion
+(\code{expandParentChildrenBatch}/\code{applyRefinementBatch}) so the opt-in
+validation driver can reach the complete multi-root water-environments table
+without per-parent quadratic copying. Task H validates full water convergence
+against the independent full-table reference, water/volumetric reflection/
+refraction/shadow images, multi-frame-slot migration/retirement, deterministic
+camera motion, scene switching, repeated invalidation/fresh-base recovery,
+residency/fallback evidence, failure injection, production GPU timestamp
+benchmarks, isolated cold/warm shader caches and all CPU/sanitizer regressions.
+Task H formally closes Phase 6B: water-environments converged to the exact full-table table hash \code{1439aff2844e2448} (63,815 nodes, 2 roots; converged-vs-full mean image diff 0.0039, 0.0203\% differing pixels, max 38), Test/volumetric multi-root convergence and reflection/refraction/shadow consumers matched, and all mandatory correctness/lifecycle/invalidation/recovery gates passed. A concrete scene-switch defect exposed by Task H stress was fixed narrowly in the surface-water controller (stale prepared frame config recorded during loading frames caused \code{vkCmdWriteTimestamp2} query-not-reset VUID); the progressive and full-table scene-switch regressions reran validation-clean. Non-blocking limitations: single RADV hardware (cross-vendor NOT AVAILABLE), TSan runtime unavailable in this container, no live GPU paged-residency capture, precomputed validation-driver camera order, calm-lake-only water optics/no underwater preset, multi-tree diagnostic aggregate source limitation and single-device performance variance.
+Detailed Task H new evidence, the invariant/failure/regression/performance
+tables, exact acceptance matrix and formal closure decision are in
+\fpath{docs/camera_prioritized_morton_task_h_implementation.tex} and
+\fpath{logs/camera-prioritized-morton/task-h/}; Task G historical results
+remain in \fpath{docs/camera_prioritized_morton_task_g_implementation.tex}.

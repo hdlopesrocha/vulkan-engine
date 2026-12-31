@@ -476,7 +476,10 @@ lifecycle; `MyApp::pumpProgressiveGpuStreaming` wires it to Task E/Task D or the
 explicit `VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1` headless base-capture
 diagnostic. Tests/benchmark live under `scripts/test_progressive_gpu_streaming.sh`
 and `scripts/bench_progressive_gpu_streaming.sh` (logs under
-`logs/camera-prioritized-morton/task-f/`).
+`logs/camera-prioritized-morton/task-f/`). Task H adds diagnostic host timing
+fields only (no new public API or ABI): `publishMs`/`tableHash` on Task F
+publication logs, `bindMs` on Task G frame-slot bindings, and progressive
+metadata on revision-release logs for retention/retirement analysis.
 
 Task G adds the pre-publication `ProgressiveRaymarchTableValidator` gate inside
 `publishRevision()` for progressive metadata (complete root/child graph,

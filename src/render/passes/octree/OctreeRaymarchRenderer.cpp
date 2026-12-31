@@ -2206,6 +2206,7 @@ bool OctreeRaymarchRenderer::bindSlotRevision(uint32_t fi, int revision) {
     if (revision < 0 || static_cast<size_t>(revision) >= revisions_.size())
         return false;
     if (slotRevision_[fi] == revision) return true;
+    const auto bindStart = std::chrono::steady_clock::now();
 
     SharedRevision& rev = revisions_[revision];
     if (rev.node.buffer == VK_NULL_HANDLE || rev.root.buffer == VK_NULL_HANDLE)
@@ -2238,6 +2239,8 @@ bool OctreeRaymarchRenderer::bindSlotRevision(uint32_t fi, int revision) {
             rev.progressiveMetadata.publicationSequence) {
         progressiveGpuSlotBoundSequence_[fi] =
             rev.progressiveMetadata.publicationSequence;
+        const double bindMs = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - bindStart).count();
         std::cout << "[OctreeRaymarchRenderer] Task G frame slot=" << fi
                   << " revision=" << rev.version
                   << " publicationSeq="
@@ -2248,7 +2251,7 @@ bool OctreeRaymarchRenderer::bindSlotRevision(uint32_t fi, int revision) {
                   << " roots=" << rev.rootCount
                   << " tableRev=" << rev.progressiveMetadata.version.primary
                   << ":" << rev.progressiveMetadata.version.secondary
-                  << std::endl;
+                  << " bindMs=" << bindMs << std::endl;
     }
     return true;
 }
@@ -2276,9 +2279,19 @@ int OctreeRaymarchRenderer::acquireRevision() {
 }
 
 void OctreeRaymarchRenderer::destroyRevisionBuffers(SharedRevision& revision) {
-    if (revision.version != 0)
+    if (revision.version != 0) {
         std::cout << "[OctreeRaymarchRenderer] revision " << revision.version
-                  << " released" << std::endl;
+                  << " released";
+        if (revision.hasProgressiveMetadata) {
+            std::cout << " publicationSeq="
+                      << revision.progressiveMetadata.publicationSequence
+                      << " sourceEpoch="
+                      << revision.progressiveMetadata.sourceIdentity
+                             .contentEpoch
+                      << " nodes=" << revision.nodeCount;
+        }
+        std::cout << std::endl;
+    }
     if (app_) {
         if (revision.node.buffer != VK_NULL_HANDLE) app_->destroyBuffer(revision.node);
         if (revision.root.buffer != VK_NULL_HANDLE) app_->destroyBuffer(revision.root);
@@ -3775,8 +3788,11 @@ bool OctreeRaymarchRenderer::uploadProgressive(
     const std::size_t planOperationCount = plan->operations.size();
     const ProgressiveGpuRepresentationMetadata pendingMetadata =
         *coordinator.pendingMetadata();
+    const auto publishStart = std::chrono::steady_clock::now();
     const int revisionIndex =
         publishRevision(*coordinator.pendingTargetTable(), &pendingMetadata);
+    const double publishMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - publishStart).count();
     if (revisionIndex < 0) {
         (void)coordinator.completeUpload(batchId, false, uploadSerial_);
         return false;
@@ -3851,7 +3867,15 @@ bool OctreeRaymarchRenderer::uploadProgressive(
               << " avoidedBytes=" << planAvoidedBytes
               << " ops=" << planOperationCount
               << " retired=" << coordinator.retiredRepresentationCount()
-              << std::endl;
+              << " publishMs=" << publishMs;
+    {
+        char hashText[24] = {};
+        std::snprintf(hashText, sizeof(hashText), "%016llx",
+                      static_cast<unsigned long long>(
+                          coordinator.publishedMetadata().tableHash));
+        std::cout << " tableHash=" << hashText;
+    }
+    std::cout << std::endl;
     return true;
 }
 

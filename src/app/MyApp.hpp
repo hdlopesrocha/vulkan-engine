@@ -512,7 +512,11 @@ public:
     // stage is published (or immediately in full-table mode), skip warmup
     // frames so every slot has rebounded, then accumulate production
     // GpuProfiler timestamps for exactly the requested steady-state window.
+    std::size_t progressiveGpuTestPublishChunk_ = 0u;
+    std::size_t progressiveGpuTestInvalidateCycles_ = 0u;
+    std::size_t progressiveGpuTestInvalidationsDone_ = 0u;
     bool progressiveGpuBenchRequested_ = false;
+    bool taskHFrameTrace_ = false;
     uint64_t progressiveGpuBenchTargetFrames_ = 0u;
     uint64_t progressiveGpuBenchWarmupFrames_ = 8u;
     uint64_t progressiveGpuBenchWarmupSeen_ = 0u;
@@ -3218,6 +3222,11 @@ public:
             progressiveGpuBenchWarmupFrames_ =
                 frames > 0 ? static_cast<uint64_t>(frames) : 0u;
         }
+        // Opt-in Task H validation trace: one production GpuProfiler sample
+        // per ready frame while a stress scenario drives camera/publication
+        // changes. Default off; never alters rendering state.
+        taskHFrameTrace_ =
+            std::getenv("VULKAN_TASK_H_FRAME_TRACE") != nullptr;
         // VULKAN_SCENE_WINDOW=1: open the active scene in a tiled scene window
         // once content is ready (headless window-workspace validation).
         if (std::getenv("VULKAN_SCENE_WINDOW") != nullptr)
@@ -4592,7 +4601,8 @@ public:
     bool pumpProgressiveGpuStreaming(uint32_t frameIndex);
     bool pumpProgressiveGpuValidationDriver(uint32_t frameIndex);
     bool initializeProgressiveGpuValidationDriver();
-    bool applyProgressiveGpuValidationStep(std::size_t stepIndex);
+    bool applyProgressiveGpuValidationSteps(std::size_t beginStep,
+                                            std::size_t endStep);
     void resetProgressiveGpuValidationDriver();
     void consumeChunkResidencyInvalidations();
     uint64_t currentSceneContentEpoch() const;
@@ -5557,6 +5567,18 @@ public:
             benchCpuRecordSamples_.push_back(static_cast<double>(t.cpuRecord));
             benchFrames_ += 1;
             benchSampledReadyFrames_ = benchReadyFrames_;
+            if (taskHFrameTrace_) {
+                std::cout << "[Task H Frame] frame=" << frameIdx
+                          << " gpu=" << t.gpuTotal()
+                          << " traversal=" << t.octreeTraversal
+                          << " solid_shade=" << t.octreeSolidShade
+                          << " water_shade=" << t.octreeWaterShade
+                          << " water=" << t.water
+                          << " post=" << t.postProcess
+                          << " sky=" << t.sky
+                          << " cpu_update=" << t.cpuUpdate
+                          << " cpu_record=" << t.cpuRecord << std::endl;
+            }
         }
         // Task G steady-state production GPU benchmark after the requested
         // progressive stage has been published (or on the default full-table
@@ -5629,6 +5651,14 @@ public:
                             << percentile(progressiveGpuBenchWaterShadeSamples_, 50.0)
                             << " water_shade_p95="
                             << percentile(progressiveGpuBenchWaterShadeSamples_, 95.0)
+                            << " gpu_max="
+                            << percentile(progressiveGpuBenchGpuSamples_, 100.0)
+                            << " traversal_max="
+                            << percentile(progressiveGpuBenchTraversalSamples_, 100.0)
+                            << " solid_shade_max="
+                            << percentile(progressiveGpuBenchSolidShadeSamples_, 100.0)
+                            << " water_shade_max="
+                            << percentile(progressiveGpuBenchWaterShadeSamples_, 100.0)
                             << " post_mean=" << progressiveGpuBenchSumPost_ / n
                             << " sky_mean=" << progressiveGpuBenchSumSky_ / n
                             << " solid_mean=" << progressiveGpuBenchSumSolid_ / n
@@ -6297,10 +6327,17 @@ public:
                     activeWeather_->precipitationSettings(), windBuf,
                     !animationOfflineRenderActive_, &profiler_, frameIdx,
                     &sceneRenderer->getCloudSettings().dynamics);
+            } else {
+                // Loading/transition frames skip prepare; drop any stale
+                // config so its old timestamp frame-slot context cannot be
+                // recorded into this frame's solid command buffer.
+                surfaceWater_.cancelPending();
             }
             sceneRenderer->skyRenderer->setSurfaceWaterParams(
                 surfaceWater_.gridUniform(), surfaceWater_.layoutUniform(),
                 surfaceWater_.visualUniform(), surfaceWater_.weatherUniform());
+        } else {
+            surfaceWater_.cancelPending();
         }
 
         // Octree SDF raymarch path: the ONLY terrain renderer. Every Solid +

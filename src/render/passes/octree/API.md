@@ -124,8 +124,11 @@ is ignored for that renderer until `resetProgressiveGpuStreaming()`/table clear;
 Task E source invalidation preserves the published revision and requires a
 fresh base. Logs report `Task F progressive GPU published ...` with version,
 publication sequence, source epoch, node/root counts, plan full/incremental,
-changed/avoided bytes, operation count and retired count. Task G logs
+changed/avoided bytes, operation count, retired count, host publish time
+`publishMs` and `tableHash` (Task H diagnostics). Task G/H logs
 `[OctreeRaymarchRenderer] Task G frame slot=<fi> revision=<r>
 publicationSeq=<n> sourceEpoch=<e> nodes=<n> roots=<u>
-tableRev=<hi>:<lo>` once per slot/publication binding; no public API or GPU ABI
+tableRev=<hi>:<lo> bindMs=<ms>` once per slot/publication binding; retired
+progressive revisions log `revision <r> released publicationSeq=<n>
+sourceEpoch=<e> nodes=<n>`. No public API or GPU ABI
 changed.
