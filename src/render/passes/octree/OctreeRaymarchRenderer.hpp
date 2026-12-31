@@ -4,6 +4,7 @@
 #include "src/render/gpu/core/VulkanApp.hpp"
 #include "src/render/gpu/ssbo/VirtualSdfCacheGpu.hpp"
 #include "src/geometry/octree/raymarch/OctreeRaymarchTable.hpp"
+#include "src/geometry/octree/raymarch/progressive/gpu/ProgressiveGpuStreamingCoordinator.hpp"
 #include "src/render/passes/octree/DynamicSdfRecord.hpp"
 
 #include <algorithm>
@@ -457,6 +458,29 @@ public:
     // deliberately off by default (a 2.4M-node Lisbon table is ~230 MB).
     void upload(uint32_t frameIndex, const OctreeRaymarchTable& table);
 
+    // Task F opt-in progressive GPU streaming (VULKAN_PROGRESSIVE_GPU_STREAMING=1).
+    // The consumer supplies an immutable Task D node set and its authoritative
+    // Task E source identity. The coordinator plans/validates exact upload
+    // ranges and CPU mirror parity; the renderer executes the actual immutable
+    // T8 partial/full GPU transfer and frame-slot publication. Disabled by
+    // default: callers must keep using upload() when this returns false.
+    bool progressiveGpuStreamingEnabled() const {
+        return progressiveGpuStreamingEnabled_;
+    }
+    bool hasPublishedProgressiveGpuRepresentation() const;
+    bool uploadProgressive(uint32_t frameIndex,
+                           const ProgressiveNodeSet& nodeSet,
+                           const ProgressiveSourceIdentity& authoritativeSource,
+                           bool freshBase = false);
+    // Frame-safe rebinding of the current slot to the already-published
+    // progressive revision (no-op/new upload attempts are handled separately).
+    bool pumpProgressiveGpuStreaming(uint32_t frameIndex);
+    void invalidateProgressiveGpuSource(uint64_t contentEpoch);
+    void resetProgressiveGpuStreaming();
+    const ProgressiveGpuStreamingCoordinator* progressiveGpuCoordinator() const {
+        return progressiveGpuCoordinator_.get();
+    }
+
     // Publish the flat packed compressed SDF scene table (set 2 binding 2)
     // for `frameIndex`. Revisions are immutable and shared across slots like
     // the node table; the first publish is a full upload, later revisions copy
@@ -646,6 +670,8 @@ private:
         // liveness guard for the buffer read, not a data dependency.
         uint32_t derivedSlot = 0;
         uint64_t derivedSerial = 0;
+        ProgressiveGpuRepresentationMetadata progressiveMetadata{};
+        bool hasProgressiveMetadata = false;
     };
     struct DynamicSdfSlot {
         Buffer bodies;
@@ -704,7 +730,13 @@ private:
     void destroyUploadStaging();
     // Publishes `table` as a new revision and returns its index, or -1 when
     // the buffers could not be created. Caller binds it to the frame slot.
-    int publishRevision(const OctreeRaymarchTable& table);
+    // Optional Task F metadata is attached atomically to the immutable
+    // revision; ordinary upload() calls pass nullptr and clear the flag.
+    int publishRevision(
+        const OctreeRaymarchTable& table,
+        const ProgressiveGpuRepresentationMetadata* progressiveMetadata = nullptr);
+    bool ensureProgressiveGpuCoordinator();
+    void resetProgressiveGpuStreamingInternal();
     // T7: one budget line per published revision plus a warning line for every
     // metric at >= 80%. Percentages use NODE_CAP and SHADER_MAX_ROOTS.
     void logBudget(uint64_t version, size_t rootCount, size_t nodeCount) const;
@@ -873,6 +905,14 @@ private:
     // T8 opt-out: VULKAN_OCTREE_PARTIAL_UPLOAD=0 forces the full host upload
     // (A/B reference and escape hatch for the persistent staging arena).
     bool partialUpload_ = true;
+    // Task F opt-in progressive GPU streaming state (default off).
+    bool progressiveGpuStreamingEnabled_ = false;
+    std::unique_ptr<ProgressiveGpuStreamingCoordinator> progressiveGpuCoordinator_;
+    std::array<uint64_t, RAYMARCH_FRAMES> progressiveGpuSlotTokens_{};
+    uint64_t nextProgressiveGpuFrameToken_ = 1u;
+    uint64_t nextProgressiveGpuBindingToken_ = 1u;
+    uint64_t progressiveGpuBindingToken_ = 1u;
+    int progressiveRevisionIndex_ = -1;
     // T8 verification hook: VULKAN_OCTREE_PUBLISH_HASH=1 (read in init()) adds
     // octreeRaymarchTableHash() of the uploaded bytes to every publish/adopt
     // line, so the second-revision partial publish and its full-upload control

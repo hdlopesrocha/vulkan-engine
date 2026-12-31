@@ -485,6 +485,10 @@ public:
     std::unique_ptr<ProgressiveResidencyCoordinator>
         progressiveResidencyCoordinator_;
     std::uint64_t progressiveResidencyBindingSerial_ = 0u;
+    bool progressiveGpuLastValid_ = false;
+    bool progressiveGpuTestBootstrapped_ = false;
+    ProgressiveVersion progressiveGpuLastVersion_{};
+    ProgressiveSourceIdentity progressiveGpuLastSource_{};
     LocalScene* coordinatedResidencyScene_ = nullptr;
     ChunkResidencyManager* coordinatedResidencyManager_ = nullptr;
     std::atomic<std::uint32_t> layerDispatchInFlight_{0};
@@ -4514,6 +4518,7 @@ public:
     // active): consumes queued invalidations, binds if needed, and runs
     // bounded residency maintenance unless SceneServer blocks transitions.
     void pumpChunkResidency();
+    bool pumpProgressiveGpuStreaming(uint32_t frameIndex);
     void consumeChunkResidencyInvalidations();
     uint64_t currentSceneContentEpoch() const;
     bool isRaymarchResultCurrent(const RaymarchBuildResult& result,
@@ -5021,7 +5026,15 @@ public:
             if (treeMaterialActivationReady()) {
                 refreshRaymarchTable(simDelta);
                 const uint64_t frameIndex = getCurrentFrame();
-                sceneRenderer->octreeRaymarchRenderer->upload(frameIndex, raymarchTable_);
+                OctreeRaymarchRenderer& raymarch =
+                    *sceneRenderer->octreeRaymarchRenderer;
+                const bool progressiveActive =
+                    raymarch.progressiveGpuStreamingEnabled() &&
+                    (raymarch.hasPublishedProgressiveGpuRepresentation() ||
+                     pumpProgressiveGpuStreaming(
+                         static_cast<uint32_t>(frameIndex)));
+                if (!progressiveActive)
+                    raymarch.upload(frameIndex, raymarchTable_);
                 refreshCompressedTable(frameIndex);
             }
         }

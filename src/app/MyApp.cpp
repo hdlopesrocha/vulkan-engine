@@ -4,6 +4,7 @@
 #include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/server/AnimationEditorApi.hpp"
 #include "src/app/MyApp.hpp"
+#include "src/geometry/octree/raymarch/progressive/ProgressiveOctreeCapture.hpp"
 
 #include "src/world/vehicles/VehicleOctreeStamper.hpp"
 #include <glm/gtc/matrix_transform.hpp>
@@ -634,7 +635,11 @@ void MyApp::refreshRaymarchTable(float deltaTime) {
             // Publish into this frame's slot now; the other slots version-check
             // on their next use (upload() is a no-op when the revision matches).
             const auto uploadStart = std::chrono::steady_clock::now();
-            renderer.upload(getCurrentFrame(), raymarchTable_);
+            const bool progressiveOwnsSlot =
+                renderer.progressiveGpuStreamingEnabled() &&
+                renderer.hasPublishedProgressiveGpuRepresentation();
+            if (!progressiveOwnsSlot)
+                renderer.upload(getCurrentFrame(), raymarchTable_);
             const double uploadMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - uploadStart).count();
             const double publishMs = std::chrono::duration<double, std::milli>(
@@ -2290,6 +2295,8 @@ void MyApp::resetSceneState(bool clearOctreeContent) {
         raymarchTableView_.reset();
         raymarchSamples_.reset();
         raymarchSamplesPublished_ = false;
+        progressiveGpuLastValid_ = false;
+        progressiveGpuTestBootstrapped_ = false;
         sdfGrassScene_.clear();
         sdfLeafScene_.clear();
         sdfPitchScene_.clear();
@@ -3329,6 +3336,8 @@ void MyApp::prepareTabSwitch(scene::SceneTab& from, scene::SceneTab& to) {
         if (sceneRenderer->octreeRaymarchRenderer) {
             raymarchTable_.clear();
             raymarchTableView_.reset();
+            progressiveGpuLastValid_ = false;
+            progressiveGpuTestBootstrapped_ = false;
             raymarchSamples_.reset();
             raymarchSamplesPublished_ = false;
             impostorRealVisible_.clear();
@@ -11418,6 +11427,8 @@ void MyApp::unbindChunkResidency() {
         progressiveResidencyCoordinator_->unbind();
         progressiveResidencyCoordinator_.reset();
     }
+    progressiveGpuLastValid_ = false;
+    progressiveGpuTestBootstrapped_ = false;
     ChunkResidencyManager* manager = coordinatedResidencyManager_;
     app::RendererChunkQuiescenceGate* gate = chunkResidencyGate_.get();
     if (manager != nullptr) {
@@ -11472,6 +11483,84 @@ void MyApp::pumpChunkResidency() {
         (void)progressiveResidencyCoordinator_->pump();
     }
     consumeChunkResidencyInvalidations();
+}
+
+bool MyApp::pumpProgressiveGpuStreaming(uint32_t frameIndex) {
+    if (!sceneRenderer || !sceneRenderer->octreeRaymarchRenderer) return false;
+    OctreeRaymarchRenderer& renderer =
+        *sceneRenderer->octreeRaymarchRenderer;
+    if (!renderer.progressiveGpuStreamingEnabled()) return false;
+
+    if (renderer.hasPublishedProgressiveGpuRepresentation()) {
+        const bool rebound = renderer.pumpProgressiveGpuStreaming(frameIndex);
+        if (rebound) return true;
+        return renderer.hasPublishedProgressiveGpuRepresentation();
+    }
+
+    if (!progressiveResidencyCoordinator_) {
+        const char* testEnv =
+            std::getenv("VULKAN_PROGRESSIVE_GPU_STREAMING_TEST");
+        if (testEnv == nullptr || std::strcmp(testEnv, "1") != 0 ||
+            progressiveGpuTestBootstrapped_ || !world || useRemote ||
+            !sceneContentReady() || sceneContentLoading() ||
+            raymarchTable_.version == 0 || raymarchBuildFuture_.valid())
+            return false;
+        progressiveGpuTestBootstrapped_ = true;
+        Scene& scene = world->activeScene();
+        for (size_t i = 0; i < scene.layerCount(); ++i) {
+            Layer* layer = scene.layerAt(i);
+            if (!layer || !layer->hasOctree() ||
+                (layer->renderer() != LayerRendererType::Solid &&
+                 layer->renderer() != LayerRendererType::Water))
+                continue;
+            std::shared_ptr<Octree> tree = layer->octreeRef();
+            if (!tree || !tree->root || !tree->allocator) continue;
+            const uint32_t rendererKind =
+                layer->renderer() == LayerRendererType::Water ? 1u : 0u;
+            const WorkIdentity rootIdentity(
+                MortonCode::root(), static_cast<std::uint32_t>(layer->id()),
+                1u);
+            ProgressiveSourceIdentity source;
+            source.contentEpoch = currentSceneContentEpoch();
+            source.treeGeneration = tree->structureGeneration();
+            source.sourceRevision = raymarchTable_.version;
+            source.sourceSnapshotId = 1u;
+            ProgressiveNodeSet nodeSet;
+            if (ProgressiveOctreeCapture::captureInitialNodeSet(
+                    *tree, static_cast<std::int32_t>(layer->id()),
+                    rendererKind, rootIdentity, source, nodeSet) !=
+                ProgressiveStatus::Ok)
+                continue;
+            if (!renderer.uploadProgressive(frameIndex, nodeSet, source, true))
+                continue;
+            progressiveGpuLastValid_ = true;
+            progressiveGpuLastVersion_ = nodeSet.version();
+            progressiveGpuLastSource_ = source;
+            return true;
+        }
+        return false;
+    }
+    ProgressiveRepresentationController& controller =
+        progressiveResidencyCoordinator_->progressiveController();
+    if (!controller.hasValidRepresentation()) return false;
+    const ProgressiveNodeSet& nodeSet = controller.current();
+    if (!nodeSet.initialized()) return false;
+    const ProgressiveSourceIdentity& source = controller.sourceIdentity();
+    if (source != progressiveResidencyCoordinator_->activeSourceIdentity())
+        return false;
+
+    if (progressiveGpuLastValid_ &&
+        progressiveGpuLastVersion_ == nodeSet.version() &&
+        progressiveGpuLastSource_ == source)
+        return false;
+    const bool freshBase =
+        !progressiveGpuLastValid_ || progressiveGpuLastSource_ != source;
+    if (!renderer.uploadProgressive(frameIndex, nodeSet, source, freshBase))
+        return false;
+    progressiveGpuLastValid_ = true;
+    progressiveGpuLastVersion_ = nodeSet.version();
+    progressiveGpuLastSource_ = source;
+    return true;
 }
 
 bool MyApp::startRuntimeResidencyCapture(const std::string& name) {

@@ -565,6 +565,19 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     // T8 escape hatch / A/B control: VULKAN_OCTREE_PARTIAL_UPLOAD=0 keeps the
     // persistent staging arena but always gathers the full node table, so a
     // partial publish can be pixel-compared with a full one.
+    if (const char* progressiveEnv =
+            std::getenv("VULKAN_PROGRESSIVE_GPU_STREAMING")) {
+        if (std::strcmp(progressiveEnv, "1") == 0) {
+            progressiveGpuStreamingEnabled_ = true;
+            nextProgressiveGpuBindingToken_ = 1u;
+            progressiveGpuBindingToken_ = nextProgressiveGpuBindingToken_++;
+            (void)ensureProgressiveGpuCoordinator();
+            std::cout << "[OctreeRaymarchRenderer] VULKAN_PROGRESSIVE_GPU_STREAMING=1: "
+                         "Task F progressive GPU streaming enabled (opt-in; "
+                         "full-table upload remains the default/fallback)"
+                      << std::endl;
+        }
+    }
     if (const char* partialEnv = std::getenv("VULKAN_OCTREE_PARTIAL_UPLOAD")) {
         if (std::strcmp(partialEnv, "0") == 0) {
             partialUpload_ = false;
@@ -2042,6 +2055,7 @@ void OctreeRaymarchRenderer::setSurfaceWaterBuffers(VkBuffer mainBuffer) {
 
 void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     if (app) {
+        resetProgressiveGpuStreamingInternal();
         for (auto& revision : revisions_)
             destroyRevisionBuffers(revision);
         revisions_.clear();
@@ -2113,6 +2127,10 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     emptySetLayout_ = VK_NULL_HANDLE;
     sets_.fill(VK_NULL_HANDLE);
     slotRevision_.fill(-1);
+    progressiveGpuCoordinator_.reset();
+    progressiveGpuStreamingEnabled_ = false;
+    progressiveGpuSlotTokens_.fill(0u);
+    progressiveRevisionIndex_ = -1;
     app_ = nullptr;
     // The layout/pool/pipeline are registered with VulkanResourceManager at
     // creation and destroyed by it at shutdown (same contract as the other
@@ -2254,6 +2272,8 @@ void OctreeRaymarchRenderer::destroyRevisionBuffers(SharedRevision& revision) {
     revision.derived = false;
     revision.derivedSlot = 0;
     revision.derivedSerial = 0;
+    revision.progressiveMetadata = ProgressiveGpuRepresentationMetadata{};
+    revision.hasProgressiveMetadata = false;
 }
 
 bool OctreeRaymarchRenderer::ensureUploadStaging(VkDeviceSize bytes) {
@@ -2702,7 +2722,9 @@ void OctreeRaymarchRenderer::logBudget(uint64_t version, size_t rootCount,
     }
 }
 
-int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
+int OctreeRaymarchRenderer::publishRevision(
+    const OctreeRaymarchTable& table,
+    const ProgressiveGpuRepresentationMetadata* progressiveMetadata) {
     if (!app_ || table.nodes.empty() || table.layerRoots.empty()) return -1;
     const size_t nodeCount = table.nodes.size();
     const size_t rootCount = table.layerRoots.size();
@@ -2820,6 +2842,13 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
         adopted.rootBounds = rootBounds;
         const uint64_t baseVersion = adopted.version;
         adopted.version = table.version;
+        if (progressiveMetadata) {
+            adopted.progressiveMetadata = *progressiveMetadata;
+            adopted.hasProgressiveMetadata = true;
+        } else {
+            adopted.progressiveMetadata = ProgressiveGpuRepresentationMetadata{};
+            adopted.hasProgressiveMetadata = false;
+        }
         uploadStaging_.version = table.version;
         uploadStaging_.valid = table.version != 0;
         const double uploadMs = std::chrono::duration<double, std::milli>(
@@ -3101,6 +3130,13 @@ int OctreeRaymarchRenderer::publishRevision(const OctreeRaymarchTable& table) {
     rev.derivedSlot = 0;
     rev.derivedSerial = 0;
     rev.rootBounds = std::move(fresh.rootBounds);
+    if (progressiveMetadata) {
+        rev.progressiveMetadata = *progressiveMetadata;
+        rev.hasProgressiveMetadata = true;
+    } else {
+        rev.progressiveMetadata = ProgressiveGpuRepresentationMetadata{};
+        rev.hasProgressiveMetadata = false;
+    }
 
     if (hostStaged) {
         uploadStaging_.nodeBytes = nodeBytes;
@@ -3463,6 +3499,8 @@ void OctreeRaymarchRenderer::upload(uint32_t frameIndex, const OctreeRaymarchTab
     if (table.nodes.empty() || table.layerRoots.empty()) {
         refusedVersion_ = 0;
         failedVersion_ = 0;
+        if (progressiveGpuStreamingEnabled_)
+            resetProgressiveGpuStreamingInternal();
         releaseSlotRevision(fi);
         // A cleared table ends the revision lineage: free the persistent host
         // mirror (the largest single host allocation this renderer owns).
@@ -3506,6 +3544,12 @@ void OctreeRaymarchRenderer::upload(uint32_t frameIndex, const OctreeRaymarchTab
     }
     refusedVersion_ = 0;
 
+    // Once a Task F progressive GPU representation owns the renderer, ordinary
+    // full-table uploads must not overwrite it. Opt-in producers publish via
+    // uploadProgressive(); default-off callers never enter this branch.
+    if (progressiveGpuStreamingEnabled_ && hasPublishedProgressiveGpuRepresentation())
+        return;
+
     // A failed publish is logged once by publishRevision(); do not retry the
     // same revision every frame (each retry would allocate the whole revision
     // again). A new revision or a table clear re-arms publishing.
@@ -3547,6 +3591,236 @@ void OctreeRaymarchRenderer::upload(uint32_t frameIndex, const OctreeRaymarchTab
         revisions_[revision].users == 0) {
         destroyRevisionBuffers(revisions_[revision]);
     }
+}
+
+bool OctreeRaymarchRenderer::ensureProgressiveGpuCoordinator() {
+    if (!progressiveGpuStreamingEnabled_) return false;
+    if (progressiveGpuCoordinator_) return true;
+    ProgressiveGpuStreamingConfig config;
+    progressiveGpuCoordinator_ =
+        std::make_unique<ProgressiveGpuStreamingCoordinator>(config);
+    return true;
+}
+
+bool OctreeRaymarchRenderer::hasPublishedProgressiveGpuRepresentation() const {
+    if (!progressiveGpuStreamingEnabled_ || !progressiveGpuCoordinator_ ||
+        !progressiveGpuCoordinator_->hasPublished())
+        return false;
+    return progressiveRevisionIndex_ >= 0 &&
+           static_cast<size_t>(progressiveRevisionIndex_) < revisions_.size() &&
+           revisions_[static_cast<size_t>(progressiveRevisionIndex_)]
+               .hasProgressiveMetadata &&
+           revisions_[static_cast<size_t>(progressiveRevisionIndex_)]
+                   .node.buffer != VK_NULL_HANDLE;
+}
+
+void OctreeRaymarchRenderer::resetProgressiveGpuStreamingInternal() {
+    if (progressiveGpuCoordinator_) progressiveGpuCoordinator_->reset();
+    progressiveGpuSlotTokens_.fill(0u);
+    progressiveRevisionIndex_ = -1;
+    if (nextProgressiveGpuBindingToken_ != 0u)
+        progressiveGpuBindingToken_ = nextProgressiveGpuBindingToken_++;
+}
+
+void OctreeRaymarchRenderer::resetProgressiveGpuStreaming() {
+    resetProgressiveGpuStreamingInternal();
+}
+
+void OctreeRaymarchRenderer::invalidateProgressiveGpuSource(
+    uint64_t contentEpoch) {
+    if (!progressiveGpuStreamingEnabled_ || !progressiveGpuCoordinator_) return;
+    ProgressiveGpuStreamingResult result;
+    (void)progressiveGpuCoordinator_->invalidateSource(
+        progressiveGpuBindingToken_, contentEpoch, &result);
+    std::cout << "[OctreeRaymarchRenderer] Task F source invalidation epoch="
+              << contentEpoch << " cancelledPending="
+              << result.cancelledPending << " retired="
+              << progressiveGpuCoordinator_->retiredRepresentationCount()
+              << std::endl;
+}
+
+bool OctreeRaymarchRenderer::uploadProgressive(
+    uint32_t frameIndex, const ProgressiveNodeSet& nodeSet,
+    const ProgressiveSourceIdentity& authoritativeSource, bool freshBase) {
+    if (!app_ || !progressiveGpuStreamingEnabled_ ||
+        !ensureProgressiveGpuCoordinator() || sets_[frameIndex % RAYMARCH_FRAMES] ==
+                                                  VK_NULL_HANDLE)
+        return false;
+    ProgressiveGpuStreamingCoordinator& coordinator =
+        *progressiveGpuCoordinator_;
+    const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
+
+    const bool pendingMatches =
+        coordinator.hasPending() && coordinator.pendingMetadata() &&
+        coordinator.pendingMetadata()->version == nodeSet.version() &&
+        coordinator.pendingMetadata()->sourceIdentity ==
+            nodeSet.sourceIdentity();
+    if (!pendingMatches) {
+        ProgressiveGpuStreamingResult submitResult;
+        const ProgressiveGpuStreamingStatus submitStatus =
+            coordinator.submitNodeSet(nodeSet, authoritativeSource,
+                                      progressiveGpuBindingToken_, freshBase,
+                                      &submitResult);
+        if (submitStatus == ProgressiveGpuStreamingStatus::NoOp) {
+            if (progressiveRevisionIndex_ >= 0 &&
+                static_cast<size_t>(progressiveRevisionIndex_) <
+                    revisions_.size()) {
+                SharedRevision& rev =
+                    revisions_[static_cast<size_t>(progressiveRevisionIndex_)];
+                rev.progressiveMetadata = coordinator.publishedMetadata();
+                rev.hasProgressiveMetadata = true;
+            }
+            std::cout << "[OctreeRaymarchRenderer] Task F progressive GPU "
+                         "no-op version="
+                      << coordinator.publishedMetadata().version.primary << ":"
+                      << coordinator.publishedMetadata().version.secondary
+                      << " publicationSeq="
+                      << coordinator.publishedMetadata().publicationSequence
+                      << std::endl;
+            return hasPublishedProgressiveGpuRepresentation();
+        }
+        if (submitStatus != ProgressiveGpuStreamingStatus::Ok) {
+            std::cerr << "[OctreeRaymarchRenderer] Task F rejected progressive "
+                         "upload status="
+                      << progressiveGpuStreamingStatusName(submitStatus)
+                      << " diagnostic=" << coordinator.lastDiagnostic()
+                      << std::endl;
+            return false;
+        }
+    }
+
+    const ProgressiveGpuUploadPlan* plan = coordinator.pendingPlan();
+    if (!plan || plan->operations.empty()) {
+        std::cerr << "[OctreeRaymarchRenderer] Task F pending plan invalid"
+                  << std::endl;
+        (void)coordinator.cancelPending(nullptr);
+        return false;
+    }
+    ProgressiveGpuStreamingResult pumped;
+    const ProgressiveGpuStreamingStatus pumpStatus = coordinator.pump(&pumped);
+    if (pumpStatus != ProgressiveGpuStreamingStatus::Ok ||
+        pumped.submittedBatchIds.size() != 1u ||
+        pumped.operationsSubmitted != plan->operations.size()) {
+        std::cerr << "[OctreeRaymarchRenderer] Task F upload pump deferred "
+                     "(status="
+                  << progressiveGpuStreamingStatusName(pumpStatus)
+                  << ", submittedOps=" << pumped.operationsSubmitted << "/"
+                  << plan->operations.size() << "); keeping previous revision"
+                  << std::endl;
+        (void)coordinator.cancelPending(nullptr);
+        return false;
+    }
+    const uint64_t batchId = pumped.submittedBatchIds.front();
+    const bool planFullReplacement = plan->fullReplacement;
+    const std::uint64_t planChangedBytes = plan->changedBytes;
+    const std::uint64_t planAvoidedBytes = plan->avoidedBytes;
+    const std::size_t planOperationCount = plan->operations.size();
+    const ProgressiveGpuRepresentationMetadata pendingMetadata =
+        *coordinator.pendingMetadata();
+    const int revisionIndex =
+        publishRevision(*coordinator.pendingTargetTable(), &pendingMetadata);
+    if (revisionIndex < 0) {
+        (void)coordinator.completeUpload(batchId, false, uploadSerial_);
+        return false;
+    }
+    ProgressiveGpuStreamingResult completed;
+    if (coordinator.completeUpload(batchId, true, uploadSerial_, &completed) !=
+        ProgressiveGpuStreamingStatus::Ok) {
+        if (static_cast<size_t>(revisionIndex) < revisions_.size() &&
+            revisions_[static_cast<size_t>(revisionIndex)].users == 0)
+            destroyRevisionBuffers(
+                revisions_[static_cast<size_t>(revisionIndex)]);
+        return false;
+    }
+    ProgressiveGpuStreamingResult published;
+    if (coordinator.publishReady(&published) !=
+        ProgressiveGpuStreamingStatus::Ok) {
+        if (static_cast<size_t>(revisionIndex) < revisions_.size() &&
+            revisions_[static_cast<size_t>(revisionIndex)].users == 0)
+            destroyRevisionBuffers(
+                revisions_[static_cast<size_t>(revisionIndex)]);
+        std::cerr << "[OctreeRaymarchRenderer] Task F publish deferred: "
+                  << coordinator.lastDiagnostic() << std::endl;
+        return false;
+    }
+    if (static_cast<size_t>(revisionIndex) >= revisions_.size() ||
+        revisions_[static_cast<size_t>(revisionIndex)].node.buffer ==
+            VK_NULL_HANDLE) {
+        return false;
+    }
+    SharedRevision& revision = revisions_[static_cast<size_t>(revisionIndex)];
+    revision.progressiveMetadata = coordinator.publishedMetadata();
+    revision.hasProgressiveMetadata = true;
+    progressiveRevisionIndex_ = revisionIndex;
+
+    if (progressiveGpuSlotTokens_[fi] != 0u) {
+        (void)coordinator.completeFrameUse(progressiveGpuSlotTokens_[fi]);
+        progressiveGpuSlotTokens_[fi] = 0u;
+    }
+    if (!bindSlotRevision(fi, revisionIndex)) {
+        std::cerr << "[OctreeRaymarchRenderer] Task F frame-slot bind failed"
+                  << std::endl;
+        return false;
+    }
+    const uint64_t frameToken = nextProgressiveGpuFrameToken_++;
+    if (coordinator.bindFrameSlot(fi, frameToken) !=
+        ProgressiveGpuStreamingStatus::Ok) {
+        std::cerr << "[OctreeRaymarchRenderer] Task F frame-slot use token "
+                     "failed: "
+                  << coordinator.lastDiagnostic() << std::endl;
+        return false;
+    }
+    progressiveGpuSlotTokens_[fi] = frameToken;
+    std::cout << "[OctreeRaymarchRenderer] Task F progressive GPU published "
+                 "version="
+              << coordinator.publishedMetadata().version.primary << ":"
+              << coordinator.publishedMetadata().version.secondary
+              << " publicationSeq="
+              << coordinator.publishedMetadata().publicationSequence
+              << " sourceEpoch="
+              << coordinator.publishedMetadata().sourceIdentity.contentEpoch
+              << " nodes=" << coordinator.publishedMetadata().nodeCount
+              << " roots=" << coordinator.publishedMetadata().rootCount
+              << " plan="
+              << (planFullReplacement ? "full" : "incremental")
+              << " changedBytes=" << planChangedBytes
+              << " avoidedBytes=" << planAvoidedBytes
+              << " ops=" << planOperationCount
+              << " retired=" << coordinator.retiredRepresentationCount()
+              << std::endl;
+    return true;
+}
+
+bool OctreeRaymarchRenderer::pumpProgressiveGpuStreaming(uint32_t frameIndex) {
+    if (!progressiveGpuStreamingEnabled_ || !progressiveGpuCoordinator_ ||
+        !hasPublishedProgressiveGpuRepresentation())
+        return false;
+    ProgressiveGpuStreamingCoordinator& coordinator =
+        *progressiveGpuCoordinator_;
+    const uint32_t fi = frameIndex % RAYMARCH_FRAMES;
+    if (fi >= RAYMARCH_FRAMES || sets_[fi] == VK_NULL_HANDLE) return false;
+    if (progressiveGpuSlotTokens_[fi] != 0u) {
+        (void)coordinator.completeFrameUse(progressiveGpuSlotTokens_[fi]);
+        progressiveGpuSlotTokens_[fi] = 0u;
+    }
+    if (slotRevision_[fi] != progressiveRevisionIndex_) {
+        if (!bindSlotRevision(fi, progressiveRevisionIndex_)) return false;
+    }
+    if (static_cast<size_t>(progressiveRevisionIndex_) < revisions_.size()) {
+        SharedRevision& revision =
+            revisions_[static_cast<size_t>(progressiveRevisionIndex_)];
+        revision.progressiveMetadata = coordinator.publishedMetadata();
+        revision.hasProgressiveMetadata = true;
+    }
+    const uint64_t frameToken = nextProgressiveGpuFrameToken_++;
+    if (coordinator.bindFrameSlot(fi, frameToken) !=
+        ProgressiveGpuStreamingStatus::Ok) {
+        std::cerr << "[OctreeRaymarchRenderer] Task F slot pump bind failed: "
+                  << coordinator.lastDiagnostic() << std::endl;
+        return false;
+    }
+    progressiveGpuSlotTokens_[fi] = frameToken;
+    return true;
 }
 
 void OctreeRaymarchRenderer::recordHostWriteBarrier(VkCommandBuffer cmd) {
