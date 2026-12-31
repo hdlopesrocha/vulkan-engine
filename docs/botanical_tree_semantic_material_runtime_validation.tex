@@ -1,0 +1,881 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.75cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.6em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=flexible,frame=single}
+\tikzset{
+  box/.style={draw, rounded corners=2pt, align=center, font=\scriptsize,
+              inner sep=3pt, minimum height=0.72cm},
+  arr/.style={-{Latex[length=2mm]}, semithick},
+  lbl/.style={font=\tiny, align=center}
+}
+
+\title{Botanical Tree Semantic Material Runtime Integration\\
+Multi-Species Validation and Performance Audit}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Botanical Tree Semantic Material Runtime Integration Multi-Species Validation and Performance Audit}
+}
+
+\begin{document}
+\maketitle
+
+\section{Executive summary}
+\label{sec:executive}
+
+This is a read-only Task~31 audit of the Task~30 semantic material runtime
+integration. The audited starting HEAD is
+\code{1510f3588b0a3cd3b65bcd2892c258e32f2b42f8} (``morton: implement progressive
+LOD refinement''). Task~30 commit
+\code{624756fc2df1651efcc1f39469451a88866b5d13} is an ancestor; the only
+intervening commit after Task~30 adds progressive LOD source/tests and does
+not alter any Task~30 tree/cache/stamp/activation file. No engine source,
+shader, production asset, recipe, test or script was changed by this audit.
+
+The source-grounded static audit finds that the CPU Task~30 architecture is
+substantially coherent: geometry/atlas keys exclude semantic material bindings,
+material-only edits reuse immutable geometry/atlas artifacts while creating new
+views, authored fingerprints hash actual content, model sets refresh on
+authored library changes, semantic plans validate all six slots before octree
+mutation, unavailable identities fail closed, and the normal worker-to-render
+activation path deduplicates/pins/drains requests. All requested CPU focused
+tests and the available regression suites passed (Section~\ref{sec:regressions});
+the full procedural test without \code{PROCEDURAL_SKIP_GPU=1} remains blocked
+before GPU execution by the pre-existing flat SPIR-V 600,000-byte guard.
+
+The audit nevertheless identifies concrete defects/limitations requiring
+corrective follow-up (Section~\ref{sec:findings}): (1) texture-recreation
+regeneration ignores per-base generation failures and restores activation
+readiness unconditionally, so a failed regeneration can bypass the readiness
+gate; (2) the new checked \code{ensureBase(base, true)} reports failure when
+the requested base is already clean/generated, because \code{generateBaseNow()}
+returns \code{false} for the ``nothing to do'' case; (3) forest/Madeira stamp
+failure after some instances succeeded clears published unit assets but does
+not roll back already-stamped octree nodes (edge case after preflight); (4)
+the \code{windResponse > 0} override sentinel would fall back to shared
+handler data for a legitimate zero value (current species/UI values are
+positive); and (5) warm model-set lookup reloads the full authored library
+snapshot every call, costing about 92\,ms per lookup on this host.
+
+GPU validation was attempted with the normal Maximum graphics path on the
+physical RADV device. It failed during live procedural solid-shading pipeline
+compile/use with \code{VK_ERROR_DEVICE_LOST} and
+\code{radv/amdgpu: The CS has been cancelled because the context is lost}
+after Task~30 activation and procedural trace succeeded. Primary normal GPU
+semantic-material visual validation is therefore \textbf{FAILED/blocked by
+driver/shader execution}, not passed. An explicitly labelled isolation run with
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} (Maximum quality preserved;
+activation/readiness unbmodified; live 3D procedural shading replaced by flat
+shading/baked procedural layers) is used only to inspect scene/geometry/
+material-layer behaviour and is never reported as live-procedural success.
+The isolation attempt with \code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} also
+failed with the same \code{VK_ERROR_DEVICE_LOST}/AMDGPU context-loss signature
+after one frame, so no primary or isolation visual capture was produced and
+no visual/presence claims are made.
+
+\section{Baseline, repository state and runtime environment}
+\label{sec:baseline}
+
+\subsection{Repository state}
+\label{sec:repo}
+
+\begin{itemize}
+\item Audited HEAD: \code{1510f3588b0a3cd3b65bcd2892c258e32f2b42f8}
+(2026-12-31 04:33:10 +0000), branch \code{master}.
+\item Task~30 implementation: \code{624756fc2df1651efcc1f39469451a88866b5d13}
+(Task~30 tree \code{c54cdb3f390c3714d5ad4b6459c698f3efec6cff}); confirmed
+ancestor with \code{git merge-base --is-ancestor}.
+\item Task~29 architecture specification:
+\fpath{docs/botanical_tree_semantic_material_runtime_integration_specification.tex};
+Task~30 implementation report:
+\fpath{docs/botanical_tree_semantic_material_runtime_integration_implementation.tex}.
+\item Intervening commit: \code{1510f358} (progressive LOD refinement) touches
+only new \fpath{src/geometry/octree/raymarch/progressive/} files, progressive
+scripts/tests and no Task~30 files. The Task~30 file set has zero diff between
+\code{624756fc} and HEAD.
+\item Working tree was already dirty from unrelated agents (AIB-02 anatomy,
+Phase~6B Task~D progressive LOD, RADV isolation documents). Those changes were
+not staged, reverted or modified; only this report is created by Task~31.
+\item Production assets: 159 \code{.vktree}, 159 \code{.vkfoliage}, 159
+\code{.vkmodel} files present; a SHA-256 snapshot of all 318
+\code{.vktree}/\code{.vkfoliage} files was captured before validation and is
+unchanged after validation. \code{git status --short assets} is empty.
+\item Build artifact audited: \fpath{bin/app}, 319,868,560 bytes, built
+2026-12-31 04:43:09 UTC in the shared worktree with \code{make -j8 debug}
+(Task~30 source files identical to HEAD; unrelated dirty source files from
+other agents are present in the shared worktree, as recorded in
+\fpath{logs/reports/botanical-semantic-material-runtime-validation/working_tree_at_build.txt});
+SHA-256 \code{bda8099ea2564822346d04dab5861904d37a950cfcf1a04479d661c09207d70f}.
+The copied build log contains no recorded \code{warning:} or \code{error:}
+lines for the audited build.
+\end{itemize}
+
+\subsection{Device and runtime}
+\label{sec:environment}
+
+\begin{longtable}{L{0.27\linewidth}L{0.67\linewidth}}
+\toprule
+Item & Recorded value \\
+\midrule
+Host & Linux \code{um690s}, kernel 6.8.0-155-generic, Ubuntu 24.04.5 LTS \\
+CPU / memory & AMD Ryzen 9 6900HX (16 hardware threads, 8 cores), 27 GiB RAM \\
+Compiler & \code{g++} (Ubuntu 13.3.0-6ubuntu2-24.04.2) 13.3.0 \\
+Vulkan instance & Vulkan 1.4.313; \code{VK_LAYER_KHRONOS_validation} 1.4.313 present \\
+Physical GPU 0 & AMD Radeon Graphics (RADV REMBRANDT), \code{vendorID=0x1002},
+\code{deviceID=0x1681}, integrated, Vulkan API 1.4.318, driver
+\code{radv}, Mesa 25.2.8-0ubuntu0.24.04.5, driver version 25.2.8 \\
+Physical GPU 1 & llvmpipe (LLVM 20.1.2, 256 bits), Mesa 25.2.8, CPU device (not
+used for primary validation) \\
+App invocation & isolated CWD, \code{--local}/remote off, 1280$\times$720,
+\code{VULKAN_HIDE_UI=1}, \code{VULKAN_NO_VIDEO=1},
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, \code{VULKAN_GENERATE_SCENE=tree-lab-validation},
+\code{VULKAN_TIME=Afternoon}, \code{VULKAN_WEATHER=PartlyCloudy},
+\code{VULKAN_CLOUDS=1}, \code{VULKAN_SIM_PAUSED=1}, \code{VULKAN_CLOUD_TIME=0},
+\code{VULKAN_BENCH_EXIT_AFTER=8}; exact per-case commands in
+\fpath{logs/reports/botanical-semantic-material-runtime-validation/gpu_runs.tsv} \\
+\bottomrule
+\end{longtable}
+
+\section{Static integration audit and invariant matrix}
+\label{sec:static}
+
+\subsection{End-to-end data path}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=5mm and 6mm]
+\node[box] (doc) {TreeParameters /\\TreeDocument v3};
+\node[box, right=of doc] (cache) {BiomeTreeCache\\geometry + atlas + view};
+\node[box, right=of cache] (plan) {TreeMaterialStampPlan\\6 resolutions + brushes};
+\node[box, below=of cache] (build) {BiomeForestBuilder /\\TreeLabValidationScene /\\MadeiraCinematicScene};
+\node[box, right=of build] (stamp) {TreeHandler::applyToOctree\\one geometry/union/AABB/apply};
+\node[box, below=of stamp] (oct) {Octree nodes\\six-slot brush indices};
+\node[box, left=of oct] (table) {OctreeRaymarchTable\\activeBrushIndices};
+\node[box, left=of table] (gen) {ProceduralMaterialActivation\\queue/pins/generator};
+\node[box, below=of gen] (shader) {raymarch shader\\brushBaseIndex/brushLayer/proc3};
+\draw[arr] (doc) -- (cache);
+\draw[arr] (cache) -- (plan);
+\draw[arr] (cache) -- (build);
+\draw[arr] (plan) -- (build);
+\draw[arr] (build) -- (stamp);
+\draw[arr] (stamp) -- (oct);
+\draw[arr] (oct) -- (table);
+\draw[arr] (table) -- (gen);
+\draw[arr] (gen) -- (shader);
+\draw[arr, dashed] (plan) to[bend right=22] node[lbl,below] {raw procedural brush requests} (gen);
+\end{tikzpicture}
+\caption{Audited semantic material data path. Solid arrows are CPU data;
+dashed arrow is the mutex-protected plain request queue. Shader sampling uses
+the published active brush set and generator cache/slot tables.}
+\label{fig:path}
+\end{figure}
+
+Source anchors: \fpath{src/world/scenes/BiomeTreeCache.cpp} lines 85--260
+(keys), 309--363 (model-set composition), 409--603 (accounting/reclaim),
+605--853 (single-flight acquisition/build), 856--884 (activation transport);
+\fpath{src/world/trees/TreeMaterialStampPlan.cpp} line 12;
+\fpath{src/world/trees/TreeHandler.cpp} lines 78--160 (preflight), 165--210
+(single stamp helper), 247--295 (semantic overloads);
+\fpath{src/world/scenes/BiomeForestBuilder.cpp} lines 296--470 and 595--615;
+\fpath{src/world/scenes/components/TreeLabValidationScene.cpp} lines
+305--410; \fpath{src/world/scenes/components/MadeiraCinematicScene.cpp} lines
+552--700; \fpath{src/geometry/octree/raymarch/OctreeRaymarchTable.cpp} lines
+20--39; \fpath{src/app/MyApp.hpp} lines 4705--4733, 5011--5018, 5629--5640,
+8719--8728; \fpath{src/render/gpu/resources/procedural/ProceduralMaterialActivation.cpp}
+lines 43--222; \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.cpp}
+lines 1039--1370 and 1557--1869; shader bridge
+\fpath{shaders/includes/procedural/ProceduralMaterialScene.glsl}
+\code{proc3BrushParams()} line 289, \code{procProceduralBrushGeometry()} line
+416, and \fpath{shaders/includes/API.md} \code{brushLayer()} contract.
+
+\subsection{Invariant status}
+
+Evidence tags: \textbf{CPU} deterministic unit/integration test or source
+inspection; \textbf{GPU} actual Vulkan execution on identified device;
+\textbf{Visual} inspected real capture; \textbf{Perf} measured; \textbf{NV}
+not verified. Status is PASS, FAIL or NOT VERIFIED.
+
+\begin{longtable}{L{0.29\linewidth}L{0.12\linewidth}L{0.51\linewidth}}
+\caption{Static/CPU semantic runtime invariant audit (current HEAD).}\label{tab:invariants}\\
+\toprule
+Invariant & Status & Evidence / source \\
+\midrule
+Geometry keys exclude semantic material binding & PASS (CPU) &
+\code{geometryKeyForParameters()} uses \code{treeGeometryConfig()};
+\code{geometryKeyForDocument()} hashes tree type, geometry config, seed,
+all nodes/clusters/roots/features/cavities/details and no binding
+(\fpath{BiomeTreeCache.cpp:85--167}); Task~24 golden tests and cache test 50 checks.\\
+Atlas keys exclude semantic binding & PASS (CPU) &
+\code{atlasKeyFor()} mixes geometry key, family, seed, effective tint and
+family bark colour only (\fpath{BiomeTreeCache.cpp:181--196}); cache test
+verifies material-only change keeps same atlas pointer/key, family change
+rebuilds atlas while geometry shared.\\
+Material/view keys change with binding & PASS (CPU) &
+\code{materialKeyFor*} uses \code{treeMaterialConfig} plus binding/legacy
+scalar; \code{viewKeyFor()} mixes geometry/atlas/material keys, world height,
+seed, legacy scalar and explicit binding (\fpath{BiomeTreeCache.cpp:198--228});
+cache/integration tests and audit bench (\fpath{comparisons.csv}) confirm
+distinct view keys with shared geometry/atlas pointers.\\
+Material-only edits reuse geometry/atlas artifacts & PASS (CPU; GPU visual NV) &
+same pointer/key checks in cache test and audit bench (cork mature vs holm
+binding: \code{same_geometry_ptr=1}, \code{same_atlas_ptr=1},
+\code{view_key_changed=1}); model-set test edits authored file and observes
+refresh using existing geometry/atlas.\\
+Authored geometry fingerprint detects actual geometry change, not counts & PASS (CPU) &
+fingerprint hashes every node/cluster/root/feature/cavity/detail field plus
+\code{treeGeometryConfig} and \code{impostorSeed}
+(\fpath{BiomeTreeCache.cpp:91--167}); cache test changes one node position with
+equal counts and gets new geometry key/artifact.\\
+Model-set freshness on authored binding change & PASS (CPU) / Perf caveat &
+\code{getOrBuild()} loads \code{TreeDocumentLibrary} and mixes each unit's
+current authored/generated view key (\fpath{BiomeTreeCache.cpp:309--363});
+cache test edits temp library binding and refreshes set without rebuilding
+geometry/atlas. Perf: snapshot reload costs median 91.96 ms/load, warm
+model-set lookup median 92.55 ms (\fpath{cache_bench.csv}).\\
+External refs/active model sets prevent premature reclaim & PASS (CPU) &
+reclaim only evicts entries whose container \code{use_count()==1}
+(\fpath{BiomeTreeCache.cpp:522--603}); cache test holds external view refs,
+reclaim frees zero/retains bytes; audit bench holds model set, reclaim evicts
+only 9 view records (2,808 B) while 179.7 MB geometry/atlas remain live. Minor
+note: view bytes are accounted per cached shared\_ptr while model-set values
+are struct copies.\\
+Cancellation/single-flight publish no partial artifact & PASS (CPU) &
+building sets + condition variable + unlock during build, cancel checked
+before caching (\fpath{BiomeTreeCache.cpp:605--785,819--853}); cache test
+cancelled build returns null with 0 entries, four concurrent callers get one
+view/3 entries; forest cancellation test leaves target octrees empty.\\
+Semantic non-empty binding validated before octree mutation & PASS (CPU) &
+\code{TreeMaterialStampPlan::build()} rejects empty/partial/invalid/unavailable;
+\code{applyToOctree()} checks plan/brushes before helper; preflight failure
+tests in P0 stamp suite and integration suite leave octree unchanged
+(\fpath{TreeHandler.cpp:247--295}, \fpath{TreeMaterialStampPlan.cpp:12--56}).\\
+All six slots resolve to intended segment categories & PASS (CPU; visual GPU secondary) &
+exhaustive \code{treeMaterialSlotFor()} mapping and deterministic brush
+selection/priority; P0 3,944 checks include six-slot mapping/parity; scan of
+30 species default bindings shows 8 valid identities (7 procedural-only,
+1 legacy-only; no mixed default) and 22 fail closed; all 5 stages x 9 selected
+species matrix (Table~\ref{tab:species}) built/stamped or failed as expected.\\
+Known-but-unavailable identities fail closed & PASS (CPU; GPU capture pending) &
+Beech/Willow/Banana (and 19 other species) fail plan with slot/key/species
+diagnostics; integration and validation tests verify no octree mutation and no
+stage assets; forest test verifies no failed unit assets while other families
+place; scan confirms 22/30 species unavailable.\\
+Empty binding uses explicit legacy raw policy only & PASS (CPU) &
+plan rejects empty binding; forest sets \code{legacyRaw} only when
+\code{model.materials.empty()}; Madeira generated fallback clears
+\code{params.materials} and logs legacy policy; raw overload in TreeHandler is
+separate (\fpath{BiomeForestBuilder.cpp:315--341}, \fpath{MadeiraCinematicScene.cpp:594--604}).\\
+One geometry / union / AABB / \code{Octree::apply} per stamp & PASS (CPU) &
+single \code{TreeGeometry} from flat segment list, single union/AABB, one
+\code{octree.apply} in \code{stampWithValidatedBrushes}
+(\fpath{TreeHandler.cpp:165--210}); P0 suite and direct/plan parity checks;
+source has only that one semantic apply site plus unchanged raw overload.\\
+No failed stamp leaves partial nodes/assets & PARTIAL/FAIL edge &
+preflight/unavailable failures atomically skip before mutation (tested).
+Forest/Madeira stamp loop may have stamped earlier instances in a unit before a
+post-preflight failure on a later instance; asset cleanup clears published
+impostor/foliage but does not roll back octree nodes
+(\fpath{BiomeForestBuilder.cpp:411--446,595--615};
+\fpath{MadeiraCinematicScene.cpp:660--700}). No failure observed on valid
+assets; post-preflight rollback is not tested.\\
+Worker threads enqueue plain requests only; generator/Vulkan render-thread affine & PASS (CPU/source; TSAN NV) &
+cache callback calls \code{ProceduralMaterialGenerator::requestBrushActivation}
+which only inserts into mutex-protected \code{ProceduralMaterialActivation}
+queue; \code{ensureBase}/\code{activatePendingBrushes}/slot/pins/Vulkan calls
+are invoked from \code{MyApp::update}/\code{preRenderPass}/setup on main/render
+thread (\fpath{BiomeTreeCache.cpp:856--884}, \fpath{ProceduralMaterialActivation.cpp:67--97},
+\fpath{ProceduralMaterialGenerator.cpp:1229--1370}, \fpath{MyApp.hpp:4705--4733,5629--5640}).\\
+Deterministic brush-to-base expansion & PASS (CPU) &
+\code{collectBrushMaterials()} sorts/deduplicates direct/material-group/
+terrain-mixer/texture-mixer bases; pure activation tests 40 checks; audit
+policy reports cork plan 6 procedural slots $\to$ 2 unique raw brushes $\to$
+2 bases (cork/holm plan scan and \fpath{activation_policy.csv}).\\
+Required bases pinned for active generation & PASS (CPU policy; actual GPU registration NV) &
+\code{ensureBrushForGeneration()} pins before assign/generate
+(\fpath{ProceduralMaterialGenerator.cpp:1255--1306}); pure policy test pins,
+queries ownership, releases on generation end; integration test pins plan
+bases for generation 100 and observes release at 101.\\
+Pinned bases not evicted by LRU & PASS (CPU policy/source) &
+\code{assignBase()} skips pinned bases, returns \code{-1} when every slot is
+pinned and preserves mappings (\fpath{ProceduralMaterialActivation.cpp:173--222});
+40-check activation suite verifies all-pinned rejection and unpinned LRU victim
+choice; generator \code{assignSlot()} delegates to it
+(\fpath{ProceduralMaterialGenerator.cpp:1059--1093}).\\
+Capacity/generation failure preserves mappings and gates publication & FAIL (static defect); normal failure gating PASS &
+\code{activatePendingBrushes()} requeues failed requests, clears readiness;
+\code{MyApp} skips raymarch publication/upload and clears active scene
+procedural brushes while not ready (\fpath{MyApp.hpp:4705--4733,5011--5018,5629--5640}).
+However \code{regenerateAssignedNow()} ignores \code{generateBaseNow()} return
+values and sets \code{activationReady_=true} when activated generation matches
+(\fpath{ProceduralMaterialGenerator.cpp:1856--1869}), and
+\code{activatePendingBrushes()} empty-request branch also sets ready true; a
+failed texture-recreation regeneration can therefore bypass the gate.\\
+Requests retried/invalidated after failure/generation replacement & PASS (static/CPU policy); failure-injection NV &
+failed drain requeues every request for the generation
+(\fpath{ProceduralMaterialGenerator.cpp:1337--1349}); generation begin/end
+clears pending/pins and rejects obsolete requests; activation tests verify
+obsolete rejection/discard and pin release; no dynamic generator failure
+injection exists.\\
+Texture recreation clears readiness and reactivates & FAIL (static defect) &
+\code{onTextureArraysRecreated()} sets \code{activationReady_=false} and marks
+assigned bases dirty, but \code{MyApp::recreateTextureArrays()} immediately
+calls \code{regenerateAssignedNow()} which sets ready true regardless of
+generation failures; empty-drain branch repeats this behavior
+(\fpath{ProceduralMaterialGenerator.cpp:1039--1057,1311--1353,1856--1869};
+\fpath{MyApp.cpp:1716--1718}).\\
+Scene replacement/shutdown release pins/ownership & PASS (CPU policy/source) &
+\code{beginGeneration()} clears pins/pending and replaces token,
+\code{endGeneration()} clears; shutdown clears cache callback, calls
+\code{endActivationGeneration}, then generator shutdown
+(\fpath{ProceduralMaterialActivation.cpp:43--65}; \fpath{MyApp.hpp:8719--8728});
+pure policy and integration tests cover release/obsolete rejection.\\
+Activation readiness before shader sampling & PASS (source normal path) / FAIL edge above (GPU visual blocked) &
+\code{MyApp} gates \code{refreshRaymarchTable()}/upload on
+\code{treeMaterialActivationReady()} and sets active scene brushes from
+published table only when ready; \code{preRenderPass} drains before render.
+Primary GPU log confirms bases 30/32 generated and trace/pipeline requests
+queued; live shading failed at driver compile (Section~\ref{sec:gpu}).\\
+Foliage view wind response not stale & PASS (source/CPU) with zero-sentinel caveat &
+three builders pass model \code{foliageWindResponse} to
+\code{FoliageSystem::buildTemplate()} (\fpath{BiomeForestBuilder.cpp:401--404},
+\fpath{TreeLabValidationScene.cpp:402--404},
+\fpath{MadeiraCinematicScene.cpp:649--651}); override uses
+\code{windResponseOverride > 0.0f} sentinel so a legitimate 0 value would fall
+back to shared handler; current species defaults and UI range are positive
+(0.1 minimum in TreeWidget).\\
+\bottomrule
+\end{longtable}
+
+\subsection{Additional static findings}
+
+\begin{itemize}
+\item \textbf{Checked B-API false negative:} \code{generateBaseNow()} returns
+\code{false} when \code{!stagesNeeded \&\& !previewNeeded} (clean base) at
+\fpath{ProceduralMaterialGenerator.cpp:1585--1592}; \code{ensureBaseChecked()}
+treats a false return from \code{generateBaseNow()} as generation failure
+(\fpath{ProceduralMaterialGenerator.cpp:1123--1138}). Thus a checked
+\code{ensureBase(base, true)} on an already-generated base reports failure
+even though the cache is valid. Existing Task~30 tree activation avoids this
+specific call shape by checking \code{isBaseDirty()} first, but the public
+checked API is ambiguous/faulty.
+\item \textbf{Model-set warm cost:} every \code{getOrBuild()} reloads the
+authored library using \code{TreeDocumentLibrary::loadBuiltins()} before key
+composition (\fpath{BiomeTreeCache.cpp:309--363}); measured median 91.96 ms
+for library load and 92.55 ms for warm model-set lookup (100 samples) versus
+0.0048 ms warm single-model lookup. This is a clear Task~32 performance target.
+\item \textbf{No mixed-domain default species binding:} scanning all 30
+species default bindings yields 7 procedural-only available species, 1
+legacy-image-only species (Eucalyptus), 22 fail-closed species and no mixed
+procedural+legacy default. The stamp plan unit test still covers a synthetic
+mixed procedural/legacy binding.
+\end{itemize}
+
+\section{Multi-species and age-stage matrix}
+\label{sec:species}
+
+\subsection{CPU plan/stamp matrix}
+
+The audit harness loaded all five catalogue stages for the nine selected
+species (45 documents) from the committed validation library. Plan construction
+was sampled 100 times per document; each valid plan stamped seven fresh
+octrees at the validation scene's stage position/scale and explicit minimum
+size \code{clamp(worldHeight*0.04, 0.25, 0.65)}. The table summarizes the
+actual rows in \fpath{performance/species_stamp_matrix.csv}.
+
+\begin{longtable}{L{0.14\linewidth}L{0.10\linewidth}L{0.12\linewidth}L{0.15\linewidth}L{0.16\linewidth}L{0.23\linewidth}}
+\caption{Plan/stamp result per selected species (young/mature/old/all stages).}\label{tab:species}\\
+\toprule
+Species & Valid stages & Domains & Slots (6) & Plan median & Stamp median / nodes / failure \\
+\midrule
+Cork Oak & 5/5 & procedural & P30,P30,P30,P32,P32,P32 & 3.54 $\mu$s & 1.45 ms, 231 nodes\\
+Holm Oak & 5/5 & procedural & P29,P29,P29,P32,P32,P32 & 3.59 $\mu$s & 1.16 ms, 231 nodes\\
+Olive & 5/5 & procedural & P27,P27,P27,P32,P32,P32 & 4.70 $\mu$s & 1.25 ms, 231 nodes\\
+Maritime Pine & 5/5 & procedural & P31,P31,P31,P32,P32,P32 & 3.78 $\mu$s & 0.99 ms, 231 nodes\\
+Stone Pine & 5/5 & procedural & P33,P33,P33,P32,P32,P32 & 3.86 $\mu$s & 1.46 ms, 231 nodes\\
+Eucalyptus & 5/5 & legacy image & L28,L28,L28,L32,L32,L32 & 17.51 $\mu$s & 0.80 ms, 231 nodes\\
+European Beech & 0/5 & fail closed & -- & 18--27 $\mu$s (first failure) & missing \code{bark.fagus-sylvatica}\\
+White Willow & 0/5 & fail closed & -- & 16--18 $\mu$s & missing \code{bark.salix-alba}\\
+Banana Plant & 0/5 & fail closed & -- & 19--22 $\mu$s & missing \code{bark.musa-acuminata}\\
+\bottomrule
+\end{longtable}
+
+\begin{itemize}
+\item All 45 selected assets load and validate; unavailable species remain
+loadable with exact slot/key/species errors and zero stamped nodes. All 159
+production assets are untouched.
+\item All valid selected bindings use the same two unique color/material
+brushes across the six slots: slots 0--2 (trunk/branch/root bark) share the
+bark brush; slots 3--5 (exposed root/deadwood/detail wood) share the wood
+brush. Cork/Holm/Olive/Pine variants produce distinct procedural bases:
+P30/P29/P27/P31/P33 for bark and P32 for wood. Eucalyptus is the legacy-image
+counterpart (L28/L32).
+\item Scan of all 30 species default bindings: valid = Cork Oak, Holm Oak,
+Maritime Pine, Stone Pine, Olive, Strawberry Tree, Madeira Heather
+(procedural) and Eucalyptus (legacy); invalid = remaining 22 species including
+English Oak, Cypress, White Willow, Birch, Poplar, generic archetypes,
+Portuguese Oak, Chestnut, Carob, Almond, Fig, Beech, Ash, Sycamore, Linden,
+Banana, Canary Laurel, Madeira Mahogany, Madeira Til and Madeira Juniper.
+\item Document geometry totals include authored nodes, foliage clusters,
+roots, features and detail segments; the matrix CSV records all counts per
+stage for traceability.
+\end{itemize}
+
+\section{GPU validation attempts and failure isolation}
+\label{sec:gpu}
+
+\subsection{Attempt 1: primary normal Maximum live-procedural path (FAIL)}
+
+The primary attempt used the exact command and environment in
+Section~\ref{sec:findings}. It reached content-ready, published the raymarch
+table, generated both Cork Oak procedural bases, and queued the procedural
+trace/shading pipelines; the RADV device then returned
+\code{VK_ERROR_DEVICE_LOST} with the AMDGPU context-loss message. No exit
+screenshot was produced. The complete native log (190,861 bytes) and a
+preserved copy are at
+\fpath{logs/reports/botanical-semantic-material-runtime-validation/logs/gpu/cork_mature_three_quarter_day.primary_device_lost.log}.
+The app did not exit cleanly after the loss and was terminated after evidence
+capture (RC 143 in \fpath{gpu_runs.tsv}; cleanup stall documented in the
+failure section).
+
+\subsection{Attempt 2: explicit isolation with flat/baked-procedural shading (FAIL)}
+
+To isolate the failure from the full live procedural solid-shading module, the
+same scene/device/resolution/settings were run with only the documented
+compatibility switch \code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} added. This
+keeps Maximum quality and the Task~30 activation/readiness path active, but
+requests \code{trace=procedural shade=flat} (baked/procedural texture layers
+rather than live 3D procedural solid shading). Log:
+\fpath{logs/reports/botanical-semantic-material-runtime-validation/logs/gpu/isolation_baked_cork_mature_three_quarter_day.log}.
+
+Observed sequence: procedural bases 30 and 32 were generated (CPU 657.737 ms
+and 7.350 ms; GPU timestamps 0/0 and 0/8 ms), content became ready, procedural
+trace pipeline compiled in 89 ms (cold cache in isolated CWD), and the first
+frame logged a single \code{[gpu]} line. On the following frame the log
+reported a 10,216.2 ms frame-slot fence wait, then the same
+\code{radv/amdgpu: The CS has been cancelled because the context is lost}
+message and \code{VK_ERROR_DEVICE_LOST}. The process returned 0 only because
+cleanup catches device-lost and performs degraded cleanup; the runner records
+\code{validation_errors=1} and no screenshot. This is therefore recorded as a
+\textbf{FAIL}, not a success. No further capture, Biome forest, Madeira scene
+or day/night run was attempted after both attempts failed on the same shared
+RADV device; those paths remain NOT VERIFIED under GPU execution. The
+isolation switch is not a successful fallback and no isolation visuals exist.
+
+\subsection{Scene and visual matrix status}
+
+\begin{longtable}{L{0.24\linewidth}L{0.20\linewidth}L{0.48\linewidth}}
+\caption{Scene/species GPU validation status.}\label{tab:gpu-status}\\
+\toprule
+Target & Evidence status & Result / exact blocker \\
+\midrule
+Tree Lab validation scene (all five stages) & CPU PASS; GPU FAIL; Visual NV &
+CPU 44-check suite passes; both normal and shade-disabled Maximum GPU runs
+device-lost on RADV; no stage screenshot produced.\\
+Species/age visual matrix (Cork Oak, Holm Oak, Olive, Maritime Pine, Stone Pine,
+Eucalyptus; young/mature/old; Beech/Willow/Banana unavailable) & CPU matrix PASS;
+Visual/GPU NV &
+45-document CPU plan/stamp matrix complete (Table~\ref{tab:species}); no GPU
+image or visual inspection exists because both attempts failed before exit
+screenshot. Unavailable identities are verified fail-closed only in CPU logs.\\
+Tree material organ appearance (trunk/branch/root/exposed roots/deadwood/detail
+wood/foliage/impostor/seams) & Visual/GPU NV &
+No captures. Source shows current default valid bindings collapse to two
+unique brushes (bark slots 0--2; wood slots 3--5; procedural bases or legacy
+image layers); whether the rendered seams/foliage/impostor look correct cannot
+be claimed without GPU execution.\\
+Biome forest multi-unit runtime & CPU PASS; GPU/Visual NV &
+CPU forest test (14 checks) verifies nine default layers' node brushes, plan
+activation transport dedup, unavailable family fail-closed/no-publication and
+cancellation. GPU Main/forest capture blocked by the same RADV failure; no
+invented substitute scene.\\
+Madeira cinematic authored/fallback & CPU PASS; GPU/Visual NV &
+Source audit confirms authored semantic path and explicit empty-binding
+fallback policy; CPU Madeira project test 124 checks passes. Runtime scene
+capture not attempted after the GPU device-loss blocker.\\
+Day/night comparison & GPU/Visual/Perf NV &
+No day/night captures or frame-time comparison were produced. Lighting-
+independent material comparison is unverified.\\
+\bottomrule
+\end{longtable}
+
+\paragraph{Failure isolation conclusion.}
+The first failing layer in both executed GPU attempts is the RADV/Mesa
+25.2.8 driver/device execution path after Task~30 CPU identity, caching,
+stamping, activation, raymarch-table publication and procedural material
+generation had completed. The shade-disabled attempt still requested the
+procedural geometry trace and failed after one rendered frame, so the audit
+cannot claim that disabling live solid shading alone avoids the driver failure.
+The exact driver-level root cause (live procedural solid shade and/or
+procedural trace/runtime interaction on RADV) requires separate driver/shader
+isolation; it is not repaired in this read-only audit.
+
+\section{Performance audit}
+\label{sec:performance}
+
+All CPU measurements below are actual repeated runs from the temporary audit
+harness (compiled against the current source; no repo changes). Sample count,
+median and P95 are recorded in the CSV files under
+\fpath{logs/reports/botanical-semantic-material-runtime-validation/performance/}.
+No pre-Task-30 baseline was measured for these paths; values are absolute and
+serve as a baseline for later optimization.
+
+\subsection{Cache}
+
+\begin{longtable}{L{0.39\linewidth}L{0.08\linewidth}L{0.15\linewidth}L{0.15\linewidth}L{0.15\linewidth}}
+\caption{Cache timing/cost measurements (host wall clock).}\label{tab:cacheperf}\\
+\toprule
+Metric & n & Median & P95 & Range / note \\
+\midrule
+Authored cold geometry+atlas+view (cork mature, fresh cache) & 7 & 86.00 ms & 170.67 ms & 84.91--170.67 ms \\
+Authored hot fingerprint+key lookup (full authored fingerprint) & 500 & 0.00477 ms & 0.00481 ms & 0.00475--0.00875 ms \\
+Authored material-only hot view lookup & 100 & 0.00475 ms & 0.00476 ms & 0.00474--0.00583 ms \\
+Authored library snapshot load (159 assets discovery/parse) & 30 & 91.96 ms & 96.37 ms & 90.49--98.12 ms \\
+Nine-unit model-set cold build & 3 & 1,163.83 ms & 1,168.83 ms & 1,124.41--1,168.83 ms \\
+Nine-unit model-set hot lookup (includes snapshot reload) & 100 & 92.55 ms & 95.64 ms & 90.62--100.54 ms \\
+\bottomrule
+\end{longtable}
+
+Memory snapshots from the same harness:
+\begin{itemize}
+\item One authored view (geometry + atlas + view): 19,973,096 bytes, 3 cached
+entries; with a live external view reference, reclaim before release freed 0
+entries/0 bytes.
+\item Nine-unit model set: 179,739,112 bytes, 27 cached entries; with the model
+set externally retained, reclaim evicted only 9 view entries (2,808 bytes) and
+retained 179,736,304 bytes of live geometry/atlas artifacts (18 entries).
+\item Material-only view test: same geometry and atlas pointers/keys, distinct
+view key; cache entries rose from 3 to 4 and bytes by 312 B for the extra view.
+\end{itemize}
+
+\subsection{Stamp plan and octree stamping}
+
+Plan construction is sub-10 $\mu$s for procedural species (17.5 $\mu$s for
+Eucalyptus legacy binding; unavailable bindings fail in roughly 8--27 $\mu$s
+including diagnostics). Full validation-scaled stamping of one tree into a
+fresh 128 m root cube took 0.48--1.96 ms across the 45-document matrix (median
+per species in Table~\ref{tab:species}), producing 231 octree nodes with
+32 non-empty brushed surface nodes under the validation minimum-size formula.
+At a controlled larger-scale fixture (same cork geometry/atlas, transform
+scale 1, minimum size 0.6, 7 samples), semantic multi-material stamping was
+23.90 ms median / 25.74 ms P95 with 969 nodes and two brush values
+(P30:299, P32:86), versus 6.54 ms / 6.92 ms for the same geometry with empty
+binding and explicit legacy raw stamping (SimpleBrush). This controlled
+comparison shows the multi-material \code{TreeMaterialBrush} BVH path is about
+3.7$\times$ the legacy single-brush stamp cost at identical geometry/transform;
+it is not a comparison of different scene assets. The audit did not measure
+per-slot node frequency for all six slots separately where slots intentionally
+collapse to one of two brushes; node counts per unique brush are in the matrix
+CSV.
+
+\subsection{Activation policy and generator observations}
+
+Pure CPU \code{ProceduralMaterialActivation} measurements (1,000 samples for
+queue operations, 10 samples for distinct pin/assign operations):
+request enqueue median 0.04 $\mu$s ($P95=0.05$), queue drain median
+0.06 $\mu$s ($P95=0.07$), initial pin median 0.08 $\mu$s, initial assign median
+0.10 $\mu$s; already-active duplicate request/pin/assign reuse is in the
+0.04--0.10 $\mu$s range; generation end releases the 10 test pins to zero.
+For the Cork Oak plan, six procedural slot requests deduplicate to 2 unique raw
+brushes and 2 expanded procedural bases. The pure queue/pin policy itself is
+therefore negligible relative to GPU generation.
+
+Actual generator observations from the primary GPU attempt (one sample, cold
+driver/pipeline cache): base 30 (Bark\_006\_Grey) generated with
+\code{dispatches=2}, reported CPU time 685.416 ms; base 32 (Wood\_015)
+reported 7.403 ms; GPU timestamp fields were 0 in this run. The audit did not
+obtain repeated generator activation samples because the primary live-shaded
+render failed at the driver compile/execution stage; isolation-run generator
+samples are reported in Section~\ref{sec:gpu}. Peak activation memory was not
+instrumented and is NOT VERIFIED.
+
+\subsection{Rendering and activation measurements}
+
+Steady-state rendering performance (GPU/CPU frame times, FPS, per-frame draw
+counts, day/night frame-time difference) is \textbf{NOT VERIFIED}: the primary
+run failed during async pipeline compile/device loss before any steady-state
+\code{[Bench]} summary, and the isolation run failed on the next frame after a
+10.2 s fence stall. The single partial \code{[gpu]} line in the isolation log
+(total 976.551 ms with a 657 ms solid stage on its first frame) is not treated
+as a performance measurement. No \code{[Bench]} line exists for a completed
+run, so no rendered-frame median/P95 or FPS comparison is reported.
+
+Actual generator activation observations (two process-cold samples from the
+two attempted runs; GPU timestamp query values were 0 or 8 ms and not
+consistent across runs):
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Base / run & Primary CPU ms & Isolation CPU ms \\
+\midrule
+base 30 Bark\_006\_Grey & 685.416 & 657.737 \\
+base 32 Wood\_015 & 7.403 & 7.350 \\
+\bottomrule
+\end{tabular}
+\end{center}
+These are only two observations, not a distribution; repeated activation,
+already-active generator reuse and retry timings on GPU are NOT VERIFIED.
+Logs show texture-array allocation of 3,120 / 4,160 MB for 156 layers at
+1024$^2$ and per-tree impostor atlases of 16 MiB + 3 MiB shading for the five
+Tree Lab layers; these are resource observations, not measurements of Task~30
+activation overhead. Peak activation memory was not instrumented.
+
+\subsection{Required comparison status (Section 8)}
+
+\begin{longtable}{L{0.30\linewidth}L{0.18\linewidth}L{0.44\linewidth}}
+\toprule
+Comparison & Status & Measured/observed result \\
+\midrule
+Same geometry/atlas, different semantic bindings & CPU PASS (Perf) &
+Cork mature vs Holm binding: same geometry/atlas pointers and keys, distinct
+material/view keys; same 969-node octree shape, brush mapping changed
+(P30:299/P32:86 vs P29:299/P32:86).\\
+Warm-cache build & CPU PASS (Perf) &
+Hot model-set lookup 92.55 ms (dominated by 91.96 ms authored snapshot load);
+hot authored model lookup 0.00477 ms; hot material-only view 0.00475 ms.\\
+Empty legacy raw vs available semantic stamp & CPU PASS (Perf) &
+Same cork geometry/atlas/transform/scale 1/minSize 0.6: semantic plan stamp
+23.90 ms median (25.74 ms P95) vs legacy raw SimpleBrush 6.54 ms (6.92 ms P95);
+multi-material BVH path ~3.7x raw at identical geometry.\\
+Available semantic vs unavailable semantic tree & CPU PASS (Visual NV) &
+Available species resolve/stamp; unavailable Beech/Willow/Banana reject with
+slot/key/species diagnostics and zero nodes; GPU imagery unverified.\\
+Initial activation vs already-active reuse & CPU policy PASS; GPU NV &
+Pure policy enqueue/drain/pin/assign 0.04--0.10 $\mu$s medians, duplicate
+request/active reuse near-identical; generator first-time base generation was
+observed only as two cold CPU samples above.\\
+Scene replacement with different semantic requirements & CPU PASS; GPU NV &
+Integration/policy tests verify obsolete request rejection and pin release at
+new generation; actual scene-switch GPU run blocked by device loss.\\
+\bottomrule
+\end{longtable}
+
+\section{Regression tests}
+\label{sec:regressions}
+
+Commands were run against actual HEAD from the repository root, with output
+and elapsed time captured under
+\fpath{logs/reports/botanical-semantic-material-runtime-validation/logs/}.
+The full focused regression set was executed as real binaries; no test
+expectations or scripts were edited.
+
+Focused Task~30 suite summary (individual logs under path{logs/}):
+3,944 stamping checks (stress BVH: 412 capsules, 255 BVH nodes, 2,181
+probes, 23,438 evaluated candidates, 8.3 ms query total); 50 cache checks;
+14 forest checks; 44 validation-scene checks; 40 activation-policy checks plus
+2,534 texture and 2,056 displacement checks; 42 end-to-end integration checks.
+No focused or regression failure was observed except the explicitly
+pre-existing flat SPIR-V size guard stop of the full procedural script.
+
+
+\begin{longtable}{L{0.27\linewidth}L{0.47\linewidth}L{0.11\linewidth}L{0.09\linewidth}}
+\caption{Executed CPU regression suite at audited HEAD (actual results).}\label{tab:regressions}\\
+\toprule
+Command & Result & Wall time & Exit \\
+\midrule
+\fpath{scripts/test_tree_material_stamp.sh} & 3,944 checks, 0 failures & 60.5 s & 0 \\
+\fpath{scripts/test_biome_tree_cache.sh} & 50 checks, 0 failures & 43.0 s & 0 \\
+\fpath{scripts/test_biome_forest_material.sh} & 14 checks, 0 failures & 5.5 s & 0 \\
+\fpath{scripts/test_tree_lab_validation_material.sh} & 44 checks, 0 failures & 7.6 s & 0 \\
+\fpath{PROCEDURAL_SKIP_GPU=1 scripts/test_procedural_materials.sh} & 2,534 texture + 40 activation + 2,056 displacement checks, 0 failures & 41.1 s & 0 \\
+\fpath{scripts/test_tree_material_runtime_integration.sh} & 42 checks, 0 failures & 4.6 s & 0 \\
+\fpath{scripts/test_tree_documents.sh} & 2,916 checks, 0 failures & 212.6 s & 0 \\
+\fpath{scripts/test_tree_parameter_dependency.sh} & 3,140 checks, 0 failures & 37.6 s & 0 \\
+\fpath{scripts/test_tree_botanical.sh} & 898 checks, 0 failures & 201.5 s & 0 \\
+\fpath{scripts/test_tree_botanical_library.sh} & 733 checks, 0 failures & 65.9 s & 0 \\
+\fpath{scripts/test_madeira_cinematic.sh} & 124 checks, 0 failures & 109.2 s & 0 \\
+\fpath{scripts/test_cinematic_scenes.sh} & 51 checks, 0 failures (CPU mode) & 18.8 s & 0 \\
+\fpath{scripts/test_procedural_materials.sh} (no skip) & CPU checks pass; stops at flat SPIR-V guard 610,780 B > 600,000 B before GPU runs & 46.2 s & 1 \\
+\bottomrule
+\end{longtable}
+
+The focused Task~30 tests (first six rows) were run first and are also
+summarized in Section~\ref{sec:focus}; their logs contain actual check counts
+and microbenchmarks. The regression scripts write their usual logs under
+\fpath{logs/trees/}, \fpath{logs/tree-asset-migration/} and
+\fpath{logs/botanical-tree-parameter-dependency/}; Task~31 copies/captures the
+command outputs and timing under
+\fpath{logs/reports/botanical-semantic-material-runtime-validation/logs/}.
+
+\paragraph{Full procedural test guard.}
+\code{scripts/test_procedural_materials.sh} without
+\code{PROCEDURAL_SKIP_GPU=1} was also attempted. Its CPU portion passed
+(2,534 texture + 40 activation + 2,056 displacement checks), then it stopped
+before any GPU app execution at the existing flat octree-trace SPIR-V guard:
+\code{OctreeRaymarchTraceFlat.frag.spv} = 610,780 bytes exceeds the
+600,000-byte guard (procedural trace = 738,288 bytes). This is recorded as an
+existing repository guard precondition separate from Task~30 semantic results;
+no script/shader was edited to force it through.
+
+\section{Failures, limitations and unverified items}
+\label{sec:findings}
+
+\subsection{Observed runtime failure}
+\paragraph{Primary Maximum live-procedural run: FAIL (GPU driver/device loss).}
+The exact audited command (also recorded verbatim in
+\fpath{gpu_runs.tsv}) was:
+
+\begin{lstlisting}
+cd <isolated fresh CWD with bin/assets, bin/shaders, bin/web, bin/scripts symlinked>
+env VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 VULKAN_REMOTE=off \
+  VULKAN_WINDOW_WIDTH=1280 VULKAN_WINDOW_HEIGHT=720 VULKAN_BENCH_EXIT_AFTER=8 \
+  VULKAN_CLOUD_TIME=0 VULKAN_SIM_PAUSED=1 VULKAN_TIME=Afternoon \
+  VULKAN_WEATHER=PartlyCloudy VULKAN_CLOUDS=1 \
+  VULKAN_GENERATE_SCENE=tree-lab-validation \
+  VULKAN_TREE_VALIDATION_SPECIES=cork-oak VULKAN_TREE_VALIDATION_STAGE=mature \
+  VULKAN_TREE_VALIDATION_VIEW=three-quarter timeout 600 <bin/app>
+\end{lstlisting}
+
+Observed sequence in
+\fpath{logs/reports/botanical-semantic-material-runtime-validation/logs/gpu/cork_mature_three_quarter_day.log}:
+\begin{enumerate}
+\item The app used the physical Radeon RADV device (pipeline cache key
+\code{ven_1002-dev_1681-drv_06402008-api_1.4.318-...}, cold cache).
+\item \code{TreeLabValidationScene} loaded all five cork-oak stages;
+\code{BiomeTreeCache} built geometry/atlas/views and requested activation.
+\code{ProceduralMaterials} generated base 30 (Bark\_006\_Grey, CPU 685.416 ms)
+and base 32 (Wood\_015, CPU 7.403 ms) with two dispatches each.
+\item Rock-solid CPU/CPU-visible steps completed: content ready, SDF raymarch
+table published revision 1 (64,934 nodes, 7 roots, 575.8 ms upload), active
+brush indices passed to generator, procedural trace/shading pipelines queued.
+\item Procedural trace compiled in 32,455 ms; the renderer selected
+\code{trace=procedural shade=flat} while the full live procedural solid
+shading pipeline was still compiling. Then the driver reported:
+\begin{lstlisting}
+radv/amdgpu: The CS has been cancelled because the context is lost. This context is guilty of a soft recovery.
+[VulkanApp] submitCommandBufferAsyncToQueue: vkQueueSubmit2 returned VK_ERROR_DEVICE_LOST
+[VulkanApp] mainLoop threw: vkWaitForFences failed on async ring slot, proceeding with cleanup
+\end{lstlisting}
+\item The process stalled in cleanup after device loss and was terminated by
+the audit (SIGTERM) after 119,720 ms wall time; exit status 143, no exit
+screenshot. The native log and a preserved copy
+\fpath{cork_mature_three_quarter_day.primary_device_lost.log} are retained;
+the runner TSV records \code{validation_errors=1} from the
+\code{VK_ERROR_DEVICE_LOST} line.
+\end{enumerate}
+
+\paragraph{Classification and reproducibility.}
+First failing layer: shader/GPU-driver execution of the full live procedural
+solid-shading module on RADV Mesa 25.2.8/Rembrandt, after
+identity/catalogue/cache/stamp-plan/octree/table/activation/readiness layers
+had completed. It is not a semantic identity, cache-key, stamp-plan,
+activation-pinning or raymarch-publication failure. The failure is consistent
+with the repository's existing documented RADV live-procedural-shading
+compatibility limitation and the current \code{VULKAN_DISABLE_PROCEDURAL_SHADING}
+switch; the audit did not alter shaders/code. One primary run is recorded;
+repeated cold compile attempts were not multiplied because the failure
+signature is deterministic at the same compile/device-loss phase and shared
+lock time is costly; the isolation run below confirms the same scene with
+live procedural shading disabled.
+
+\subsection{Static/code defects requiring separate corrective work}
+
+\begin{enumerate}
+\item \textbf{Task-32A (activation failure/readiness):} make texture-recreation
+regeneration checked; do not set \code{activationReady_=true} unless every
+required base regenerated successfully, and separate ``clean/no work'' from
+``generation failed'' in \code{generateBaseNow()}/\code{ensureBaseChecked()}
+so \code{ensureBase(base,true)} is truthful on already-generated bases. Keep
+this independent from performance work.
+\item \textbf{Task-32B (unit failure atomicity):} if post-preflight stamp
+failure is possible (non-finite transform/geometry or future brush validation
+failure), roll back the affected unit's octree writes or stamp into a
+transactional unit target before publication; add a failure-injection test for
+forest and Madeira. This is a narrow correctness follow-up, not an optimization.
+\item \textbf{Task-32C (wind-response sentinel):} if zero is a valid
+material-group wind response, replace \code{override > 0} with an explicit
+optional/valid flag so a legitimate zero does not read shared handler data;
+current species/UI values are positive, so no observed visual defect.
+\item \textbf{Task-32D (model-set lookup cost):} avoid reparsing all authored
+documents on every \code{getOrBuild()} call while preserving the documented
+authored snapshot freshness contract (e.g.\ metadata/revision-validated
+snapshot cache keyed by library path, mtimes/hashes or explicit invalidation).
+This is a demonstrated 92 ms warm lookup target, not a functional correction.
+\end{enumerate}
+
+\subsection{Visual and GPU scope limitations}
+
+\begin{itemize}
+\item Primary live-procedural Maximum GPU validation on RADV did not complete
+due \code{VK_ERROR_DEVICE_LOST} during the full procedural solid-shading
+pipeline compile/execution. No primary full-live-procedural capture exists.
+\item All isolation captures (if any) are explicitly labelled isolation with
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1}: they preserve Maximum quality and
+Task~30 activation/readiness but use flat/baked-procedural shading instead of
+live 3D procedural shading. They can validate scene composition, geometry,
+foliage/impostor geometry and material-layer assignment, but cannot establish
+live procedural roughness/normal/displacement shading correctness.
+\item Multi-species captures were limited to the existing TreeLab validation
+scene and seven catalogue cameras plus camera override where applicable; no new
+renderer or validation scene was created. Not every organ may be geometrically
+present/visible in every selected view (e.g.\ exposed roots or deadwood slots
+share brushes or may be sparse in some stages); matrix CSV reports authored
+organ counts and node brush counts.
+\item Impostor appearance at distance is subject to the real-geometry handoff
+threshold; TreeLab cameras are close/medium by design, so a dedicated distant
+camera override or Main forest observation is required to inspect impostor
+cards instead of real SDF geometry.
+\item GPU device/driver error, isolation outcomes, scene captures, day/night
+comparisons and rendering performance are detailed in the following sections
+and raw logs; nothing is inferred from CPU-only results.
+\end{itemize}
+
+\section{Capture and log inventory}
+\label{sec:inventory}
+
+The required directory
+\fpath{logs/reports/botanical-semantic-material-runtime-validation/} contains:
+\begin{itemize}
+\item \fpath{baseline.txt}, \fpath{asset-sha256.txt} (318 hashes of 159
+\code{.vktree} + 159 \code{.vkfoliage}), \fpath{environment.txt},
+\fpath{working_tree_at_build.txt}, \fpath{bin_app_sha256.txt},
+\fpath{bin_app_stat.txt}, \fpath{gpu_runs.tsv}.
+\item \fpath{logs/} focused and regression command logs, static source
+extracts, \fpath{species_plan_scan.tsv}, build log and copied build summary.
+\item \fpath{logs/gpu/cork_mature_three_quarter_day.log} and
+\fpath{logs/gpu/cork_mature_three_quarter_day.primary_device_lost.log},
+\fpath{logs/gpu/isolation_baked_cork_mature_three_quarter_day.log} and its
+\fpath{.device_lost.log} copy; raw failure logs with exact command/environment.
+\item \fpath{performance/cache_bench.csv},
+\fpath{performance/species_stamp_matrix.csv},
+\fpath{performance/activation_policy.csv},
+\fpath{performance/comparisons.csv}, \fpath{performance/audit_bench_stdout.log},
+\fpath{performance/audit_bench_time.txt}, and harness build logs.
+\item \fpath{captures/}: \textbf{empty}; no exit screenshot was produced by
+either GPU attempt because the application device-lost before screenshot
+capture. No files were written into \code{assets/}.
+\end{itemize}
+
+Logs outside this directory written by existing scripts remain in their
+documented locations (\fpath{logs/trees/},
+\fpath{logs/botanical-tree-parameter-dependency/},
+\fpath{logs/botanical-tree-semantic-material-runtime-integration/} for
+pre-existing Task~30 evidence); Task~31's own authoritative copies are the
+ones under the directory above. No repository source, shader, test, script,
+recipe or production asset was modified by Task~31.
+
+\end{document}
