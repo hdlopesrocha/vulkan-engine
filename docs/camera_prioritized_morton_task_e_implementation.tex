@@ -404,13 +404,19 @@ samples and are not assigned a separate p95 in the JSON.
 \begin{itemize}
 \item \textbf{Debug build and handbook:} executed under the shared
   \code{flock /tmp/opencode/vulkan-build-gpu.lock} with
-  \code{make -j8 debug && make docs}. Result: success, binary linked, handbook
-  built to \fpath{logs/handbook/main.pdf}; \fpath{logs/build.log} contains
-  zero compiler warnings/errors for the final source. Logs are archived under
-  \fpath{logs/camera-prioritized-morton/task-e/}. New Task E production sources
-  also compiled separately with \code{-Wall -Wextra -Wshadow -Werror}
-  (\code{-Wno-unused-parameter} only where existing headers require it) with
-  zero warnings.
+  \code{make -j8 debug && make docs}. Result: exit 0, binary linked, handbook
+  built to \fpath{logs/handbook/main.pdf}. Logs are archived under
+  \fpath{logs/camera-prioritized-morton/task-e/} (\code{build_final.log} and
+  \code{handbook-main.pdf}). No Task E file emitted a warning or error. The
+  shared worktree contained unrelated uncommitted edits during verification;
+  the final incremental log contained one unrelated pre-existing
+  \code{-Wshadow} warning in \code{src/world/clothing/OutfitRuntime.cpp} and
+  the unrelated dirty \code{HumanCharacterStudioController.cpp} could not be
+  rebuilt without its pending owner edit, so the successful shared-tree link
+  reused that file's prior object without modifying the unrelated sources.
+  The committed Task E production sources also compiled separately with
+  \code{-Wall -Wextra -Wshadow -Werror} (\code{-Wno-unused-parameter} only
+  where existing headers require it) with zero warnings.
 \item \textbf{Normal and ASan/UBSan:} final dedicated suite results are
   \textbf{184 checks, 0 failures normal and 184 checks, 0 failures ASan/UBSan (both PASS)}. ASan/UBSan log:
   \fpath{logs/camera-prioritized-morton/task-e/test_progressive_residency_integration_sanitized.log}.
