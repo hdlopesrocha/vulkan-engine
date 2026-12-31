@@ -1,0 +1,1755 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.85cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\EvV}{\textbf{[V]}}
+\newcommand{\EvH}{\textbf{[H]}}
+\newcommand{\EvP}{\textbf{[P]}}
+\newcommand{\EvE}{\textbf{[E]}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Morton-Coherent Ray Batching\\
+\large Phase 0 Architecture Audit, CPU Feasibility and GPU Benchmark Design}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Morton-Coherent Ray Batching: Phase 0 Architecture Audit, CPU Feasibility and GPU Benchmark Design},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}Y}
+\toprule
+Document type & Phase 0 architecture audit and experimental design (no production
+implementation) \\
+Scope & Morton-derived ray ordering for the octree SDF ray marcher:
+existing Morton infrastructure, raymarch traversal and ray classes, renderer
+passes and buffers, profiler/counter reality, ray-class strategies,
+architectures A--E, CPU feasibility benchmark specification, GPU measurement
+plan and correctness/memory/synchronisation constraints \\
+Implementation & \textbf{None in production code.} No C++ source, header,
+shader, pipeline, Morton identity, Phase 6B behaviour, test or benchmark code
+was modified by this task. Only this report and its row in
+\fpath{docs/README.md} are committed \\
+Baseline audited & Branch \code{master}, verified full HEAD
+\code{cc8836afb261ced1d4863c8b5dc4ecee7f1eb613}
+(\code{docs: regenerate handbook charts for final integration});
+the shared worktree reported zero status entries at audit start. All edits
+and commits were isolated in a clean detached worktree at the same commit \\
+Current-run verification & CPU-only contract suites and the existing Morton
+microbenchmark were rerun read-only; this report was compiled with
+\code{pdflatex}. No engine build, GPU run, capture, Maximum-quality runtime
+check or hardware-counter collection was performed by this Phase 0 task \\
+Historical measurements used & Only clearly labelled \EvH\ values from the
+committed Phase 6B Task H report and the 19 December 2026 rendering
+optimization report; they are context, not re-measured M1 results \\
+Deliverable & This LaTeX source, its PDF under
+\fpath{logs/reports/morton-coherent-ray-batching/}, and CPU evidence under
+\fpath{logs/morton-coherent-ray-batching/} \\
+Verdict & \textbf{PASS WITH LIMITATIONS} --- architecture audit, source
+inventory, CPU feasibility/benchmark design and GPU measurement design are
+complete; GPU performance claims, L1/L2 counter availability and the CPU
+prototype itself remain deliberately unmeasured or unimplemented \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Evidence convention.} \EvV\ = verified fact in the inspected
+source or in a test executed by this task; \EvH\ = historical measured result
+reported by a committed prior report and not rerun here; \EvP\ = proposal or
+next-task specification; \EvE\ = expectation/hypothesis requiring measurement.
+No statement in this report should be read as a measured GPU speedup.
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+The engine's terrain renderer is an exact, split, full-screen fragment SDF ray
+marcher over a flattened breadth-first octree node table. The primary camera
+ray is marched in \code{OctreeRaymarchTrace.frag}; solid and water post-hit
+shading and \emph{all} secondary rays are executed inline inside the
+\code{OctreeRaymarchShade.frag}/\code{OctreeRaymarchWaterShade.frag} full-screen
+fragment passes. There is no compute ray generator, no ray queue and no GPU
+sorting pass. The existing canonical Morton module under
+\fpath{src/geometry/octree/morton/} is a Vulkan-free spatial identity,
+interval/lattice/chunk-mapping utility used by Phase 6B traversal/scheduling
+and progressive refinement; it is \emph{not} used by the live raymarch node
+table, shader traversal or renderer, and its canonical identity must not be
+redefined to carry ray scheduling state.
+
+\textbf{Main findings \EvV.}
+\begin{enumerate}
+\item \textbf{Node table layout is breadth-first by layer, not Morton.}
+\code{LocalScene::buildRaymarchLayerSlice()} walks each layer's octree
+breadth-first and appends Surface children consecutively; each record is 96\,B
+with a compact \code{childBase} + 8-bit child mask and popcount resolution.
+Sibling records are adjacent, but spatially nearby cells in different BFS
+subtrees are not placed in Morton-prefix order. Morton ray grouping can
+therefore improve \emph{dynamic} shared-cache access of records already reused
+by nearby rays, but there is no existing Morton-order table locality to
+inherit. A separate table-placement question would be required before claiming
+a Morton-layout effect.
+\item \textbf{Primary ray execution is full-screen fragment rasterisation.}
+The hardware rasteriser/driver already groups fragments in implementation-
+dependent 2D tiles/quads; a stock full-screen fragment pass cannot be
+globally reordered to a Morton-2D list without changing the execution model
+(a compute tracer, tile-local draws/scissor ordering or an extra resolve), and
+shading and the helper-lane quad contract rely on fragment screen-space
+derivatives.
+\item \textbf{Secondary rays are inline, per-pixel, sequentially generated.}
+Shadow, water-surface shadow, reflection, refraction and GI rays (plus
+transparent-layer continuation) are generated from per-pixel shading state
+inside the shading fragment invocation. A CPU list of secondary rays cannot be
+known before shading runs, and sorting/grouping them requires a wavefront or
+deferred compute architecture with multi-stage feedback, large per-ray
+payloads and explicit overflow bounds. CPU-only feasibility can still
+characterise key quality/overhead on synthetic/offline ray sets, but cannot
+accelerate or reorder live inline secondary rays.
+\item \textbf{Historical phase attribution bounds the potential prize.}
+Task H production timestamps \EvH\ recorded 208.4\,ms GPU total for the Test
+scene (traversal 27.6\,ms; solid shading 175.1\,ms) and 1376.6\,ms for Water
+(traversal 207.6\,ms; solid shading 1089.0\,ms; water shading 63.8\,ms).
+These are prior-session numbers, not M1 measurements, but they show that
+primary traversal is a modest fraction compared with shading that contains
+inline secondary rays. A primary-only Morton reordering cannot target most
+of the frame; a secondary wavefront targets the dominant work but is the
+largest architectural change.
+\item \textbf{No hardware cache or divergence counters exist in the engine.}
+\code{GpuProfiler} owns only Vulkan timestamp queries (40 per frame slot,
+three slots; passed regions include traversal and split shading) and CPU
+update/record buckets. \code{VULKAN_VISIBILITY_STATS=1} exposes per-class
+ray generated/rejected/entered/terminated/steps counters through atomics;
+the traversal attribution counters (root tests, node visits, field evals,
+child skips, steps, etc.) are compiled only into the telemetry-only shader,
+which runs a separate primary/shadow march and not the production shading
+modules. There is no L1/L2 cache, memory-transaction, warp-efficiency or
+branch-efficiency counter path. The reference host has RADV/Mesa on a
+Rembrandt integrated GPU, \code{perf} and \code{radeontop} but no
+\code{rgp} or \code{umr}; \code{radeontop} is a coarse utilization/clock
+tool, not a per-draw L1/L2 counter source. No counter availability is
+inferred from the existence of timestamps.
+\item \textbf{Canonical Morton identity stays untouched.} Ray batching keys
+must be separate transient derived values (e.g.\ quantised 2D/3D origin plus
+optional direction/class fields); they must not be stored in \code{OctreeNode},
+\code{ChunkKey}, manifests or the canonical \code{MortonCode}. Phase 6B
+camera priority and progressive behaviour must remain independent and
+unchanged.
+\end{enumerate}
+
+\textbf{Recommendation \EvP.} Choose \textbf{Option 1: CPU-only feasibility
+prototype first}, with a pre-registered CPU benchmark gate; only if it shows
+meaningful grouping gain and acceptable overhead on representative ray
+distributions should the next GPU task be \textbf{Option 2: a narrowly scoped
+GPU tile-local Morton primary-traversal experiment}. Do not start with Option 3
+(GPU wavefront secondary-ray pipeline) or a global GPU sort; the live ray
+generation/feedback dependency, per-frame memory and missing counter evidence
+make those premature. Option 4 (no implementation yet) is dominated by the
+cheap, renderer-safe CPU prototype, which resolves key-quality and overhead
+questions without touching production code.
+
+\textbf{Verdict: PASS WITH LIMITATIONS.} The audit, invariants, existing
+infrastructure, all ray classes, architectures A--E, CPU and GPU benchmark
+designs, correctness and Vulkan constraints are complete. Limitations are
+explicit: M1 contains no GPU experiment, no L1/L2/divergence counters, no CPU
+prototype implementation and no proof that Morton grouping improves actual
+GPU cache behaviour. Those are precisely the questions the next task and the
+pre-registered gates are designed to answer.
+
+\section{Baseline, scope, method and repository state}
+
+\subsection{Verified baseline and isolation procedure}
+\begin{itemize}
+\item \EvV\ \code{git rev-parse HEAD} = \code{cc8836afb261ced1d4863c8b5dc4ecee7f1eb613}
+on \code{master}; \code{git status --porcelain} returned zero entries at
+audit start; recent lineage includes Phase 6B Task H closure (\code{4989c5fa})
+and the final handbook chart regeneration (\code{cc8836af}).
+\item \EvV\ A clean detached worktree was created at
+\code{/tmp/opencode/m1-phase0-wt} from the same full commit. All report and
+index edits, test invocations and the commit were performed there. The shared
+worktree was left untouched except for out-of-tree ignored evidence under
+\fpath{logs/morton-coherent-ray-batching/}; at completion only the M1 report
+and \fpath{docs/README.md} row are landed on \code{master} by fast-forward or
+cherry-pick of the isolated M1 commit, never by resetting/rebasing/overwriting
+other work. No push and no timeline update were performed by this subagent.
+\item \EvV\ No production source, shader, Morton identity, Phase 6B policy,
+renderer, pipeline, test or benchmark file was changed. The working tree diff
+for the task-owned commit is restricted to
+\fpath{docs/morton_coherent_ray_batching_phase0_architecture_audit.tex} and the
+report row in \fpath{docs/README.md}.
+\item \EvV\ A separate lock \code{/tmp/opencode/vulkan-build-gpu.lock} was
+used with \code{flock -w 7200} for report PDF compilation; no GPU workload was
+launched.
+\end{itemize}
+
+\subsection{What was inspected (not assumed)}
+The audit read the current implementation rather than relying on older
+reports:
+\begin{itemize}
+\item Morton module: \fpath{src/geometry/octree/morton/README.md},
+\fpath{API.md} and every header/source in that folder; its test and benchmark
+under \fpath{tests/morton_spatial_index_test.cpp} and
+\fpath{tests/morton_spatial_index_bench.cpp}; the Phase 6B Task A spec
+\fpath{docs/specs/morton_spatial_index.md} for the identity contract.
+\item Shader traversal and ray paths:
+\fpath{shaders/includes/octree/RaymarchPrelude.glsl},
+\fpath{RaymarchTable.glsl}, \fpath{RaymarchNodeRecord.glsl},
+\fpath{RaymarchRootSchedule.glsl}, \fpath{RaymarchPrimary.glsl},
+\fpath{RaymarchShadow.glsl}, \fpath{RaymarchGI.glsl},
+\fpath{RaymarchCompactTrace.glsl}, \fpath{RaymarchSolidRoots.glsl},
+\fpath{RaymarchAO.glsl}, \fpath{RaymarchWaterReflection.glsl},
+\fpath{RaymarchWaterRefraction.glsl}, \fpath{RaymarchWaterSurface.glsl},
+\fpath{RaymarchShadeBody.glsl}, \fpath{RaymarchDynamicSdf.glsl},
+\fpath{RaymarchField.glsl}, \fpath{RaymarchHitResolve.glsl},
+\fpath{RaymarchHitRing.glsl}, \fpath{RaymarchHitAccept.glsl},
+\fpath{RaymarchRefine.glsl}, the entry points
+\fpath{shaders/renderer/octree/OctreeRaymarchTrace.frag},
+\fpath{OctreeRaymarchShade.frag}, \fpath{OctreeRaymarchWaterShade.frag},
+\fpath{OctreeRaymarchTelemetry.frag}, \fpath{OctreeRaymarchVirtualTrace.frag},
+and \fpath{shaders/includes/RayVisibility.glsl}.
+\item Renderer and orchestration: \fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp},
+\fpath{src/render/passes/indirect/IndirectRenderer.hpp/.cpp} and
+\fpath{shaders/computation/indirect/IndirectRenderer.comp},
+\fpath{src/render/scene/SceneRenderer.cpp} (resource/pass setup),
+\fpath{src/app/MyApp.hpp} (actual per-frame command-buffer recording),
+\fpath{src/render/passes/sceneview/SceneViewRenderer.cpp},
+\fpath{src/render/passes/sdf/SdfRenderer.cpp},
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp::recordDerive},
+\fpath{shaders/computation/octree/OctreeDerive.comp},
+\fpath{src/world/scenes/LocalScene.cpp} for table construction,
+\fpath{src/geometry/octree/raymarch/OctreeRaymarchNode.hpp},
+\fpath{OctreeRaymarchRoot.hpp} and \fpath{OctreeRaymarchTable.hpp/.cpp}.
+\item Profiler and benchmark controls:
+\fpath{src/app/controllers/GpuProfiler.hpp/.cpp},
+\fpath{src/app/MyApp.hpp} benchmark accumulation/exit hooks,
+\fpath{docs/camera_prioritized_morton_task_h_implementation.tex} and
+\fpath{docs/reports/rendering_optimization_2026-12-19.tex} (historical
+evidence and previously deferred wavefront/tile work only).
+\end{itemize}
+
+\subsection{Current-run CPU tests and measurements}
+All tests below were compiled and run by M1 in the detached worktree with
+\code{TMPDIR=/tmp/opencode/m1-cpu}; logs are under
+\fpath{logs/morton-coherent-ray-batching/tests/}. No test was edited.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.40\textwidth}L{0.16\textwidth}Y}
+\toprule
+Suite / command & Result & Evidence and meaning \\
+\midrule
+\code{scripts/test_morton_spatial_index.sh} & PASS:
+\textbf{74,112 checks, 0 failures} & \fpath{tests/morton-spatial-index/test_morton_spatial_index.log}.
+Verifies canonical encode/decode bijections to depth 21, octant path,
+overflow/negative rejection, prefix/interval contiguity, lattice/root-expansion,
+chunk-manifest byte invariance and optional cyclic/Gray orders. \\
+\code{scripts/bench_morton_spatial_index.sh} & PASS (ran)
+& \fpath{tests/morton-benchmark/benchmark.log} and
+\fpath{morton_benchmark.json}. Same-session CPU values: encode 7.22\,ns,
+decode 6.99\,ns, canonical ordered-code 12.08\,ns vs cyclic-depth 19.47\,ns
+vs cyclic-Gray 13.10\,ns on a dense $64^3$ lattice; canonical locality mean
+Manhattan step 1.999, fraction $>1$ 0.500, page switches 6,143; cyclic depth
+30,719 page switches; cyclic Gray mean Manhattan 1.285, fraction $>1$ 0.107,
+page switches 26,623. Host-sensitive CPU microbenchmark only; it does not
+measure GPU cache or ray performance. \\
+\code{scripts/test_progressive_raymarch_integration.sh} & PASS:
+70 checks, 0 failures &
+\fpath{tests/progressive-raymarch-integration/test_progressive_raymarch_integration.log}.
+Confirms Phase 6B Task G/Morton table validation/parity contracts are intact. \\
+\code{scripts/test_progressive_task_h.sh} & PASS:
+53 checks, 0 failures &
+\fpath{tests/progressive-task-h/test_progressive_task_h.log} (+ failure JSON).
+Confirms Task H closure contracts remain intact. \\
+\code{scripts/test_progressive_gpu_streaming.sh} & PASS:
+197 checks, 0 failures &
+\fpath{tests/progressive-gpu-streaming/test_progressive_gpu_streaming.log}.
+Confirms immutable revision/frame-slot publication contracts remain intact. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Not performed in M1 \EvV/E.} No \code{make -j8 debug} engine build, no
+GPU capture, no Maximum-quality runtime validation, no shader recompilation
+and no GPU timing/counter run were performed: this task changed no code or
+shader and is a Phase 0 audit/design. The M1 evidence therefore cannot support
+any GPU speedup or cache-hit claim.
+
+\subsection{Evidence tags and limitations in this report}
+Source statements are verified against the audited commit; historical Task H
+and 19 December timings are marked \EvH; design proposals are \EvP;
+hypotheses and expected measurements are \EvE. The host snapshot in
+\fpath{logs/morton-coherent-ray-batching/evidence/environment.txt} records the
+Ryzen 9 6900HX / Rembrandt Radeon 680M platform and installed tools. The
+Vulkan device/driver identifier (AMD Radeon Graphics (RADV REMBRANDT), Mesa
+25.2.8, Vulkan 1.4.318) is taken from the committed Task H metadata snapshot;
+a fresh \code{vulkaninfo} invocation was not relied upon because the display
+was shared/busy during the audit.
+
+\section{Architectural invariants and Phase 6B independence}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}Y}
+\toprule
+Invariant & Required Phase 0/next-task boundary \\
+\midrule
+Canonical Morton identity & \code{MortonCode} keeps its canonical
+hierarchical octant encoding, decode semantics, depth 0--21 limit,
+\code{CUBE_CORNERS} digit order \code{(x<<2)|(y<<1)|z}, overflow rejection,
+hierarchical comparison, prefix/interval operations and lattice/chunk mapping.
+No camera, direction, ray class, frame or priority state enters canonical
+codes. Ray-batching keys are separate derived transient structs/algorithms;
+they are never persisted, never written to \code{OctreeNode}/\code{ChunkKey}/
+manifest/node table, and never change existing Morton APIs or outputs.
+\fpath{docs/specs/morton_spatial_index.md} and the 74,112-check suite remain
+the contract. \\
+Phase 6B camera priority and progressive rendering & Unchanged: immutable
+camera snapshots, priority classifications/bands, hierarchical schedulers,
+Task D progressive node sets/fallback, Task E residency/epochs, Task F GPU
+streaming/publication/retirement, Task G validator/ABI/shader contract and
+Task H closure evidence remain untouched. A future ray-batching locality
+policy is independent; if ever combined with camera priority it must be an
+explicit secondary documented tie-break, never a mutation of priority
+meaning. This task changes none of them. \\
+SDF-first geometry & Direct SDF ray traversal remains the surface definition:
+no Marching Cubes, Surface Nets, Dual Contouring/QEF, triangle generation,
+mesh acceleration replacement, approximate geometry cache, screen-space hit
+approximation, or mesh-based substitute. LOD semantics, hit/miss tolerances,
+depth/normal/shadow/water/reflection/refraction/GI/transparency semantics and
+all outputs remain mathematically identical. \\
+Renderer/shader read-only in M1 & No production SDF eval, octree traversal,
+ray hit selection, normals, shadows, water lobes, material eval, pipeline,
+buffer layout, descriptor/push-constant or output was changed. M1 is an audit
+and specification only. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Morton infrastructure audit}
+
+\subsection{Files, identity and reusable components}
+\fpath{src/geometry/octree/morton/} contains one public type per header:
+\code{MortonOrder.hpp}, \code{MortonInterval.hpp}, \code{MortonCode.hpp/.cpp},
+\code{MortonTraversalOrder.hpp/.cpp}, \code{MortonLattice.hpp/.cpp} and
+\code{ChunkMortonMapping.hpp/.cpp}, plus \code{README.md}/\code{API.md}.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.22\textwidth}Y L{0.22\textwidth}}
+\toprule
+Component & Verified contract / limits \EvV & Reuse for ray batching \\
+\midrule
+\code{MortonCode} & Canonical octree path as 3-bit digits, depth $0..21$
+(63 bits in \code{uint64_t}), non-negative local coordinates
+$[0,2^d)$, rejects negative/overflow/depth $>21$ rather than truncating;
+encode/decode, octant path, parent/child/ancestor/prefix, fixed-depth pad,
+path comparison. & \textbf{Reusable as an implementation/reference primitive}
+for octree-cell keys (e.g.\ root/chunk-relative 3D origin quantisation) but
+do \emph{not} encode float world positions into canonical identity or alter
+it. A ray key is a separate transient type and may use its own 2D interleave
+or quantised 3D derivation. \\
+\code{MortonTraversalOrder} & Explicit immutable \code{Canonical},
+\code{CyclicDepth}, \code{CyclicGrayCode}; each order digit is a bijection,
+prefix intervals contiguous; no camera/position/direction state; cyclic
+orders off by default. & \textbf{Reusable only as optional ordering
+machinery/reference, never a required default change.} Ray batching must not
+alter canonical ordering used by Phase 6B. No camera-relative rotation. \\
+\code{MortonInterval} & Inclusive fixed-depth numeric interval with
+validity/count/contains. & Useful if a future tile/region tests whether a ray
+origin prefix lies in a node interval; not sufficient for ray distribution
+cost by itself. \\
+\code{MortonLattice} & World cubic frame (root min/length/max depth); local
+integer encode; aligned cube conversion with tolerance/rebuild checks;
+cell bounds; half-open world-point floor with negative-world support in
+double arithmetic; root expansion matches \code{Octree::expand}. & \textbf{Reusable transient frame helper} for mapping a ray origin or
+scene region into a non-negative local lattice; max depth 21 limits
+precision ($\sim 2^{-21}$ relative to root edge) and world-to-local
+conversion uses double before casting. Ray batching must pick a frame
+(root/chunk/local) and handle rays outside the frame explicitly. \\
+\code{ChunkMortonMapping} & Derived mapping over existing
+\code{ChunkStoreManifest}/\code{ChunkKey}; dyadic default 9 window bits,
+levels 0..12 map depths 9..21; fixed default 12 bits; centered signed window;
+no serialized-byte change; rejects out-of-window/invalid keys. & Relevant
+only if ray origins/roots are associated with chunk/page residency. The
+current raymarch table is layer-root flat, not chunk-mapped; do not couple
+ray batching to chunk serialization without a separate design. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The canonical benchmark \code{bench_morton_spatial_index.sh} already measures
+encode/decode and dense-grid locality against a 96\,B record model (the same
+size as \code{OctreeRaymarchNode}), which is useful as a key-cost sanity check
+but is \emph{not} a ray-distribution benchmark and not a GPU cache proof. The
+M1 rerun showed substantial host-frequency variation from the earlier Task A
+log (e.g.\ encode 7.2 vs 24.5\,ns), so only same-session relative comparisons
+are meaningful. Cyclic Gray code reduces dense-grid Manhattan/fraction jumps
+versus canonical on that grid but increases index/page jumps; this illustrates
+that locality is metric- and distribution-dependent and must not be assumed.
+
+\subsection{Reusable vs separate transient batching structures \EvP}
+\begin{itemize}
+\item Use \code{MortonCode}/\code{MortonLattice}/\code{MortonTraversalOrder}
+  as read-only reference primitives and validation oracles for any future key
+  generator. Do not change their canonical semantics or default.
+\item Define a separate transient ray key (e.g.\ \code{RayBatchKey}) with
+  explicit bit fields: ray/class bits, spatial frame identity/root/layer,
+  quantised origin bits, optional direction bucket bits, and tie-break/input
+  ordinal. It lives only in CPU prototype buffers or GPU transient storage,
+  never in node/chunk serialization.
+\item Keep spatial identity separate from direction: an origin key
+  (Morton-2D/3D/common-prefix) and a direction bucket are independent fields;
+  experiments must measure direction bits as a parameter, not assume they
+  help.
+\item Quantisation must be explicit and bounded: fixed bits per axis, a
+  documented frame (root/chunk/scene bounds), clamping or rejection for
+  out-of-frame origins, negative coordinates mapped through the frame origin
+  (not by reinterpret-casting signed floats), and no silent float truncation
+  of NaN/Inf. Large world extents (Lisbon/Madeira roots span hundreds of
+  kilometres with depth up to $\sim17$ stored levels, see
+  \fpath{RaymarchPrelude.glsl} comments and \fpath{LocalScene.cpp}) require a
+  per-root or per-chunk frame, not a single naive world-grid fixed point.
+\end{itemize}
+
+\section{Raymarch implementation audit}
+
+\subsection{Node table physical layout and access patterns}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.19\textwidth}L{0.18\textwidth}Y}
+\toprule
+Record / object & Size / layout & Access pattern and spatial meaning \EvV \\
+\midrule
+\code{OctreeRaymarchNode} & 96\,B: \code{vec4 sdf0}, \code{vec4 sdf1},
+\code{vec4 cubeMinSize}, \code{ivec4 meta}, \code{vec4 hsv0},
+\code{vec4 hsv1}; std430-compatible; \code{NODE_CAP}=7,340,032
+($\approx$672\,MiB at full cap per revision) & Built per layer by a
+breadth-first walk in \code{buildRaymarchLayerSlice()} (LocalScene.cpp),
+layers concatenated in layer order. \code{meta.y}=childBase,
+\code{hsv1.w}=8-bit stored-Surface child mask resolved by
+\code{bitCount(mask & ((1<<slot)-1))}; absent children have packed
+Empty/Solid type bits or pruned bits. Sibling children are contiguous and
+parent precedes children, but there is no Morton prefix order across BFS
+subtrees. \\
+Traversal field reads & \code{sdf0}/\code{sdf1} (32\,B), \code{cubeMinSize}
+(16\,B), \code{meta} (16\,B), \code{hsv1} (16\,B) & \code{rmNodeSdf},
+\code{rmTrilinearSdf}, \code{rmTrilinearMix}, \code{rmNodeChild},
+\code{rmNodeMin/Size}, \code{rmNodeLipBound}, child mask/pruned/type and
+material payload reads. A 96\,B record spans two 64\,B cache lines depending
+on index alignment; traversal can touch most of both lines. \\
+Once-per-revision payload derive & \code{OctreeDerive.comp}, 64-thread
+groups, one invocation per node & Writes \code{meta.x} resolved material
+index, \code{hsv1.z}=1/Lipschitz bound, and \code{RM_FLAG_PAYLOAD} bit once per
+immutable revision, avoiding repeated branchy Perlin material classification
+and giving sphere-tracing a cached Lipschitz bound. This is already a
+cross-ray shared spatial metadata cache (not a ray-grouping cache). \\
+Shading record reads & \code{hsv0} (HSV/texture type), \code{meta.x/z}
+(material/brush), \code{hsv1.xy} (UV scale), \code{sdf0/1} for normals/ring
+& Hit resolution, ring fan, material mix, triplanar texture sampling and
+normal reconstruction; textures/materials are shared across pixels through
+normal GPU texture cache, while procedural evaluations/materials may be
+expensive and data-dependent. \\
+\code{OctreeRaymarchRoot} & 48\,B: node index, layer id, kind (0 solid/1
+water), pad, conservative surface min/max AABB & At most
+\code{SHADER_MAX_ROOTS}=32 visible roots. Each ray builds an invocation-local
+\code{RmRootInterval[32]} (or 8-entry secondary schedule), sorted by
+conservative rejection-box entry, then marches roots front-to-back with
+\code{nearestT} clamping. Root-box tests are cheap relative to marching but
+shared per ray/tile logic could be considered only with conservative proof. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Cache-sensitive accesses \EvV.} (i) Node record fields above, especially
+\code{cubeMinSize}/\code{meta}/\code{hsv1} and the two SDF corner vectors;
+(ii) parent-to-child indices in a BFS table (descending paths touch records at
+different levels and sibling positions); (iii) material/procedural profile
+tables and texture arrays during shading (separate from node table but the
+largest per-hit data); (iv) root entries/AABBs and dynamic SDF body/plane
+buffers; (v) visibility buffer per pixel (8\,B/px) and optional stats atomics;
+(vi) hit-record attachment 48\,B/px (three RGBA32F images). Spatially related
+does not imply actually reused: two rays entering the same coarse node read
+the same 96\,B record, but they may evaluate the trilinear field at different
+points and obtain different values; only read-only record/corner data and
+already-derived payload are reused. Shared SDF evaluation requires identical
+node, point, material, field flags and arithmetic, which is not generally true
+across pixels/rays.
+
+\subsection{Primary camera path}
+\begin{itemize}
+\item \code{OctreeRaymarchTrace.frag} is a full-screen fragment pass with
+  \code{Fullscreen.vert}; each fragment reconstructs \code{ro=ubo.viewPosition}
+  and \code{rd} from \code{gl_FragCoord.xy}, \code{pc.viewport} and
+  \code{ubo.invViewProjection}. It calls \code{rmTraversePrimary()} in
+  \code{RaymarchPrimary.glsl} and then queries
+  \code{rmDynamicIntersect()} for separate analytic dynamic SDF bodies
+  (96-step primary cap) and selects the nearer static/dynamic hit.
+\item \code{rmTraversePrimaryFrom()} initialises the per-pixel visibility
+  record, tests upward sky early-out (when enabled), builds the sorted root
+  interval schedule, and calls a single static \code{rmMarchRoot()} call site
+  per root with per-root budget (default 1024 steps; displaced cap 512;
+  distance-scaled to floor 512 beyond 3000\,m). \code{rmMarchRoot} descends
+  stored children with adaptive distance/screen-space LOD gate, exact
+  Empty/Solid child skips, carry-forward sample reuse, refinement, and
+  \code{rmHitAllowed()}. It writes per-pixel hit record and \code{gl_FragDepth}
+  (clamped \$<1\$ as miss sentinel); misses discard.
+\item \code{OctreeRaymarchShade.frag} (solid) and
+  \code{OctreeRaymarchWaterShade.frag} (water) are full-screen fragment passes
+  that fetch the 48\,B/px hit record via \code{texelFetch}, reconstruct the
+  camera ray for selected helper/own lane, run \code{rmShadeResolvedHit()}
+  from \code{RaymarchShadeBody.glsl}, and write final colour. They use pinned
+  depth \code{VK_COMPARE_OP_GREATER} with viewport depth \code{[1,1]} and no
+  depth write to reject misses; helper lanes clone neighbouring valid hit
+  records to keep implicit derivatives/texture LODs defined.
+\item \textbf{The split trace/shade pair is the only shipped normal path.}
+  Telemetry views use \code{OctreeRaymarchTelemetry.frag} (separate march,
+  no shading/secondary); virtual trace is an optional experimental pipeline
+  (\code{OCTREE_VIRTUAL_SDF_OCTREE}) with its own set-3 cache/stats. The
+  dormant monolithic \code{OctreeRaymarch.frag} is not built or loaded.
+\end{itemize}
+
+\subsection{Secondary and continuation ray paths (all inline in shading)}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.17\textwidth}L{0.18\textwidth}Y L{0.15\textwidth}}
+\toprule
+Class / path & Generation and call site & Traversal, budget and origin/direction character \EvV & Visibility class \\
+\midrule
+Primary continuation & Inside \code{rmShadeLayeredSolid()} after a
+transparent solid hit; \code{rmMarchIndirectRay} &
+\code{includeWaterRoots=true}, \code{tStart}=hit+$\epsilon$, up to
+\code{pc.opacityLayers} (default 8) layers; compact all-root path with
+trilinear/compressed fast path or geometry-aware canonical field; origin on
+the previous hit surface, direction same camera ray. &
+\code{RV_CLASS_PRIMARY} (continuation uses primary class). \\
+Solid/water sun/moon/point shadows & \code{shadeSolidSurface()},
+\code{rmShadeSolidHit()}, \code{shadeRaymarchWaterSDF()} call
+\code{solidShadowTraceRange()} per light that casts shadows &
+LOD-locked at inherited hit cell size; \code{rmShadowMarchRoot}; directional
+sun/moon up to 4 directional slots; point lights up to 32; water surface
+shadow \code{RV_CLASS_WATER_SHADOW}; finite max distance/range; origin biased
+off surface, direction to light (same direction for all pixels of a given
+light). & \code{RV_CLASS_SHADOW} / \code{WATER_SHADOW}; subset.
+\\
+Water reflection & \code{shadeRaymarchWaterSDF()} lobe loop (lobe 1);
+\code{rmWaterReflectionRay()} with roughness-stabilised mirror direction &
+\code{rmMarchSolidRoots()} SOLID roots only; up to 512 steps with distance
+LOD (256 beyond 2\,km; reflection quality scales); layered transparent
+continuation up to opacityLayers; origin at wave-displaced water surface,
+direction mirror of camera ray; can invoke compact secondary solid shading
+and its own shadow rays. & \code{RV_CLASS_REFLECTION}. \\
+Water refraction & Same water lobe loop (lobe 0); Snell-bent
+\code{rmWaterRefractionRay()} &
+\code{rmMarchSolidRoots()} SOLID roots; budget 256/384/512 by refraction
+quality; origin just below interface, direction refract(rd, normal, 1/IOR)
+blended by strength; traces bed and composes optical column; layered
+transparent continuation; secondary hit shading launches shadow rays. &
+\code{RV_CLASS_REFRACTION}. \\
+Diffuse GI & \code{RmGiState}/\code{rmGiInit()} in \code{rmShadeLayeredSolid()} (solid layer 0 only;
+default \code{diffuseGIEnabled=false}; 4 samples default, max 16; 48 steps
+default, max 128) & Cosine-weighted hemisphere samples with deterministic
+per-pixel rotation (\code{gl_FragCoord.xy}, golden-ratio sequence);
+\code{rmMarchIndirectRay} \code{RV_CLASS_GI}, solid roots only, max distance
+(default 128\,m); origins around shaded point, directions spread over
+hemisphere (highly divergent across pixels). & \code{RV_CLASS_GI}. \\
+Dynamic SDF / SDF path & \code{rmDynamicIntersect}/\code{rmDynamicOccluded} inside primary/shadow/water/GI/reflection paths;
+separate \code{SdfRenderer} instanced proxy cube fragment shader for
+non-octree SDF effects &
+Analytic body/plane SDF loops (e.g.\ 48/96 primary/secondary step caps);
+not the flat node-table traversal. Must remain included in correctness
+comparisons if touched indirectly, but is not a node-table Morton target. &
+Mixed. \\
+Displacement AO & \code{rmSdfAO()} in hit resolution & Four hemisphere
+probes sample \code{rmField} directly (not a recursive primary/shadow march)
+for displaced materials; origin on hit surface, directions tangent-hemisphere. &
+Not a separate visibility class; local probes. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+All secondary paths call \code{rvmTestRay()} before marching (visibility map
+atomic rejection and optional stats); rejected rays execute zero steps.
+The visibility map is an 8\,B/px per-frame buffer with per-pixel class-resolved
+bits and Q16 opacity plus atomic updates; \code{rvmStatsEnabled()} gates
+per-class counters. These paths are invoked per fragment, so neighboring
+pixels in a 2x2 quad/helper group may execute completely different ray classes
+and directions at the same instant; this is the core divergence/locality
+question.
+
+\subsection{Shared traversal and reuse opportunities}
+\begin{itemize}
+\item \textbf{Already shared safely:} immutable node/root tables across every
+  pass and root/frame-slot; \code{OctreeDerive.comp} material/Lipschitz
+  payload once per revision; static root AABB/surface bounds and CPU primary
+  frustum/sky masks per frame; per-ray carry-forward sample reuse; per-ray
+  brush cache \code{rmCachedBrush()}; GPU texture/material caches; hit-record
+  transfer between split passes; visibility map.
+\item \textbf{Cheap candidate sharing \EvP:} root-box entry intervals and
+  rejection tests for rays in a bounded tile/region could be hoisted per tile
+  if a conservative tile ray-origin/direction bound proves the same root
+  yields/misses, but only 32 roots exist and the current CPU primary mask
+  already removes off-frustum roots; prior work rejected tile root lists as
+  unjustified at current root counts \EvH. A shared shadow-ray light direction
+  and inverse direction (same light for all pixels of a surface) can be
+  hoisted without changing per-ray origins/traversal, but root intervals and
+  step decisions still depend on each hit origin and inherited LOD.
+\item \textbf{Not safely shareable without proof:} the result of
+  \code{rmFieldExLip()} for two rays at different points/nodes/materials;
+  ray hit distances/normals; traversal decisions based on different origins,
+  directions, inherited LOD or visibility states. The existing SVSO experiment
+  demonstrates that cross-lane shared conservative caches need exact key
+  matching and coherence; its measured shared cache had high collisions and
+  no net frame win \EvH\ (\fpath{docs/specs/virtual_sdf_octree.md}). Any
+  shared traversal prefix must be a mathematical proof over a ray bundle
+  (common interval/bounds) and must never approximate hits/normals/Lipschitz/
+  LOD or change deterministic per-pixel output.
+\item \textbf{Spatial grouping target:} the strongest legitimate locality
+  claim is that neighboring rays read overlapping node records/root entries
+  and the same materials/textures from cache; not that they share a single
+  SDF evaluation. The node table BFS order means grouping rays by world
+  origin/region may concentrate accesses to the same parent/sibling records
+  even without table reordering; whether that beats existing screen raster
+  locality is unknown and must be measured.
+\end{itemize}
+
+\section{Renderer execution architecture}
+
+\subsection{Actual ownership and pass order}
+A static audit correction: \fpath{src/render/scene/SceneRenderer.cpp} owns
+renderer/resource initialization, descriptor/table/slot setup and layer
+routing, but the per-frame command-buffer orchestration is in
+\fpath{src/app/MyApp.hpp} (\code{recordFrame}/\code{preRenderPass} and the
+async solid task). The SDF terrain path is \code{OctreeRaymarchRenderer}, not
+\code{IndirectRenderer}; \code{IndirectRenderer} is the stable-slot GPU cull
+and indirect-draw infrastructure used for vegetation/SDF debug cubes/bboxes
+and remains relevant as an implementation precedent for GPU compaction.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.20\textwidth}Y}
+\toprule
+Stage \EvV & Verified detail \\
+\midrule
+Frame slots / queues & \code{MAX_FRAMES_IN_FLIGHT}=3, \code{RAYMARCH_FRAMES}=3;
+per-frame descriptor sets, hit-record images and visibility buffers.
+Cull, sky, brush, solid, vegetation, SDF, main composite run on dedicated
+queues/tasks coordinated by timeline semaphores (\code{tlCull},
+\code{tlSolidTraversal}, \code{tlSolid}, etc.). \\
+GPU cull compute & \code{IndirectRenderer::prepareCull()} records a compute
+dispatch (\code{IndirectRenderer.comp}, 64-thread groups, merged solid/veg/
+SDF/bbox stream) after \code{vkCmdFillBuffer} zeroing, atomically appends
+visible entries into compact indirect buffers, then Synchronization2 barrier
+COMPUTE write $\to$ DRAW\_INDIRECT/VERTEX read. Culling buffers are per
+\code{MAX_CULL_FRAMES}=3 ring slots; readback of visible count is an async
+copy with one-frame latency (no CPU stall). \\
+SDF derive & \code{OctreeRaymarchRenderer::recordDerive()} runs
+\code{OctreeDerive.comp} once per immutable revision (64 threads/node) and
+barriers compute write $\to$ fragment read. It writes payload fields in-place
+in the slot-frozen node buffer. \\
+Traversal pass & \code{recordTraversalPass()} records a dynamic-rendering
+scope into \code{solidCmd}: 3 $\times$ RGBA32F hit-record attachments
+(48\,B/px) + depth attachment cleared; full-screen \code{OctreeRaymarchTrace}
+draw with sets 0 main, 2 node table, 3 hit-record/visibility; no pass-2
+shading; ends rendering, transitions hit-record images to
+SHADER\_READ\_ONLY, issues visibility and depth memory barriers. Submitted on
+solid queue as \code{tlSolidTraversal}. \\
+Shading pass & \code{shadeCmd} waits \code{tlSolidTraversal}, opens
+color+depth rendering with depth load (pass 1 owned depth clear), draws sky,
+\code{drawSolidShading()} (full-screen solid fragment; pinned depth rejection),
+\code{drawWaterShading()} (full-screen water fragment), then tree
+impostors/foliage/droplets/overlays/debug; barriers and submits to solid queue
+as \code{tlSolid}. \code{GpuProfiler} slots 0/1 bracket traversal, 2/3 combined
+shading, 4/5 solid shading, 6/7 water shading. \\
+Scene views & \code{SceneViewRenderer::record()} reuses the same
+\code{recordTraversalPass}/\code{drawShading} pair in its own command buffer
+with separate targets; no separate ray batching exists. \\
+Separate SDF path & \code{SdfRenderer::render()} draws instanced proxy cubes
+with a fragment SDF raymarch for dynamic/effect SDF scenes (lava, smoke,
+vegetation containers etc.) using its own slots/pipelines; also not
+node-table Morton traversal. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Primary and secondary ray reordering limits}
+\begin{itemize}
+\item \textbf{Primary rays:} the existing trace pass has one fragment per
+  screen pixel, writing to attachments indexed by fragment position and depth
+  via \code{gl_FragDepth}. A global per-pixel reordering cannot be expressed
+  by submitting a different draw order to this full-screen fragment pipeline:
+  fragment invocation order is driver-controlled (implementation-dependent
+  raster tiles/quads). Tile-level Morton order could only be requested across
+  separate scissor/draw tiles, while within-tile order remains raster; or the
+  trace must move to compute/image-store (with a separate depth-write/resolve
+  strategy), then the existing screen-space shading pass can still consume the
+  hit record. The trace pass compile flags omit derivatives and shading, so
+  if a compute tracer reproduces the exact trace math/outputs, the shading
+  pass's fragment quad/derivative contract could remain intact; this must be
+  proven by bit/image validation. A compute tracer also loses automatic
+  fragment early discard/raster dispatch and must pass original pixel IDs for
+  \code{gl_FragCoord}-dependent visibility/GI rotation.
+\item \textbf{Secondary rays:} all shadow/reflection/refraction/GI/continuation
+  rays are generated inside shading fragments from hit/material state and
+  immediately consumed there. No list of secondary rays exists on the GPU or
+  CPU. CPU classification (B) therefore cannot operate online on live
+  secondary rays without a GPU-to-CPU readback/sync and round trip, which is
+  unacceptable for normal rendering. A GPU wavefront (E) would need
+  multi-stage ray generation, per-ray payload queues, dispatch/indirect
+  dispatch, result accumulation/reconstruction and feedback for downstream
+  shading/shadow rays, plus bounds/overflow handling. Even within-tile
+  grouping (D) cannot reorder inline per-pixel secondary loops without a
+  compute/deferred restructure because each fragment owns its own loop and
+  output accumulation.
+\end{itemize}
+
+\subsection{Existing profiling, counters and benchmark controls}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.25\textwidth}Y}
+\toprule
+Facility \EvV & Exact capability / limitation \\
+\midrule
+\code{GpuProfiler} & 40 timestamp queries per frame in 3 query pools;
+\code{vkCmdResetQueryPool} per frame slot; \code{vkCmdWriteTimestamp2}
+(Synchronization2 path) with \code{ALL_COMMANDS} defaults and optional
+narrower stage; reads with availability bits without waiting; records
+\code{octreeTraversal}, \code{octreeShading}, \code{octreeSolidShade},
+\code{octreeWaterShade}, \code{solidDraw}, \code{water}, \code{sky},
+\code{vegetation}, \code{sdf}, \code{cull}, \code{brush}, \code{video},
+\code{post}, \code{imgui}, \code{surfaceWater*}, CPU update/record buckets
+and \code{gpuTotal()}. Timestamps measure GPU queue intervals, not end-to-end
+present latency; \code{timestampPeriod} can disable if zero. No L1/L2,
+memory-transaction, occupancy, branch or pipeline-statistics queries. \\
+Benchmark hooks & \code{VULKAN_BENCH_REPORT=1} accumulates steady-state
+samples after scene ready and prints means/medians/p95 at shutdown;
+\code{VULKAN_BENCH_EXIT_AFTER=N} requests clean exit after N ready frames;
+several A/B environment switches exist (e.g.\ \code{VULKAN_PRIMARY_STEPS},
+\code{VULKAN_RAYMARCH_OPT}, \code{VULKAN_RAY_TRANSPORT},
+\code{VULKAN_VISIBILITY}, \code{VULKAN_WATER_DISTANCE_CAPS},
+\code{VULKAN_PROGRESSIVE_GPU_STREAMING}). Existing benchmarks do \emph{not}
+isolate ray sorting/classification/compaction stages; no such stages exist. \\
+Visibility stats & \code{VULKAN_VISIBILITY_STATS=1} enables atomic writes to a
+128-word buffer in production modules: per-class 8 classes with
+generated/rejected/entered/terminatedEarly/steps plus global/transport
+counters and optional traversal words 80..100. Atomics are active in the
+shaded modules behind a uniform stats flag, so timing with stats on includes
+counter overhead; use stats off for timings and paired on/off for overhead. \\
+Traversal attribution & \code{rmCount}/\code{rmCountMax} compile only under
+\code{OCTREE_TRAVERSAL_STATS} in \code{OctreeRaymarchTelemetry.frag}; words
+80..100 cover primary ray count/hits, root tests, root marches, early roots,
+node visits, leaf/non-leaf iterations, field evals, carry hits, discard/child
+skips, LOD stops, bisect/gradient evals, ring counters, max iterations. The
+telemetry shader runs a separate primary (+debug shadow) march with
+\code{VULKAN_DEBUG_MODE} telemetry view, not production shading; it cannot
+directly measure production shadow/reflection/refraction/GI work without
+instrumenting those modules in a future variant. \\
+External tools available on host & \code{perf} (CPU PMU/IBS; not AMD GPU
+L1/L2), \code{radeontop} (Radeon top-level utilization/clocks, not per-draw
+L1/L2), \code{glxinfo}, \code{vulkaninfo}, GFXReconstruct capture/info
+(\code{gfxrecon-*}); RenderDoc capture layer is installed in the Vulkan layer
+list per prior metadata, but \code{renderdoccmd} not on PATH; \code{rgp}
+(AMD Radeon GPU Profiler) and \code{umr} (AMDGPU User Mode Register debugger)
+are not installed. Device/driver: RADV Rembrandt, Mesa 25.2.8, Vulkan
+1.4.318 per prior Task H metadata. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Historical baseline context \EvH.} The committed Task H report records
+production timestamp means (24 post-8-warmup samples, Maximum 1280$\times$720,
+single RADV integrated GPU): Test full 208.821\,ms GPU total / 27.36\,ms
+traversal / 175.75\,ms solid shade; Test converged 208.404 / 27.56 /
+175.14\,ms; Water full 1376.56 / 207.56 / 1089.01\,ms with 63.80\,ms water
+shade; Water converged 1414.12 / 217.27 / 1115.63\,ms with 64.73\,ms water
+shade. Shared-host variance is documented. The 19 December 2026 report also
+measured Lisbon traversal counters (per frame: 921,600 primary rays,
+525,286 hits, 2,159,451 root marches, 40.4M node visits, 17.3M field evals,
+106M visibility march steps, max 1021 iterations) and deferred tile root
+lists and wavefront/subgroup traversal for lack of a prototype/measured win.
+These are context only; M1 did not rerun GPU performance.
+
+\section{Ray classes and candidate batching strategies}
+
+\subsection{Primary rays: Morton-2D pixel ordering}
+\begin{itemize}
+\item \textbf{Inputs:} pixel $(x,y)$ within viewport $W\times H$; a separate
+  transient 2D Morton code interleaves bits of quantised $x$ and $y$
+  (canonical 3D Morton code is not modified; 2D uses a separate key format,
+  or a documented 3D embedding if reusing utilities). Ordering can be:
+  full-frame (global Morton-2D sort of all pixels), tile-level (divide into
+  fixed tiles, order tiles in Morton-2D; within-tile raster or Morton),
+  within-tile Morton (sort pixels inside each tile), or hybrid (Morton tile
+  order + raster scan inside tile / driver-friendly quad order).
+\item \textbf{Hardware reality \EvV/E:} the current full-screen fragment
+  pipeline's raster scheduler already groups screen-adjacent fragments into
+  implementation-dependent tiles/warps, and the shading passes depend on 2x2
+  fragment quads/helper lanes for implicit derivatives and \code{fwidth}.
+  Global pixel reordering cannot be applied to a stock full-screen fragment
+  draw; a custom order requires changing execution (compute tracer writing
+  hit records, or many tile draws/scissors). Global Morton reorder likely
+  trades driver-native 2D tile locality for an explicit order and adds a
+  resolve/implicit-mask/depth-output step. Tile-level ordering may be more
+  realistic but changes from raster scheduling to multiple draws or compute
+  tiles; within-tile Morton can conflict with 2x2 quad execution if applied to
+  shading, whereas trace only has no derivatives. The benefit over existing
+  raster order must be demonstrated, not assumed.
+\item \textbf{Expected locality:} coherent primary rays already visit nearby
+  screen regions; pixel Morton order may help at tile boundaries/large
+  frames but is unlikely to beat hardware raster tiling by a large margin.
+  It does not address the larger shading/secondary share.
+\item \textbf{Recommendation:} evaluate only as an isolated future compute
+  tracer experiment after CPU key/overhead feasibility; do not start with
+  global per-pixel sort in the fragment pipeline.
+\end{itemize}
+
+\subsection{Secondary rays: Morton-3D origin ordering}
+\begin{itemize}
+\item \textbf{Inputs:} each secondary ray's origin (world, root-local,
+  chunk-relative or octree-node-local) quantised to $b$ bits per axis
+  (e.g.\ $b=8$--12; $3b=24$--36 bits) in a documented frame, optionally
+  combined with root/layer/class bits. Negative world coordinates require a
+  signed frame origin and clamping/rejection; large worlds require selecting
+  a frame per root/chunk/region; float-to-integer conversion must handle
+  NaN/Inf/bounds explicitly and use a floor/half-open convention. Ray origins
+  lie on visible surfaces or secondary hit surfaces (roughly a 2D manifold in
+  3D), so Morton-3D origin ordering clusters points on the same surface patch
+  and near shared ancestors; this is plausible for shadow rays from nearby
+  pixels and reflection/refraction rays from nearby water, less so for GI
+  hemisphere origins (still clustered around the hit but directions diverge).
+\item \textbf{Key generation:} per-ray bit interleave (cheap ALU/shift ops),
+  quantisation (multiply/subtract/clamp), class/root frame selection, and
+  stable input ordinal tie-break. It is independent of canonical Morton
+  identity; it may reuse a bit-interleave primitive.
+\item \textbf{Correctness:} ordering only; each ray carries its original
+  payload and result maps back to original pixel/ray ID. Quantisation of the
+  key never changes ray origin/direction/intersection; no precision loss may
+  enter traversal arithmetic. Rays outside a chosen frame must still be
+  included via overflow bucket or explicit per-root frame; no ray may be
+  dropped/duplicated.
+\item \textbf{Expected locality:} potentially better than primary Morton-2D
+  for spatially clustered shadow/water rays, but requires a wavefront/queue
+  architecture to be applicable online; CPU prototype can only characterize
+  key grouping quality/overhead.
+\end{itemize}
+
+\subsection{Direction-aware grouping (origin + direction bucket)}
+\begin{itemize}
+\item \textbf{Key:} spatial origin key (Morton-3D/prefix) as primary field;
+  direction bucket as secondary field (e.g.\ octahedral mapping to 3/6/8 bits
+  per hemisphere, or cube-face/axis sign + coarse slope bits), optionally
+  ray class and root/chunk. Keep spatial identity and direction separate;
+  direction must not be folded into canonical Morton identity.
+\item \textbf{Rationale/hypothesis \EvE:} two rays from similar origins with
+  similar directions traverse similar children/cells and make similar
+  branch/LOD decisions; this could reduce divergence and improve node/cache
+  reuse. Conversely, direction splits spatial groups into many small buckets
+  and increases key bits, sorting/classification cost and bucket imbalance;
+  on a 2D screen primary rays vary smoothly in direction so direction adds
+  little beyond pixel position, while shadow rays share almost one direction
+  (sun) and GI rays are nearly random. Thus direction-aware grouping is
+  expected to help most on shadow/reflection batches (coherent direction)
+  and least on GI; do not assume it helps.
+\item \textbf{Quantisation:} normalise direction, map sign/octant and two
+  slope coordinates to fixed bits; handle zero/degenerate vectors
+  explicitly; direction bucket is transient only. Test variants with no
+  direction field, 3/6/8/10 direction bits, and class-specific keys.
+\end{itemize}
+
+\subsection{Root / octree-region / common-prefix grouping}
+\begin{itemize}
+\item \textbf{Grouping choices:} ray's first intersected root or
+  primary-hit root; initial sorted root interval/root id; common canonical
+  Morton prefix of the origin at depth $d$ (e.g.\ top 2--6 octree levels,
+  equivalent to grouping by coarse octant region); parent/child node region;
+  ray class. Root id alone is coarse (at most 32 roots; Test has 2; Water
+  large scene has 2 roots in the benchmark) and insufficient to cluster
+  within a layer. Common-prefix depth $d$ controls bucket count/coarseness;
+  choose $d$ from scene scale/root bounds and measure occupancy under sparse
+  scene distributions.
+\item \textbf{What may be shared:} root candidate set/frustum visibility and
+  perhaps root rejection-box tests if tile ray bounds prove identical result;
+  read-only node record/corner data through cache; already-derived
+  material/Lipschitz payload. Root front-to-back schedule order is per-ray
+  (depends on origin), so grouping rays with same root/prefix can make early
+  root tests and root choices coherent but does not remove march steps.
+\item \textbf{What must not be assumed:} same root/prefix/common node does not
+  mean same traversal path, same step count, same hit, or shared SDF
+  evaluation. A common root prefix only bounds the region; rays can diverge
+  inside it. Shared traversal prefix/skip decisions require exact conservative
+  proof over the bundle's origin/direction interval and the node's field/LOD
+  state; no approximation of hits/normals/Lipschitz/LOD.
+\item \textbf{Existing evidence \EvH:} tile-based root visibility lists were
+  previously deferred because at most 32 roots and the CPU primary frustum
+  mask already remove off-frustum roots cheaply; root-level grouping is
+  unlikely to be a large standalone win.
+\end{itemize}
+
+\subsection{Shared traversal opportunities and correctness conditions}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.25\textwidth}L{0.30\textwidth}Y}
+\toprule
+Opportunity & Preconditions & Assessment \EvV/P \\
+\midrule
+Root AABB/frustum mask reuse & Same root table revision and ray/frustum
+bounds; per-ray root interval still needed for origin-dependent entry. &
+CPU revision mask already exists; per-tile bounds reuse possible only as a
+micro-optimization; not a primary target. \\
+Shadow light direction/inverse direction & Same light record for all pixels
+of a frame; direction/range identical; per-ray origin/LOD still differs. &
+Safe, cheap, limited to shadow ray class; batching shadows by origin alone
+already makes direction uniform. \\
+Initial traversal prefix/node data & Rays must share exact cell, LOD
+inherited state, tStart, visibility and field evaluation point; otherwise
+only read-only record data (cache) is shared. & No cross-ray SDF-eval reuse
+without identical point/node/material/flags; cache locality is the honest
+benefit, not shared computation. \\
+SDF corner fetch/payload & Node record immutable per revision; material/Lipschitz
+derive complete before march. & Already shared via GPU cache/derive pass; ray
+grouping can improve cache hit probability but cannot change values. \\
+Same-region hit ring/material/texture cache & Hits in same node/material/UV
+region; textures read-only. & Plausible locality benefit for shading and
+secondary origins; must be measured with node/material/texture counters and
+image parity, never assumed. \\
+Shared virtual caches (SVSO precedent) & Exact 192-bit key/revision match;
+conservative bounds proven; atomics/sync/overflow handled. & Existing
+experimental SVSO shared cache produced many collisions and no net win in its
+tested configuration \EvH; evidence that complexity/cache contention can
+outweigh reuse. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Candidate execution architectures A--E}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.11\textwidth}Y Y Y}
+\toprule
+Architecture & Mechanism, data movement and extra work & Memory / atomics /
+synchronisation / Vulkan implications & Realistic assessment \EvP \\
+\midrule
+\textbf{A. Existing baseline} & Full-screen trace fragment; inline
+solid/water shading fragments with shadow/GI/reflection/refraction/
+continuation; root schedule; no sorting/compaction; existing node/root
+table, derived payload, hit-record split, visibility map. & Baseline memory:
+node revision at 96\,B/node (up to 672\,MiB at NODE\_CAP; actual Test 1,738
+nodes, Water benchmark 63,815 nodes), hit record 48\,B/px, visibility 8\,B/px,
+three frame slots; no extra queues/barriers/pipelines. & Mandatory baseline;
+no added cost, exact reference. \\
+\textbf{B. CPU classification / batching} & CPU generates/collects ray keys
+and transient ray descriptors; key generation, quantisation, class
+classification, stable/unstable sort (radix/bucket/counting), compaction,
+reordered ray/index transfer to GPU; GPU consumes ordered list (e.g.\ compute
+tracer or indirect batches) and maps results back to original pixel/ray IDs.
+For live secondary rays, GPU readback is required before CPU can batch. &
+CPU workset memory: ray records (e.g.\ 32--64\,B/ray) + keys (4--8\,B) +
+indices (4--8\,B) + sort scratch; at 921,600 primary rays $\sim$37--74\,MB
+transient + upload cost; secondary counts can be multiple millions. Extra
+host$\to$device upload and frame sync unless double-buffered; CPU sort cost
+scales $O(N\log N)$ comparison or $O(N)$ radix passes; no GPU atomics for
+sort but GPU upload/readback bandwidth and latency. & Feasible for CPU-only
+offline/analytic feasibility (Option 1) and perhaps offline primary list;
+not viable for live inline secondary rays online; production fragment
+pipeline cannot consume arbitrary ordered pixel list without changing
+execution; CPU prep can dominate frame time. Candidate first experiment per
+prompt, not production recommendation. \\
+\textbf{C. GPU compute classification / sorting} & Ray generation/descriptor
+collection on GPU; compute passes compute transient keys, classify/compact,
+radix/bucket sort, emit active ray list or indirect dispatch; compute or
+fragment traversal consumes sorted list; result reconstruction writes original
+pixel output/hit record. For primary rays a GPU compute tracer could produce
+hit records then leave existing shading fragment pass untouched; secondary
+needs wavefront feedback. & Compute key/sort scratch ping-pong buffers,
+histograms and per-frame ring copies ($\times$3 frames in flight);
+atomics for bucket counters/compaction; multi-dispatch dispatch/barrier per
+radix pass; indirect dispatch command buffer; descriptor/pipeline cache
+growth; overflow handling; GPU memory pressure competes with node
+table/textures on integrated APU. No CPU readback if fully GPU-resident;
+must use Vulkan Synchronization2 and buffer lifetimes/deferred destruction. &
+Potentially lower prep latency than CPU, but adds substantial implementation
+and memory; sorting all rays each frame may cost more than cache/RF savings;
+not first without evidence. Could be scoped later to small tile-local work
+groups (overlaps D). \\
+\textbf{D. Tile-local Morton ordering} & Fixed pixel tiles (e.g.\
+8$\times$8/16$\times$16/32$\times$32) or workgroups; local order by Morton
+pixel/origin within tile; no global sort/bandwidth. For primary: tile-ordered
+compute trace or tile draws; existing shading fragment pass consumes per-pixel
+hit records. For secondary: cannot reorder inline fragment loops; would
+require per-tile compute queue or deferred shading. & Only per-tile state:
+workgroup shared memory or small per-tile arrays; no global scratch; optional
+indirect dispatch per tile count; bounded memory and natural overflow
+(tile-local capacity). Still needs a new compute trace pipeline writing 48\,B
+hit record/depth, a depth-output strategy, descriptors and barriers; existing
+fragment shading derivative contract retained if hit-record path unchanged. &
+Best-scoped GPU primary experiment if CPU feasibility passes; limited
+locality to tile (hardware raster already 2D-tile coherent); must prove win
+over driver scheduling; modest potential because traversal is smaller share.
+\\
+\textbf{E. GPU wavefront secondary-ray queue} & Separate queue pipeline:
+generate secondary rays into per-class/global work items (origin, dir,
+tMax/maxDistance, steps, tStart, class, weight, pixel ID, layer/accum state,
+shading payload refs); insert via atomic append; key gen; sort or bucket;
+traverse in a compute kernel; write hits/results; compact/consume in shading
+and launch next-generation rays (shadow of reflection hit, GI accumulate,
+transparent continuation, water lobes); result compaction/reconstruction back
+to pixels. Multiple stages/feedback rounds per frame. & Payload size easily
+48--96\,B/ray plus key + index; at 4--8M secondary rays this is hundreds of
+MB per frame; $\times$3 in-flight multiplies; needs queue capacity/overflow
+fallback, indirect dispatch buffers, histogram/sort scratch, atomics and
+multiple Synchronization2 barriers per stage/round; descriptor sets/pipelines
+for each compute stage; no CPU readback in normal rendering; must preserve
+depth/alpha/visibility accumulation ordering/determinism. & Highest potential
+target (secondary rays dominate shading \EvH) but highest architectural
+complexity, memory and latency risk; wavefront feedback loops/shading payload
+are large; not first. Defer until tile-local primary/CPU evidence and an
+explicit secondary scheduling design exist. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Comparison of key quality and overhead axes \EvP}
+\begin{itemize}
+\item \emph{Spatial grouping gain:} secondary Morton-3D origin and common
+  prefix are expected to beat primary Morton-2D on spatially clustered
+  secondary rays; direction-aware may improve coherent-direction groups
+  (shadow/reflection) but dilute sparse/GI groups. All are hypotheses \EvE\
+  to be measured in the CPU prototype.
+\item \emph{Prep cost:} key generation/quantisation is cheap compared with
+  sorting; radix/bucket sort and compaction dominate; CPU prep cost is not a
+  GPU prediction, but it reveals scaling/flags. GPU sort trades CPU work for
+  dispatch/barrier/atomic and memory traffic; tile-local avoids global sort.
+\item \emph{Memory/lifetime:} every GPU queue/scratch buffer needs per-frame
+  ring copies and explicit retirement (matching existing Task F/slot
+  discipline), and integrated GPU memory is shared with the node table and
+  textures. Option E's payload size is the main red flag; Option D has the
+  smallest bounded footprint.
+\item \emph{Correctness risk:} order-only CPU prototype has low risk; a
+  primary compute tracer risks hit-record/depth/visibility parity and
+  compiler floating-point differences; wavefront secondary risks accumulation
+  order, GI sample mapping, helper-lane derivatives, layer transparency, and
+  feedback result matching.
+\end{itemize}
+
+\section{CPU feasibility prototype specification (next task)}
+
+\subsection{Objective and non-goals}
+Design (not implement) a deterministic, Vulkan-free C++ microbenchmark
+(e.g.\ future \code{tests/morton_ray_batching_bench.cpp} plus
+\code{scripts/bench_morton_ray_batching.sh}) that reuses canonical Morton
+primitives read-only and evaluates transient ray-key/order strategies on
+synthetic and, where possible, recorded/representative ray distributions.
+\textbf{Non-goals:} no production renderer/shader change, no claim of GPU
+cache improvement, no GPU microbenchmark claim from CPU sort time. The
+prototype establishes algorithmic feasibility, overhead scaling, grouping
+quality, memory/data movement and result reconstruction correctness only.
+
+\subsection{Proposed dataset and ray representation}
+Ray descriptors should be explicit and comparable across strategies:
+\begin{lstlisting}[language=C++]
+struct BatchRay {
+    uint64_t id;          // original input index / stable pixel or ray id
+    uint32_t pixelX, pixelY; // for primary; unused for some secondary
+    uint8_t  rayClass;    // primary/shadow/reflection/refraction/GI/continuation
+    uint8_t  rootId;      // optional scene/root association
+    glm::vec3 origin;     // world or documented local frame
+    glm::vec3 direction;  // normalised (validate)
+    float     maxDistance; // finite per-ray bound
+    uint32_t  stepBudget; // per-ray bound metadata
+    uint32_t  parentId;   // optional parent hit/pixel for secondary
+    uint8_t  payloadBytes[...]; // opaque, for stride/memory sweep only
+};
+\end{lstlisting}
+Use a configurable payload stride (e.g.\ 32/64/96\,B) to measure data
+movement/memory scaling without conflating exact scene payload. Input sets
+must be deterministic (seeded PRNG recorded in JSON) and cover at least:
+\begin{itemize}
+\item \textbf{Primary coherent:} regular full viewport grid (1280$\times$720
+  = 921,600 rays; also 640$\times$360, 960$\times$540, 1920$\times$1080),
+  camera perspective rays consistent with a chosen FOV/frame; include
+  representative camera-like look directions.
+\item \textbf{Primary dispersed/jittered:} shuffled/shuffled-origin pixel
+  sets, random subpixel jitter, or rays scattered across the viewport to test
+  ordering sensitivity.
+\item \textbf{Secondary coherent:} shadow-like ray bundle from a surface
+  heightfield/sheet patch toward one or several light directions; coherent
+  origins along a mesh-free analytic terrain/plane with slopes; water-like
+  patch with reflection/refraction directions.
+\item \textbf{Secondary divergent:} GI-like cosine-weighted hemisphere rays
+  from coherent and sparse origins, random directions, multiple samples per
+  origin; mixed class sets with primary + shadow + reflection + refraction +
+  GI counts (ratios documented; e.g.\ primary 1$\times$, shadow per light,
+  GI samples default 4, water lobes on a fraction of pixels).
+\item \textbf{Common-prefix/root cases:} multiple roots/layers with distinct
+  bounds, rays concentrated in one root vs split across roots; large-world
+  origins including negative coordinates and out-of-frame points to exercise
+  frame/quantisation rules.
+\item \textbf{Counts:} at least 64K, 256K, 1M, 4M and (if memory allows)
+  8M rays; primary counts match viewport sizes; secondary counts exceed
+  pixel count to stress queue capacity.
+\item \textbf{Quantisation configs:} Morton-3D bits/axis 8, 10, 12 (24/30/36
+  spatial bits); direction bucket bits 0, 3, 6, 8; tile sizes 8, 16, 32,
+  64; common-prefix depths 2, 3, 4, 6; frame choices root-local/chunk-local/
+  world with documented bounds. Sweep one parameter at a time plus combined
+  defaults from a chosen prototype policy.
+\end{itemize}
+
+\subsection{Strategies to compare}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.18\textwidth}Y L{0.16\textwidth}}
+\toprule
+Strategy & Transient key / ordering definition & Compared against \\
+\midrule
+S0 Original/input order & No key; input order preserved; identity permutation. &
+Mandatory baseline for every dataset. \\
+S1 Morton-2D pixel & Separate transient 2D Morton key from quantised
+\code{pixelX/pixelY} (bit interleave; e.g.\ up to depth 11 per axis for
+2048-wide grids; document overflow/depth limit). Full-frame order, and
+fixed-tile variants ordering tiles in Morton order with raster/Morton within
+tile. & S0 and S4; measures pixel-only spatial grouping quality/cost. \\
+S2 Morton-3D origin & 3D Morton key from quantised ray origin in a documented
+frame; clamp/reject out-of-frame rays to an explicit overflow bucket; optional
+root/layer high bits. & S0/S1/S3/S4; measures secondary spatial grouping. \\
+S3 Morton-3D origin+direction & Spatial key as S2 plus direction bucket
+(octahedral/cube-slope bits) and class bits; test direction bit widths and
+class separation. & S2 with same spatial bits; isolates direction cost/benefit. \\
+S4 Tile-local Morton & Partition rays by tile/region (pixel tile for primary;
+origin-region cell/brick for secondary); sort within each tile by local
+Morton; concatenate in tile order. Also tile-level-only ordering (no
+within-tile sort). & S0, S1, S2; bounded-sort alternative vs global sort. \\
+S5 Root/common-prefix grouping & Stable bucket/counting sort by root id and
+common canonical Morton prefix depth $d$ of origin (and optional class);
+stable input order inside bucket; no full per-ray sort (bucket counts + stable
+scatter). & S0/S2; tests coarse grouping cost/quality without full sort. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+For each strategy additionally compare sorting algorithms: unstable
+\code{std::sort}, stable \code{std::stable_sort} (if used), LSD radix sort
+with 8-bit and 11-bit digits, counting/bucket scatter for class/prefix/tile,
+and a deterministic simple insertion/bitonic equivalent only for tiny tiles
+(optional). Record algorithm and parameters in JSON. Stable ordering must be
+defined for equal keys (input ordinal) so result reconstruction is deterministic
+and repeatable; unstable sort may reorder equal keys but must remain a
+permutation and group only.
+
+\subsection{Measurements to record separately}
+\begin{itemize}
+\item \textbf{Key generation/classification time:} quantisation/clamp/
+  frame transform, Morton interleave/encode, direction bucket, class/root
+  extraction; per ray and total; separate from sorting/compaction.
+\item \textbf{Sort time:} comparison/radix/bucket passes by algorithm/key
+  width; count key comparisons/moves if practical; record if sort is
+  stable/unstable.
+\item \textbf{Compaction/reconstruction time:} active-ray extraction,
+  drop/overflow bucket handling, scatter/index remap, original-ID result
+  reconstruction and validation; ensure permutation is complete (no ray
+  lost/duplicated) and maps back to original IDs; verify byte-for-byte
+  identity of payload/ray data after reconstruction.
+\item \textbf{Memory:} peak working bytes (ray descriptors + keys + indices +
+  scratch + output), allocated capacity, bytes uploaded (for a hypothetical
+  GPU handoff, clearly labelled as transfer estimate/actual CPU buffer size,
+  not GPU time), and per-ray memory overhead.
+\item \textbf{Data movement / bandwidth estimate:} bytes read/written by each
+  stage (keys, indices, ray records, sorted output, compaction) on CPU; report
+  measured time and logical bytes moved separately; do not call CPU cache
+  traffic GPU bandwidth.
+\item \textbf{Total prep time:} sum of measured stages with timing boundary
+  definitions and no double counting; report median, min, max, p95, IQR/standard
+  deviation across repeated runs and warmup iterations; pin/record CPU
+  frequency/governor or note host noise; repeat interleaved strategies on the
+  same dataset; record compiler/flags/CPU/OS.
+\item \textbf{Grouping quality metrics (CPU algorithmic proxies, not GPU
+  cache):} for the resulting order, compute consecutive spatial Manhattan
+  distance (origin cells), fraction of jumps $>1$ cell, canonical/node index
+  jump proxy, prefix/root run length and number of distinct groups, occupancy
+  histogram/entropy, within-group and consecutive ray direction dot-product
+  statistics, class-homogeneity per workgroup-like tile (e.g.\ 8/16/32/64
+  consecutive entries), and expected cache-line/page switches using the 96\,B
+  node record model and/or directly on recorded node-access traces if
+  available. Label all as algorithmic locality proxies; no L1/L2 hit-rate
+  claim. Include determinism check: same seed/config yields identical order
+  hash and result mapping across repeats.
+\end{itemize}
+
+\subsection{Output format and acceptance criteria for the CPU prototype}
+Emit a structured JSON plus readable log under
+\fpath{logs/morton-coherent-ray-batching/} (or a future task log folder) with:
+baseline/commit, compiler/flags, CPU model/threads/governor, dataset generator
+version/seed/counts/config, strategy/algorithm parameters, stage medians/p95/
+dispersion, memory/bytes, grouping metrics, permutation/reconstruction
+validation booleans and hashes. Proposed pre-registered CPU gate (to be
+finalised in the next task before running, so results cannot be cherry-picked):
+\begin{enumerate}
+\item \textbf{Correctness:} all strategies produce a bijective permutation of
+  input IDs, preserve payload bytes/order mapping, handle out-of-frame/NaN/Inf
+  explicitly (no silent drop), deterministic repeat hash; 100\% validation.
+\item \textbf{Grouping signal:} spatial/prefix locality proxies show a clear,
+  repeatable improvement over original order on at least the coherent primary
+  and coherent/divergent secondary distributions (thresholds to be fixed in
+  the benchmark spec, e.g.\ specified reduction in mean spatial/record jump
+  and increase in within-group/prefix concentration), while not worsening
+  sparse/out-of-frame cases beyond the documented fallback.
+\item \textbf{Overhead scaling:} key generation + sort + compaction +
+  reconstruction time and memory scaling are measured across counts; report
+  whether prep cost is negligible or dominant at expected ray counts. Do not
+  translate CPU ms into GPU ms; use it to eliminate pathological strategies.
+\item \textbf{Decision output:} if grouping quality is weak/noisy or prep
+  overhead/shape is excessive for all plausible distributions, stop and record
+  no-go for GPU batching (Option 4); if a strategy passes, nominate the
+  smallest GPU experiment (likely tile-local primary compute trace, Option 2)
+  with expected range/cost.
+\end{enumerate}
+
+\section{GPU performance measurement plan (future tasks)}
+
+\subsection{Direct metrics vs proxies}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.20\textwidth}L{0.22\textwidth}Y}
+\toprule
+Metric category & Availability \EvV & Required collection / honesty \\
+\midrule
+L1/L2 cache hit/miss, requests, transactions, misses, memory traffic read/write & \textbf{Unavailable in
+engine today.} No query/pipeline-statistics/cache API in \code{GpuProfiler}
+or renderer; RADV/Mesa path not shown to expose these through the project;
+\code{rgp}/\code{umr} not installed; \code{radeontop} is not a per-draw cache
+counter; \code{perf} is CPU-only. No L1/L2 numbers exist or may be inferred
+from time/node visits. & Target measurement requires external AMD profiling
+on the same RADV/Rembrandt device: AMD Radeon GPU Profiler (RGP) or AMD
+GPUOpen counter collection with exact hardware counter names/units/scope
+(e.g.\ per-draw/per-event L1/L2 request/hit/miss/memory transaction counters
+as provided by the tool), or another explicitly validated capture path.
+Record tool/version/driver/GPU, capture frame/command buffer/draw, counter
+definitions, units, normalisation and whether counters cover fragment shader
+only or whole draw. If unavailable, mark \emph{L1/L2 NOT AVAILABLE}; report
+node visits/SDF evals and time separately and never relabel them as cache
+counters. Also query whether the target Vulkan device/driver supports
+performance-query extensions before relying on them; engine currently
+implements none. \\
+Node visits, SDF/field evaluations, root tests/marches, traversal steps, rays
+completed/terminated early & Partially available: production
+\code{VULKAN_VISIBILITY_STATS} gives per-class generated/rejected/entered/
+terminated/steps atomics; traversal words 80..100 only in telemetry-only
+shader for its separate primary/shadow march. & For each GPU variant, record
+both existing stats and, if needed, add the same opt-in instrumentation in
+the changed module; ensure identical counter definitions and call sites
+across A/B variants. Measure instrumentation-on and instrumentation-off timings
+to quantify overhead; do not mix counters from telemetry-only march with
+production shading as if same workload. Flush per-ray/per-workgroup local
+counters once where possible to reduce atomic perturbation, but keep identical
+method across variants. \\
+Divergence / execution coherence & Hardware wavefront/warp efficiency, active
+lanes, branch efficiency, SIMD utilization counters are \textbf{not exposed
+by engine}. & If unavailable via RGP/performance query, define and report
+\emph{clearly labelled proxies}: within-workgroup/fixed-tile variance or
+entropy of traversal steps, node visits, hit/miss termination step, visited
+node-region IDs, root-region distribution; fraction of lanes in a fixed
+compute workgroup taking same traversal branch if a compute tracer is used
+(explicit SIMT lane mask accounting, not fragment hardware divergence); class
+mix per tile. Never call these hardware divergence measurements. \\
+Render time & Available: \code{GpuProfiler} timestamps for traversal
+(slots 0/1), combined/solid/water shading (2..7), solid pass, sky, etc.,
+\code{gpuTotal()}, CPU update/record buckets, shutdown median/p95. &
+Report separately: traversal GPU time, total GPU time (\code{gpuTotal}),
+end-to-end frame/wall time (where measured; distinguish from GPU queue time),
+CPU prep, GPU prep (key gen/sort/compaction/classification if added, via
+dedicated timestamp intervals), extra buffer transfer/copy, synchronisation
+wait. Warmup frames (at least full slot fill) excluded; fixed resolution
+(1280$\times$720 and any secondary resolution), scene/camera/assets/quality
+Maximum, frozen time/clouds/simulation, identical render settings, single
+device/driver/host load noted. Repeated runs with median + p95/IQR/dispersion
+across multiple repetitions, interleaved A/B pairs, not best-case. \\
+Total batching cost & Requires explicit accounting of all added stages. &
+Primary metric includes key generation + classification + sorting +
+compaction + ray/data movement/upload + sync/waits + traversal + result
+reconstruction/shading, and end-to-end frame. If stages overlap with other
+queues/frames, document the dependency graph/timing model and report
+critical-path time without double counting overlapped intervals; report
+standalone stage timings and combined frame metric. Never claim an
+optimisation if total frame cost increases or if only traversal time drops. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{GPU experiment protocol and go/no-go criteria \EvP}
+\begin{enumerate}
+\item \textbf{Variants and controls:} A = unmodified baseline binary/scene;
+B/D/E variants as defined; same resolution, scene families (Test, Water,
+Lisbon or a scene with multiple roots and dynamic SDF; include Procedural/
+displacement/snow regression scenes), camera paths, Maximum quality, frozen
+environment, warm shader/pipeline cache, isolated cache for cold checks.
+Use identical instrumentation for all non-baseline variants; keep baseline
+build/shader hash recorded.
+\item \textbf{Frame sampling:} warm up at least all frame slots/settling
+frames; measure a fixed window (e.g.\ 24--40 ready frames per run as in Task
+H), repeat runs interleaved; record per-frame samples (mean/median/p95/max,
+IQR) and host load/clock; separate instrumentation-off timing runs from
+counter-collection runs. For external RGP captures, capture selected steady
+frames for baseline and candidate with identical draw/event identity.
+\item \textbf{Correctness gate (must pass before any timing claim):} identical
+pixel outputs/hit records/depth/normals/material/water/shadows/GI within the
+established scene noise floor (prefer exact/bitwise for pure reordering; if
+compiler/order changes arithmetic, require explicit documented tolerance and
+zero semantic class changes, no lost/duplicated rays, same visibility stats
+hit counts per class); permutation/result reconstruction exact; validation
+clean including synchronization/GPU-assisted where practical; deterministic
+offline/headless repeat; no changes to SDF math/Lipschitz/LOD/canonical
+Morton/camera priority. Any correctness failure is a no-go regardless of
+speed.
+\item \textbf{Performance gate:} pre-register one primary metric (total GPU
+frame + CPU prep critical path, plus end-to-end frame time) and require a
+repeatable improvement beyond measured baseline noise/spread across repeated
+runs, while traversal-only and added-stage timings are reported separately.
+The total batching cost (prep+transfer+sync+result reconstruction) must be
+included; a traversal-only speedup that raises total frame time is a no-go.
+If L1/L2/direct cache counters are available, require directionally
+consistent evidence (reduced requests/transactions or improved hit rate under
+documented tool scope) in addition to timing; if unavailable, do not claim
+cache improvement—state proxy-only evidence and cross-check with a second
+scene/camera.
+\item \textbf{Scope gate / smallest experiment:} after CPU feasibility
+(Option 1), the first GPU prototype should be an isolated primary trace
+reordering (Option 2 tile-local best candidate) with no secondary/GI/water
+semantics changes, validated on Test and a multi-root scene; only if it shows
+credible end-to-end/total-cost benefit should tile-local ordering expand or a
+secondary wavefront (Option 3) be designed. Do not implement global CPU/GPU
+sorts or wavefront before these gates.
+\end{enumerate}
+
+\section{Correctness, SDF-first and determinism constraints}
+
+\begin{itemize}
+\item \textbf{Ordering is not approximation.} A permutation of ray execution
+  may change when/whether cache lines are loaded and which SIMT lanes are
+  active, but each ray must run the same field/traversal/refinement/hit
+  acceptance and shading semantics for the same camera/scene state. No bounds
+  may be loosened, no LOD/epsilon/step/termination rule changed, no
+  mesh/triangle/cache substitute introduced, no canonical Morton/camera
+  priority mutation. Hit results must be mapped to the original pixel/ray ID
+  and depth/color targets exactly.
+\item \textbf{Floating-point execution-order sensitivity:} pure ordering of
+  independent per-ray arithmetic should be bitwise identical if the same
+  shader code/compiler arithmetic is preserved; moving traversal to a compute
+  shader or splitting stages can change compiler contraction/instruction
+  ordering (the 19 December report observed silhouette-edge differences from
+  shader refactoring even with reference flags \EvH). Therefore validation
+  must include exact/same-binary comparisons, explicit tolerance policy for
+  any compiler-induced difference, and no tolerance may hide changed geometry
+  or semantic classes. Per-pixel reductions in current shading/visibility
+  are sequential within an invocation; wavefront accumulation across queues
+  must preserve layer order or define order-independent deterministic
+  reduction (Q16 opacity CAS accumulation is not generally bitwise
+  commutative under reordering of multiple layers, so keep per-pixel layer
+  sequencing or use a deterministic reduction design).
+\item \textbf{Screen-space derivatives/helper lanes:} solid/water shading uses
+  \code{dFdx/dFdy/fwidth} (procedural height bump, snow coverage AA, attribute
+  derivatives) and helper-lane record cloning. Any restructure must keep a
+  2x2 fragment quad/helper contract for shading or provide a proven equivalent;
+  moving shading to compute is not allowed without solving implicit LODs and
+  derivatives. Moving only primary trace to compute can preserve the shading
+  pass if the hit record/depth contract is exact and all \code{gl_FragCoord}
+  dependent inputs (pixel index, GI rotation, visibility index) are supplied
+  from the original pixel ID.
+\item \textbf{Stateful globals:} \code{rmCompressedRoot},
+  \code{rmInheritedLodSize}, \code{rmShadowFieldPass}, \code{rmBrushNode}/
+  \code{rmBrushValue}, debug counters and visibility flags are
+  invocation-local globals. Per-ray batching/wavefront payloads must initialise/
+  restore them exactly per ray; never carry state across ray/work-item
+  boundaries. \code{rmInheritedLodSize} inherited from the hit node is
+  mandatory for shadow LOD locking; water/reflection/refraction layer
+  continuation and GI state must be preserved.
+\item \textbf{Ray classes and surfaces:} solid/water root selection, water
+  normal blending and side-face rejection, dynamic SDF bodies, transparency
+  opacity threshold/layer count, shadow finite range/LOD locking, shadow
+  excludes water, reflection/refraction budgets/quality and GI sample pattern
+  (pixel rotation) are semantics, not implementation details. Validation must
+  cover solid/water/DynamicSDF/transparent/displacement/snow/CSG/procedural
+  and GI-on/off cases; pure primary ordering still must not alter any of these.
+\item \textbf{Validation plan for future GPU work:} image/depth diff against
+  baseline on fixed cameras (Test, Water/Lisbon, Procedural/Displacement/Snow,
+  dynamic SDF), per-class visibility stats/hit counts, hit-record/depth
+  comparison, deterministic offline repeat, validation layers (including
+  synchronization and GPU-assisted where practical), pipeline/SPIR-V checks,
+  and no new warnings. Every ordering strategy must be a total bijection of
+  rays (including empty/miss/early-rejected rays); overflow buckets must
+  process remaining rays rather than drop them.
+\end{itemize}
+
+\section{Memory, synchronisation and Vulkan constraints}
+
+\subsection{Memory and bandwidth scaling}
+At 1280$\times$720 ($921{,}600$ pixels):
+\begin{itemize}
+\item Existing hit-record targets: $3 \times \mathrm{RGBA32F} =
+48\,\mathrm{B/px} \approx 44.2\,\mathrm{MB}$ per frame slot, $\times 3$
+slots $\approx 132.7\,\mathrm{MB}$; visibility map $8\,\mathrm{B/px}
+\approx 7.4\,\mathrm{MB}$ per slot ($\approx 22.1\,\mathrm{MB}$ across 3).
+Node table: $96\,\mathrm{B/node}$; Test 1,738 nodes $\approx 0.167\,\mathrm{MB}$,
+Water benchmark 63,815 nodes $\approx 6.13\,\mathrm{MB}$, full
+\code{NODE_CAP}=7.34M nodes $\approx 672\,\mathrm{MiB}$ per live revision
+(immutable revisions can overlap; Task H stress observed peak 3 live
+revisions). These are already significant; integrated Rembrandt shares host
+memory, so adding per-frame large ray queues is not harmless.
+\item Primary ray list example: 921,600 rays $\times$ (e.g.\ 32\,B
+descriptor + 8\,B key + 4\,B index + 4\,B scratch) $\approx 44\,\mathrm{MB}$
+per frame slot; $\times 3$ frame slots $\approx 133\,\mathrm{MB}$ if
+double/triple buffered, plus sort scratch/ping-pong if radix/tile. A smaller
+tile-local design can keep this to per-tile shared/global small arrays or
+one hit-record-sized output path.
+\item Secondary ray queue example (Option E): 4M rays $\times$ 64--96\,B =
+256--384\,MB per frame, plus keys/indices/scratch and 3 slots; worst-case
+mixed shadow/GI/layer counts can far exceed primary count. A bounded queue
+with explicit per-frame capacity and overflow fallback (remaining rays processed
+inline/unsorted or a second bounded chunk) is mandatory; never silently drop
+rays or allocate unbounded memory. Report capacity/overflow counts and worst
+case sample/ray count in benchmarks.
+\item Data movement: CPU$\to$GPU upload of ray/index data adds transfer
+traffic and HOST\_WRITE$\to$SHADER\_READ barriers; GPU sort adds read/write
+passes over key/index/ray arrays (each radix pass reads+writes N items), plus
+compaction read/write and result reconstruction. These bytes must be counted
+and measured; they can erase traversal savings on a shared-memory integrated
+GPU.
+\end{itemize}
+
+\subsection{Vulkan lifetime, dispatch, barriers and overflow rules}
+\begin{itemize}
+\item \textbf{Frame slots and reuse:} follow existing \code{MAX_FRAMES_IN_FLIGHT}
+  (3) ring discipline; every temporary queue/key/sort/compaction/indirect
+  buffer must be per-frame (or per-revision where immutable) and retired only
+  after the GPU fence of its last use. Reuse existing \code{Buffer}/VMA/
+  deferred-destruction patterns; no allocations per frame in steady state;
+  no host-visible readback dependency in normal rendering (if any readback is
+  needed for diagnostics it must be async one-frame-latency like
+  \code{readVisibleCount}, not a stall).
+\item \textbf{Descriptors/pipelines:} add layouts/bindings only through
+  renderer-owned descriptor allocators/offline pipeline caches; preserve
+  existing set-2 node/root and set-3 hit-record/visibility contracts and the
+  72\,B push block (or explicitly version an experimental pipeline layout
+  without changing shipped behavior). SPIR-V cold-compile sizes and RADV
+  limits are real constraints: keep trace/shade call-site duplication controlled
+  (the project already refactored multiple call sites for RADV compile memory).
+\item \textbf{Synchronisation:} use Vulkan 1.3 Synchronization2
+  (\code{vkCmdPipelineBarrier2}, \code{vkCmdSubmit2}, timeline semaphores)
+  with documented reasons. Compute classification/key/sort/compaction stages
+  need COMPUTE\_SHADER write $\to$ COMPUTE\_SHADER read/atomic barriers and
+  final COMPUTE write $\to$ DRAW\_INDIRECT/FRAGMENT read; host uploads need
+  HOST/TRANSFER write $\to$ SHADER\_READ; never place barriers inside dynamic
+  rendering unless the device supports/queries local-read and the existing
+  design is revised. Use indirect dispatch buffers where active ray counts
+  vary; initialise counts via \code{vkCmdFillBuffer} (as IndirectRenderer
+  does) and barrier fill$\to$compute writes. Avoid giant full-queue barriers
+  where narrower Synchronization2 scopes suffice; measure pipeline stalls.
+\item \textbf{Overflow and determinism:} fixed-capacity queues with atomic
+  append counters must bound writes (check counter/capacity before write or
+  use overflow lanes); every input ray must be processed exactly once and
+  results reconstructed deterministically in original pixel/ray order.
+  Indirect dispatch count must be clamped/bounded and zeroed every frame;
+  compacted output buffers must never leave stale garbage index counts (the
+  indirect renderer comments document prior GPU hangs from unzeroed stale
+  buffers). Capacity sizing must cover worst-case counts or fall back to
+  inline/unsorted processing with an explicit logged counter; no silent
+  truncation.
+\item \textbf{Indirect material/geometry variants:} any traversal variant
+  must bind the same immutable node/root revision and all set-0/1/2/3
+  resources (compressed table, dynamic SDF, brush/material tables, visibility/
+  stats) consistently; no second table copy or stale cross-pass root state.
+  SceneView panes reuse the raymarch renderer and need independent targets/
+  frame slots if they gain queues.
+\item \textbf{Risk of Vulkan barriers and temp buffers on the target APU:}
+  Rembrandt integrated memory/cache bandwidth is shared with CPU/system;
+  extra per-frame buffers and multi-pass sort traffic can raise memory
+  pressure and contention, especially with up to 3 large node revisions and
+  procedural textures. This must be evaluated with actual memory measurements
+  on target hardware, not assumed harmless.
+\end{itemize}
+
+\section{Risks, unresolved questions and limitations}
+
+\begin{itemize}
+\item \textbf{No GPU evidence in M1:} no speedup, cache-hit, occupancy or
+  divergence claim is supported. The central hypothesis—Morton-derived ray
+  ordering improves node/material/SDF/texture cache locality enough to offset
+  prep costs—remains \EvE.
+\item \textbf{Node table is BFS, not Morton:} ordering rays by Morton origin
+  does not align with node index order; benefit may come only from shared
+  cache line reuse of ancestors/siblings already accessed by coherent rays.
+  A separate Morton-order table placement could change the picture but is out
+  of scope and would require canonical identity safeguards (derived placement
+  only).
+\item \textbf{Rasterizer scheduling:} primary fragments already have
+  implementation-dependent 2D tile/quad grouping; custom Morton-2D ordering
+  may be no better or worse. Tile-local compute trace changes execution model
+  and must preserve hit-record/depth/derivative/visibility contracts.
+\item \textbf{Inline secondary rays:} they dominate the shading cost
+  historically \EvH\ but cannot be reordered online without a substantial
+  wavefront feedback architecture; queue payload/memory/round-trip complexity
+  and correctness risks are high.
+\item \textbf{Hardware/profiler limits:} L1/L2 cache, memory transaction and
+  hardware divergence counters are unavailable in engine; RGP/UMR are not
+  installed; `radeontop`/`perf` are not substitutes. External probing or a
+  supported GPU performance-query path must be validated by the next GPU
+  task, otherwise measurement is limited to timestamps, work counters and
+  explicitly labelled proxies.
+\item \textbf{Host variance:} shared-host/Task H timings varied by percent to
+  tens of percent; integrated GPU/CPU clocks and background load make small
+  effects hard to detect. Repeated interleaved median/dispersion and
+  pre-registered gates are essential.
+\item \textbf{Compiler/radv constraints:} shader module growth and RADV cold
+  compile memory have repeatedly forced code split/refactors (trace/shade,
+  compact secondary call sites, procedural variants); adding instrumentation
+  or new modules must respect SPIR-V guards/pipeline cache and validation.
+\item \textbf{Validation gaps to close in future tasks:} arbitrary scene
+  coverage (multi-root/Lisbon/Madeira, dynamic SDF, transparent layers,
+  displacement/snow/CSG/procedural, water reflections/refractions/GI on),
+  GPU-assisted validation, exact hit-record comparisons, and external
+  counter collection.
+\end{itemize}
+
+\section{Recommendation and decision framework}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.10\textwidth}L{0.22\textwidth}Y L{0.18\textwidth}}
+\toprule
+Option & Recommendation & Evidence-based benefits / costs / risks & Decision \\
+\midrule
+\textbf{Option 1} & \textbf{CPU-only feasibility prototype first}
+& \textbf{Benefits:} zero production risk; reusable Morton docs/tests;
+  measures key generation/sort/compaction/reconstruction overhead, memory,
+  data movement and grouping proxies across deterministic primary/secondary/
+  mixed distributions; establishes whether Morton grouping has signal and
+  which key (2D/3D/origin+direction/tile/prefix) is worth GPU work.
+  \textbf{Costs:} next task must implement a standalone CPU test/benchmark and
+  analyze JSON; CPU ms is not GPU cache proof. \textbf{Risks:} synthetic
+  distributions may not match real scenes unless representative rays/scene
+  metrics are included; need careful labelling/no GPU extrapolation. &
+  \textbf{SELECTED.} Cheapest, safest way to answer the main open
+  hypotheses before changing renderer execution. Proceed to Option 2 only
+  through the CPU gate. \\
+\textbf{Option 2} & GPU tile-local Morton primary prototype first
+& \textbf{Benefits:} bounded temp memory, no global sort/wavefront; tests
+  the smallest GPU change (tile-local compute trace or tile draw order) with
+  existing shading pass and hit record/depth contract; aligned with current
+  split trace/shade architecture. \textbf{Costs:} new compute trace/pipeline,
+  depth/hit-record write path, tile scheduling, validation/parity work and
+  performance measurement; targets only primary traversal (historical 13--15\%
+  / 27--208\,ms of total frames), hardware raster already 2D coherent so win
+  uncertain. \textbf{Risks:} compiler floating differences, depth/discard
+  parity, no win over driver scheduling, overhead erases gains. &
+  \textbf{Conditional second step} only if CPU feasibility shows clear
+  grouping signal and overhead is acceptable; world/simplicity over global
+  sort/wavefront. \\
+\textbf{Option 3} & GPU wavefront secondary-ray prototype first
+& \textbf{Benefits:} targets dominant shading/secondary cost historically;
+  could group coherent shadow/water rays and measure real divergence/cache
+  effects. \textbf{Costs:} pervasive execution/feedback redesign, large
+  per-ray payload queues/memory/capacity/overflow, multiple dispatch/barrier
+  stages per frame, result reconstruction/accumulation ordering, GI/water/
+  transparency semantics, descriptor/pipeline complexity. \textbf{Risks:}
+  memory pressure on integrated GPU, latency/sync overhead erases gains,
+  correctness/determinism regressions, very long implementation. &
+  \textbf{Not first.} Defer until isolated primary/CPU evidence and a
+  dedicated queue/payload design; likely requires external counters to
+  justify. \\
+\textbf{Option 4} & No implementation yet
+& \textbf{Benefits:} zero cost/risk. \textbf{Costs:} leaves the spatial
+  locality hypothesis unresolved; cannot inform whether a small GPU
+  experiment is worthwhile. \textbf{Risks:} decision by assumption rather
+  than measured CPU feasibility/grouping data. &
+  \textbf{Fallback/stop-gate:} choose if CPU prototype (Option 1) fails its
+  grouping/overhead gates or if no representative ray distributions can be
+  obtained; not the default because Option 1 is narrow and renderer-safe. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Decision criteria checklist (answers explicit questions
+\EvP).} Use the CPU prototype first for: (1) does Morton grouping improve
+spatial/prefix/line-switch proxies vs original order on each distribution?
+(2) does that improvement correspond to node-record/SDF-corner reuse rather
+than just coordinate proximity? (3) what are key-gen/sort/compaction/
+reconstruction costs and memory scaling? (4) is tile-local/prefix/bucket
+cheaper than global sort? (5) is secondary origin/direction grouping stronger
+than primary pixel grouping? Then only a correctly gated GPU experiment can
+answer: does grouping reduce traversal divergence and measured L1/L2/memory
+transactions (or explicitly labelled proxies if unavailable), does traversal
+GPU time drop beyond noise, does total GPU/end-to-end cost including prep/
+transfer/sync/reconstruction drop, and is tile-local or global sort the
+smallest winning form? Advance only on credible measurable end-to-end/total
+GPU improvement hypothesis; if evidence is insufficient, stop with a narrowly
+scoped no-go/next-experiment record rather than claiming success.
+
+\section{Conclusion and acceptance matrix}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.30\textwidth}L{0.16\textwidth}Y}
+\toprule
+Requirement & Status & Evidence / note \\
+\midrule
+AGENTS instructions read; actual full HEAD verified & PASS & master
+\code{cc8836af}; clean isolated worktree; baseline evidence file. \\
+Morton implementation/identity audited; canonical invariants and limits
+documented & PASS & \fpath{src/geometry/octree/morton/}, API/README/spec,
+74,112-check suite rerun. \\
+Phase 6B independence preserved & PASS & No Phase 6B files changed; Task G/Task
+H/Task F CPU suites rerun (70/53/197 checks). \\
+Raymarch/secondary paths and node table audited & PASS & Prelude/table/
+root schedule/primary/shadow/GI/water/continuation/telemetry source inspection. \\
+Primary/secondary separately evaluated; 2D/3D/direction/root-prefix/shared
+traversal analysed & PASS & Sections 4--5; no unsupported speedup claims. \\
+Architectures A--E compared with memory/bandwidth/atomics/sync/lifetimes &
+PASS & Architecture table and constraints sections. \\
+CPU feasibility microbenchmark design specified & PASS & Section 7 and next-task
+specification (not implemented here). \\
+GPU measurement plan: L1/L2 availability, node/SDF counters, divergence
+proxies, timing/total cost, warmup/median/dispersion & PASS WITH
+LIMITATION: no counters currently available; plan explicitly marks
+unavailable/proxies and required external tooling. \\
+Correctness/SDF-first/determinism and Vulkan memory/sync constraints documented
+& PASS & Sections 9--10. \\
+Existing relevant tests run and recorded & PASS & 74,112 + 70 + 53 + 197 checks,
+0 failures; Morton benchmark; logs under \fpath{logs/morton-coherent-ray-batching/}. \\
+Report source and compiled PDF, author metadata, docs index row & PASS
+& Source \fpath{docs/morton_coherent_ray_batching_phase0_architecture_audit.tex};
+PDF built under \fpath{logs/reports/morton-coherent-ray-batching/} with
+\code{pdflatex}; index row added; author block has required name/URL and no
+email; PDF metadata \code{pdfauthor=Henrique Lopes Rocha}. \\
+No production renderer/shader/Morton identity/Phase 6B behavior changed & PASS
+& Task diff restricted to report/index; no GPU run claimed. \\
+Explicit recommendation with Options 1--4 & PASS & Option 1 selected;
+Option 2 conditional; Option 3 deferred; Option 4 stop-gate. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Final verdict: PASS WITH LIMITATIONS.} This Phase 0 task is complete
+as an audit and design deliverable. The limitations are inherent to Phase 0
+(no GPU prototype, no L1/L2/divergence hardware counters, no CPU benchmark
+implementation, no proof of end-to-end speedup) and are explicitly carried
+into the next-task gates. No follow-up implementation was performed.
+
+\appendix
+
+\section{Source and evidence map}
+\begin{itemize}
+\item \textbf{Morton identity/contract:}
+  \fpath{src/geometry/octree/morton/README.md},
+  \fpath{API.md}, \fpath{MortonCode.hpp/.cpp},
+  \fpath{MortonTraversalOrder.hpp/.cpp}, \fpath{MortonLattice.hpp/.cpp},
+  \fpath{ChunkMortonMapping.hpp/.cpp}; spec
+  \fpath{docs/specs/morton_spatial_index.md}; tests
+  \fpath{scripts/test_morton_spatial_index.sh},
+  \fpath{scripts/bench_morton_spatial_index.sh}.
+\item \textbf{Table construction/ABI:} \fpath{src/world/scenes/LocalScene.cpp}
+  (\code{buildRaymarchLayerSlice}, \code{buildRaymarchTablePass}),
+  \fpath{src/geometry/octree/raymarch/OctreeRaymarchNode.hpp},
+  \fpath{OctreeRaymarchRoot.hpp}, \fpath{OctreeRaymarchTable.hpp/.cpp},
+  \fpath{shaders/computation/octree/OctreeDerive.comp}.
+\item \textbf{Shader traversal/secondary:} \fpath{shaders/includes/octree/}
+  files listed in Section 2.2, plus \fpath{shaders/renderer/octree/} entry
+  points and \fpath{shaders/includes/RayVisibility.glsl}.
+\item \textbf{Renderer/orchestration:}
+  \fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp},
+  \fpath{src/render/passes/indirect/IndirectRenderer.hpp/.cpp},
+  \fpath{shaders/computation/indirect/IndirectRenderer.comp},
+  \fpath{src/render/scene/SceneRenderer.cpp},
+  \fpath{src/app/MyApp.hpp} (solid/shade command buffers and timestamps),
+  \fpath{src/render/passes/sceneview/SceneViewRenderer.cpp},
+  \fpath{src/render/passes/sdf/SdfRenderer.cpp}.
+\item \textbf{Profiler/benchmark:} \fpath{src/app/controllers/GpuProfiler.hpp/.cpp},
+  \fpath{src/app/MyApp.hpp} benchmark accumulation/exit hooks,
+  \fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp}
+  (\code{readVisibilityStats}, \code{createVisibilityTargets}),
+  \fpath{docs/camera_prioritized_morton_task_h_implementation.tex},
+  \fpath{docs/reports/rendering_optimization_2026-12-19.tex},
+  \fpath{docs/specs/virtual_sdf_octree.md}.
+\item \textbf{M1 evidence:}
+  \fpath{logs/morton-coherent-ray-batching/evidence/baseline.txt},
+  \fpath{environment.txt}, \fpath{test-summary.txt};
+  \fpath{logs/morton-coherent-ray-batching/tests/};
+  report compile log under
+  \fpath{logs/morton-coherent-ray-batching/report-build/}.
+\end{itemize}
+
+\section{Proposed future GPU benchmark matrix (compact)}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.20\textwidth}L{0.18\textwidth}L{0.18\textwidth}Y}
+\toprule
+Dimension & Baseline A & Candidate (first GPU experiment) & Required recording \\
+\midrule
+Ordering & Existing raster full-screen & Tile-local Morton (primary trace),
+  optionally prefix/root group & Ordering strategy/config, tile size, key bits,
+  seed/scene hash. \\
+Scenes & Test, Water/Lisbon, Procedural/displacement/snow, dynamic SDF &
+  Same fixed cameras/settings & Scene/camera/quality Maximum/frozen clock;
+  validation/diff results per scene. \\
+Timing & GpuProfiler slots/totals, end-to-end & Same plus added prep/sort/
+  transfer/sync intervals & Warmup; repeated interleaved median/p95/IQR;
+  total batching cost and host load. \\
+Work counters & Visibility per-class + telemetry traversal (documented
+  scope) & Same definitions + opt-in changed-module counters if needed &
+  Instrumentation on/off overhead; node visits, field evals, root tests,
+  steps, hits/termination. \\
+Cache/divergence & L1/L2/direct counters unavailable in engine & External RGP/
+  validated performance query if available; else labelled proxies & Exact
+  counter names/units/scope/tool/frame; never relabel proxies as hardware
+  counters. \\
+Memory/sync & Existing node/records/slots & Queue/scratch/indirect buffers
+  with capacity/overflow, barriers & Bytes/peak, per-frame slots, overflow
+  count, barrier list, zero validation errors. \\
+Correctness gate & Reference outputs & Exact/tolerance-documented parity,
+  same ray IDs, deterministic repeat & Bit/image/depth/hit-record checks;
+  canonical Morton/Phase 6B invariants unchanged. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{thebibliography}{9}
+\bibitem{mortonSpec} Vulkan Engine, \emph{Canonical Morton spatial index
+(Phase 6B Task A)}, \fpath{docs/specs/morton_spatial_index.md}.
+\bibitem{taskA} Vulkan Engine, \emph{Phase 6B Task A Implementation Report},
+\fpath{docs/camera_prioritized_morton_task_a_implementation.tex}.
+\bibitem{taskH} Vulkan Engine, \emph{Phase 6B Task H Final Validation and
+Closure Report}, \fpath{docs/camera_prioritized_morton_task_h_implementation.tex}.
+\bibitem{renderOpt} Vulkan Engine, \emph{Rendering Performance Optimization
+Report}, \fpath{docs/reports/rendering_optimization_2026-12-19.tex}.
+\bibitem{svso} Vulkan Engine, \emph{Shared Virtual SDF Octree (SVSO,
+experimental)}, \fpath{docs/specs/virtual_sdf_octree.md}.
+\bibitem{progressive} Vulkan Engine, \emph{Phase 6B Task G progressive GPU
+ray-marching integration}, \fpath{docs/specs/progressive_raymarch_integration.md}.
+\end{thebibliography}
+
+\end{document}
