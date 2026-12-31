@@ -18,6 +18,10 @@ namespace app {
 struct RaymarchBuildResult {
     bool ok = false;
     uint64_t generation = 0;
+    // Phase 5: CPU scene content epoch captured before traversal and the
+    // identity of the source Scene; publication requires both to still match.
+    uint64_t contentEpoch = 0;
+    const void* sceneIdentity = nullptr;
     double buildMs = 0.0;
     RaymarchBuildMode mode = RaymarchBuildMode::Full;
     size_t dirtyBuckets = 0;
