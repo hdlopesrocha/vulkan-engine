@@ -25,6 +25,7 @@ rm -f "${OUT}/probe.json" "${OUT}/live_probe.png" "${OUT}/result.txt"
 pid=$!
 python3 scripts/probe_stadium_live_procedural.py \
     --url "http://127.0.0.1:${PORT}" --out "${OUT}" --server-pid "${pid}" \
+    --server-log "${OUT}/server.log" --compile-timeout 900 \
     >"${OUT}/probe.log" 2>&1
 probe_status=$?
 # Let an asynchronous pipeline-compile crash surface before deciding.
