@@ -359,7 +359,7 @@ Task 04 shoulder girdle & \fpath{human_shoulder_girdle_test.cpp} & 63 & 0 & \fpa
 \end{table}
 
 All 14 suites executed with 8108 total checks and 0
-failures. The dedicated suite covers landmark API/symmetry/invalid keys,
+failures. \code{make -j8 debug} completed and linked on the final integration target; Task 08-owned files produced zero compiler warnings. Three pre-existing \code{-Wshadow} warnings remain in unrelated files not modified by Task 08 (two in \fpath{src/core/clothing/GarmentDefinition.cpp} and one in \fpath{src/world/clothing/OutfitRuntime.cpp}). The dedicated suite covers landmark API/symmetry/invalid keys,
 bilateral geometry structure/counts/ownership, Task 04 humeral head
 preservation, 8 carpals/5 metacarpals/28 phalanges/hand and thumb structure,
 neutral joint gaps, SDF signs/normals/BVH bounds/determinism, sampled
