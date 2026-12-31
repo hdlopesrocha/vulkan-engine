@@ -111,5 +111,5 @@ void ArchitectureLabScene::loadScene(
     }
     std::cout << "[ArchitectureLab] generated " << parts.size()
               << " building(s), " << combined_.primitiveCount()
-              << " SDF operations\n";
+              << " SDF operations" << std::endl;
 }

@@ -82,5 +82,5 @@ void GardenLabScene::loadScene(
         error_ = "ModelDocument stamp failed: " + stampError; return;
     }
     std::cout << "[GardenLab] generated " << parts.size() << " garden(s), "
-              << combined_.primitiveCount() << " SDF operations\n";
+              << combined_.primitiveCount() << " SDF operations" << std::endl;
 }

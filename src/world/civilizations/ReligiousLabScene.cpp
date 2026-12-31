@@ -84,5 +84,5 @@ void ReligiousLabScene::loadScene(
         error_ = "ModelDocument stamp failed: " + stampError; return;
     }
     std::cout << "[ReligiousLab] generated " << parts.size() << " building(s), "
-              << combined_.primitiveCount() << " SDF operations\n";
+              << combined_.primitiveCount() << " SDF operations" << std::endl;
 }
