@@ -49,6 +49,7 @@ const char* muscleCompartmentName(MuscleCompartment compartment) {
         case MuscleCompartment::DeepPosteriorLeg: return "deep-posterior-leg";
         case MuscleCompartment::DorsalFoot: return "dorsal-foot";
         case MuscleCompartment::PlantarFoot: return "plantar-foot";
+        case MuscleCompartment::PelvicFloor: return "pelvic-floor";
         case MuscleCompartment::Count: break;
     }
     return "unknown";

@@ -11,6 +11,7 @@
 #include "src/core/character/CharacterAnatomyProfile.hpp"
 #include "src/core/character/CharacterSkeleton.hpp"
 #include "src/core/character/CharacterThoracicCageLandmarks.hpp"
+#include "src/core/character/CharacterPelvicGirdleLandmarks.hpp"
 
 namespace {
 
@@ -1598,109 +1599,220 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
         true, "Ligament", "ligament", "carpal tunnel",
         "forearm_flexor_digitorum_profundus", 0.12f);
     {
-        const glm::vec3 sacS1 = spSacrumTop;
-        const glm::vec3 iliumRest = glm::vec3(
-            restWorld[static_cast<size_t>(CharacterBoneId::LeftIlium)][3]);
-        const glm::vec3 ischiumRest = glm::vec3(
-            restWorld[static_cast<size_t>(CharacterBoneId::LeftIschium)][3]);
-        const glm::vec3 siA = sacS1 + glm::vec3(0.046f, -0.020f, -0.014f);
-        const glm::vec3 siB = iliumRest + glm::vec3(-0.012f, -0.004f, -0.010f);
-        addStructureBilateralExplicit(out, "sacroiliac_anterior_ligament", "Anterior Sacroiliac Ligament",
+        const CharacterAnatomyProfile defaultPelvicProfile =
+            CharacterAnatomyProfile::defaultHuman();
+        const auto pel = CharacterPelvicGirdleLandmarks::build(
+            skeleton, defaultPelvicProfile);
+        const auto& il = pel.sides[0]; // left anatomical side (+x)
+        const auto& sr = pel.sides[1];
+        const float b = pel.base;
+        const float zD = pel.zD;
+        const auto sp = [&](float t, float lx, float lz) {
+            return CharacterPelvicGirdleLandmarks::sacrumPoint(pel, t, lx, lz);
+        };
+        const glm::vec3 sacAla = pel.sacrumAlaLeft;
+        const glm::vec3 sacAur = pel.sacrumAuricularLeft;
+        const glm::vec3 sacPostSup = pel.sacrumPosteriorSuperiorLeft;
+        const glm::vec3 sacPostLow = pel.sacrumPosteriorLowerLeft;
+        // Bilateral sacroiliac ligament complex: anterior, interosseous and
+        // posterior bands between the Task 05 sacrum auricular/alar surface
+        // and the reconstructed iliac auricular/tuberosity region.
+        const glm::vec3 siAnteriorA = sacAla + glm::vec3(0.0f, -0.006f * b,
+                                                         0.010f * zD);
+        const glm::vec3 siAnteriorB = il.auricularCenter +
+            glm::vec3(il.sx * 0.006f * b, -0.004f * b, 0.012f * zD);
+        addStructureBilateralExplicit(out, "sacroiliac_anterior_ligament",
+            "Anterior Sacroiliac Ligament",
             AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-            CharacterBoneId::Sacrum, design(siA),
-            CharacterBoneId::LeftIlium, design(siB),
-            {design(glm::mix(siA, siB, 0.5f) +
-                    glm::vec3(0.002f, 0.0f, 0.003f))},
-            0.0018f, 0.0220f, 1.55f,
-            true, "Ligament", "ligament", "sacroiliac joint",
-            "psoas_major", 0.12f);
-        const glm::vec3 sipA = sacS1 + glm::vec3(0.044f, -0.026f, -0.034f);
-        const glm::vec3 sipB = iliumRest + glm::vec3(-0.005f, 0.002f, -0.032f);
-        addStructureBilateralExplicit(out, "sacroiliac_posterior_ligament", "Posterior Sacroiliac Ligament",
+            CharacterBoneId::Sacrum, design(siAnteriorA),
+            CharacterBoneId::LeftIlium, design(siAnteriorB),
+            {design(glm::mix(siAnteriorA, siAnteriorB, 0.5f) +
+                    glm::vec3(il.sx * 0.003f * b, -0.002f * b, 0.004f * zD))},
+            0.0017f, 0.0058f, 1.55f, true, "Ligament", "ligament",
+            "sacroiliac joint", "psoas_major;iliacus", 0.10f);
+
+        const glm::vec3 siInterA = sacAur + glm::vec3(0.0f, -0.001f * b, 0.0f);
+        const glm::vec3 siInterB = il.auricularCenter +
+            glm::vec3(il.sx * 0.003f * b, -0.001f * b, 0.0f);
+        addStructureBilateralExplicit(out, "sacroiliac_interosseous_ligament",
+            "Interosseous Sacroiliac Ligament",
             AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-            CharacterBoneId::Sacrum, design(sipA),
-            CharacterBoneId::LeftIlium, design(sipB),
-            {design(glm::mix(sipA, sipB, 0.5f))},
-            0.0018f, 0.0220f, 1.55f,
-            true, "Ligament", "ligament", "sacroiliac joint",
-            "gluteus_maximus", 0.12f);
-        const glm::vec3 siiA = sacS1 + glm::vec3(0.041f, -0.028f, -0.024f);
-        const glm::vec3 siiB = iliumRest + glm::vec3(-0.014f, -0.005f, -0.020f);
-        addStructureBilateralExplicit(out, "sacroiliac_interosseous_ligament", "Interosseous Sacroiliac Ligament",
+            CharacterBoneId::Sacrum, design(siInterA),
+            CharacterBoneId::LeftIlium, design(siInterB),
+            {design(glm::mix(siInterA, siInterB, 0.5f))},
+            0.0016f, 0.0052f, 1.60f, true, "Ligament", "ligament",
+            "sacroiliac joint", "iliacus", 0.06f);
+
+        const glm::vec3 siPostA = sacPostSup;
+        const glm::vec3 siPostB = il.iliacTuberosity;
+        addStructureBilateralExplicit(out, "sacroiliac_posterior_ligament",
+            "Posterior Sacroiliac Ligament",
             AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-            CharacterBoneId::Sacrum, design(siiA),
-            CharacterBoneId::LeftIlium, design(siiB),
-            {design(glm::mix(siiA, siiB, 0.5f))},
-            0.0016f, 0.0180f, 1.60f,
-            true, "Ligament", "ligament", "sacroiliac joint",
-            "iliopsoas", 0.12f);
-        const glm::vec3 stA = spSacrumPoint(0.82f, 0.028f, -0.012f);
-        const glm::vec3 stB = ischiumRest + glm::vec3(-0.010f, -0.002f, -0.020f);
-        addStructureBilateralExplicit(out, "sacrotuberous_ligament", "Sacrotuberous Ligament",
+            CharacterBoneId::Sacrum, design(siPostA),
+            CharacterBoneId::LeftIlium, design(siPostB),
+            {design(glm::mix(siPostA, siPostB, 0.5f) +
+                    glm::vec3(0.0f, 0.002f * b, -0.006f * zD))},
+            0.0018f, 0.0062f, 1.55f, true, "Ligament", "ligament",
+            "sacroiliac joint", "gluteus_maximus;erector_spinae", 0.12f);
+
+        // Sacrotuberous ligament: sacral lower lateral border to ischial
+        // tuberosity, bowed posteriorly to preserve the sciatic notch space.
+        const glm::vec3 stA = sacPostLow;
+        const glm::vec3 stB = il.ischialTuberosity +
+            glm::vec3(il.sx * 0.002f * b, -0.001f * b, -0.003f * zD);
+        addStructureBilateralExplicit(out, "sacrotuberous_ligament",
+            "Sacrotuberous Ligament",
             AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
             CharacterBoneId::Sacrum, design(stA),
             CharacterBoneId::LeftIschium, design(stB),
-            {design(glm::mix(stA, stB, 0.45f))},
-            0.0020f, 0.0200f, 1.65f,
-            true, "Ligament", "ligament", "greater sciatic foramen",
-            "piriformis;gluteus_maximus", 0.12f);
-        const glm::vec3 ssA = spSacrumPoint(0.86f, 0.024f, -0.014f);
-        const glm::vec3 ssB = ischiumRest + glm::vec3(-0.010f, 0.010f, -0.008f);
-        addStructureBilateralExplicit(out, "sacrospinous_ligament", "Sacrospinous Ligament",
+            {design(glm::mix(stA, stB, 0.35f) +
+                    glm::vec3(il.sx * 0.004f * b, -0.008f * b, -0.020f * zD)),
+             design(glm::mix(stA, stB, 0.70f) +
+                    glm::vec3(il.sx * 0.003f * b, -0.006f * b, -0.012f * zD))},
+            0.0019f, 0.0060f, 1.65f, false, "Ligament", "ligament",
+            "sciatic foramina", "piriformis;gluteus_maximus;biceps_femoris",
+            0.22f);
+
+        // Sacrospinous ligament: sacral lateral border to ischial spine tip.
+        const glm::vec3 ssA = sp(0.78f, 0.10f * pel.sacrumAlarSpan,
+                                 -0.014f * pel.scale);
+        const glm::vec3 ssB = il.ischialSpine;
+        addStructureBilateralExplicit(out, "sacrospinous_ligament",
+            "Sacrospinous Ligament",
             AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
             CharacterBoneId::Sacrum, design(ssA),
             CharacterBoneId::LeftIschium, design(ssB),
-            {design(glm::mix(ssA, ssB, 0.5f))},
-            0.0018f, 0.0180f, 1.65f,
-            true, "Ligament", "ligament", "lesser sciatic foramen",
-            "obturator_internus", 0.12f);
-        const glm::vec3 ilA = spPoint(23, 0.043f, 0.0f, spCanalZ(23) - 0.004f);
-        const glm::vec3 ilB = iliumRest + glm::vec3(-0.010f, 0.028f, -0.022f);
-        addStructureBilateralExplicit(out, "iliolumbar_ligament", "Iliolumbar Ligament",
+            {design(glm::mix(ssA, ssB, 0.50f) +
+                    glm::vec3(0.0f, -0.004f * b, -0.010f * zD))},
+            0.0017f, 0.0054f, 1.65f, false, "Ligament", "ligament",
+            "sciatic foramina", "coccygeus;obturator_internus", 0.18f);
+
+        // Iliolumbar ligament: L5 transverse process to posterior ilium.
+        const glm::vec3 ilA = pel.l5TransverseLeft;
+        const glm::vec3 ilB = il.iliacTuberosity +
+            glm::vec3(0.0f, 0.016f * b, -0.006f * zD);
+        addStructureBilateralExplicit(out, "iliolumbar_ligament",
+            "Iliolumbar Ligament",
             AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
             CharacterBoneId::Lumbar5, design(ilA),
             CharacterBoneId::LeftIlium, design(ilB),
-            {design(glm::mix(ilA, ilB, 0.5f))},
-            0.0018f, 0.0160f, 1.55f,
-            true, "Ligament", "ligament", "lumbosacral junction",
-            "quadratus_lumborum", 0.12f);
+            {design(glm::mix(ilA, ilB, 0.50f) +
+                    glm::vec3(il.sx * 0.006f * b, 0.003f * b, -0.004f * zD))},
+            0.0018f, 0.0056f, 1.55f, true, "Ligament", "ligament",
+            "lumbosacral junction", "psoas_major;quadratus_lumborum", 0.12f);
+
+        // Superior pubic ligament: paired bands over the superior aspect of
+        // the pubic symphysis from each pubic body to the midline disc.
+        addStructureBilateralExplicit(out, "superior_pubic_ligament",
+            "Superior Pubic Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+            CharacterBoneId::LeftPubis,
+            design(il.pubicBodyCenter + glm::vec3(-il.sx * 0.003f * b,
+                                                   0.014f * b, 0.005f * zD)),
+            CharacterBoneId::Pelvis,
+            design(pel.symphysisTop + glm::vec3(0.0f, 0.001f * b, 0.002f * zD)),
+            {design(pel.symphysisTop +
+                    glm::vec3(il.sx * 0.006f * b, 0.008f * b, 0.003f * zD))},
+            0.0018f, 0.0058f, 1.45f, true, "Ligament", "ligament",
+            "pubic symphysis", "rectus_abdominis;pyramidalis", 0.10f);
+
+        // Arcuate (inferior) pubic ligament arching beneath the symphysis.
+        addStructureMidlineExplicit(out, "fascia.arcuate_pubic_ligament",
+            "Arcuate Pubic Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+            CharacterBoneId::LeftPubis,
+            design(il.pubicBodyCenter + glm::vec3(-il.sx * 0.004f * b,
+                                                   -0.012f * b,
+                                                   -0.004f * zD)),
+            CharacterBoneId::RightPubis,
+            design(sr.pubicBodyCenter + glm::vec3(-sr.sx * 0.004f * b,
+                                                   -0.012f * b,
+                                                   -0.004f * zD)),
+            {design(pel.symphysisBottom +
+                    glm::vec3(0.0f, -0.021f * b, 0.002f * zD)),
+             design(pel.symphysisBottom +
+                    glm::vec3(0.0f, -0.027f * b, -0.001f * zD))},
+            0.0020f, 0.0062f, 1.45f, false, "Ligament", "ligament",
+            "pubic symphysis", "adductor_longus;gracilis;obturator_internus",
+            0.24f);
     }
-    addStructureBilateralExplicit(out, "inguinal_ligament", "Inguinal Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
-        CharacterBoneId::LeftIlium, {0.1050f, 0.9950f, 0.0250f}, CharacterBoneId::LeftPubis, {0.0250f, 0.9050f, 0.0400f},
-        {{0.0700f, 0.9500f, 0.0320f}}, 0.0018f, 0.0200f, 1.50f,
-        true, "Ligament", "ligament", "inguinal canal",
-        "iliopsoas;rectus_abdominis", 0.12f);
-    addStructureBilateralExplicit(out, "iliofemoral_ligament", "Iliofemoral Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
-        CharacterBoneId::LeftIlium, {0.0950f, 0.9850f, 0.0200f}, CharacterBoneId::LeftFemur, {0.1050f, 0.9050f, 0.0200f},
-        {{0.1000f, 0.9450f, 0.0200f}}, 0.0020f, 0.0220f, 1.65f,
-        true, "Ligament", "ligament", "hip joint",
-        "iliopsoas;rectus_femoris", 0.12f);
-    addStructureBilateralExplicit(out, "pubofemoral_ligament", "Pubofemoral Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
-        CharacterBoneId::LeftPubis, {0.0400f, 0.9150f, 0.0250f}, CharacterBoneId::LeftFemur, {0.0950f, 0.9000f, 0.0250f},
-        {{0.0680f, 0.9080f, 0.0250f}}, 0.0018f, 0.0180f, 1.60f,
-        true, "Ligament", "ligament", "hip joint",
-        "pectineus;obturator_externus", 0.12f);
-    addStructureBilateralExplicit(out, "ischiofemoral_ligament", "Ischiofemoral Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
-        CharacterBoneId::LeftIschium, {0.0450f, 0.9100f, -0.0350f}, CharacterBoneId::LeftFemur, {0.1050f, 0.9150f, -0.0200f},
-        {{0.0750f, 0.9120f, -0.0280f}}, 0.0018f, 0.0200f, 1.60f,
-        true, "Ligament", "ligament", "hip joint",
-        "quadratus_femoris;obturator_externus", 0.12f);
-    addStructureBilateralExplicit(out, "ligamentum_teres_femur", "Ligament of Head of Femur",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
-        CharacterBoneId::LeftPubis, {0.0350f, 0.9050f, 0.0200f}, CharacterBoneId::LeftFemur, {0.0950f, 0.9150f, 0.0100f},
-        {{0.0650f, 0.9100f, 0.0150f}}, 0.0012f, 0.0100f, 1.30f,
-        true, "Ligament", "ligament", "hip joint",
-        "iliopsoas", 0.12f);
-    addStructureBilateralExplicit(out, "transverse_acetabular_ligament", "Transverse Acetabular Ligament",
-        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
-        CharacterBoneId::LeftIschium, {0.0450f, 0.9000f, 0.0050f}, CharacterBoneId::LeftPubis, {0.0350f, 0.9000f, 0.0200f},
-        {{0.0400f, 0.9000f, 0.0120f}}, 0.0014f, 0.0140f, 1.45f,
-        true, "Ligament", "ligament", "acetabular notch",
-        "obturator_externus", 0.12f);
+    {
+        const CharacterAnatomyProfile pprof =
+            CharacterAnatomyProfile::defaultHuman();
+        const auto pel = CharacterPelvicGirdleLandmarks::build(
+            skeleton, pprof);
+        const auto& il = pel.sides[0];
+        const float b = pel.base;
+        const float zD = pel.zD;
+        const glm::vec3 ingA = il.asis;
+        const glm::vec3 ingB = il.pubicTubercle;
+        addStructureBilateralExplicit(out, "inguinal_ligament",
+            "Inguinal Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Pelvis, restWorld,
+            CharacterBoneId::LeftIlium, design(ingA),
+            CharacterBoneId::LeftPubis, design(ingB),
+            {design(glm::mix(ingA, ingB, 0.35f) +
+                    glm::vec3(-il.sx * 0.004f * b, 0.006f * b, 0.008f * zD)),
+             design(glm::mix(ingA, ingB, 0.70f) +
+                    glm::vec3(-il.sx * 0.003f * b, 0.004f * b, 0.005f * zD))},
+            0.0018f, 0.0065f, 1.50f, false, "Ligament", "ligament",
+            "inguinal canal", "iliopsoas;rectus_abdominis", 0.14f);
+        // Preserve the existing hip-capsule ligament IDs with pelvic endpoints
+        // attached to the reconstructed acetabular rim/ischium/pubis; the
+        // femoral endpoints remain the established femur anchors.
+        addStructureBilateralExplicit(out, "iliofemoral_ligament",
+            "Iliofemoral Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+            CharacterBoneId::LeftIlium, design(il.aiis),
+            CharacterBoneId::LeftFemur, {0.1050f, 0.9050f, 0.0200f},
+            {design(glm::mix(il.aiis, il.femoralHeadCenter +
+                    glm::vec3(il.sx * 0.006f * b, -0.012f * b, 0.012f * zD),
+                    0.5f))},
+            0.0020f, 0.0220f, 1.65f, true, "Ligament", "ligament",
+            "hip joint", "iliopsoas;rectus_femoris", 0.12f);
+        addStructureBilateralExplicit(out, "pubofemoral_ligament",
+            "Pubofemoral Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+            CharacterBoneId::LeftPubis, design(il.iliopubicEminence),
+            CharacterBoneId::LeftFemur, {0.0950f, 0.9000f, 0.0250f},
+            {design(glm::mix(il.iliopubicEminence, il.femoralHeadCenter +
+                    glm::vec3(il.sx * 0.006f * b, -0.010f * b, 0.012f * zD),
+                    0.5f))},
+            0.0018f, 0.0180f, 1.60f, true, "Ligament", "ligament",
+            "hip joint", "pectineus;obturator_externus", 0.12f);
+        addStructureBilateralExplicit(out, "ischiofemoral_ligament",
+            "Ischiofemoral Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+            CharacterBoneId::LeftIschium,
+            design(il.acetabularPosteriorRim +
+                   glm::vec3(-il.sx * 0.004f * b, -0.006f * b, -0.002f * zD)),
+            CharacterBoneId::LeftFemur, {0.1050f, 0.9150f, -0.0200f},
+            {design(glm::mix(il.acetabularPosteriorRim, il.femoralHeadCenter +
+                    glm::vec3(il.sx * 0.006f * b, -0.004f * b, -0.010f * zD),
+                    0.5f))},
+            0.0018f, 0.0200f, 1.60f, true, "Ligament", "ligament",
+            "hip joint", "quadratus_femoris;obturator_externus", 0.12f);
+        addStructureBilateralExplicit(out, "ligamentum_teres_femur",
+            "Ligament of Head of Femur",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+            CharacterBoneId::LeftPubis,
+            design(il.acetabularInferiorPubisRim),
+            CharacterBoneId::LeftFemur, {0.0950f, 0.9150f, 0.0100f},
+            {design(il.femoralHeadCenter)},
+            0.0012f, 0.0080f, 1.30f, true, "Ligament", "ligament",
+            "hip joint", "iliopsoas", 0.10f);
+        addStructureBilateralExplicit(out, "transverse_acetabular_ligament",
+            "Transverse Acetabular Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftThigh, restWorld,
+            CharacterBoneId::LeftIschium,
+            design(il.acetabularInferiorIschiumRim),
+            CharacterBoneId::LeftPubis,
+            design(il.acetabularInferiorPubisRim),
+            {design(il.acetabularNotch +
+                    glm::vec3(il.sx * 0.001f * b, -0.004f * b, 0.0f))},
+            0.0014f, 0.0100f, 1.45f, true, "Ligament", "ligament",
+            "acetabular notch", "obturator_externus", 0.14f);
+    }
     addStructureBilateralExplicit(out, "patellar_ligament", "Patellar Ligament",
         AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg, restWorld,
         CharacterBoneId::LeftPatella, {0.0900f, 0.5000f, 0.0550f}, CharacterBoneId::LeftTibia, {0.0900f, 0.4400f, 0.0450f},

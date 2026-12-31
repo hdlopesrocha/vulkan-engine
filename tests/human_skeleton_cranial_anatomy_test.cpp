@@ -969,8 +969,8 @@ void testCompleteSkeletalGeometry() {
     CharacterSkeleton neutralSkeleton;
     const auto neutralRest = neutralSkeleton.restWorld();
     const auto muscleCatalogue = MuscleCatalogue::createDefaultHuman();
-    check(muscleCatalogue.size() == 358,
-          "muscle catalogue remains complete (358 muscles)");
+    check(muscleCatalogue.size() == 366,
+          "muscle catalogue remains complete (366 muscles)");
     bool muscleRestFinite = true;
     for (const MuscleDefinition& m : muscleCatalogue) {
         if (m.restPath.size() < 2 || !finiteVec3(m.originLocal) ||
@@ -1381,7 +1381,7 @@ void testVisualizationAndIntegration() {
         modeKeys.insert(characterVisualizationModeKey(mode));
     }
     check(modeKeys.size() == kCharacterVisualizationModeCount &&
-              kCharacterVisualizationModeCount == 123,
+              kCharacterVisualizationModeCount == 138,
           "visualization mode catalogue appends dentition/brain/skeletal "
           "and integrated inspection modes without collisions");
     check(characterVisualizationLayerMask(CharacterVisualizationMode::Dentition) ==
@@ -1429,8 +1429,8 @@ void testVisualizationAndIntegration() {
     CharacterAnatomyValidation::validateProfile(
         CharacterAnatomyProfile::defaultHuman());
     const auto views = CharacterAnatomyValidation::cameraViews();
-    check(views.size() == 164,
-          "validation camera catalogue has 164 views (87 baseline + 34 "
+    check(views.size() == 179,
+          "validation camera catalogue has 179 views (87 baseline + 34 "
           "skeletal/dental/brain + 7 integration views)");
     bool hasNewView = true;
     for (const char* key : {"skeleton-head-front", "skeleton-spine-side",

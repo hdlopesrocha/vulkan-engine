@@ -460,3 +460,42 @@ bool characterBoneIsThoracicCageBone(CharacterBoneId bone) {
            bone == CharacterBoneId::RightRibsUpper ||
            bone == CharacterBoneId::RightRibsLower;
 }
+
+bool characterBoneIsIlium(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftIlium ||
+           bone == CharacterBoneId::RightIlium;
+}
+
+bool characterBoneIsIschium(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftIschium ||
+           bone == CharacterBoneId::RightIschium;
+}
+
+bool characterBoneIsPubis(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftPubis ||
+           bone == CharacterBoneId::RightPubis;
+}
+
+bool characterBoneIsHipBone(CharacterBoneId bone) {
+    return characterBoneIsIlium(bone) || characterBoneIsIschium(bone) ||
+           characterBoneIsPubis(bone);
+}
+
+bool characterBoneIsPelvicGirdleBone(CharacterBoneId bone) {
+    return characterBoneIsHipBone(bone) || bone == CharacterBoneId::Pelvis;
+}
+
+int characterHipBoneSide(CharacterBoneId bone) {
+    switch (bone) {
+        case CharacterBoneId::LeftIlium:
+        case CharacterBoneId::LeftIschium:
+        case CharacterBoneId::LeftPubis:
+            return 1;
+        case CharacterBoneId::RightIlium:
+        case CharacterBoneId::RightIschium:
+        case CharacterBoneId::RightPubis:
+            return -1;
+        default:
+            return 0;
+    }
+}

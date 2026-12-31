@@ -565,11 +565,11 @@ int main() {
             levelsCovered.insert(67);
     }
     check(FasciaCatalogue::validate(fascia, &fasciaError) &&
-              fascia.size() == 444u && allLigIds &&
+              fascia.size() == 447u && allLigIds &&
               thoracicLigCount >= 150 &&
               levelsCovered.count(10) && levelsCovered.count(12) &&
               levelsCovered.count(100) && levelsCovered.count(67),
-          "fascia catalogue validates with 444 unique structures, including "
+          "fascia catalogue validates with 447 unique structures, including "
           "level-specific bilateral thoracic ligaments, capsules and "
           "interchondral/costoxiphoid/mediastinal entries");
     const std::set<std::string> requiredIds = {
@@ -782,9 +782,9 @@ int main() {
           "costal cartilage region");
 
     // ── Visualization modes ─────────────────────────────────────────────
-    check(kCharacterVisualizationModeCount == 123u,
+    check(kCharacterVisualizationModeCount == 138u,
           "11 thoracic visualization modes appended without renumbering "
-          "(112 -> 123 total)");
+          "(112 -> 123 -> 138 total)");
     for (auto mode : {CharacterVisualizationMode::ThoracicCage,
                       CharacterVisualizationMode::ThoracicRibs,
                       CharacterVisualizationMode::ThoracicTrueRibs,

@@ -212,6 +212,21 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::ThoracicLigaments: return "thoracic-ligaments";
         case CharacterVisualizationMode::ThoracicCrossSection: return "thoracic-cross-section";
         case CharacterVisualizationMode::ThoracicContext: return "thoracic-context";
+        case CharacterVisualizationMode::PelvicGirdle: return "pelvic-girdle";
+        case CharacterVisualizationMode::PelvicLeftHipBone: return "left-hip-bone";
+        case CharacterVisualizationMode::PelvicRightHipBone: return "right-hip-bone";
+        case CharacterVisualizationMode::PelvicIlium: return "ilium";
+        case CharacterVisualizationMode::PelvicIschium: return "ischium";
+        case CharacterVisualizationMode::PelvicPubis: return "pubis";
+        case CharacterVisualizationMode::PelvicAcetabula: return "acetabula";
+        case CharacterVisualizationMode::PelvicObturatorForamina: return "obturator-foramina";
+        case CharacterVisualizationMode::SacroiliacJoints: return "sacroiliac-joints";
+        case CharacterVisualizationMode::PubicSymphysis: return "pubic-symphysis";
+        case CharacterVisualizationMode::PelvicLigaments: return "pelvic-ligaments";
+        case CharacterVisualizationMode::PelvicFloor: return "pelvic-floor";
+        case CharacterVisualizationMode::PelvicInlet: return "pelvic-inlet";
+        case CharacterVisualizationMode::PelvicOutlet: return "pelvic-outlet";
+        case CharacterVisualizationMode::PelvicCrossSection: return "pelvic-cross-section";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -433,6 +448,32 @@ const char* characterVisualizationModeDisplayName(
             return "Thoracic Cross-Section";
         case CharacterVisualizationMode::ThoracicContext:
             return "Thoracic Cage with Cardiopulmonary and Shoulder Context";
+        case CharacterVisualizationMode::PelvicGirdle:
+            return "Complete Pelvic Girdle";
+        case CharacterVisualizationMode::PelvicLeftHipBone:
+            return "Left Hip Bone";
+        case CharacterVisualizationMode::PelvicRightHipBone:
+            return "Right Hip Bone";
+        case CharacterVisualizationMode::PelvicIlium: return "Ilium";
+        case CharacterVisualizationMode::PelvicIschium: return "Ischium";
+        case CharacterVisualizationMode::PelvicPubis: return "Pubis";
+        case CharacterVisualizationMode::PelvicAcetabula: return "Acetabula";
+        case CharacterVisualizationMode::PelvicObturatorForamina:
+            return "Obturator Foramina";
+        case CharacterVisualizationMode::SacroiliacJoints:
+            return "Sacroiliac Joints";
+        case CharacterVisualizationMode::PubicSymphysis:
+            return "Pubic Symphysis";
+        case CharacterVisualizationMode::PelvicLigaments:
+            return "Pelvic Ligaments";
+        case CharacterVisualizationMode::PelvicFloor:
+            return "Pelvic Floor";
+        case CharacterVisualizationMode::PelvicInlet:
+            return "Pelvic Inlet";
+        case CharacterVisualizationMode::PelvicOutlet:
+            return "Pelvic Outlet";
+        case CharacterVisualizationMode::PelvicCrossSection:
+            return "Pelvic Cross-Section";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -864,6 +905,27 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::DigestiveInternalLumens:
             return anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa) |
                    anatomicalLayerBit(AnatomicalLayer::DigestiveFlow);
+        case CharacterVisualizationMode::PelvicGirdle:
+        case CharacterVisualizationMode::PelvicLeftHipBone:
+        case CharacterVisualizationMode::PelvicRightHipBone:
+        case CharacterVisualizationMode::PelvicIlium:
+        case CharacterVisualizationMode::PelvicIschium:
+        case CharacterVisualizationMode::PelvicPubis:
+        case CharacterVisualizationMode::PelvicAcetabula:
+        case CharacterVisualizationMode::PelvicObturatorForamina:
+        case CharacterVisualizationMode::PelvicInlet:
+        case CharacterVisualizationMode::PelvicOutlet:
+        case CharacterVisualizationMode::PelvicCrossSection:
+            return anatomicalLayerBit(AnatomicalLayer::Bone);
+        case CharacterVisualizationMode::SacroiliacJoints:
+        case CharacterVisualizationMode::PubicSymphysis:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::PelvicLigaments:
+            return anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::PelvicFloor:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::Muscle);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;
@@ -1005,6 +1067,38 @@ bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
                    bone == CharacterBoneId::RightClavicle ||
                    bone == CharacterBoneId::LeftScapula ||
                    bone == CharacterBoneId::RightScapula;
+        case CharacterVisualizationMode::PelvicGirdle:
+        case CharacterVisualizationMode::PelvicInlet:
+        case CharacterVisualizationMode::PelvicOutlet:
+        case CharacterVisualizationMode::PelvicCrossSection:
+            return characterBoneIsPelvicGirdleBone(bone) ||
+                   bone == CharacterBoneId::Sacrum ||
+                   bone == CharacterBoneId::Coccyx;
+        case CharacterVisualizationMode::PelvicLeftHipBone:
+            return characterHipBoneSide(bone) > 0;
+        case CharacterVisualizationMode::PelvicRightHipBone:
+            return characterHipBoneSide(bone) < 0;
+        case CharacterVisualizationMode::PelvicIlium:
+            return characterBoneIsIlium(bone);
+        case CharacterVisualizationMode::PelvicIschium:
+            return characterBoneIsIschium(bone);
+        case CharacterVisualizationMode::PelvicPubis:
+            return characterBoneIsPubis(bone);
+        case CharacterVisualizationMode::PelvicAcetabula:
+            return characterBoneIsHipBone(bone);
+        case CharacterVisualizationMode::PelvicObturatorForamina:
+            return characterBoneIsIschium(bone) ||
+                   characterBoneIsPubis(bone);
+        case CharacterVisualizationMode::SacroiliacJoints:
+            return characterBoneIsIlium(bone) ||
+                   bone == CharacterBoneId::Sacrum ||
+                   bone == CharacterBoneId::Coccyx;
+        case CharacterVisualizationMode::PubicSymphysis:
+            return characterBoneIsPubis(bone) ||
+                   bone == CharacterBoneId::Pelvis;
+        case CharacterVisualizationMode::PelvicLigaments:
+        case CharacterVisualizationMode::PelvicFloor:
+            return true;
         default:
             return true;
     }
@@ -1060,5 +1154,28 @@ uint32_t characterVisualizationSkinInspectionMode(
         case CharacterVisualizationMode::SkinSss: return 6u;
         case CharacterVisualizationMode::SkinRegions: return 7u;
         default: return 0u;
+    }
+}
+
+bool characterVisualizationIsPelvicMode(CharacterVisualizationMode mode) {
+    switch (mode) {
+        case CharacterVisualizationMode::PelvicGirdle:
+        case CharacterVisualizationMode::PelvicLeftHipBone:
+        case CharacterVisualizationMode::PelvicRightHipBone:
+        case CharacterVisualizationMode::PelvicIlium:
+        case CharacterVisualizationMode::PelvicIschium:
+        case CharacterVisualizationMode::PelvicPubis:
+        case CharacterVisualizationMode::PelvicAcetabula:
+        case CharacterVisualizationMode::PelvicObturatorForamina:
+        case CharacterVisualizationMode::SacroiliacJoints:
+        case CharacterVisualizationMode::PubicSymphysis:
+        case CharacterVisualizationMode::PelvicLigaments:
+        case CharacterVisualizationMode::PelvicFloor:
+        case CharacterVisualizationMode::PelvicInlet:
+        case CharacterVisualizationMode::PelvicOutlet:
+        case CharacterVisualizationMode::PelvicCrossSection:
+            return true;
+        default:
+            return false;
     }
 }

@@ -274,5 +274,11 @@ bool characterBoneIsTrueRib(CharacterBoneId bone);
 bool characterBoneIsFalseRib(CharacterBoneId bone);
 bool characterBoneIsFloatingRib(CharacterBoneId bone);
 bool characterBoneIsThoracicCageBone(CharacterBoneId bone);
+bool characterBoneIsIlium(CharacterBoneId bone);
+bool characterBoneIsIschium(CharacterBoneId bone);
+bool characterBoneIsPubis(CharacterBoneId bone);
+bool characterBoneIsHipBone(CharacterBoneId bone);
+bool characterBoneIsPelvicGirdleBone(CharacterBoneId bone);
+int characterHipBoneSide(CharacterBoneId bone); // +1 left, -1 right, 0 otherwise
 int characterRibNumber(CharacterBoneId bone); // 1..12, 0 if not a rib
 int characterRibSide(CharacterBoneId bone);   // +1 left, -1 right, 0 otherwise

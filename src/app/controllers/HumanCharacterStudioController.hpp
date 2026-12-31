@@ -359,6 +359,26 @@ public:
         refreshAfterEdit();
     }
     int isolatedThoraxSide() const { return isolatedThoraxSide_; }
+    // Capture-only pelvic-girdle isolation (exact bone, region 1=ilium,
+    // 2=ischium, 3=pubis, 4=symphysis, and/or side +1 left / -1 right).
+    void setIsolatedPelvisBone(int boneValue) {
+        isolatedPelvisBone_ = boneValue;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedPelvisBone() const { return isolatedPelvisBone_; }
+    void setIsolatedPelvisRegion(int region) {
+        isolatedPelvisRegion_ = region;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedPelvisRegion() const { return isolatedPelvisRegion_; }
+    void setIsolatedPelvisSide(int side) {
+        isolatedPelvisSide_ = side;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedPelvisSide() const { return isolatedPelvisSide_; }
     bool resetBiomechanicsControls();
     bool clearMuscleActivationOverrides();
     void analyzeSelfIntersections();
@@ -452,6 +472,9 @@ private:
     int isolatedThoraxBone_ = -1;
     int isolatedThoraxRibLevel_ = 0;
     int isolatedThoraxSide_ = 0;
+    int isolatedPelvisBone_ = -1;
+    int isolatedPelvisRegion_ = 0;
+    int isolatedPelvisSide_ = 0;
     std::vector<DynamicSdfBodyGpu> bodies_;
     std::vector<glm::vec4> characterWords_;
     CharacterDiagnostics diagnostics_;

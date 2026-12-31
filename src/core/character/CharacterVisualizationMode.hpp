@@ -141,6 +141,22 @@ enum class CharacterVisualizationMode : uint32_t {
     ThoracicLigaments,
     ThoracicCrossSection,
     ThoracicContext,
+    // Task 07 pelvic girdle inspection modes.
+    PelvicGirdle,
+    PelvicLeftHipBone,
+    PelvicRightHipBone,
+    PelvicIlium,
+    PelvicIschium,
+    PelvicPubis,
+    PelvicAcetabula,
+    PelvicObturatorForamina,
+    SacroiliacJoints,
+    PubicSymphysis,
+    PelvicLigaments,
+    PelvicFloor,
+    PelvicInlet,
+    PelvicOutlet,
+    PelvicCrossSection,
     Count
 };
 
@@ -161,6 +177,7 @@ bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
                                        uint32_t boneId);
 bool characterVisualizationIsVertebralMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsThoracicMode(CharacterVisualizationMode mode);
+bool characterVisualizationIsPelvicMode(CharacterVisualizationMode mode);
 uint32_t characterVisualizationSkinInspectionMode(
     CharacterVisualizationMode mode);
 inline bool characterVisualizationShowsLayer(CharacterVisualizationMode mode,

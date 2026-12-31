@@ -3114,6 +3114,261 @@
           "fovDeg": 45.0,
           "focusRegion": "thorax",
           "closeUp": true
+        },
+        {
+          "key": "pelvic-girdle-anterior",
+          "displayName": "Complete Pelvic Girdle Anterior",
+          "position": [
+            0.0,
+            0.9,
+            0.72
+          ],
+          "target": [
+            0.0,
+            0.88,
+            0.02
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-girdle-posterior",
+          "displayName": "Complete Pelvic Girdle Posterior",
+          "position": [
+            0.0,
+            0.9,
+            -0.72
+          ],
+          "target": [
+            0.0,
+            0.88,
+            -0.02
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-girdle-left-lateral",
+          "displayName": "Pelvic Girdle Left Lateral",
+          "position": [
+            0.78,
+            0.9,
+            0.0
+          ],
+          "target": [
+            0.0,
+            0.88,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-girdle-right-lateral",
+          "displayName": "Pelvic Girdle Right Lateral",
+          "position": [
+            -0.78,
+            0.9,
+            0.0
+          ],
+          "target": [
+            0.0,
+            0.88,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-girdle-superior",
+          "displayName": "Pelvic Girdle Superior Inlet View",
+          "position": [
+            0.0,
+            1.55,
+            0.12
+          ],
+          "target": [
+            0.0,
+            0.88,
+            0.02
+          ],
+          "fovDeg": 34.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-girdle-inferior",
+          "displayName": "Pelvic Girdle Inferior Outlet View",
+          "position": [
+            0.0,
+            0.28,
+            0.08
+          ],
+          "target": [
+            0.0,
+            0.88,
+            0.02
+          ],
+          "fovDeg": 34.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-girdle-oblique",
+          "displayName": "Pelvic Girdle Oblique",
+          "position": [
+            0.55,
+            1.02,
+            0.58
+          ],
+          "target": [
+            0.0,
+            0.88,
+            0.02
+          ],
+          "fovDeg": 34.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-acetabular-closeup",
+          "displayName": "Acetabulum Close-Up",
+          "position": [
+            0.42,
+            0.94,
+            0.36
+          ],
+          "target": [
+            0.06,
+            0.895,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-sacroiliac-closeup",
+          "displayName": "Sacroiliac Joint Close-Up",
+          "position": [
+            0.32,
+            0.96,
+            -0.36
+          ],
+          "target": [
+            0.04,
+            0.9,
+            -0.01
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-pubic-symphysis-closeup",
+          "displayName": "Pubic Symphysis Close-Up",
+          "position": [
+            0.18,
+            0.89,
+            0.48
+          ],
+          "target": [
+            0.0,
+            0.875,
+            0.06
+          ],
+          "fovDeg": 25.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-obturator-foramina-closeup",
+          "displayName": "Obturator Foramina Close-Up",
+          "position": [
+            0.36,
+            0.83,
+            0.42
+          ],
+          "target": [
+            0.03,
+            0.855,
+            0.03
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-inlet",
+          "displayName": "Pelvic Inlet Brim View",
+          "position": [
+            0.0,
+            1.48,
+            0.22
+          ],
+          "target": [
+            0.0,
+            0.88,
+            0.02
+          ],
+          "fovDeg": 34.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-outlet",
+          "displayName": "Pelvic Outlet View",
+          "position": [
+            0.0,
+            0.32,
+            0.1
+          ],
+          "target": [
+            0.0,
+            0.88,
+            0.02
+          ],
+          "fovDeg": 34.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-floor-context",
+          "displayName": "Pelvic Floor Musculature Context",
+          "position": [
+            0.0,
+            0.42,
+            -0.42
+          ],
+          "target": [
+            0.0,
+            0.86,
+            -0.01
+          ],
+          "fovDeg": 36.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
+        },
+        {
+          "key": "pelvic-context",
+          "displayName": "Pelvic Girdle with Proximal Femoral and Axial Context",
+          "position": [
+            0.65,
+            0.98,
+            0.88
+          ],
+          "target": [
+            0.0,
+            0.87,
+            0.0
+          ],
+          "fovDeg": 36.0,
+          "focusRegion": "pelvis",
+          "closeUp": true
         }
       ]
     }

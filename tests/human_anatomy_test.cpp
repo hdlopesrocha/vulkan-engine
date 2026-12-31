@@ -3354,10 +3354,10 @@ static void testMuscleAnatomyUpgrade() {
     CharacterAnatomyProfile base = CharacterAnatomyProfile::defaultHuman();
     const auto rest = skeleton.restWorld();
     const auto muscles = MuscleCatalogue::createDefaultHuman();
-    check(muscles.size() == 358,
+    check(muscles.size() == 366,
           "muscle catalogue includes trapezius parts, anconeus, extensor "
           "pollicis, intercostals, quadratus lumborum, SCM, deep hip "
-          "rotators and added facial muscles (358 total)");
+          "rotators and added facial muscles (366 total)");
 
     const char* addedMuscles[] = {
         "trapezius_transversus", "trapezius_ascendens", "anconeus",
@@ -3439,9 +3439,9 @@ static void testMuscleAnatomyUpgrade() {
             glm::length(worldOf(m, true) - m.restPath.back()) > 1.0e-4f)
             allAttachmentsExact = false;
     }
-    check(routeComplete == 358,
+    check(routeComplete == 366,
           "every muscle has an explicit multi-waypoint route (no generic fallback)");
-    check(finiteExtents == 358 && tendonFractionsValid == 358,
+    check(finiteExtents == 366 && tendonFractionsValid == 366,
           "muscle attachment extents and tendon/aponeurosis fractions are valid");
     check(allAttachmentsExact && pathsStayInBody,
           "muscle routes keep exact bone attachments inside the body envelope");
@@ -5373,8 +5373,8 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
     // Muscle-specific anatomical trajectories and localized skin influence.
     {
         const auto muscles = MuscleCatalogue::createDefaultHuman();
-        check(muscles.size() == 358,
-              "muscle catalogue count expands to 230 with added anatomical heads/rotators and facial muscles (358 total)");
+        check(muscles.size() == 366,
+              "muscle catalogue count expands to 230 with added anatomical heads/rotators and facial muscles (366 total)");
         const char* complexFamilies[] = {
             "pectoralis_major", "pectoralis_major_clavicular",
             "pectoralis_major_sternocostal", "deltoid_anterior",
@@ -6626,7 +6626,7 @@ static void testFacialAnatomyUpgrade() {
             m->insertionAttachmentExtent.x <= 0.0f)
             newMuscleRoutesValid = false;
     }
-    check(newMuscleRoutesValid && muscles.size() == 358,
+    check(newMuscleRoutesValid && muscles.size() == 366,
           "corrugator, procerus, levator labii superioris/alaeque nasi/anguli "
           "oris and depressor labii inferioris muscles exist with routes");
     const char* circularIds[] = {"muscle.orbicularis_oculi.left",

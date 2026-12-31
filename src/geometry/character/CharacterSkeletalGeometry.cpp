@@ -15,6 +15,7 @@
 #include "src/geometry/character/CharacterSurfaceGroup.hpp"
 #include "src/geometry/character/CharacterMaterialStyle.hpp"
 #include "src/geometry/character/CharacterSkullFrame.hpp"
+#include "src/geometry/character/CharacterPelvicGirdleGeometry.hpp"
 #include "src/geometry/character/CharacterThoracicCageGeometry.hpp"
 #include "src/geometry/character/CharacterVertebralColumnGeometry.hpp"
 
@@ -852,176 +853,12 @@ std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
         (void)shoulderScale;
     }
 
-    // ── Pelvis (ilium, ischium, pubis, acetabulum, symphysis) ───────────
+    // ── Pelvis: bilateral os coxae, acetabula, obturator foramina,
+    //    pubic symphysis and sacroiliac articular discs (Task 07) ─────────
     {
-        const glm::vec3 pelvisCenter = rest(CharacterBoneId::Pelvis);
-        const float hipX = std::abs(rest(CharacterBoneId::LeftHip).x);
-        const float hipY = rest(CharacterBoneId::LeftHip).y;
-        const float symX = 0.010f * base;
-        const float symY = pelvisCenter.y - 0.040f * base;
-        const float symZ = 0.060f * base * morph.pelvicDepthScale;
-        const float inletAp = morph.pelvicInletApM(stature);
-        const float inletTrans = morph.pelvicInletTransverseM(stature);
-        const float outletAp = morph.pelvicOutletApM(stature);
-        const float outletTrans = morph.pelvicOutletTransverseM(stature);
-        const float ischialHalf = 0.5f * morph.ischialTuberositySpacingM(stature);
-        const float halfSubpubic = glm::radians(morph.subpubicAngleDeg * 0.5f);
-        const float ramusDrop = ischialHalf /
-            std::max(0.15f, std::tan(halfSubpubic));
-        const float tuberY = symY - ramusDrop;
-        const float tuberZ = symZ - 0.036f * base * morph.pelvicDepthScale;
-        const float iliacFlare = glm::radians(morph.iliacFlareDeg);
-        const float sacrumW = morph.sacrumWidthM(stature);
-        const float sacrumL = morph.sacrumLengthM(stature);
-        (void)inletAp;
-        (void)inletTrans;
-        (void)outletAp;
-        (void)outletTrans;
-        // Pelvis anchor: pubic symphysis fibrocartilage disc (layer Bone
-        // style Cartilage) and interior ring core.
-        out.push_back(ellipsoid(
-            {0.0f, symY, symZ + 0.006f * base},
-            {0.0065f * base, 0.020f * base * (0.9f + 0.1f * morph.pelvicDepthScale),
-             0.016f * base}, identity, CharacterBoneId::Pelvis, 0.0012f,
-            cartilageStyle, AnatomicalLayer::Bone));
-        for (int side = 0; side < 2; ++side) {
-            const bool left = side == 0;
-            const float sx = left ? 1.0f : -1.0f;
-            const CharacterBoneId ilium =
-                left ? CharacterBoneId::LeftIlium
-                     : CharacterBoneId::RightIlium;
-            const CharacterBoneId ischium =
-                left ? CharacterBoneId::LeftIschium
-                     : CharacterBoneId::RightIschium;
-            const CharacterBoneId pubis =
-                left ? CharacterBoneId::LeftPubis
-                     : CharacterBoneId::RightPubis;
-            const float px = base * morph.pelvicWidthScale;
-            const float pz = base * morph.pelvicDepthScale;
-            // Ilium: flared wing, iliac crest with ASIS/AIIS/PSIS, auricular
-            // surface and acetabular roof.
-            const glm::quat wingRot =
-                rotY(sx * 0.25f) * rotZ(sx * (0.10f + 0.3f * (iliacFlare -
-                                                           glm::radians(16.0f))));
-            const glm::vec3 wingCenter(
-                sx * 0.070f * px, pelvisCenter.y + 0.050f * base,
-                -0.008f * pz);
-            out.push_back(roundedBox(
-                wingCenter,
-                {0.040f * px * (0.94f + 0.12f * std::sin(iliacFlare)),
-                 0.052f * base, 0.009f * pz}, 0.016f * base, wingRot, ilium,
-                0.0022f));
-            // Iliac crest sweep from ASIS to PSIS with lateral flare.
-            const glm::vec3 asis(
-                sx * (0.058f * px + 0.016f * base * std::sin(iliacFlare) * 2.5f),
-                pelvisCenter.y + 0.104f * base,
-                0.038f * pz);
-            const glm::vec3 crestLat(
-                sx * (0.088f * px + 0.020f * base * std::sin(iliacFlare) * 2.0f),
-                pelvisCenter.y + 0.116f * base,
-                0.004f * pz);
-            const glm::vec3 psis(
-                sx * 0.070f * px, pelvisCenter.y + 0.088f * base,
-                -0.062f * pz);
-            const std::vector<glm::vec3> crestPts = {
-                asis, glm::mix(asis, crestLat, 0.5f) +
-                          glm::vec3(0.0f, 0.005f * base, 0.0f),
-                crestLat, glm::mix(crestLat, psis, 0.5f), psis};
-            const float crestR = 0.0075f * boneRadial;
-            const std::vector<float> cw(5, crestR);
-            const std::vector<float> ct(5, crestR * 0.75f);
-            const std::vector<glm::vec3> cn(5, glm::vec3(0, 1, 0));
-            out.push_back(sweptPath(crestPts, cw, ct, cn, ilium, 0.0020f,
-                                    2.1f, 0.9f));
-            // ASIS, AIIS, PSIS and iliac tubercle landmarks.
-            out.push_back(ellipsoid(
-                asis, {0.0085f * base, 0.009f * base, 0.0075f * base},
-                identity, ilium, 0.0016f));
-            out.push_back(ellipsoid(
-                asis + glm::vec3(sx * 0.002f, -0.028f * base,
-                                 0.002f * base),
-                {0.0065f * base, 0.0075f * base, 0.0060f * base},
-                identity, ilium, 0.0014f));
-            out.push_back(ellipsoid(
-                psis, {0.0070f * base, 0.0080f * base, 0.0065f * base},
-                identity, ilium, 0.0014f));
-            // Sacroiliac auricular surface.
-            out.push_back(ellipsoid(
-                {sx * (0.031f * px + 0.008f * base),
-                 pelvisCenter.y + 0.012f * base,
-                 -0.024f * pz},
-                {0.012f * base, 0.5f * sacrumL * 0.72f, 0.018f * base},
-                rotY(sx * -0.20f), ilium, 0.0016f));
-            // Acetabulum: cup-shaped socket with anterior/posterior walls
-            // and articular rim.
-            const glm::vec3 acetCenter(
-                sx * (hipX - 0.012f * px), hipY + 0.004f * base,
-                -0.002f * pz);
-            out.push_back(ellipsoid(
-                acetCenter,
-                {0.023f * px, 0.029f * base, 0.027f * base},
-                rotY(sx * -0.25f), ilium, 0.0020f));
-            out.push_back(capsule(
-                acetCenter + glm::vec3(sx * 0.012f * px,
-                                       0.018f * base, -0.006f * base),
-                acetCenter + glm::vec3(sx * 0.010f * px,
-                                       -0.018f * base, -0.004f * base),
-                0.0080f * boneRadial, 0.0070f * boneRadial, ilium, 0.0016f));
-            // Ischium: body, spine and tuberosity; obturator foramen remains
-            // open between ischium and pubis.
-            const glm::vec3 ischBody =
-                acetCenter + glm::vec3(-sx * 0.002f, -0.032f * base,
-                                       -0.010f * base);
-            const glm::vec3 tuber(
-                sx * (ischialHalf + 0.004f * base), tuberY, tuberZ);
-            out.push_back(capsule(ischBody, tuber, 0.012f * boneRadial,
-                                  0.014f * boneRadial, ischium, 0.0020f));
-            out.push_back(ellipsoid(
-                tuber,
-                {0.016f * px, 0.015f * base, 0.018f * pz},
-                rotY(sx * 0.25f), ischium, 0.0020f));
-            out.push_back(capsule(
-                ischBody + glm::vec3(-sx * 0.008f * base,
-                                     -0.010f * base, -0.010f * base),
-                ischBody + glm::vec3(-sx * 0.028f * base,
-                                     -0.022f * base, -0.018f * base),
-                0.0060f * boneRadial, 0.0030f * boneRadial, ischium,
-                0.0014f));
-            // Pubis: superior ramus, pubic body, inferior ramus toward the
-            // ischial tuberosity, forming the subpubic arch.
-            const glm::vec3 pubicBody(
-                sx * symX, symY, symZ + 0.008f * base);
-            out.push_back(capsule(
-                acetCenter + glm::vec3(-sx * 0.006f * px,
-                                       -0.018f * base, 0.012f * base),
-                pubicBody, 0.010f * boneRadial, 0.009f * boneRadial, pubis,
-                0.0020f));
-            out.push_back(ellipsoid(
-                pubicBody,
-                {0.011f * px, 0.018f * base, 0.013f * pz},
-                rotY(sx * -0.15f), pubis, 0.0018f));
-            out.push_back(capsule(
-                pubicBody + glm::vec3(0.0f, -0.010f * base,
-                                      -0.004f * base),
-                tuber + glm::vec3(-sx * 0.004f * base,
-                                  0.006f * base, -0.010f * base),
-                0.0075f * boneRadial, 0.0065f * boneRadial, pubis, 0.0018f));
-            // Obturator membrane (ligament layer) bridging the foramen.
-            out.push_back(ellipsoid(
-                {sx * 0.048f * px, (hipY + tuberY) * 0.5f - 0.004f * base,
-                 0.022f * pz},
-                {0.022f * px, 0.030f * base, 0.018f * pz},
-                rotY(sx * 0.4f), pubis, 0.0010f,
-                CharacterMaterialStyle::Ligament,
-                AnatomicalLayer::LigamentCapsule));
-            (void)sacrumW;
-        }
+        auto pelvic = CharacterPelvicGirdleGeometry::build(skeleton, profile);
+        out.insert(out.end(), pelvic.begin(), pelvic.end());
     }
-
-    // Helper used above (kept file-local via macro-free expression): base
-    // pelvic width ratio.
-    // (Defined as a lambda below was not possible before use; replaced by the
-    // constant expression function.)
 
     // ── Upper limbs and hands ───────────────────────────────────────────
     for (int side = 0; side < 2; ++side) {

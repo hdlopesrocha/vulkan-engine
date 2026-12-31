@@ -6,6 +6,7 @@
 #include "src/geometry/character/CharacterDigestiveMucosaFilter.hpp"
 #include "src/geometry/character/CharacterVertebralInspectionFilter.hpp"
 #include "src/geometry/character/CharacterThoracicInspectionFilter.hpp"
+#include "src/geometry/character/CharacterPelvicInspectionFilter.hpp"
 #include "src/geometry/character/CharacterIntersectionDetector.hpp"
 #include "src/core/character/BiomechanicalPoseSolver.hpp"
 #include "src/geometry/character/CharacterSkinGpuSidecar.hpp"
@@ -415,7 +416,10 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               int isolatedVertebraBone = -1,
                               int isolatedThoraxBone = -1,
                               int isolatedThoraxRibLevel = 0,
-                              int isolatedThoraxSide = 0) {
+                              int isolatedThoraxSide = 0,
+                              int isolatedPelvisBone = -1,
+                              int isolatedPelvisRegion = 0,
+                              int isolatedPelvisSide = 0) {
     if (!instance.initialized()) return false;
     const uint64_t layerMask =
         (profile.effectiveLayerMask() | extraLayerMask) &
@@ -480,6 +484,32 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                     continue;
                 }
             }
+        }
+        const bool pelvicMode = characterVisualizationIsPelvicMode(mode);
+        if (pelvicMode && !characterPelvicPrimitiveAllowed(mode, prim))
+            continue;
+        if (pelvicMode &&
+            (isolatedPelvisBone >= 0 || isolatedPelvisRegion != 0 ||
+             isolatedPelvisSide != 0)) {
+            if (prim.layer != AnatomicalLayer::Bone) continue;
+            if (isolatedPelvisBone >= 0 &&
+                static_cast<int>(prim.bone) != isolatedPelvisBone)
+                continue;
+            if (isolatedPelvisRegion != 0) {
+                const bool match =
+                    (isolatedPelvisRegion == 1 &&
+                     characterBoneIsIlium(prim.bone)) ||
+                    (isolatedPelvisRegion == 2 &&
+                     characterBoneIsIschium(prim.bone)) ||
+                    (isolatedPelvisRegion == 3 &&
+                     characterBoneIsPubis(prim.bone)) ||
+                    (isolatedPelvisRegion == 4 &&
+                     prim.bone == CharacterBoneId::Pelvis);
+                if (!match) continue;
+            }
+            if (isolatedPelvisSide != 0 &&
+                characterHipBoneSide(prim.bone) != isolatedPelvisSide)
+                continue;
         }
         if (!instance.isRegionVisible(prim.region)) continue;
         if (!regionAllowedByVisualization(mode, prim.region)) continue;
@@ -991,6 +1021,33 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             cutaway.subtractive = true;
             visible.push_back(cutaway);
         }
+    } else if (mode == CharacterVisualizationMode::PelvicCrossSection) {
+        // Sagittal hemisection through the pelvic girdle: remove x>0 (left
+        // side) for each bone group so the right hemipelvis and the cut
+        // acetabular/obturator/sacroiliac cross-sections are visible.
+        const std::array<CharacterBoneId, 7> pelvicBones = {
+            CharacterBoneId::LeftIlium, CharacterBoneId::RightIlium,
+            CharacterBoneId::LeftIschium, CharacterBoneId::RightIschium,
+            CharacterBoneId::LeftPubis, CharacterBoneId::RightPubis,
+            CharacterBoneId::Pelvis};
+        for (CharacterBoneId bone : pelvicBones) {
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+            cutaway.center = {0.140f * statureScale, 0.880f * statureScale,
+                              0.025f * statureScale};
+            cutaway.radii = {0.140f * statureScale, 0.260f * statureScale,
+                             0.160f * statureScale};
+            cutaway.bevel = 0.0015f;
+            cutaway.style = CharacterMaterialStyle::Bone;
+            cutaway.layer = AnatomicalLayer::Bone;
+            cutaway.bone = bone;
+            cutaway.region = CharacterRegion::Pelvis;
+            cutaway.blendRadius = 0.0012f;
+            cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                static_cast<uint32_t>(bone));
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
     }
     CharacterSdfModel model;
     model.build(visible, profile.morphology.effectiveSurfaceBlendScale());
@@ -1416,6 +1473,127 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
                   << isolatedThoraxBone_ << " ribLevel="
                   << isolatedThoraxRibLevel_ << " side="
                   << isolatedThoraxSide_ << std::endl;
+    }
+    isolatedPelvisBone_ = -1;
+    isolatedPelvisRegion_ = 0;
+    isolatedPelvisSide_ = 0;
+    const auto parsePelvicSideToken = [](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token == "left" || token == ".left" || token == "_left" ||
+            token == "-left" || token == "l")
+            return 1;
+        if (token == "right" || token == ".right" || token == "_right" ||
+            token == "-right" || token == "r")
+            return -1;
+        return 0;
+    };
+    const auto applyPelvisIsolateToken = [&](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token.empty()) return;
+        const int sideOnly = parsePelvicSideToken(token);
+        if (sideOnly != 0) {
+            isolatedPelvisSide_ = sideOnly;
+            return;
+        }
+        int side = 0;
+        std::string baseToken = token;
+        for (const char* prefix : {"left-", "left_"}) {
+            if (baseToken.rfind(prefix, 0) == 0) {
+                side = 1;
+                baseToken = baseToken.substr(std::string(prefix).size());
+                break;
+            }
+        }
+        if (side == 0) {
+            for (const char* prefix : {"right-", "right_"}) {
+                if (baseToken.rfind(prefix, 0) == 0) {
+                    side = -1;
+                    baseToken = baseToken.substr(std::string(prefix).size());
+                    break;
+                }
+            }
+        }
+        const size_t dot = baseToken.rfind('.');
+        if (dot != std::string::npos && dot + 1 < baseToken.size()) {
+            const int s = parsePelvicSideToken(baseToken.substr(dot));
+            if (s != 0) {
+                side = s;
+                baseToken = baseToken.substr(0, dot);
+            }
+        }
+        int region = 0;
+        if (baseToken == "ilium") region = 1;
+        else if (baseToken == "ischium") region = 2;
+        else if (baseToken == "pubis") region = 3;
+        else if (baseToken == "symphysis" || baseToken == "pelvis") region = 4;
+        if (region != 0) {
+            isolatedPelvisRegion_ = region;
+            if (side != 0) isolatedPelvisSide_ = side;
+            return;
+        }
+        CharacterBoneId bone = CharacterBoneId::Root;
+        bool found = characterBoneFromKey(token.c_str(), bone);
+        if (!found) {
+            for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+                const auto candidate = static_cast<CharacterBoneId>(i);
+                if (!characterBoneIsHipBone(candidate) &&
+                    candidate != CharacterBoneId::Pelvis &&
+                    candidate != CharacterBoneId::Sacrum &&
+                    candidate != CharacterBoneId::Coccyx)
+                    continue;
+                std::string display = characterBoneDisplayName(candidate);
+                std::transform(display.begin(), display.end(), display.begin(),
+                               [](unsigned char c) {
+                                   return static_cast<char>(std::tolower(c));
+                               });
+                if (display == token) {
+                    bone = candidate;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found &&
+            (characterBoneIsHipBone(bone) ||
+             bone == CharacterBoneId::Pelvis ||
+             bone == CharacterBoneId::Sacrum ||
+             bone == CharacterBoneId::Coccyx)) {
+            isolatedPelvisBone_ = static_cast<int>(bone);
+        }
+    };
+    if (const char* pelvisEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_PELVIS_ISOLATE");
+        pelvisEnv && *pelvisEnv) {
+        std::string value(pelvisEnv);
+        size_t startPos = 0;
+        while (startPos <= value.size()) {
+            const size_t comma = value.find(',', startPos);
+            const std::string token = value.substr(
+                startPos, comma == std::string::npos
+                               ? std::string::npos
+                               : comma - startPos);
+            applyPelvisIsolateToken(token);
+            if (comma == std::string::npos) break;
+            startPos = comma + 1;
+        }
+    }
+    if (const char* sideEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_PELVIC_SIDE");
+        sideEnv && *sideEnv) {
+        applyPelvisIsolateToken(sideEnv);
+    }
+    if (isolatedPelvisBone_ >= 0 || isolatedPelvisRegion_ != 0 ||
+        isolatedPelvisSide_ != 0) {
+        std::cout << "[HumanCharacter] isolated pelvis bone="
+                  << isolatedPelvisBone_ << " region="
+                  << isolatedPelvisRegion_ << " side="
+                  << isolatedPelvisSide_ << std::endl;
     }
     if (const char* bodyTypeEnv = std::getenv(
             "VULKAN_HUMAN_ANATOMY_BODY_TYPE")) {
@@ -4810,7 +4988,8 @@ void HumanCharacterStudioController::rebuildBodies() {
                              &primaryInfo, inspectedBone_,
                              captureExtraLayerMask_, isolatedVertebraBone_,
                              isolatedThoraxBone_, isolatedThoraxRibLevel_,
-                             isolatedThoraxSide_);
+                             isolatedThoraxSide_, isolatedPelvisBone_,
+                             isolatedPelvisRegion_, isolatedPelvisSide_);
     const CharacterSdfModel& model = primaryInfo.model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;

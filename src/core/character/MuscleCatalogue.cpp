@@ -11,6 +11,8 @@
 #include <glm/gtc/matrix_inverse.hpp>
 
 #include "src/core/character/CharacterSkeleton.hpp"
+#include "src/core/character/CharacterAnatomyProfile.hpp"
+#include "src/core/character/CharacterPelvicGirdleLandmarks.hpp"
 
 namespace {
 
@@ -265,6 +267,10 @@ const std::vector<MuscleRouteSpec>& anatomicalRoutes() {
         {"obturator_internus", {{0.0650f, 0.9000f, -0.0400f}, {0.0900f, 0.9150f, -0.0450f}, {0.1150f, 0.9250f, -0.0300f}}},
         {"obturator_externus", {{0.0450f, 0.9000f, -0.0100f}, {0.0650f, 0.9000f, -0.0250f}, {0.0850f, 0.9050f, -0.0200f}}},
         {"quadratus_femoris", {{0.0720f, 0.9000f, -0.0600f}, {0.0960f, 0.9050f, -0.0480f}}},
+        {"puborectalis", {{0.0140f, 0.9060f, 0.0320f}, {0.0110f, 0.8820f, -0.0100f}, {0.0060f, 0.8580f, -0.0420f}}},
+        {"pubococcygeus", {{0.0170f, 0.9020f, 0.0300f}, {0.0140f, 0.8720f, -0.0160f}, {0.0080f, 0.8420f, -0.0520f}}},
+        {"iliococcygeus", {{0.0430f, 0.8990f, 0.0200f}, {0.0320f, 0.8720f, -0.0140f}, {0.0180f, 0.8450f, -0.0440f}}},
+        {"coccygeus", {{0.0320f, 0.8720f, -0.0100f}, {0.0240f, 0.8620f, -0.0280f}, {0.0140f, 0.8550f, -0.0420f}}},
         {"biceps_brachii", {{0.2160f, 1.2750f, 0.0320f}, {0.2200f, 1.2450f, 0.0320f}, {0.2220f, 1.2150f, 0.0260f}}},
         {"biceps_long_head", {{0.1860f, 1.4700f, 0.0220f}, {0.1990f, 1.4300f, 0.0360f}, {0.2070f, 1.3800f, 0.0400f}, {0.2120f, 1.3200f, 0.0380f}, {0.2160f, 1.2600f, 0.0320f}}},
         {"biceps_short_head", {{0.1840f, 1.4620f, 0.0380f}, {0.1980f, 1.4200f, 0.0440f}, {0.2080f, 1.3700f, 0.0420f}, {0.2140f, 1.3100f, 0.0380f}, {0.2180f, 1.2500f, 0.0300f}}},
@@ -474,6 +480,10 @@ const std::vector<MuscleMorphologySpec>& morphologySpecs() {
         {"obturator_internus", MuscleArchitecture::Unipennate, 0.460f, 1.150f, 0.380f, 0.340f, 0.000f, 0.100f, 0.180f, 0.100f, {0.0280f, 0.0250f, 0.0060f}, {0.0100f, 0.0080f, 0.0060f}, 10.0f},
         {"obturator_externus", MuscleArchitecture::Unipennate, 0.480f, 1.100f, 0.380f, 0.320f, 0.000f, 0.120f, 0.140f, 0.000f, {0.0220f, 0.0200f, 0.0060f}, {0.0100f, 0.0080f, 0.0060f}, 8.0f},
         {"quadratus_femoris", MuscleArchitecture::ParallelStrap, 0.500f, 1.120f, 0.400f, 0.380f, 0.000f, 0.120f, 0.120f, 0.000f, {0.0220f, 0.0250f, 0.0060f}, {0.0220f, 0.0140f, 0.0060f}, 0.0f},
+        {"puborectalis", MuscleArchitecture::ParallelStrap, 0.500f, 1.050f, 0.420f, 0.380f, 0.000f, 0.100f, 0.100f, 0.050f, {0.0160f, 0.0100f, 0.0080f}, {0.0080f, 0.0060f, 0.0060f}, 0.0f},
+        {"pubococcygeus", MuscleArchitecture::ParallelStrap, 0.500f, 1.100f, 0.380f, 0.340f, 0.000f, 0.100f, 0.100f, 0.050f, {0.0180f, 0.0120f, 0.0070f}, {0.0080f, 0.0060f, 0.0060f}, 0.0f},
+        {"iliococcygeus", MuscleArchitecture::ParallelStrap, 0.480f, 1.100f, 0.360f, 0.300f, 0.000f, 0.100f, 0.120f, 0.100f, {0.0220f, 0.0160f, 0.0070f}, {0.0100f, 0.0080f, 0.0060f}, 0.0f},
+        {"coccygeus", MuscleArchitecture::ParallelStrap, 0.460f, 1.050f, 0.340f, 0.300f, 0.000f, 0.100f, 0.120f, 0.060f, {0.0140f, 0.0100f, 0.0060f}, {0.0090f, 0.0080f, 0.0060f}, 0.0f},
         {"biceps_brachii", MuscleArchitecture::Fusiform, 0.540f, 1.100f, 0.380f, 0.300f, 0.000f, 0.060f, 0.220f, 0.000f, {0.0120f, 0.0100f, 0.0070f}, {0.0120f, 0.0060f, 0.0060f}, 0.0f},
         {"biceps_long_head", MuscleArchitecture::Fusiform, 0.540f, 1.180f, 0.300f, 0.320f, 0.000f, 0.120f, 0.100f, 0.000f, {0.0080f, 0.0080f, 0.0060f}, {0.0120f, 0.0080f, 0.0060f}, 0.0f},
         {"biceps_short_head", MuscleArchitecture::Fusiform, 0.520f, 1.180f, 0.320f, 0.320f, 0.000f, 0.100f, 0.100f, 0.000f, {0.0100f, 0.0060f, 0.0060f}, {0.0120f, 0.0080f, 0.0060f}, 0.0f},
@@ -822,6 +832,10 @@ const std::vector<MuscleAnatomySpec>& anatomySpecs() {
         {"dorsal_interossei_pedis", MuscleCompartment::PlantarFoot, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Abduct and stabilise the toes", "subtalar, midtarsal, metatarsophalangeal and interphalangeal joints", "Bipennate belly shortens up to 48% peak profile; proximal 12% / distal 18% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "abductor_hallucis,flexor_digitorum_brevis,abductor_digiti_minimi_pedis,quadratus_plantae"},
         {"diaphragm", MuscleCompartment::Respiration, MuscleAttachmentType::Aponeurosis, MuscleAttachmentType::DirectMuscular, "Descends on inspiration to enlarge the thoracic cavity", "costovertebral, sternocostal and sternoclavicular joints", "Convergent belly shortens up to 48% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 45% aponeurotic cover; origin/insertion frames blend along route", "intercostales_interni,transversus_thoracis"},
         {"procerus", MuscleCompartment::FacialExpression, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::DirectMuscular, "Wrinkles the bridge of the nose", "facial skeleton and modiolus / orbital margin", "ParallelStrap belly shortens up to 50% peak profile; proximal 6% / distal 8% tendon zones stay bone-fixed; 0% aponeurotic cover; origin/insertion frames blend along route", "orbicularis_oculi,zygomaticus_major,zygomaticus_minor,risorius"},
+        {"puborectalis", MuscleCompartment::PelvicFloor, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Maintains the anorectal angle and supports urinary/fecal continence", "sacroiliac, coccygeal and pubic symphyseal pelvic-floor sling", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 5% aponeurotic cover; origin/insertion frames blend along route", "pubococcygeus,iliococcygeus,coccygeus,obturator_internus"},
+        {"pubococcygeus", MuscleCompartment::PelvicFloor, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Elevates the pelvic floor and supports the pelvic viscera", "pubic symphyseal and coccygeal pelvic-floor attachments", "ParallelStrap belly shortens up to 50% peak profile; proximal 10% / distal 10% tendon zones stay bone-fixed; 5% aponeurotic cover; origin/insertion frames blend along route", "puborectalis,iliococcygeus,coccygeus,obturator_internus"},
+        {"iliococcygeus", MuscleCompartment::PelvicFloor, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Aponeurosis, "Tenses the levator plate and closes the posterior pelvic floor", "iliac and coccygeal pelvic-floor attachments", "ParallelStrap belly shortens up to 48% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 10% aponeurotic cover; origin/insertion frames blend along route", "puborectalis,pubococcygeus,coccygeus,obturator_internus"},
+        {"coccygeus", MuscleCompartment::PelvicFloor, MuscleAttachmentType::DirectMuscular, MuscleAttachmentType::Tendon, "Stabilises the coccyx and completes the posterior pelvic diaphragm", "sacroiliac, sacrococcygeal and ischial-spine attachments", "ParallelStrap belly shortens up to 46% peak profile; proximal 10% / distal 12% tendon zones stay bone-fixed; 6% aponeurotic cover; origin/insertion frames blend along route", "iliococcygeus,pubococcygeus,piriformis,obturator_internus"},
     };
     return specs;
 }
@@ -1931,6 +1945,47 @@ std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
                  CharacterBoneId::LeftIlium, {0.0550f, 0.9850f, 0.0200f},
                  CharacterBoneId::LeftFemur, {0.0850f, 0.9000f, 0.0120f},
                  0.0140f, ProfileKind::Convergent, 2, {0.0f, 0.0f, 0.0f}, 0.22f, 0.0f);
+    const auto pelvicFloorLayout = CharacterPelvicGirdleLandmarks::build(
+        CharacterSkeleton{}, CharacterAnatomyProfile::defaultHuman());
+    const auto& pfl = pelvicFloorLayout.sides[0];
+    const float invPel = 1.0f / CharacterSkeleton::statureScale();
+    const auto pfd = [&](const glm::vec3& p) { return p * invPel; };
+    const glm::vec3 coccyxMid = glm::vec3(
+        restWorld[static_cast<size_t>(CharacterBoneId::Coccyx)][3]) +
+        glm::vec3(0.0f, -0.010f * pelvicFloorLayout.scale,
+                  -0.006f * pelvicFloorLayout.zD);
+    const glm::vec3 sacrumLowerFloor =
+        CharacterPelvicGirdleLandmarks::sacrumPoint(
+            pelvicFloorLayout, 0.72f,
+            0.10f * pelvicFloorLayout.sacrumAlarSpan,
+            -0.010f * pelvicFloorLayout.scale);
+    addBilateral(out, "puborectalis", "Puborectalis", CharacterRegion::Pelvis, restWorld,
+                 CharacterBoneId::LeftPubis,
+                 pfd(pfl.pubicBodyCenter + glm::vec3(0.0f, 0.002f * pelvicFloorLayout.base,
+                                                     0.0f)),
+                 CharacterBoneId::Coccyx,
+                 pfd(coccyxMid),
+                 0.0080f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "pubococcygeus", "Pubococcygeus", CharacterRegion::Pelvis, restWorld,
+                 CharacterBoneId::LeftPubis,
+                 pfd(pfl.pubicBodyCenter + glm::vec3(0.0f, -0.003f * pelvicFloorLayout.base,
+                                                     -0.002f * pelvicFloorLayout.zD)),
+                 CharacterBoneId::Coccyx,
+                 pfd(coccyxMid + glm::vec3(0.0f, 0.004f * pelvicFloorLayout.scale,
+                                           -0.002f * pelvicFloorLayout.zD)),
+                 0.0080f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "iliococcygeus", "Iliococcygeus", CharacterRegion::Pelvis, restWorld,
+                 CharacterBoneId::LeftIlium,
+                 pfd(pfl.iliacFossa + glm::vec3(0.0f, -0.020f * pelvicFloorLayout.base,
+                                                -0.010f * pelvicFloorLayout.zD)),
+                 CharacterBoneId::Coccyx,
+                 pfd(coccyxMid),
+                 0.0090f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.20f, 0.0f);
+    addBilateral(out, "coccygeus", "Coccygeus", CharacterRegion::Pelvis, restWorld,
+                 CharacterBoneId::LeftIschium, pfd(pfl.ischialSpine),
+                 CharacterBoneId::Sacrum,
+                 pfd(sacrumLowerFloor),
+                 0.0070f, ProfileKind::Strap, 2, {0.0f, 0.0f, 0.0f}, 0.18f, 0.0f);
     addBilateral(out, "gemellus_superior", "Superior Gemellus", CharacterRegion::Pelvis, restWorld,
                  CharacterBoneId::LeftIschium, {0.0450f, 0.9150f, -0.0480f},
                  CharacterBoneId::LeftFemur, {0.1240f, 0.9280f, -0.0170f},

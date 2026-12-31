@@ -49,6 +49,7 @@ enum class MuscleCompartment : uint32_t {
     DeepPosteriorLeg,
     DorsalFoot,
     PlantarFoot,
+    PelvicFloor,
     Count
 };
 

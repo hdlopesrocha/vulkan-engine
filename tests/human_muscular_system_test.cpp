@@ -179,8 +179,8 @@ static void testInventoryAndAnatomy() {
     std::string error;
     check(MuscleCatalogue::validate(muscles, &error),
           "muscular catalogue validates: " + error);
-    check(muscles.size() == 358,
-          "358 individually represented muscle definitions (178 bilateral pairs + 2 midline)");
+    check(muscles.size() == 366,
+          "366 individually represented muscle definitions (182 bilateral pairs + 2 midline)");
 
     // Comprehensive required inventory from the task.
     const char* requiredBases[] = {
@@ -380,10 +380,10 @@ static void testInventoryAndAnatomy() {
             std::abs(m.fiberAngleDeg - r->fiberAngleDeg) > 1.0e-4f)
             mirrorMorphology = false;
     }
-    check(bilateralPairs == 178 && midline == 2,
+    check(bilateralPairs == 182 && midline == 2,
           "bilateral inventory is complete (" + std::to_string(bilateralPairs) +
               " pairs + " + std::to_string(midline) +
-              " midline; expected 178 + 2)");
+              " midline; expected 182 + 2)");
     check(mirrorPaths && mirrorBones && mirrorMorphology,
           "left/right muscles mirror trajectories, skeletal attachments, layers and morphology");
 
@@ -565,8 +565,8 @@ static void testDeformationAttachmentsAndTendons() {
     const auto restAll = CharacterAnatomyBuilder::buildAll(
         skeleton, profile, SkeletonPose{}, nullptr, 0.0f, 0.0f, false, &muscles);
     const auto restMuscles = musclePrimitivesOnly(restAll);
-    check(restMuscles.size() == 358u,
-          "all 358 individual muscles produce posed analytic SDF primitives");
+    check(restMuscles.size() == 366u,
+          "all 366 individual muscles produce posed analytic SDF primitives");
     bool allFinite = true;
     for (const CharacterPrimitive& p : restAll)
         if (!primitiveFinite(p)) allFinite = false;
@@ -575,7 +575,7 @@ static void testDeformationAttachmentsAndTendons() {
     for (const CharacterPrimitive& p : restMuscles)
         if (p.kind == CharacterPrimitiveKind::SweptTube && p.sweep.size() >= 7u)
             ++sweptMuscles;
-    check(sweptMuscles == 358,
+    check(sweptMuscles == 366,
           "each muscle uses a multi-station variable-cross-section swept SDF tube");
 
     // Articulated multi-region pose: shoulder, elbow, wrist, hip, knee, ankle,
@@ -794,11 +794,11 @@ static void testSdfLipschitzParityPerformance() {
     model.packGpuWords(words, field);
     const double packMs = ms(tPack0);
     const size_t bytes = words.size() * sizeof(glm::vec4);
-    check(field.valid && model.valid() && model.primitiveCount() == 358u &&
-              model.surfaceGroupCount() == 358u && !words.empty(),
+    check(field.valid && model.valid() && model.primitiveCount() == 366u &&
+              model.surfaceGroupCount() == 366u && !words.empty(),
           "muscle layer builds one SDF surface group per individual muscle and packs valid GPU words");
     check(bytes < 1024u * 1024u,
-          "complete 358-muscle packed field fits the 1 MiB combined-field budget (" +
+          "complete 366-muscle packed field fits the 1 MiB combined-field budget (" +
               std::to_string(bytes) + " bytes)");
 
     // CPU/GPU packed word evaluate parity around muscle surfaces.

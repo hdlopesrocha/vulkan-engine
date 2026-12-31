@@ -166,8 +166,8 @@ static void testInventoryControlsAndVisualization() {
               (characterVisualizationLayerMask(
                   CharacterVisualizationMode::SkinAppendages) &
                anatomicalLayerBit(AnatomicalLayer::SkinAppendage)) != 0u &&
-              kCharacterVisualizationModeCount == 123u,
-          "integumentary/adipose visualization modes map to layers (123 modes total)");
+              kCharacterVisualizationModeCount == 138u,
+          "integumentary/adipose visualization modes map to layers (138 modes total)");
 
     // Controls, presets, serialization/hash.
     CharacterAnatomyProfile base = CharacterAnatomyProfile::defaultHuman();
