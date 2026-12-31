@@ -441,6 +441,10 @@ float cullSlopeFor(const CharacterPrimitive& p) {
             slope /= std::pow(2.0f, 0.5f - 1.0f / power);
         }
         slope *= std::min(1.0f, std::clamp(p.sweepCapScale, 0.05f, 1.5f));
+        // Far-field taper-aware rational compression already divides the
+        // swept metric by up to 1.25; include that in the BVH lower-bound
+        // slope so anisotropic thin/tapered sweeps are never over-pruned.
+        slope *= 0.80f;
         return std::max(slope, 1.0e-4f);
     }
     if (p.kind == CharacterPrimitiveKind::CurvedPlate) {

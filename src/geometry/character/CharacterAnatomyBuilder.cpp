@@ -21,6 +21,7 @@
 #include "src/core/character/CharacterMuscleActivationSolver.hpp"
 #include "src/core/character/AdiposeCompartmentCatalogue.hpp"
 #include "src/core/character/CardiopulmonaryCatalogue.hpp"
+#include "src/core/character/DigestiveCatalogue.hpp"
 #include "src/core/character/SkinAppendageCatalogue.hpp"
 #include "src/core/character/CharacterNailFrame.hpp"
 #include "src/core/character/FacialLandmarks.hpp"
@@ -740,6 +741,7 @@ public:
         buildStaticSkinAppendages();
         buildStaticHairLayer();
         buildCardiopulmonarySystem();
+        buildDigestiveSystem();
         // Resting Skeleton->Muscle->Fat->Dermis->Epidermis adaptation:
         // displace the body skin envelope outward over the actual superficial
         // muscle bellies before the static primitives are baked into posed
@@ -4509,6 +4511,19 @@ private:
             case AnatomicalLayer::SystemicArtery:
             case AnatomicalLayer::SystemicVein:
             case AnatomicalLayer::CirculationFlow:
+            case AnatomicalLayer::OralDigestive:
+            case AnatomicalLayer::SalivaryGlands:
+            case AnatomicalLayer::PharynxEsophagus:
+            case AnatomicalLayer::Stomach:
+            case AnatomicalLayer::SmallIntestine:
+            case AnatomicalLayer::LargeIntestine:
+            case AnatomicalLayer::Liver:
+            case AnatomicalLayer::BiliaryTree:
+            case AnatomicalLayer::Pancreas:
+            case AnatomicalLayer::PeritoneumMesentery:
+            case AnatomicalLayer::DigestiveMucosa:
+            case AnatomicalLayer::DigestiveFlow:
+            case AnatomicalLayer::PeritoneumParietal:
                 return CharacterSurfaceGroupId::kLegacyLayer;
             case AnatomicalLayer::Count:
                 break;
@@ -4537,6 +4552,837 @@ private:
 
     // Runtime-authored (calibrated 1.75 m) static primitives bypass the
     // legacy design-space remap and go straight through the bone delta.
+    // ── Task 15 digestive system / accessory organs / peritoneum ────────
+    void buildDigestiveSystem() {
+        static const std::vector<DigestiveStructure> structures =
+            DigestiveCatalogue::createDefaultHuman();
+        const DigestiveProfile& dg = profile.digestive;
+        const auto wrap = [](float v) {
+            float f = v - std::floor(v);
+            return f < 0.0f ? f + 1.0f : f;
+        };
+        const float speed = std::clamp(dg.processSpeed, 0.05f, 4.0f);
+        const float lod = std::clamp(dg.detailLod, 0.25f, 1.0f);
+        const float dist = std::clamp(dg.distensionScale, 0.5f, 1.5f);
+        const float flowPhase = wrap(
+            dg.processPhase +
+            (dg.processAnimationEnabled ? timeSeconds * 0.08f * speed : 0.0f));
+        const auto groupFor = [&](const char* id) -> uint32_t {
+            const int index = DigestiveCatalogue::indexOf(structures, id);
+            return index >= 0 ? CharacterSurfaceGroupId::kDigestiveBase +
+                                      static_cast<uint32_t>(index)
+                              : CharacterSurfaceGroupId::kDigestiveBase;
+        };
+        const auto addDig = [&](CharacterPrimitive p, const char* id) {
+            p.surfaceGroup = groupFor(id);
+            addRuntimeDigestivePrimitive(p);
+        };
+        const auto addCut = [&](CharacterPrimitive p, const char* id) {
+            p.surfaceGroup = groupFor(id);
+            p.subtractive = true;
+            addRuntimeDigestivePrimitive(p);
+        };
+        const auto ell = [&](const glm::vec3& c, const glm::vec3& r,
+                             CharacterMaterialStyle style, AnatomicalLayer layer,
+                             CharacterRegion region, CharacterBoneId bone,
+                             const glm::quat& rot = glm::quat(1, 0, 0, 0),
+                             float blend = 0.0018f) {
+            return ellipsoidPrimitive(c, r, style, layer, region, bone, rot,
+                                      blend);
+        };
+        const auto cap = [&](const glm::vec3& a, const glm::vec3& b,
+                             float ra, float rb, CharacterMaterialStyle style,
+                             AnatomicalLayer layer, CharacterRegion region,
+                             CharacterBoneId bone, float blend = 0.0014f) {
+            return capsulePrimitive(a, b, ra, rb, style, layer, region, bone,
+                                    blend);
+        };
+        const auto plate = [&](const glm::vec3& c, float hw, float hl, float ht,
+                               const glm::vec2& curv, const glm::quat& rot,
+                               CharacterMaterialStyle style, AnatomicalLayer layer,
+                               CharacterRegion region, CharacterBoneId bone,
+                               float blend = 0.0008f) {
+            return curvedPlatePrimitive(c, hw, hl, ht, curv, rot, style, layer,
+                                        region, bone, blend);
+        };
+        const auto sweep = [&](const std::vector<glm::vec3>& control, float ra,
+                               float rb, CharacterMaterialStyle style,
+                               AnatomicalLayer layer, CharacterRegion region,
+                               CharacterBoneId bone, float blend = 0.0015f,
+                               int subdiv = 6) {
+            std::vector<glm::vec3> pts = resamplePath(control, subdiv);
+            std::vector<CharacterSweepSample> samples;
+            samples.reserve(pts.size());
+            for (size_t i = 0; i < pts.size(); ++i) {
+                const float t = pts.size() > 1u
+                    ? static_cast<float>(i) /
+                          static_cast<float>(pts.size() - 1u)
+                    : 0.0f;
+                const float taper = 1.0f + 0.08f * std::sin(t * kPi);
+                CharacterSweepSample sm;
+                sm.position = pts[i];
+                const glm::vec3 prev = pts[i > 0 ? i - 1u : i];
+                const glm::vec3 next =
+                    pts[i + 1u < pts.size() ? i + 1u : i];
+                glm::vec3 tangent = next - prev;
+                if (glm::length(tangent) < 1.0e-5f)
+                    tangent = glm::vec3(0.0f, 1.0f, 0.0f);
+                tangent = glm::normalize(tangent);
+                glm::vec3 up(0.0f, 0.0f, 1.0f);
+                if (std::abs(glm::dot(up, tangent)) > 0.92f)
+                    up = glm::vec3(0.0f, 1.0f, 0.0f);
+                up -= tangent * glm::dot(up, tangent);
+                sm.normal = glm::normalize(up);
+                sm.radii = glm::vec2(std::max(ra * taper, 0.0004f),
+                                     std::max(rb * taper, 0.0004f));
+                samples.push_back(sm);
+            }
+            return sweptTubePrimitive(std::move(samples), style, layer, region,
+                                      bone, blend, 2.1f, 1.0f);
+        };
+        const auto atPath = [](const std::vector<glm::vec3>& pts, float t) {
+            if (pts.empty()) return glm::vec3(0.0f);
+            if (pts.size() == 1u) return pts[0];
+            const float u = std::clamp(t, 0.0f, 1.0f) *
+                            static_cast<float>(pts.size() - 1u);
+            const size_t i = std::min(static_cast<size_t>(u),
+                                      pts.size() - 2u);
+            return glm::mix(pts[i], pts[i + 1u], u - static_cast<float>(i));
+        };
+
+        using R = CharacterRegion;
+        using B = CharacterBoneId;
+        using L = AnatomicalLayer;
+        const R head = CharacterRegion::Head, mouth = CharacterRegion::Mouth;
+        const R neck = CharacterRegion::Neck, thorax = CharacterRegion::Thorax;
+        const R abdomen = CharacterRegion::Abdomen, pelvisR = CharacterRegion::Pelvis;
+        const R face = CharacterRegion::Face;
+        const B skull = CharacterBoneId::Skull, mand = CharacterBoneId::Mandible;
+        const B hyoid = CharacterBoneId::Hyoid, chest = CharacterBoneId::Chest;
+        const B lumbar = CharacterBoneId::Lumbar1, pelvis = CharacterBoneId::Pelvis;
+        const auto rx = [](float deg) {
+            return glm::angleAxis(glm::radians(deg), glm::vec3(1, 0, 0));
+        };
+
+        // ── Oral cavity, palate, tongue ──────────────────────────────
+        {
+            const L ly = AnatomicalLayer::OralDigestive;
+            const auto st = CharacterMaterialStyle::OralMucosa;
+            addDig(ell({0, 1.552f, 0.061f}, {0.034f, 0.018f, 0.024f}, st, ly,
+                       mouth, mand), "oral.vestibule");
+            addCut(ell({0, 1.552f, 0.061f}, {0.028f, 0.0125f, 0.0185f}, st, ly,
+                       mouth, mand), "oral.vestibule");
+            addDig(ell({0, 1.552f, 0.048f}, {0.029f, 0.015f, 0.021f}, st, ly,
+                       mouth, mand), "oral.cavity");
+            addCut(ell({0, 1.552f, 0.048f}, {0.025f, 0.011f, 0.017f}, st, ly,
+                       mouth, mand), "oral.cavity");
+            addDig(ell({0, 1.527f, 0.050f}, {0.021f, 0.004f, 0.022f}, st, ly,
+                       mouth, mand), "oral.floor_mouth");
+            addDig(plate({0, 1.578f, 0.050f}, 0.029f, 0.028f, 0.0024f,
+                         {0.04f, 0.03f}, rx(90.0f), st, ly, mouth, skull),
+                   "palate.hard");
+            addDig(plate({0, 1.571f, 0.026f}, 0.024f, 0.018f, 0.0020f,
+                         {0.10f, 0.12f}, rx(84.0f), st, ly, mouth, skull),
+                   "palate.soft");
+            addDig(cap({0, 1.569f, 0.010f}, {0, 1.551f, 0.008f}, 0.0042f,
+                       0.0028f, st, ly, mouth, skull), "palate.uvula");
+            // Tongue body/root/apex/regions (distinct from the older facial
+            // tongue surface; same Tongue material style).
+            const auto tt = CharacterMaterialStyle::Tongue;
+            addDig(ell({0, 1.541f, 0.047f}, {0.022f, 0.009f, 0.030f}, tt, ly,
+                       mouth, hyoid), "tongue.body");
+            addDig(ell({0, 1.527f, 0.020f}, {0.019f, 0.015f, 0.020f}, tt, ly,
+                       mouth, hyoid), "tongue.root");
+            addDig(ell({0, 1.542f, 0.072f}, {0.011f, 0.006f, 0.013f}, tt, ly,
+                       mouth, mand), "tongue.apex");
+            for (int si = 0; si < 2; ++si) {
+                const float s = si == 0 ? 1.0f : -1.0f;
+                addDig(cap({s * 0.016f, 1.539f, 0.032f},
+                           {s * 0.010f, 1.543f, 0.066f}, 0.006f, 0.004f, tt,
+                           ly, mouth, hyoid), "tongue.regions");
+            }
+            addDig(cap({0, 1.547f, 0.014f}, {0, 1.535f, 0.004f}, 0.015f,
+                       0.012f, st, ly, mouth, hyoid),
+                   "oropharynx.transition");
+        }
+
+        // ── Salivary glands, ducts and openings ─────────────────────
+        {
+            const L ly = AnatomicalLayer::SalivaryGlands;
+            const auto st = CharacterMaterialStyle::SalivaryGland;
+            for (int si = 0; si < 2; ++si) {
+                const bool left = si == 0;
+                const float s = left ? 1.0f : -1.0f;
+                const char* key = left ? "left" : "right";
+                const std::string par = std::string("gland.parotid.") + key;
+                const std::string pdu = std::string("duct.parotid.") + key;
+                const std::string pop = std::string("opening.parotid.") + key;
+                addDig(ell({s * 0.050f, 1.548f, 0.020f},
+                           {0.018f, 0.020f, 0.014f}, st, ly, face, mand),
+                       par.c_str());
+                addDig(sweep({{s * 0.048f, 1.548f, 0.030f},
+                              {s * 0.041f, 1.550f, 0.047f},
+                              {s * 0.031f, 1.553f, 0.058f}},
+                             0.0022f, 0.0020f, st, ly, mouth, mand, 0.001f, 4),
+                       pdu.c_str());
+                addDig(ell({s * 0.030f, 1.553f, 0.059f},
+                           {0.0026f, 0.0024f, 0.0020f}, st, ly, mouth, mand),
+                       pop.c_str());
+                const std::string sub = std::string("gland.submandibular.") + key;
+                const std::string sdu = std::string("duct.submandibular.") + key;
+                const std::string sop = std::string("opening.submandibular.") + key;
+                addDig(ell({s * 0.030f, 1.520f, 0.042f},
+                           {0.015f, 0.010f, 0.012f}, st, ly, mouth, mand),
+                       sub.c_str());
+                addDig(sweep({{s * 0.028f, 1.525f, 0.048f},
+                              {s * 0.016f, 1.540f, 0.054f},
+                              {s * 0.006f, 1.546f, 0.056f}},
+                             0.0018f, 0.0016f, st, ly, mouth, mand, 0.001f, 4),
+                       sdu.c_str());
+                addDig(ell({s * 0.005f, 1.546f, 0.057f},
+                           {0.0022f, 0.0020f, 0.0018f}, st, ly, mouth, mand),
+                       sop.c_str());
+                const std::string sl = std::string("gland.sublingual.") + key;
+                const std::string sld = std::string("duct.sublingual.") + key;
+                const std::string slo = std::string("opening.sublingual.") + key;
+                addDig(ell({s * 0.013f, 1.529f, 0.053f},
+                           {0.011f, 0.006f, 0.008f}, st, ly, mouth, mand),
+                       sl.c_str());
+                addDig(sweep({{s * 0.012f, 1.531f, 0.057f},
+                              {s * 0.008f, 1.540f, 0.057f}},
+                             0.0014f, 0.0012f, st, ly, mouth, mand, 0.001f, 3),
+                       sld.c_str());
+                addDig(ell({s * 0.007f, 1.540f, 0.058f},
+                           {0.0018f, 0.0016f, 0.0015f}, st, ly, mouth, mand),
+                       slo.c_str());
+            }
+        }
+
+        // ── Pharynx and oesophagus ─────────────────────────────────
+        {
+            const L ly = AnatomicalLayer::PharynxEsophagus;
+            const auto st = CharacterMaterialStyle::PharynxEsophagus;
+            addDig(ell({0, 1.595f, 0.015f}, {0.022f, 0.025f, 0.018f}, st, ly,
+                       head, skull), "pharynx.nasopharynx");
+            addDig(ell({0, 1.555f, 0.012f}, {0.022f, 0.022f, 0.020f}, st, ly,
+                       neck, hyoid), "pharynx.oropharynx");
+            addDig(ell({0, 1.515f, 0.012f}, {0.018f, 0.020f, 0.016f}, st, ly,
+                       neck, hyoid), "pharynx.laryngopharynx");
+            addDig(ell({0, 1.575f, 0.010f}, {0.026f, 0.010f, 0.022f}, st, ly,
+                       neck, hyoid), "constrictor.superior");
+            addDig(ell({0, 1.545f, 0.006f}, {0.026f, 0.010f, 0.022f}, st, ly,
+                       neck, hyoid), "constrictor.middle");
+            addDig(ell({0, 1.515f, 0.008f}, {0.024f, 0.012f, 0.022f}, st, ly,
+                       neck, hyoid), "constrictor.inferior");
+            addDig(sweep({{0, 1.505f, 0.010f}, {0.004f, 1.470f, 0.004f},
+                          {0.002f, 1.445f, -0.004f}}, 0.011f, 0.009f, st, ly,
+                         neck, hyoid, 0.0015f, 5), "esophagus.cervical");
+            addDig(sweep({{0.002f, 1.445f, -0.004f},
+                          {-0.004f, 1.380f, -0.016f},
+                          {-0.006f, 1.310f, -0.020f},
+                          {-0.004f, 1.250f, -0.015f}},
+                         0.0105f, 0.0085f, st, ly, thorax, chest, 0.0015f, 7),
+                   "esophagus.thoracic");
+            addDig(sweep({{-0.004f, 1.250f, -0.015f},
+                          {0.000f, 1.215f, -0.006f},
+                          {0.012f, 1.192f, 0.014f},
+                          {0.020f, 1.183f, 0.030f}},
+                         0.010f, 0.008f, st, ly, abdomen, lumbar, 0.0018f, 5),
+                   "esophagus.abdominal");
+            // Physiological narrowings as conservative subtractive notches.
+            addCut(ell({0, 1.455f, 0.002f}, {0.014f, 0.007f, 0.014f}, st, ly,
+                       neck, hyoid), "esophagus.cervical");
+            addCut(ell({-0.004f, 1.385f, -0.014f}, {0.014f, 0.007f, 0.014f},
+                       st, ly, thorax, chest), "esophagus.thoracic");
+            addCut(ell({-0.006f, 1.315f, -0.020f}, {0.014f, 0.007f, 0.014f},
+                       st, ly, thorax, chest), "esophagus.thoracic");
+            addCut(ell({-0.003f, 1.245f, -0.014f}, {0.014f, 0.007f, 0.014f},
+                       st, ly, thorax, chest), "esophagus.thoracic");
+            addDig(ell({0, 1.507f, 0.011f}, {0.014f, 0.008f, 0.011f}, st, ly,
+                       neck, hyoid), "sphincter.upper_esophagus");
+            addDig(ell({0.019f, 1.185f, 0.030f}, {0.015f, 0.009f, 0.013f}, st,
+                       ly, abdomen, lumbar), "sphincter.lower_esophagus");
+            addDig(cap({0.012f, 1.193f, 0.016f}, {0.023f, 1.181f, 0.032f},
+                       0.009f, 0.008f, st, ly, abdomen, lumbar),
+                   "ge.junction");
+            addDig(ell({-0.002f, 1.242f, -0.012f}, {0.017f, 0.005f, 0.017f},
+                       CharacterMaterialStyle::Fascia,
+                       AnatomicalLayer::PeritoneumMesentery, thorax, chest),
+                   "hiatus.diaphragmatic");
+            // Internal oesophageal mucosa/lumen contour in DigestiveMucosa.
+            addDig(sweep({{0, 1.470f, 0.006f}, {0, 1.380f, -0.010f},
+                          {0, 1.300f, -0.012f}, {0, 1.225f, -0.006f},
+                          {0.012f, 1.195f, 0.014f}},
+                         0.0065f, 0.0055f,
+                         CharacterMaterialStyle::OralMucosa,
+                         AnatomicalLayer::DigestiveMucosa, thorax, chest,
+                         0.0012f, 7), "esophagus.thoracic");
+        }
+
+        // ── Stomach ─────────────────────────────────────────────────
+        {
+            const L ly = AnatomicalLayer::Stomach;
+            const auto st = CharacterMaterialStyle::StomachWall;
+            const auto muc = CharacterMaterialStyle::StomachMucosa;
+            const L mly = AnatomicalLayer::DigestiveMucosa;
+            const float f = dist;
+            addDig(ell({0.020f, 1.183f, 0.030f}, {0.016f, 0.012f, 0.016f}, st,
+                       ly, abdomen, lumbar), "stomach.cardia");
+            addDig(ell({0.072f * f, 1.155f, 0.020f},
+                       {0.038f * f, 0.032f * f, 0.033f * f}, st, ly, abdomen,
+                       lumbar), "stomach.fundus");
+            addCut(ell({0.072f * f, 1.155f, 0.020f},
+                       {0.033f * f, 0.027f * f, 0.028f * f}, st, ly, abdomen,
+                       lumbar), "stomach.fundus");
+            addDig(ell({0.053f, 1.112f, 0.028f},
+                       {0.034f * f, 0.048f * f, 0.030f * f}, st, ly, abdomen,
+                       lumbar), "stomach.body");
+            addCut(ell({0.053f, 1.112f, 0.028f},
+                       {0.029f * f, 0.043f * f, 0.025f * f}, st, ly, abdomen,
+                       lumbar), "stomach.body");
+            addDig(ell({0.018f, 1.080f, 0.032f},
+                       {0.025f * f, 0.021f * f, 0.023f * f}, st, ly, abdomen,
+                       lumbar), "stomach.antrum");
+            addCut(ell({0.018f, 1.080f, 0.032f},
+                       {0.021f * f, 0.017f * f, 0.019f * f}, st, ly, abdomen,
+                       lumbar), "stomach.antrum");
+            addDig(cap({0.000f, 1.078f, 0.038f}, {-0.018f, 1.082f, 0.040f},
+                       0.0095f, 0.0070f, st, ly, abdomen, lumbar),
+                   "stomach.pyloric_canal");
+            addDig(ell({-0.020f, 1.083f, 0.041f}, {0.011f, 0.011f, 0.011f},
+                       st, ly, abdomen, lumbar), "stomach.pylorus");
+            addDig(sweep({{0.020f, 1.176f, 0.040f},
+                          {0.028f, 1.130f, 0.052f},
+                          {0.012f, 1.086f, 0.055f}},
+                         0.0060f, 0.0050f, st, ly, abdomen, lumbar, 0.0018f, 5),
+                   "curvature.lesser");
+            addDig(sweep({{0.068f, 1.188f, 0.012f},
+                          {0.108f, 1.140f, 0.015f},
+                          {0.098f, 1.086f, 0.020f},
+                          {0.045f, 1.060f, 0.028f},
+                          {0.004f, 1.070f, 0.036f}},
+                         0.0070f, 0.0060f, st, ly, abdomen, lumbar, 0.0020f, 7),
+                   "curvature.greater");
+            addDig(cap({-0.012f, 1.080f, 0.041f}, {-0.022f, 1.083f, 0.043f},
+                       0.012f, 0.010f, st, ly, abdomen, lumbar),
+                   "sphincter.pyloric");
+            // Internal mucosal lining (hollow) and rugal ridges.
+            addDig(ell({0.072f * f, 1.155f, 0.020f},
+                       {0.0335f * f, 0.0275f * f, 0.0285f * f}, muc, mly,
+                       abdomen, lumbar), "stomach.cavity");
+            addCut(ell({0.072f * f, 1.155f, 0.020f},
+                       {0.0300f * f, 0.0240f * f, 0.0250f * f}, muc, mly,
+                       abdomen, lumbar), "stomach.cavity");
+            addDig(ell({0.053f, 1.112f, 0.028f},
+                       {0.0295f * f, 0.0435f * f, 0.0255f * f}, muc, mly,
+                       abdomen, lumbar), "stomach.cavity");
+            addCut(ell({0.053f, 1.112f, 0.028f},
+                       {0.0260f * f, 0.0395f * f, 0.0215f * f}, muc, mly,
+                       abdomen, lumbar), "stomach.cavity");
+            const int rugaeCount = std::max(2, static_cast<int>(std::round(6.0f * lod)));
+            for (int i = 0; i < rugaeCount; ++i) {
+                const float t = (static_cast<float>(i) + 0.5f) /
+                                static_cast<float>(rugaeCount);
+                const float x = 0.028f + 0.045f * t * f;
+                const float yTop = 1.150f - 0.006f * t;
+                const float yBot = 1.072f + 0.012f * t;
+                addDig(cap({x, yTop, 0.045f - 0.008f * t},
+                           {x + 0.006f, yBot, 0.043f - 0.006f * t},
+                           0.0030f, 0.0022f, muc, mly, abdomen, lumbar,
+                           0.0010f), "rugae.gastric");
+            }
+            addDig(ell({0.028f, 1.095f, 0.050f}, {0.008f, 0.005f, 0.007f},
+                       muc, mly, abdomen, lumbar), "incisure.angular");
+        }
+
+        // ── Small intestine (duodenum, jejunum, ileum) ─────────────
+        const std::vector<glm::vec3> jejPath = {
+            {0.030f, 1.085f, 0.008f}, {0.058f, 1.082f, 0.028f},
+            {0.082f, 1.050f, 0.040f}, {0.062f, 1.020f, 0.042f},
+            {0.034f, 1.004f, 0.036f}, {0.046f, 0.980f, 0.026f},
+            {0.074f, 0.988f, 0.020f}};
+        const std::vector<glm::vec3> ilePath = {
+            {0.074f, 0.988f, 0.020f}, {0.046f, 0.966f, 0.030f},
+            {0.012f, 0.984f, 0.040f}, {-0.010f, 1.008f, 0.040f},
+            {-0.026f, 0.990f, 0.030f}, {-0.056f, 0.986f, 0.030f},
+            {-0.072f, 0.990f, 0.032f}};
+        {
+            const L ly = AnatomicalLayer::SmallIntestine;
+            const auto st = CharacterMaterialStyle::IntestinalWall;
+            const auto muc = CharacterMaterialStyle::IntestinalMucosa;
+            const L mly = AnatomicalLayer::DigestiveMucosa;
+            addDig(sweep({{-0.022f, 1.085f, 0.044f}, {-0.040f, 1.092f, 0.028f}},
+                         0.0115f, 0.0105f, st, ly, abdomen, lumbar, 0.0018f, 4),
+                   "duodenum.superior");
+            addDig(sweep({{-0.040f, 1.092f, 0.028f}, {-0.052f, 1.062f, 0.006f},
+                          {-0.050f, 1.035f, 0.005f}},
+                         0.0110f, 0.0100f, st, ly, abdomen, lumbar, 0.0018f, 5),
+                   "duodenum.descending");
+            addDig(sweep({{-0.050f, 1.035f, 0.005f}, {-0.016f, 1.040f, -0.002f},
+                          {0.015f, 1.045f, 0.000f}},
+                         0.0110f, 0.0100f, st, ly, abdomen, lumbar, 0.0018f, 5),
+                   "duodenum.horizontal");
+            addDig(sweep({{0.015f, 1.045f, 0.000f}, {0.026f, 1.065f, 0.004f},
+                          {0.030f, 1.085f, 0.008f}},
+                         0.0105f, 0.0095f, st, ly, abdomen, lumbar, 0.0018f, 4),
+                   "duodenum.ascending");
+            addDig(ell({0.030f, 1.085f, 0.008f}, {0.013f, 0.011f, 0.011f}, st,
+                       ly, abdomen, lumbar), "flexure.duodenojejunal");
+            addDig(sweep(jejPath, 0.0110f, 0.0095f, st, ly, abdomen, lumbar,
+                         0.0018f, 10), "jejunum.loops");
+            addDig(sweep(ilePath, 0.0100f, 0.0090f, st, ly, abdomen, lumbar,
+                         0.0018f, 10), "ileum.loops");
+            addDig(ell({-0.070f, 0.990f, 0.032f}, {0.013f, 0.012f, 0.012f},
+                       st, ly, abdomen, lumbar), "junction.ileocecal");
+            addDig(cap({-0.070f, 0.990f, 0.032f}, {-0.076f, 0.988f, 0.032f},
+                       0.0090f, 0.0080f, st, ly, abdomen, lumbar),
+                   "sphincter.ileocecal");
+            // Internal mucosal tubes.
+            addDig(sweep({{-0.022f, 1.085f, 0.044f}, {-0.040f, 1.092f, 0.028f}},
+                         0.0080f, 0.0075f, muc, mly, abdomen, lumbar, 0.0012f, 4),
+                   "duodenum.superior");
+            addDig(sweep({{-0.040f, 1.092f, 0.028f}, {-0.052f, 1.062f, 0.006f},
+                          {-0.050f, 1.035f, 0.005f}},
+                         0.0078f, 0.0072f, muc, mly, abdomen, lumbar, 0.0012f, 5),
+                   "duodenum.descending");
+            addDig(sweep({{-0.050f, 1.035f, 0.005f}, {-0.016f, 1.040f, -0.002f},
+                          {0.015f, 1.045f, 0.000f}},
+                         0.0078f, 0.0072f, muc, mly, abdomen, lumbar, 0.0012f, 5),
+                   "duodenum.horizontal");
+            addDig(sweep({{0.015f, 1.045f, 0.000f}, {0.026f, 1.065f, 0.004f},
+                          {0.030f, 1.085f, 0.008f}},
+                         0.0074f, 0.0068f, muc, mly, abdomen, lumbar, 0.0012f, 4),
+                   "duodenum.ascending");
+            addDig(sweep(jejPath, 0.0078f, 0.0068f, muc, mly, abdomen, lumbar,
+                         0.0012f, 10), "jejunum.loops");
+            addDig(sweep(ilePath, 0.0072f, 0.0064f, muc, mly, abdomen, lumbar,
+                         0.0012f, 10), "ileum.loops");
+            addDig(ell({-0.070f, 0.990f, 0.032f}, {0.008f, 0.008f, 0.008f},
+                       muc, mly, abdomen, lumbar), "junction.ileocecal");
+            // Scalable mucosal detail: plicae, villi and microvilli.
+            if (lod >= 0.5f) {
+                const int folds = std::max(2, static_cast<int>(std::round(6.0f * lod)));
+                for (int i = 0; i < folds; ++i) {
+                    const float t = (static_cast<float>(i) + 0.5f) /
+                                    static_cast<float>(folds);
+                    const glm::vec3 p = atPath(jejPath, 0.12f + 0.72f * t);
+                    addDig(ell(p, {0.0090f, 0.0020f, 0.0085f}, muc, mly,
+                               abdomen, lumbar), "plicae.circulares");
+                }
+                const int villi = std::max(3, static_cast<int>(std::round(12.0f * lod)));
+                for (int i = 0; i < villi; ++i) {
+                    const float t = (static_cast<float>(i) + 0.5f) /
+                                    static_cast<float>(villi);
+                    const glm::vec3 p = atPath(ilePath, 0.10f + 0.78f * t);
+                    const float off = (i % 2 == 0 ? 1.0f : -1.0f) * 0.0062f;
+                    addDig(cap(p + glm::vec3(0, off, 0),
+                               p + glm::vec3(0, off * 1.35f, 0.0015f),
+                               0.0016f, 0.0010f, muc, mly, abdomen, lumbar,
+                               0.0005f), "villi.intestinal");
+                }
+            }
+            if (lod >= 0.75f) {
+                const int micro = std::max(4, static_cast<int>(std::round(16.0f * lod)));
+                for (int i = 0; i < micro; ++i) {
+                    const float t = (static_cast<float>(i) + 0.5f) /
+                                    static_cast<float>(micro);
+                    const glm::vec3 p = atPath(jejPath, 0.16f + 0.68f * t);
+                    const float off = (i % 2 == 0 ? 1.0f : -1.0f) * 0.0085f;
+                    addDig(cap(p + glm::vec3(0, off, 0),
+                               p + glm::vec3(0.0008f, off * 1.16f, 0.0008f),
+                               0.0008f, 0.0005f, muc, mly, abdomen, lumbar,
+                               0.0003f), "microvilli.intestinal");
+                }
+            }
+        }
+
+        // ── Large intestine, appendix, rectum and anal canal ───────
+        {
+            const L ly = AnatomicalLayer::LargeIntestine;
+            const auto st = CharacterMaterialStyle::IntestinalWall;
+            const auto muc = CharacterMaterialStyle::IntestinalMucosa;
+            const L mly = AnatomicalLayer::DigestiveMucosa;
+            addDig(ell({-0.075f, 0.988f, 0.032f}, {0.028f, 0.026f, 0.025f}, st,
+                       ly, abdomen, lumbar), "colon.cecum");
+            addDig(sweep({{-0.070f, 0.968f, 0.030f}, {-0.058f, 0.952f, 0.022f},
+                          {-0.048f, 0.945f, 0.012f}, {-0.044f, 0.947f, 0.006f}},
+                         0.0045f, 0.0035f, st, ly, abdomen, lumbar, 0.0012f, 5),
+                   "appendix");
+            const std::vector<glm::vec3> ascPath = {
+                {-0.078f, 0.992f, 0.030f}, {-0.088f, 1.035f, 0.022f},
+                {-0.090f, 1.075f, 0.016f}, {-0.086f, 1.110f, 0.020f}};
+            addDig(sweep(ascPath, 0.0165f, 0.0145f, st, ly, abdomen, lumbar,
+                         0.0018f, 7), "colon.ascending");
+            addDig(ell({-0.086f, 1.112f, 0.020f}, {0.018f, 0.015f, 0.016f}, st,
+                       ly, abdomen, lumbar), "flexure.hepatic");
+            const std::vector<glm::vec3> transPath = {
+                {-0.086f, 1.112f, 0.020f}, {-0.050f, 1.120f, 0.042f},
+                {0.000f, 1.118f, 0.048f}, {0.050f, 1.116f, 0.038f},
+                {0.082f, 1.108f, 0.026f}};
+            addDig(sweep(transPath, 0.0160f, 0.0140f, st, ly, abdomen, lumbar,
+                         0.0018f, 9), "colon.transverse");
+            addDig(ell({0.086f, 1.110f, 0.022f}, {0.017f, 0.014f, 0.015f}, st,
+                       ly, abdomen, lumbar), "flexure.splenic");
+            const std::vector<glm::vec3> descPath = {
+                {0.084f, 1.105f, 0.024f}, {0.088f, 1.070f, 0.016f},
+                {0.086f, 1.020f, 0.016f}, {0.078f, 0.990f, 0.022f}};
+            addDig(sweep(descPath, 0.0155f, 0.0135f, st, ly, abdomen, lumbar,
+                         0.0018f, 7), "colon.descending");
+            const std::vector<glm::vec3> sigPath = {
+                {0.078f, 0.990f, 0.022f}, {0.055f, 0.972f, 0.030f},
+                {0.025f, 0.975f, 0.035f}, {0.005f, 0.962f, 0.025f},
+                {-0.008f, 0.952f, 0.016f}, {-0.002f, 0.944f, 0.010f}};
+            addDig(sweep(sigPath, 0.0145f, 0.0125f, st, ly, pelvisR, pelvis,
+                         0.0018f, 8), "colon.sigmoid");
+            addDig(sweep({{-0.002f, 0.944f, 0.010f}, {0.0f, 0.920f, 0.000f},
+                          {0.0f, 0.892f, -0.006f}, {0.0f, 0.878f, -0.010f}},
+                         0.0130f, 0.0110f, st, ly, pelvisR, pelvis, 0.0016f, 6),
+                   "rectum");
+            addDig(sweep({{0.0f, 0.878f, -0.010f}, {0.0f, 0.848f, -0.014f}},
+                         0.0100f, 0.0090f, st, ly, pelvisR, pelvis, 0.0014f, 4),
+                   "anal.canal");
+            addDig(ell({0.0f, 0.870f, -0.011f}, {0.015f, 0.014f, 0.014f}, st,
+                       ly, pelvisR, pelvis), "sphincter.anal_internal");
+            addCut(ell({0.0f, 0.870f, -0.011f}, {0.009f, 0.008f, 0.008f}, st,
+                       ly, pelvisR, pelvis), "sphincter.anal_internal");
+            addDig(ell({0.0f, 0.860f, -0.013f}, {0.018f, 0.012f, 0.014f}, st,
+                       ly, pelvisR, pelvis), "sphincter.anal_external");
+            addCut(ell({0.0f, 0.860f, -0.013f}, {0.010f, 0.009f, 0.009f}, st,
+                       ly, pelvisR, pelvis), "sphincter.anal_external");
+            // Haustra sacculations along the colon.
+            const auto addHaustra = [&](const std::vector<glm::vec3>& p,
+                                        int count, CharacterRegion reg,
+                                        CharacterBoneId bone, float rad) {
+                for (int i = 0; i < count; ++i) {
+                    const float t = (static_cast<float>(i) + 0.5f) /
+                                    static_cast<float>(count);
+                    const glm::vec3 c = atPath(p, t);
+                    addDig(ell(c + glm::vec3(0, 0, 0.006f),
+                               {rad, rad * 0.85f, rad * 0.85f}, st, ly, reg,
+                               bone), "haustra.colon");
+                }
+            };
+            addHaustra(ascPath, 5, abdomen, lumbar, 0.0185f);
+            addHaustra(transPath, 6, abdomen, lumbar, 0.0180f);
+            addHaustra(descPath, 5, abdomen, lumbar, 0.0175f);
+            addHaustra(sigPath, 4, pelvisR, pelvis, 0.0160f);
+            // Taeniae coli bands.
+            addDig(sweep(ascPath,
+                         0.0030f, 0.0026f, st, ly, abdomen, lumbar, 0.0010f, 7),
+                   "taenia.coli.anterior");
+            addDig(sweep(transPath, 0.0030f, 0.0026f, st, ly, abdomen, lumbar,
+                         0.0010f, 9), "taenia.coli.mesocolic");
+            addDig(sweep(descPath, 0.0030f, 0.0026f, st, ly, abdomen, lumbar,
+                         0.0010f, 7), "taenia.coli.omental");
+            // Internal mucosal lining of colon segments.
+            addDig(sweep(ascPath, 0.0115f, 0.0100f, muc, mly, abdomen, lumbar,
+                         0.0012f, 7), "colon.ascending");
+            addDig(sweep(transPath, 0.0110f, 0.0095f, muc, mly, abdomen, lumbar,
+                         0.0012f, 9), "colon.transverse");
+            addDig(sweep(descPath, 0.0108f, 0.0092f, muc, mly, abdomen, lumbar,
+                         0.0012f, 7), "colon.descending");
+            addDig(sweep(sigPath, 0.0100f, 0.0088f, muc, mly, pelvisR, pelvis,
+                         0.0012f, 8), "colon.sigmoid");
+            addDig(sweep({{-0.002f, 0.944f, 0.010f}, {0.0f, 0.920f, 0.000f},
+                          {0.0f, 0.892f, -0.006f}, {0.0f, 0.878f, -0.010f}},
+                         0.0090f, 0.0080f, muc, mly, pelvisR, pelvis, 0.0010f, 6),
+                   "rectum");
+            addDig(sweep({{0.0f, 0.878f, -0.010f}, {0.0f, 0.848f, -0.014f}},
+                         0.0068f, 0.0060f, muc, mly, pelvisR, pelvis, 0.0010f, 4),
+                   "anal.canal");
+        }
+
+        // ── Liver and biliary tree ─────────────────────────────────
+        {
+            const L ly = AnatomicalLayer::Liver;
+            const auto st = CharacterMaterialStyle::Liver;
+            const auto bt = CharacterMaterialStyle::BiliaryTree;
+            const L bly = AnatomicalLayer::BiliaryTree;
+            const L mly = AnatomicalLayer::DigestiveMucosa;
+            addDig(ell({-0.060f, 1.135f, 0.020f}, {0.075f, 0.052f, 0.065f}, st,
+                       ly, abdomen, lumbar, glm::angleAxis(glm::radians(-6.0f),
+                                                           glm::vec3(0, 0, 1))),
+                   "liver.right_lobe");
+            addDig(ell({0.010f, 1.140f, 0.032f}, {0.050f, 0.032f, 0.044f}, st,
+                       ly, abdomen, lumbar, glm::angleAxis(glm::radians(8.0f),
+                                                           glm::vec3(0, 0, 1))),
+                   "liver.left_lobe");
+            addDig(ell({-0.010f, 1.130f, -0.025f}, {0.028f, 0.034f, 0.022f}, st,
+                       ly, abdomen, lumbar), "liver.caudate_lobe");
+            addDig(ell({-0.020f, 1.095f, 0.040f}, {0.030f, 0.026f, 0.028f}, st,
+                       ly, abdomen, lumbar), "liver.quadrate_lobe");
+            addDig(ell({-0.055f, 1.185f, 0.015f}, {0.078f, 0.012f, 0.065f}, st,
+                       ly, abdomen, lumbar), "liver.diaphragmatic_surface");
+            addDig(ell({-0.055f, 1.085f, 0.005f}, {0.070f, 0.008f, 0.055f}, st,
+                       ly, abdomen, lumbar), "liver.visceral_surface");
+            addDig(ell({-0.025f, 1.115f, -0.005f}, {0.020f, 0.010f, 0.018f}, st,
+                       ly, abdomen, lumbar), "liver.porta_hepatis");
+            if (lod >= 0.75f) {
+                const int lobules = std::max(3, static_cast<int>(std::round(6.0f * lod)));
+                for (int i = 0; i < lobules; ++i) {
+                    const float fx = static_cast<float>(i % 3) - 1.0f;
+                    const float fy = static_cast<float>(i / 3);
+                    addDig(ell({-0.060f + 0.024f * fx, 1.120f + 0.018f * fy,
+                                0.070f}, {0.006f, 0.0055f, 0.005f}, st, mly,
+                               abdomen, lumbar), "lobule.hepatic");
+                }
+            }
+            // Gallbladder hollow fundus/body/neck.
+            addDig(ell({-0.041f, 1.091f, 0.056f}, {0.014f, 0.012f, 0.014f}, bt,
+                       bly, abdomen, lumbar), "gallbladder.fundus");
+            addCut(ell({-0.041f, 1.091f, 0.056f}, {0.010f, 0.008f, 0.010f}, bt,
+                       bly, abdomen, lumbar), "gallbladder.fundus");
+            addDig(ell({-0.035f, 1.098f, 0.040f}, {0.015f, 0.014f, 0.016f}, bt,
+                       bly, abdomen, lumbar), "gallbladder.body");
+            addCut(ell({-0.035f, 1.098f, 0.040f}, {0.010f, 0.009f, 0.011f}, bt,
+                       bly, abdomen, lumbar), "gallbladder.body");
+            addDig(cap({-0.031f, 1.100f, 0.031f}, {-0.026f, 1.103f, 0.024f},
+                       0.006f, 0.004f, bt, bly, abdomen, lumbar),
+                   "gallbladder.neck");
+            addDig(sweep({{-0.026f, 1.103f, 0.024f}, {-0.020f, 1.092f, 0.016f},
+                          {-0.018f, 1.085f, 0.008f}, {-0.020f, 1.080f, 0.004f}},
+                         0.0028f, 0.0024f, bt, bly, abdomen, lumbar, 0.0012f, 5),
+                   "duct.cystic");
+            addDig(sweep({{-0.050f, 1.116f, 0.012f}, {-0.030f, 1.110f, 0.009f},
+                          {-0.020f, 1.108f, 0.006f}},
+                         0.0030f, 0.0026f, bt, bly, abdomen, lumbar, 0.0012f, 4),
+                   "duct.hepatic_right");
+            addDig(sweep({{-0.005f, 1.125f, 0.015f}, {-0.015f, 1.113f, 0.009f},
+                          {-0.020f, 1.108f, 0.006f}},
+                         0.0028f, 0.0024f, bt, bly, abdomen, lumbar, 0.0012f, 4),
+                   "duct.hepatic_left");
+            addDig(sweep({{-0.020f, 1.108f, 0.006f}, {-0.020f, 1.096f, 0.006f},
+                          {-0.020f, 1.084f, 0.004f}},
+                         0.0032f, 0.0028f, bt, bly, abdomen, lumbar, 0.0012f, 4),
+                   "duct.common_hepatic");
+            addDig(sweep({{-0.020f, 1.084f, 0.004f}, {-0.028f, 1.066f, 0.000f},
+                          {-0.038f, 1.052f, 0.004f}, {-0.046f, 1.042f, 0.006f}},
+                         0.0032f, 0.0026f, bt, bly, abdomen, lumbar, 0.0012f, 5),
+                   "duct.common_bile");
+            addDig(ell({-0.048f, 1.041f, 0.006f}, {0.0050f, 0.0040f, 0.0040f},
+                       bt, bly, abdomen, lumbar), "ampulla.hepatopancreatic");
+            // Internal biliary lining/lumen contours.
+            addDig(sweep({{-0.020f, 1.084f, 0.004f}, {-0.028f, 1.066f, 0.000f},
+                          {-0.038f, 1.052f, 0.004f}, {-0.046f, 1.042f, 0.006f}},
+                         0.0018f, 0.0015f, bt, mly, abdomen, lumbar, 0.0008f, 5),
+                   "duct.common_bile");
+            addDig(sweep({{-0.026f, 1.103f, 0.024f}, {-0.020f, 1.092f, 0.016f},
+                          {-0.018f, 1.085f, 0.008f}, {-0.020f, 1.080f, 0.004f}},
+                         0.0016f, 0.0013f, bt, mly, abdomen, lumbar, 0.0008f, 5),
+                   "duct.cystic");
+        }
+
+        // ── Pancreas and ducts ─────────────────────────────────────
+        {
+            const L ly = AnatomicalLayer::Pancreas;
+            const auto st = CharacterMaterialStyle::Pancreas;
+            addDig(ell({-0.035f, 1.062f, 0.004f}, {0.020f, 0.026f, 0.018f}, st,
+                       ly, abdomen, lumbar), "pancreas.head");
+            addDig(cap({-0.032f, 1.050f, 0.000f}, {-0.020f, 1.042f, -0.002f},
+                       0.010f, 0.007f, st, ly, abdomen, lumbar),
+                   "pancreas.uncinate");
+            addDig(ell({-0.005f, 1.075f, 0.000f}, {0.014f, 0.020f, 0.015f}, st,
+                       ly, abdomen, lumbar), "pancreas.neck");
+            addDig(ell({0.030f, 1.084f, 0.006f}, {0.038f, 0.016f, 0.016f}, st,
+                       ly, abdomen, lumbar), "pancreas.body");
+            addDig(ell({0.080f, 1.088f, 0.010f}, {0.025f, 0.012f, 0.013f}, st,
+                       ly, abdomen, lumbar), "pancreas.tail");
+            addDig(sweep({{0.090f, 1.088f, 0.008f}, {0.050f, 1.086f, 0.004f},
+                          {0.010f, 1.078f, 0.000f}, {-0.025f, 1.064f, 0.002f},
+                          {-0.048f, 1.042f, 0.006f}},
+                         0.0028f, 0.0022f, st, ly, abdomen, lumbar, 0.0010f, 7),
+                   "duct.pancreatic_main");
+            addDig(sweep({{-0.030f, 1.060f, 0.002f}, {-0.040f, 1.052f, 0.004f},
+                          {-0.048f, 1.042f, 0.006f}},
+                         0.0022f, 0.0018f, st, ly, abdomen, lumbar, 0.0010f, 4),
+                   "duct.pancreatic_accessory");
+            // Internal pancreatic duct lumen and optional acinar detail.
+            const L mly = AnatomicalLayer::DigestiveMucosa;
+            addDig(sweep({{0.090f, 1.088f, 0.008f}, {0.050f, 1.086f, 0.004f},
+                          {0.010f, 1.078f, 0.000f}, {-0.025f, 1.064f, 0.002f},
+                          {-0.048f, 1.042f, 0.006f}},
+                         0.0016f, 0.0012f, st, mly, abdomen, lumbar, 0.0008f, 7),
+                   "duct.pancreatic_main");
+            addDig(sweep({{-0.030f, 1.060f, 0.002f}, {-0.040f, 1.052f, 0.004f},
+                          {-0.048f, 1.042f, 0.006f}},
+                         0.0013f, 0.0010f, st, mly, abdomen, lumbar, 0.0006f, 4),
+                   "duct.pancreatic_accessory");
+            if (lod >= 0.75f) {
+                const int acini = std::max(3, static_cast<int>(std::round(4.0f * lod)));
+                for (int i = 0; i < acini; ++i) {
+                    const float t = (static_cast<float>(i) + 0.5f) /
+                                    static_cast<float>(acini);
+                    const glm::vec3 p = atPath(
+                        {{-0.030f, 1.064f, 0.002f}, {0.010f, 1.082f, 0.002f},
+                         {0.050f, 1.086f, 0.006f}, {0.082f, 1.088f, 0.010f}}, t);
+                    addDig(ell(p + glm::vec3(0, 0.008f, 0), {0.004f, 0.005f, 0.004f},
+                               st, mly, abdomen, lumbar), "pancreas.body");
+                }
+            }
+        }
+
+        // ── Peritoneum, mesenteries, omenta and spaces ────────────
+        {
+            const L ly = AnatomicalLayer::PeritoneumMesentery;
+            const L ply = AnatomicalLayer::PeritoneumParietal;
+            const auto pm = CharacterMaterialStyle::Fascia;
+            const auto fat = CharacterMaterialStyle::VisceralFat;
+            addDig(ell({0.0f, 1.050f, 0.012f}, {0.105f, 0.080f, 0.075f}, pm, ply,
+                       abdomen, lumbar), "peritoneum.parietal");
+            addCut(ell({0.0f, 1.050f, 0.012f}, {0.101f, 0.076f, 0.071f}, pm, ply,
+                       abdomen, lumbar), "peritoneum.parietal");
+            addDig(ell({-0.055f, 1.145f, 0.031f}, {0.072f, 0.048f, 0.062f}, pm,
+                       ply, abdomen, lumbar), "peritoneum.visceral");
+            addDig(ell({0.0f, 1.010f, 0.045f}, {0.075f, 0.052f, 0.008f}, fat, ly,
+                       abdomen, lumbar, glm::angleAxis(glm::radians(-8.0f),
+                                                        glm::vec3(1, 0, 0))),
+                   "omentum.greater");
+            for (int i = 0; i < 4; ++i) {
+                const float x = -0.045f + 0.030f * i;
+                addDig(ell({x, 1.002f + 0.004f * (i % 2), 0.050f},
+                           {0.020f, 0.018f, 0.006f}, fat, ly, abdomen, lumbar),
+                       "omentum.greater");
+            }
+            addDig(sweep({{-0.020f, 1.118f, 0.016f}, {0.000f, 1.130f, 0.030f},
+                          {0.020f, 1.140f, 0.044f}},
+                         0.015f, 0.0020f, pm, ly, abdomen, lumbar, 0.0012f, 5),
+                   "ligament.hepatogastric");
+            addDig(sweep({{-0.020f, 1.118f, 0.016f}, {-0.008f, 1.125f, 0.018f},
+                          {0.020f, 1.140f, 0.044f}},
+                         0.017f, 0.0020f, pm, ly, abdomen, lumbar, 0.0012f, 5),
+                   "omentum.lesser");
+            addDig(sweep({{-0.022f, 1.112f, 0.014f}, {-0.020f, 1.100f, 0.022f},
+                          {-0.020f, 1.090f, 0.032f}},
+                         0.009f, 0.0020f, pm, ly, abdomen, lumbar, 0.0012f, 4),
+                   "ligament.hepatoduodenal");
+            addDig(ell({0.0f, 1.038f, 0.010f}, {0.082f, 0.066f, 0.0055f}, pm, ly,
+                       abdomen, lumbar), "mesentery.proper");
+            for (int i = 0; i < 3; ++i)
+                addDig(ell({-0.040f + 0.040f * i, 1.030f, 0.014f},
+                           {0.020f, 0.030f, 0.0035f}, fat, ly, abdomen, lumbar),
+                       "mesentery.proper");
+            addDig(ell({0.0f, 1.108f, 0.006f}, {0.088f, 0.022f, 0.0055f}, pm, ly,
+                       abdomen, lumbar), "mesocolon.transverse");
+            addDig(ell({0.045f, 0.975f, 0.010f}, {0.036f, 0.024f, 0.0045f}, pm,
+                       ly, pelvisR, pelvis), "mesocolon.sigmoid");
+            addDig(ell({-0.060f, 0.955f, 0.020f}, {0.012f, 0.016f, 0.0050f}, pm,
+                       ly, abdomen, lumbar), "mesoappendix");
+            addDig(sweep({{-0.006f, 1.130f, 0.066f}, {0.0f, 1.165f, 0.052f},
+                          {0.0f, 1.184f, 0.032f}},
+                         0.012f, 0.0020f, pm, ly, abdomen, lumbar, 0.0012f, 5),
+                   "ligament.falciform");
+            addDig(ell({0.0f, 1.074f, -0.012f}, {0.025f, 0.012f, 0.008f}, pm, ly,
+                       abdomen, lumbar), "mesentery.root");
+            // Appendices epiploicae fat tags along colon.
+            const glm::vec3 tags[] = {
+                {-0.094f, 1.030f, 0.038f}, {-0.098f, 1.075f, 0.032f},
+                {-0.040f, 1.128f, 0.060f}, {0.028f, 1.126f, 0.062f},
+                {0.094f, 1.060f, 0.032f}, {0.088f, 1.012f, 0.032f}};
+            for (const glm::vec3& p : tags)
+                addDig(ell(p, {0.008f, 0.006f, 0.006f}, fat, ly, abdomen,
+                           lumbar), "epiploic.appendages");
+        }
+
+        // ── Deterministic illustrative digestive flow markers ─────
+        {
+            const L ly = AnatomicalLayer::DigestiveFlow;
+            const auto st = CharacterMaterialStyle::FlowMarker;
+            const auto stage = [&](bool enabled, float a, float b) {
+                return enabled ? std::clamp((flowPhase - a) / (b - a), 0.0f, 1.0f)
+                               : -1.0f;
+            };
+            const float oralT = stage(dg.oralStageEnabled, 0.00f, 0.12f);
+            const float esoT = stage(dg.esophagealStageEnabled, 0.12f, 0.25f);
+            const float gastT = stage(dg.gastricStageEnabled, 0.25f, 0.50f);
+            const float intT = stage(dg.intestinalStageEnabled, 0.50f, 0.78f);
+            const float colT = stage(dg.colonicStageEnabled, 0.78f, 1.00f);
+            if (oralT >= 0.0f) {
+                const glm::vec3 p = atPath(
+                    {{0.0f, 1.551f, 0.060f}, {0.0f, 1.548f, 0.048f},
+                     {0.0f, 1.541f, 0.030f}}, oralT);
+                addDig(ell(p, {0.006f, 0.004f, 0.006f}, st, ly, mouth, mand),
+                       "flow.oral_bolus");
+            }
+            if (esoT >= 0.0f) {
+                const glm::vec3 p = atPath(
+                    {{0.0f, 1.505f, 0.010f}, {0.004f, 1.445f, -0.004f},
+                     {-0.004f, 1.360f, -0.016f}, {-0.004f, 1.250f, -0.015f},
+                     {0.012f, 1.192f, 0.016f}}, esoT);
+                addDig(cap(p + glm::vec3(0, 0.004f, 0), p - glm::vec3(0, 0.004f, 0),
+                           0.0045f, 0.0045f, st, ly, thorax, chest, 0.0010f),
+                       "flow.esophageal_bolus");
+            }
+            if (gastT >= 0.0f) {
+                const float ang = gastT * 2.0f * kPi;
+                const glm::vec3 p(0.055f + 0.022f * std::cos(ang) * dist,
+                                  1.112f + 0.025f * std::sin(ang) * dist,
+                                  0.032f);
+                addDig(ell(p, {0.006f, 0.005f, 0.006f}, st, ly, abdomen,
+                           lumbar), "flow.gastric_chyme");
+            }
+            if (intT >= 0.0f) {
+                const glm::vec3 p = intT < 0.5f
+                    ? atPath(jejPath, intT * 2.0f)
+                    : atPath(ilePath, (intT - 0.5f) * 2.0f);
+                addDig(ell(p, {0.0055f, 0.0050f, 0.0055f}, st, ly, abdomen,
+                           lumbar), "flow.intestinal_chyme");
+            }
+            if (colT >= 0.0f) {
+                const glm::vec3 p = colT < 0.25f
+                    ? atPath({{-0.078f, 0.992f, 0.030f}, {-0.088f, 1.035f, 0.022f},
+                              {-0.086f, 1.110f, 0.020f}}, colT * 4.0f)
+                    : (colT < 0.55f
+                           ? atPath({{-0.086f, 1.112f, 0.020f},
+                                     {-0.050f, 1.120f, 0.042f},
+                                     {0.000f, 1.118f, 0.048f},
+                                     {0.082f, 1.108f, 0.026f}},
+                                    (colT - 0.25f) / 0.30f)
+                           : (colT < 0.80f
+                                  ? atPath({{0.082f, 1.108f, 0.026f},
+                                            {0.088f, 1.040f, 0.016f},
+                                            {0.078f, 0.990f, 0.022f}},
+                                           (colT - 0.55f) / 0.25f)
+                                  : atPath({{0.078f, 0.990f, 0.022f},
+                                            {0.025f, 0.975f, 0.035f},
+                                            {0.0f, 0.930f, 0.000f},
+                                            {0.0f, 0.860f, -0.012f}},
+                                           (colT - 0.80f) / 0.20f)));
+                addDig(ell(p, {0.0065f, 0.0055f, 0.006f}, st, ly, abdomen,
+                           lumbar), "flow.colonic_contents");
+            }
+            if (dg.biliaryStageEnabled) {
+                const float bt = wrap(flowPhase * 2.0f + 0.15f);
+                const glm::vec3 bile = atPath(
+                    {{-0.041f, 1.091f, 0.056f}, {-0.031f, 1.100f, 0.030f},
+                     {-0.020f, 1.090f, 0.012f}, {-0.020f, 1.084f, 0.004f},
+                     {-0.030f, 1.064f, 0.000f}, {-0.048f, 1.041f, 0.006f}},
+                    bt);
+                addDig(cap(bile + glm::vec3(0, 0.0035f, 0),
+                           bile - glm::vec3(0, 0.0035f, 0), 0.0030f, 0.0030f, st,
+                           ly, abdomen, lumbar, 0.0008f), "flow.bile");
+                const float pt = wrap(flowPhase * 1.7f + 0.45f);
+                const glm::vec3 panc = atPath(
+                    {{0.090f, 1.088f, 0.008f}, {0.050f, 1.086f, 0.004f},
+                     {0.010f, 1.078f, 0.000f}, {-0.025f, 1.064f, 0.002f},
+                     {-0.048f, 1.042f, 0.006f}}, pt);
+                addDig(cap(panc + glm::vec3(0, 0.0030f, 0),
+                           panc - glm::vec3(0, 0.0030f, 0), 0.0028f, 0.0028f, st,
+                           ly, abdomen, lumbar, 0.0008f), "flow.pancreatic");
+            }
+            if (dg.intestinalStageEnabled) {
+                for (int i = 0; i < 3; ++i) {
+                    const float t = (static_cast<float>(i) + 0.5f) / 3.0f;
+                    const glm::vec3 p = atPath(ilePath, 0.18f + 0.64f * t) +
+                        glm::vec3(0.0f, 0.0045f * std::sin(flowPhase * 2.0f * kPi +
+                                                           static_cast<float>(i)),
+                                  0.0045f);
+                    addDig(ell(p, {0.0032f, 0.0032f, 0.0032f}, st, ly, abdomen,
+                               lumbar), "flow.absorption");
+                }
+            }
+        }
+    }
+
     void addRuntimeSkinPrimitive(const CharacterPrimitive& p) {
         if (!includes(p.region)) return;
         runtimePrimitives.push_back(p);
@@ -4553,6 +5399,11 @@ private:
     }
 
     void addRuntimeCardiopulmonaryPrimitive(const CharacterPrimitive& p) {
+        if (!includes(p.region)) return;
+        runtimePrimitives.push_back(p);
+    }
+
+    void addRuntimeDigestivePrimitive(const CharacterPrimitive& p) {
         if (!includes(p.region)) return;
         runtimePrimitives.push_back(p);
     }

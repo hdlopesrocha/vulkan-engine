@@ -59,6 +59,20 @@ enum class AnatomicalLayer : uint32_t {
     SystemicArtery,
     SystemicVein,
     CirculationFlow,
+    // Task 15 digestive system layers (append to preserve all indices/masks).
+    OralDigestive,
+    SalivaryGlands,
+    PharynxEsophagus,
+    Stomach,
+    SmallIntestine,
+    LargeIntestine,
+    Liver,
+    BiliaryTree,
+    Pancreas,
+    PeritoneumMesentery,
+    DigestiveMucosa,
+    DigestiveFlow,
+    PeritoneumParietal,
     Count
 };
 

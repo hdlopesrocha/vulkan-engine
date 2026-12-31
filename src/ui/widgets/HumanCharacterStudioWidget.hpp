@@ -44,6 +44,7 @@ private:
     void renderValidationCameras();
     void renderSkeletalAnatomyEditor();
     void renderCardiopulmonaryEditor();
+    void renderDigestiveEditor();
     void renderDiagnostics();
 
     HumanCharacterStudioController* controller_ = nullptr;

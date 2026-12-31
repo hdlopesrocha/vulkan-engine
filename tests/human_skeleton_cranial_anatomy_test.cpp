@@ -1381,7 +1381,7 @@ void testVisualizationAndIntegration() {
         modeKeys.insert(characterVisualizationModeKey(mode));
     }
     check(modeKeys.size() == kCharacterVisualizationModeCount &&
-              kCharacterVisualizationModeCount == 82,
+              kCharacterVisualizationModeCount == 100,
           "visualization mode catalogue appends dentition/brain/skeletal "
           "and integrated inspection modes without collisions");
     check(characterVisualizationLayerMask(CharacterVisualizationMode::Dentition) ==
@@ -1806,7 +1806,7 @@ void testBuilderBudgetsParityAndPerformance() {
               words.size() * sizeof(glm::vec4) <= 4u * 1024u * 1024u,
           "packed character word buffer fits 262,144 vec4 / 4 MiB budget (" +
               std::to_string(words.size()) + " words)");
-    // Primitive word 3.w packs style + 64 * layer so all 35 styles (including
+    // Primitive word 3.w packs style + 64 * layer so all 64 styles (including
     // styles 32..34) survive packing; the legacy 5-bit field wrapped those.
     std::set<uint32_t> packedStyles;
     bool packedStyleLayerValid = true;

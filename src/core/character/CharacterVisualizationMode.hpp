@@ -97,6 +97,25 @@ enum class CharacterVisualizationMode : uint32_t {
     PleuraPericardium,
     CardiopulmonaryCrossSection,
     Circulation,
+    // Task 15 digestive system inspection modes.
+    Digestive,
+    DigestiveOralCavity,
+    DigestiveTongue,
+    DigestiveTeeth,
+    DigestiveSalivaryGlands,
+    DigestivePharynxEsophagus,
+    DigestiveStomach,
+    DigestiveSmallIntestine,
+    DigestiveLargeIntestine,
+    DigestiveLiver,
+    DigestiveBiliary,
+    DigestivePancreas,
+    DigestivePeritoneumMesentery,
+    DigestiveTractOnly,
+    DigestiveAccessoryOrgans,
+    DigestiveInternalLumens,
+    DigestiveProcess,
+    DigestiveCrossSection,
     Count
 };
 

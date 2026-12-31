@@ -69,6 +69,24 @@ const char* characterMaterialStyleKey(CharacterMaterialStyle style) {
             return "style.vessel.systemic.vein";
         case CharacterMaterialStyle::Capillary: return "style.vessel.capillary";
         case CharacterMaterialStyle::FlowMarker: return "style.flow.marker";
+        case CharacterMaterialStyle::OralMucosa: return "style.digestive.oral.mucosa";
+        case CharacterMaterialStyle::SalivaryGland:
+            return "style.digestive.salivary.gland";
+        case CharacterMaterialStyle::PharynxEsophagus:
+            return "style.digestive.pharynx.esophagus";
+        case CharacterMaterialStyle::StomachWall:
+            return "style.digestive.stomach.wall";
+        case CharacterMaterialStyle::StomachMucosa:
+            return "style.digestive.stomach.mucosa";
+        case CharacterMaterialStyle::IntestinalWall:
+            return "style.digestive.intestinal.wall";
+        case CharacterMaterialStyle::IntestinalMucosa:
+            return "style.digestive.intestinal.mucosa";
+        case CharacterMaterialStyle::Liver: return "style.digestive.liver";
+        case CharacterMaterialStyle::BiliaryTree:
+            return "style.digestive.biliary.tree";
+        case CharacterMaterialStyle::Pancreas:
+            return "style.digestive.pancreas";
         case CharacterMaterialStyle::Count: break;
     }
     return "style.unknown";
@@ -136,6 +154,17 @@ const char* characterMaterialStyleDisplayName(CharacterMaterialStyle style) {
         case CharacterMaterialStyle::SystemicVein: return "Systemic Vein";
         case CharacterMaterialStyle::Capillary: return "Capillary";
         case CharacterMaterialStyle::FlowMarker: return "Circulation Flow";
+        case CharacterMaterialStyle::OralMucosa: return "Oral Mucosa";
+        case CharacterMaterialStyle::SalivaryGland: return "Salivary Gland";
+        case CharacterMaterialStyle::PharynxEsophagus:
+            return "Pharynx / Oesophagus";
+        case CharacterMaterialStyle::StomachWall: return "Stomach Wall";
+        case CharacterMaterialStyle::StomachMucosa: return "Stomach Mucosa";
+        case CharacterMaterialStyle::IntestinalWall: return "Intestinal Wall";
+        case CharacterMaterialStyle::IntestinalMucosa: return "Intestinal Mucosa";
+        case CharacterMaterialStyle::Liver: return "Liver";
+        case CharacterMaterialStyle::BiliaryTree: return "Biliary Tree";
+        case CharacterMaterialStyle::Pancreas: return "Pancreas";
         case CharacterMaterialStyle::Count: break;
     }
     return "Unknown";
@@ -185,6 +214,21 @@ CharacterMaterialStyle characterMaterialShaderStyle(CharacterMaterialStyle style
         case CharacterMaterialStyle::PulmonaryArtery:
         case CharacterMaterialStyle::SystemicVein:
             return CharacterMaterialStyle::Shirt;
+        case CharacterMaterialStyle::OralMucosa:
+        case CharacterMaterialStyle::StomachMucosa:
+        case CharacterMaterialStyle::IntestinalMucosa:
+            return CharacterMaterialStyle::Gums;
+        case CharacterMaterialStyle::SalivaryGland:
+        case CharacterMaterialStyle::Pancreas:
+            return CharacterMaterialStyle::VisceralFat;
+        case CharacterMaterialStyle::PharynxEsophagus:
+        case CharacterMaterialStyle::StomachWall:
+        case CharacterMaterialStyle::IntestinalWall:
+            return CharacterMaterialStyle::Muscle;
+        case CharacterMaterialStyle::Liver:
+            return CharacterMaterialStyle::LipVermilion;
+        case CharacterMaterialStyle::BiliaryTree:
+            return CharacterMaterialStyle::Fat;
         default:
             return style;
     }
@@ -259,6 +303,31 @@ CharacterMaterialStyle characterMaterialStyleForLayer(
             return CharacterMaterialStyle::SystemicVein;
         case AnatomicalLayer::CirculationFlow:
             return CharacterMaterialStyle::FlowMarker;
+        case AnatomicalLayer::OralDigestive:
+            return CharacterMaterialStyle::OralMucosa;
+        case AnatomicalLayer::SalivaryGlands:
+            return CharacterMaterialStyle::SalivaryGland;
+        case AnatomicalLayer::PharynxEsophagus:
+            return CharacterMaterialStyle::PharynxEsophagus;
+        case AnatomicalLayer::Stomach:
+            return CharacterMaterialStyle::StomachWall;
+        case AnatomicalLayer::SmallIntestine:
+        case AnatomicalLayer::LargeIntestine:
+            return CharacterMaterialStyle::IntestinalWall;
+        case AnatomicalLayer::Liver:
+            return CharacterMaterialStyle::Liver;
+        case AnatomicalLayer::BiliaryTree:
+            return CharacterMaterialStyle::BiliaryTree;
+        case AnatomicalLayer::Pancreas:
+            return CharacterMaterialStyle::Pancreas;
+        case AnatomicalLayer::PeritoneumMesentery:
+            return CharacterMaterialStyle::Fascia;
+        case AnatomicalLayer::DigestiveMucosa:
+            return CharacterMaterialStyle::IntestinalMucosa;
+        case AnatomicalLayer::DigestiveFlow:
+            return CharacterMaterialStyle::FlowMarker;
+        case AnatomicalLayer::PeritoneumParietal:
+            return CharacterMaterialStyle::Fascia;
         case AnatomicalLayer::Eye: return CharacterMaterialStyle::EyeIris;
         case AnatomicalLayer::TeethGums: return CharacterMaterialStyle::Teeth;
         case AnatomicalLayer::Nails: return CharacterMaterialStyle::Nail;

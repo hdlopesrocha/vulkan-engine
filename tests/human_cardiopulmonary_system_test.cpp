@@ -204,8 +204,8 @@ static void testInventoryConnectivityAndVisualization() {
               term->parentId != "" && alv->parentId != "",
           "trachea->carina->main/lobar/segmental->bronchiole->alveolar hierarchy connected");
 
-    check(kAnatomicalLayerCount == 49u,
-          "49 anatomical layers after appending 18 cardiopulmonary/vascular layers");
+    check(kAnatomicalLayerCount == 62u,
+          "62 anatomical layers after appending 18 cardiopulmonary/vascular and 12 digestive layers");
     const std::array<const char*, 18> newLayerKeys = {
         "layer.airway.trachea_bronchi", "layer.airway.bronchioles",
         "layer.lung.alveoli", "layer.lung.parenchyma", "layer.lung.pleura",
@@ -229,7 +229,7 @@ static void testInventoryConnectivityAndVisualization() {
     const auto mask = [](CharacterVisualizationMode m) {
         return characterVisualizationLayerMask(m);
     };
-    check(kCharacterVisualizationModeCount == 82u &&
+    check(kCharacterVisualizationModeCount == 100u &&
               (mask(CharacterVisualizationMode::HeartChambers) &
                anatomicalLayerBit(AnatomicalLayer::HeartEndocardium)) != 0u &&
               (mask(CharacterVisualizationMode::HeartValves) &
@@ -622,13 +622,13 @@ static void testGeometryMotionSdfAndPerformance() {
               std::to_string(static_cast<uint32_t>(lungStyle)) + "/" +
               std::to_string(static_cast<uint32_t>(heartStyle)) + ")");
     bool paletteOk = true;
-    for (uint32_t v = 35u; v < 54u; ++v) {
+    for (uint32_t v = 35u; v < 64u; ++v) {
         const auto mapped = characterMaterialShaderStyle(
             static_cast<CharacterMaterialStyle>(v));
         if (static_cast<uint32_t>(mapped) > 34u) paletteOk = false;
     }
     check(paletteOk,
-          "Task 14 GPU palette aliases map every new style onto the compact 0..34 flat-shade palette");
+          "Task 14/15 GPU palette aliases map every new style onto the compact 0..34 flat-shade palette");
     check(field.valid && parity,
           "cardiopulmonary SDF packs GPU words with CPU/GPU parity and finite distances");
     check(lipschitz, "cardiopulmonary SDF respects conservative Lipschitz bounds");

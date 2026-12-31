@@ -171,6 +171,24 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::CardiopulmonaryCrossSection:
             return "cardiopulmonary-cross-section";
         case CharacterVisualizationMode::Circulation: return "circulation";
+        case CharacterVisualizationMode::Digestive: return "digestive";
+        case CharacterVisualizationMode::DigestiveOralCavity: return "digestive-oral-cavity";
+        case CharacterVisualizationMode::DigestiveTongue: return "digestive-tongue";
+        case CharacterVisualizationMode::DigestiveTeeth: return "digestive-teeth";
+        case CharacterVisualizationMode::DigestiveSalivaryGlands: return "digestive-salivary-glands";
+        case CharacterVisualizationMode::DigestivePharynxEsophagus: return "digestive-pharynx-esophagus";
+        case CharacterVisualizationMode::DigestiveStomach: return "digestive-stomach";
+        case CharacterVisualizationMode::DigestiveSmallIntestine: return "digestive-small-intestine";
+        case CharacterVisualizationMode::DigestiveLargeIntestine: return "digestive-large-intestine";
+        case CharacterVisualizationMode::DigestiveLiver: return "digestive-liver";
+        case CharacterVisualizationMode::DigestiveBiliary: return "digestive-biliary";
+        case CharacterVisualizationMode::DigestivePancreas: return "digestive-pancreas";
+        case CharacterVisualizationMode::DigestivePeritoneumMesentery: return "digestive-peritoneum-mesentery";
+        case CharacterVisualizationMode::DigestiveTractOnly: return "digestive-tract-only";
+        case CharacterVisualizationMode::DigestiveAccessoryOrgans: return "digestive-accessory-organs";
+        case CharacterVisualizationMode::DigestiveInternalLumens: return "digestive-internal-lumens";
+        case CharacterVisualizationMode::DigestiveProcess: return "digestive-process";
+        case CharacterVisualizationMode::DigestiveCrossSection: return "digestive-cross-section";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -310,6 +328,42 @@ const char* characterVisualizationModeDisplayName(
             return "Cardiopulmonary Cross-Section";
         case CharacterVisualizationMode::Circulation:
             return "Circulation Flow";
+        case CharacterVisualizationMode::Digestive:
+            return "Complete Digestive System";
+        case CharacterVisualizationMode::DigestiveOralCavity:
+            return "Oral Cavity and Palate";
+        case CharacterVisualizationMode::DigestiveTongue:
+            return "Tongue Regions";
+        case CharacterVisualizationMode::DigestiveTeeth:
+            return "Dentition Types";
+        case CharacterVisualizationMode::DigestiveSalivaryGlands:
+            return "Salivary Glands and Ducts";
+        case CharacterVisualizationMode::DigestivePharynxEsophagus:
+            return "Pharynx and Oesophagus";
+        case CharacterVisualizationMode::DigestiveStomach:
+            return "Stomach";
+        case CharacterVisualizationMode::DigestiveSmallIntestine:
+            return "Small Intestine and Mesentery";
+        case CharacterVisualizationMode::DigestiveLargeIntestine:
+            return "Large Intestine and Rectum";
+        case CharacterVisualizationMode::DigestiveLiver:
+            return "Liver";
+        case CharacterVisualizationMode::DigestiveBiliary:
+            return "Gallbladder and Biliary Tree";
+        case CharacterVisualizationMode::DigestivePancreas:
+            return "Pancreas and Duodenum";
+        case CharacterVisualizationMode::DigestivePeritoneumMesentery:
+            return "Peritoneum and Mesenteries";
+        case CharacterVisualizationMode::DigestiveTractOnly:
+            return "Digestive Tract Only";
+        case CharacterVisualizationMode::DigestiveAccessoryOrgans:
+            return "Digestive Accessory Organs";
+        case CharacterVisualizationMode::DigestiveInternalLumens:
+            return "Internal Lumens and Mucosa";
+        case CharacterVisualizationMode::DigestiveProcess:
+            return "Digestive Process Stages";
+        case CharacterVisualizationMode::DigestiveCrossSection:
+            return "Digestive Cross-Section";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -597,6 +651,112 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
                    anatomicalLayerBit(AnatomicalLayer::CoronaryArtery) |
                    anatomicalLayerBit(AnatomicalLayer::CoronaryVein) |
                    anatomicalLayerBit(AnatomicalLayer::CirculationFlow);
+        case CharacterVisualizationMode::Digestive:
+        case CharacterVisualizationMode::DigestiveProcess:
+            return anatomicalLayerBit(AnatomicalLayer::OralDigestive) |
+                   anatomicalLayerBit(AnatomicalLayer::SalivaryGlands) |
+                   anatomicalLayerBit(AnatomicalLayer::PharynxEsophagus) |
+                   anatomicalLayerBit(AnatomicalLayer::Stomach) |
+                   anatomicalLayerBit(AnatomicalLayer::SmallIntestine) |
+                   anatomicalLayerBit(AnatomicalLayer::LargeIntestine) |
+                   anatomicalLayerBit(AnatomicalLayer::Liver) |
+                   anatomicalLayerBit(AnatomicalLayer::BiliaryTree) |
+                   anatomicalLayerBit(AnatomicalLayer::Pancreas) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveFlow) |
+                   anatomicalLayerBit(AnatomicalLayer::TeethGums) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalDentin) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalPulp) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalCementum) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalLigament);
+        case CharacterVisualizationMode::DigestiveCrossSection:
+            return anatomicalLayerBit(AnatomicalLayer::OralDigestive) |
+                   anatomicalLayerBit(AnatomicalLayer::SalivaryGlands) |
+                   anatomicalLayerBit(AnatomicalLayer::PharynxEsophagus) |
+                   anatomicalLayerBit(AnatomicalLayer::Stomach) |
+                   anatomicalLayerBit(AnatomicalLayer::SmallIntestine) |
+                   anatomicalLayerBit(AnatomicalLayer::LargeIntestine) |
+                   anatomicalLayerBit(AnatomicalLayer::Liver) |
+                   anatomicalLayerBit(AnatomicalLayer::BiliaryTree) |
+                   anatomicalLayerBit(AnatomicalLayer::Pancreas) |
+                   anatomicalLayerBit(AnatomicalLayer::PeritoneumMesentery) |
+                   anatomicalLayerBit(AnatomicalLayer::PeritoneumParietal) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveFlow) |
+                   anatomicalLayerBit(AnatomicalLayer::TeethGums) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalDentin) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalPulp) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalCementum) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalLigament);
+        case CharacterVisualizationMode::DigestiveOralCavity:
+            return anatomicalLayerBit(AnatomicalLayer::OralDigestive) |
+                   anatomicalLayerBit(AnatomicalLayer::SalivaryGlands) |
+                   anatomicalLayerBit(AnatomicalLayer::TeethGums) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalDentin) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalPulp) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalCementum) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalLigament);
+        case CharacterVisualizationMode::DigestiveTongue:
+            return anatomicalLayerBit(AnatomicalLayer::OralDigestive) |
+                   anatomicalLayerBit(AnatomicalLayer::TeethGums);
+        case CharacterVisualizationMode::DigestiveTeeth:
+            return anatomicalLayerBit(AnatomicalLayer::TeethGums) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalDentin) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalPulp) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalCementum) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalLigament);
+        case CharacterVisualizationMode::DigestiveSalivaryGlands:
+            return anatomicalLayerBit(AnatomicalLayer::SalivaryGlands);
+        case CharacterVisualizationMode::DigestivePharynxEsophagus:
+            return anatomicalLayerBit(AnatomicalLayer::PharynxEsophagus);
+        case CharacterVisualizationMode::DigestiveStomach:
+            return anatomicalLayerBit(AnatomicalLayer::Stomach) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa);
+        case CharacterVisualizationMode::DigestiveSmallIntestine:
+            return anatomicalLayerBit(AnatomicalLayer::SmallIntestine) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa) |
+                   anatomicalLayerBit(AnatomicalLayer::PeritoneumMesentery);
+        case CharacterVisualizationMode::DigestiveLargeIntestine:
+            return anatomicalLayerBit(AnatomicalLayer::LargeIntestine) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa);
+        case CharacterVisualizationMode::DigestiveLiver:
+            return anatomicalLayerBit(AnatomicalLayer::Liver) |
+                   anatomicalLayerBit(AnatomicalLayer::BiliaryTree);
+        case CharacterVisualizationMode::DigestiveBiliary:
+            return anatomicalLayerBit(AnatomicalLayer::BiliaryTree) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa);
+        case CharacterVisualizationMode::DigestivePancreas:
+            return anatomicalLayerBit(AnatomicalLayer::Pancreas) |
+                   anatomicalLayerBit(AnatomicalLayer::SmallIntestine) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa);
+        case CharacterVisualizationMode::DigestivePeritoneumMesentery:
+            return anatomicalLayerBit(AnatomicalLayer::PeritoneumMesentery) |
+                   anatomicalLayerBit(AnatomicalLayer::PeritoneumParietal);
+        case CharacterVisualizationMode::DigestiveTractOnly:
+            return anatomicalLayerBit(AnatomicalLayer::OralDigestive) |
+                   anatomicalLayerBit(AnatomicalLayer::PharynxEsophagus) |
+                   anatomicalLayerBit(AnatomicalLayer::Stomach) |
+                   anatomicalLayerBit(AnatomicalLayer::SmallIntestine) |
+                   anatomicalLayerBit(AnatomicalLayer::LargeIntestine) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa) |
+                   anatomicalLayerBit(AnatomicalLayer::TeethGums) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalEnamel) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalDentin) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalPulp) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalCementum) |
+                   anatomicalLayerBit(AnatomicalLayer::DentalLigament);
+        case CharacterVisualizationMode::DigestiveAccessoryOrgans:
+            return anatomicalLayerBit(AnatomicalLayer::SalivaryGlands) |
+                   anatomicalLayerBit(AnatomicalLayer::Liver) |
+                   anatomicalLayerBit(AnatomicalLayer::BiliaryTree) |
+                   anatomicalLayerBit(AnatomicalLayer::Pancreas);
+        case CharacterVisualizationMode::DigestiveInternalLumens:
+            return anatomicalLayerBit(AnatomicalLayer::DigestiveMucosa) |
+                   anatomicalLayerBit(AnatomicalLayer::DigestiveFlow);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;

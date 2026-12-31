@@ -67,6 +67,29 @@ const char* anatomicalLayerKey(AnatomicalLayer layer) {
         case AnatomicalLayer::SystemicVein: return "layer.vessel.systemic_vein";
         case AnatomicalLayer::CirculationFlow:
             return "layer.circulation.flow";
+        case AnatomicalLayer::OralDigestive:
+            return "layer.digestive.oral";
+        case AnatomicalLayer::SalivaryGlands:
+            return "layer.digestive.salivary_glands";
+        case AnatomicalLayer::PharynxEsophagus:
+            return "layer.digestive.pharynx_esophagus";
+        case AnatomicalLayer::Stomach: return "layer.digestive.stomach";
+        case AnatomicalLayer::SmallIntestine:
+            return "layer.digestive.small_intestine";
+        case AnatomicalLayer::LargeIntestine:
+            return "layer.digestive.large_intestine";
+        case AnatomicalLayer::Liver: return "layer.digestive.liver";
+        case AnatomicalLayer::BiliaryTree:
+            return "layer.digestive.biliary_tree";
+        case AnatomicalLayer::Pancreas: return "layer.digestive.pancreas";
+        case AnatomicalLayer::PeritoneumMesentery:
+            return "layer.digestive.peritoneum_mesentery";
+        case AnatomicalLayer::DigestiveMucosa:
+            return "layer.digestive.mucosa";
+        case AnatomicalLayer::DigestiveFlow:
+            return "layer.digestive.flow";
+        case AnatomicalLayer::PeritoneumParietal:
+            return "layer.digestive.peritoneum_parietal";
         case AnatomicalLayer::Count: break;
     }
     return "layer.unknown";
@@ -129,6 +152,24 @@ const char* anatomicalLayerDisplayName(AnatomicalLayer layer) {
         case AnatomicalLayer::SystemicVein: return "Systemic Veins";
         case AnatomicalLayer::CirculationFlow:
             return "Circulation Flow Markers";
+        case AnatomicalLayer::OralDigestive: return "Oral Cavity / Palate / Tongue";
+        case AnatomicalLayer::SalivaryGlands: return "Salivary Glands and Ducts";
+        case AnatomicalLayer::PharynxEsophagus:
+            return "Pharynx and Oesophagus";
+        case AnatomicalLayer::Stomach: return "Stomach";
+        case AnatomicalLayer::SmallIntestine: return "Small Intestine";
+        case AnatomicalLayer::LargeIntestine: return "Large Intestine";
+        case AnatomicalLayer::Liver: return "Liver";
+        case AnatomicalLayer::BiliaryTree: return "Gallbladder and Biliary Tree";
+        case AnatomicalLayer::Pancreas: return "Pancreas";
+        case AnatomicalLayer::PeritoneumMesentery:
+            return "Peritoneum and Mesenteries";
+        case AnatomicalLayer::DigestiveMucosa:
+            return "Digestive Mucosa / Internal Detail";
+        case AnatomicalLayer::DigestiveFlow:
+            return "Digestive Process Flow Markers";
+        case AnatomicalLayer::PeritoneumParietal:
+            return "Parietal and Visceral Peritoneum";
         case AnatomicalLayer::Count: break;
     }
     return "Unknown";

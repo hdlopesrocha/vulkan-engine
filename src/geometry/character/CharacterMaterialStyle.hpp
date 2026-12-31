@@ -63,6 +63,18 @@ enum class CharacterMaterialStyle : uint32_t {
     SystemicVein = 51,
     Capillary = 52,
     FlowMarker = 53,
+    // Task 15 digestive / accessory-organ materials (appended; 10 entries =>
+    // 64 total styles still fit the 64-slot style + 64 * layer packing).
+    OralMucosa = 54,
+    SalivaryGland = 55,
+    PharynxEsophagus = 56,
+    StomachWall = 57,
+    StomachMucosa = 58,
+    IntestinalWall = 59,
+    IntestinalMucosa = 60,
+    Liver = 61,
+    BiliaryTree = 62,
+    Pancreas = 63,
     Count
 };
 

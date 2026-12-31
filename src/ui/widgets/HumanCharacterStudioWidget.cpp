@@ -14,6 +14,7 @@
 #include "src/app/controllers/HumanCharacterStudioController.hpp"
 #include "src/core/character/AnatomicalLandmarkCatalogue.hpp"
 #include "src/core/character/CardiopulmonaryCatalogue.hpp"
+#include "src/core/character/DigestiveCatalogue.hpp"
 #include "src/core/character/AnatomicalLayer.hpp"
 #include "src/core/character/CharacterAnatomyValidation.hpp"
 #include "src/core/character/CharacterBoneId.hpp"
@@ -79,6 +80,7 @@ const char* kSections[] = {
     "Validation Cameras",
     "Skeletal Profile, Dentition & Brain",
     "Cardiopulmonary",
+    "Digestive",
     "Character Diagnostics",
 };
 
@@ -212,7 +214,8 @@ void HumanCharacterStudioWidget::render() {
         case 21: renderValidationCameras(); break;
         case 22: renderSkeletalAnatomyEditor(); break;
         case 23: renderCardiopulmonaryEditor(); break;
-        case 24: renderDiagnostics(); break;
+        case 24: renderDigestiveEditor(); break;
+        case 25: renderDiagnostics(); break;
         default: renderDiagnostics(); break;
     }
 }
@@ -3417,6 +3420,92 @@ void HumanCharacterStudioWidget::renderCardiopulmonaryEditor() {
     ImGui::TextDisabled("%zu cardiopulmonary structures catalogued; "
                         "layer checkboxes in Visualization Modes control each "
                         "tissue independently.",
+                        structures.size());
+}
+
+
+void HumanCharacterStudioWidget::renderDigestiveEditor() {
+    CharacterAnatomyProfile& profile = controller_->editProfile();
+    DigestiveProfile& dg = profile.digestive;
+    bool changed = false;
+    bool phaseChanged = false;
+    ImGui::TextDisabled("Task 15 digestive system: oral cavity/palate/tongue/"
+                        "salivary glands, pharynx/oesophagus, stomach, small/"
+                        "large intestine, liver/biliary tree, pancreas and "
+                        "peritoneum/mesenteries");
+    struct DgModeButton { const char* label; CharacterVisualizationMode mode; };
+    const DgModeButton buttons[] = {
+        {"Complete Digestive", CharacterVisualizationMode::Digestive},
+        {"Oral Cavity", CharacterVisualizationMode::DigestiveOralCavity},
+        {"Tongue", CharacterVisualizationMode::DigestiveTongue},
+        {"Teeth", CharacterVisualizationMode::DigestiveTeeth},
+        {"Salivary Glands", CharacterVisualizationMode::DigestiveSalivaryGlands},
+        {"Pharynx / Oesophagus",
+         CharacterVisualizationMode::DigestivePharynxEsophagus},
+        {"Stomach", CharacterVisualizationMode::DigestiveStomach},
+        {"Small Intestine", CharacterVisualizationMode::DigestiveSmallIntestine},
+        {"Large Intestine", CharacterVisualizationMode::DigestiveLargeIntestine},
+        {"Liver", CharacterVisualizationMode::DigestiveLiver},
+        {"Biliary Tree", CharacterVisualizationMode::DigestiveBiliary},
+        {"Pancreas", CharacterVisualizationMode::DigestivePancreas},
+        {"Peritoneum", CharacterVisualizationMode::DigestivePeritoneumMesentery},
+        {"Tract Only", CharacterVisualizationMode::DigestiveTractOnly},
+        {"Accessory Organs", CharacterVisualizationMode::DigestiveAccessoryOrgans},
+        {"Internal Lumens", CharacterVisualizationMode::DigestiveInternalLumens},
+        {"Process Stages", CharacterVisualizationMode::DigestiveProcess},
+        {"Cross-Section", CharacterVisualizationMode::DigestiveCrossSection}};
+    for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); ++i) {
+        if (ImGui::Button(buttons[i].label))
+            controller_->setVisualizationLayers(buttons[i].mode, 0u);
+        if (i + 1u < sizeof(buttons) / sizeof(buttons[0]) && (i % 4u) != 3u)
+            ImGui::SameLine();
+    }
+    ImGui::Separator();
+    ImGui::Text("Digestive process and internal detail");
+    changed |= ImGui::Checkbox("Process Animation", &dg.processAnimationEnabled);
+    changed |= ImGui::SliderFloat("Process Speed", &dg.processSpeed, 0.05f, 4.0f);
+    phaseChanged |= ImGui::SliderFloat("Process Phase", &dg.processPhase, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Mucosal / Villous LOD", &dg.detailLod,
+                                  0.25f, 1.0f);
+    changed |= ImGui::SliderFloat("Gastric / Colonic Distension",
+                                  &dg.distensionScale, 0.5f, 1.5f);
+    changed |= ImGui::Checkbox("Oral Stage", &dg.oralStageEnabled);
+    ImGui::SameLine();
+    changed |= ImGui::Checkbox("Oesophageal", &dg.esophagealStageEnabled);
+    changed |= ImGui::Checkbox("Gastric", &dg.gastricStageEnabled);
+    ImGui::SameLine();
+    changed |= ImGui::Checkbox("Intestinal", &dg.intestinalStageEnabled);
+    changed |= ImGui::Checkbox("Colonic", &dg.colonicStageEnabled);
+    ImGui::SameLine();
+    changed |= ImGui::Checkbox("Biliary / Pancreatic", &dg.biliaryStageEnabled);
+    if (changed || phaseChanged) {
+        profile.sanitize();
+        controller_->commitAnatomyEdit(kAllCharacterRegionsMask);
+    }
+    ImGui::Separator();
+    ImGui::Text("Individual structure selection");
+    static const std::vector<DigestiveStructure> structures =
+        DigestiveCatalogue::createDefaultHuman();
+    const std::string current = profile.isolatedDigestiveStructure.empty()
+        ? std::string("None") : profile.isolatedDigestiveStructure;
+    if (ImGui::BeginCombo("Isolated Digestive Structure", current.c_str())) {
+        if (ImGui::Selectable("None",
+                              profile.isolatedDigestiveStructure.empty())) {
+            profile.isolatedDigestiveStructure.clear();
+            controller_->commitAnatomyEdit(0);
+        }
+        for (const DigestiveStructure& s : structures) {
+            if (ImGui::Selectable(s.displayName.c_str(),
+                                  profile.isolatedDigestiveStructure == s.id)) {
+                profile.isolatedDigestiveStructure = s.id;
+                controller_->commitAnatomyEdit(0);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::TextDisabled("%zu digestive structures catalogued; internal "
+                        "cavities/lumens and villous detail follow the LOD "
+                        "slider; flow markers are illustrative stages.",
                         structures.size());
 }
 

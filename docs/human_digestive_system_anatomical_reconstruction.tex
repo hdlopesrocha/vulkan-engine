@@ -1,0 +1,365 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Human Digestive System Anatomical Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{30 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Human Digestive System Anatomical Reconstruction}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Repository investigation and dependency status}
+\label{sec:investigation}
+
+Work started from the committed Task 14 state (\code{afa85b57}) and inspected
+the actual repository rather than assuming queued reports. The existing
+multilayer character provides the calibrated 1.75\,m analytic-SDF skeleton
+(237 bones, 36 regions), musculature, tendons/fascia, adipose/skin layers and
+the Task 14 cardiopulmonary/vascular system (49 layers, 82 modes, 54 material
+styles). Existing oral/facial geometry includes 32 permanent teeth (individual
+enamel/dentin/pulp/cementum/ligament layers), gingiva, lips, oral cavity cuts
+and a facial tongue surface; the thoracic diaphragm is represented in the
+existing muscle system and the abdomen/pelvis in the skin/fat/muscle body
+model. No oesophagus, stomach, intestinal tract, liver, biliary tree, pancreas,
+salivary gland system, peritoneum/mesentery or digestive-process animation
+existed. The queued Tasks 02--10 skeletal reconstructions remain absent; the
+untracked \fpath{docs/human_skeletal_anatomy_complete_audit.tex} was preserved
+untouched. Renal and splenic parenchyma are not reconstructed in this
+repository; the digestive organs are placed against the existing diaphragm,
+rib cage, spine, abdominal wall, great vessels and cardiopulmonary model, and
+relations that depend on those omitted structures are documented as
+limitations rather than fabricated.
+
+\section{Digestive inventory, layers, modes and materials}
+\label{sec:inventory}
+
+\subsection{Anatomical layers and GPU palette mapping}
+Thirteen layers were appended to the 64-bit anatomical mask (49 preserved + 13
+= \textbf{62} layers): \code{OralDigestive}, \code{SalivaryGlands},
+\code{PharynxEsophagus}, \code{Stomach}, \code{SmallIntestine},
+\code{LargeIntestine}, \code{Liver}, \code{BiliaryTree}, \code{Pancreas},
+\code{PeritoneumMesentery}, \code{DigestiveMucosa}, \code{DigestiveFlow} and \code{PeritoneumParietal}.
+Ten CPU/UI/SDF material styles were appended (54--63 = \textbf{64} total, still
+fitting the 64-slot \code{style + 64 * layer} primitive word):
+\code{OralMucosa}, \code{SalivaryGland}, \code{PharynxEsophagus},
+\code{StomachWall}, \code{StomachMucosa}, \code{IntestinalWall},
+\code{IntestinalMucosa}, \code{Liver}, \code{BiliaryTree} and \code{Pancreas};
+existing \code{Tongue}, \code{DentalEnamel/Dentin/Pulp/Cementum},
+\code{PeriodontalLigament}, \code{Gums}, \code{Fascia}, \code{VisceralFat} and
+\code{FlowMarker} styles are reused for tongue, teeth, mesenteries/omentum and
+process markers. \code{characterMaterialShaderStyle()} maps styles 54--63 to
+the existing 0--34 GPU palette/shading families (oral/stomach/intestinal
+mucosa to gums; salivary/pancreas to visceral fat; pharynx/oesophagus, stomach
+and intestinal walls to muscle; liver to lip-vermilion brown-red; biliary tree
+to fat yellow). The true CPU styles and layers are preserved in packed group
+metadata for exact attribution parity, while the flat solid-shade SPIR-V stays
+byte-identical (1,591,668\,B, below the 1,594,524\,B RADV cold-compile crash
+size) and no new shader branches are added.
+
+Eighteen visualization modes were appended to the 82-mode catalogue, for
+\textbf{100} total: \code{digestive}, \code{digestive-oral-cavity},
+\code{digestive-tongue}, \code{digestive-teeth},
+\code{digestive-salivary-glands}, \code{digestive-pharynx-esophagus},
+\code{digestive-stomach}, \code{digestive-small-intestine},
+\code{digestive-large-intestine}, \code{digestive-liver},
+\code{digestive-biliary}, \code{digestive-pancreas},
+\code{digestive-peritoneum-mesentery}, \code{digestive-tract-only},
+\code{digestive-accessory-organs}, \code{digestive-internal-lumens},
+\code{digestive-process} and \code{digestive-cross-section}.
+
+\subsection{Structure catalogue and connectivity}
+\code{DigestiveCatalogue::createDefaultHuman()} returns \textbf{171}
+identified structures with unique IDs, kinds, layer/region/bone/side/deep/
+wall-thickness metadata and explicit \code{parentId}, \code{inletId} and
+\code{outletId} connectivity. \code{validate()} checks every ID and reference.
+Coverage includes:
+\begin{itemize}
+\item oral vestibule/cavity/floor, hard/soft palate/uvula, tongue body/root/
+  apex/dorsal-lateral regions, 32 individually identified permanent teeth
+  (incisors/canines/premolars/molars; enamel/dentin/pulp/cementum/periodontal
+  support), upper/lower gingiva, parotid/submandibular/sublingual glands plus
+  ducts and openings, and oropharyngeal transition;
+\item naso-/oro-/laryngopharynx, superior/middle/inferior constrictors,
+  swallowing pathway, cervical/thoracic/abdominal oesophagus with four
+  physiological narrowings, upper/lower oesophageal sphincters, GE junction
+  and diaphragmatic hiatus;
+\item gastric cardia/fundus/body/antrum/pyloric canal/pylorus, lesser/greater
+  curvatures, angular incisure, rugae/gastric cavity and pyloric sphincter;
+\item four duodenal parts, duodenojejunal flexure, jejunum/ileum, ileocaecal
+  junction and sphincter, plicae circulares/villi/microvilli, mesenteric root;
+\item caecum, vermiform appendix, ascending/transverse/descending/sigmoid
+  colon, hepatic/splenic flexures, rectum/anal canal, internal/external anal
+  sphincters, haustra, anterior/mesocolic/omental taeniae coli and epiploic
+  appendages;
+\item right/left/caudate/quadrate liver lobes, diaphragmatic/visceral
+  surfaces, porta hepatis and high-detail hepatic lobules; right/left hepatic,
+  common hepatic, cystic and common bile ducts; gallbladder fundus/body/neck
+  and hepatopancreatic ampulla;
+\item pancreatic head/uncinate/neck/body/tail, main (Wirsung) and accessory
+  (Santorini) ducts;
+\item parietal/visceral peritoneum, greater/lesser omentum/hepatogastric and
+  hepatoduodenal ligaments, mesentery proper, transverse/sigmoid mesocolon,
+  mesoappendix, falciform ligament, lesser/greater sac, subphrenic/subhepatic
+  spaces and paracolic gutters;
+\item eight deterministic process stages: oral bolus, oesophageal bolus,
+  gastric chyme, small-intestinal chyme, colonic contents, bile pathway,
+  pancreatic pathway and absorption/nutrient markers.
+\end{itemize}
+The canonical tract chain is explicitly linked from oral vestibule/cavity to
+oropharynx, pharynx, three oesophageal segments, GE junction, gastric
+cardia/fundus/body/antrum/canal/pylorus, four duodenal parts, DJ flexure,
+jejunum/ileum, ileocaecal junction, caecum/colon/flexures/rectum/anal canal;
+hepatic ducts converge to common hepatic/common bile/cystic/ampulla and enter
+descending duodenum; pancreatic ducts join the same ampulla/duodenum.
+
+\section{Geometry and SDF representation}
+\label{sec:sdf}
+
+All geometry is analytic SDF (ellipsoids, tapered capsules, swept
+superellipse tubes, curved plates and subtractive ellipsoid/capsule/rounded-box
+cuts) through the existing \code{CharacterSdfModel} CPU/GPU combined field;
+no Marching Cubes, QEF, Surface Nets, Dual Contouring or triangle mesh is
+used. The Task 15 builder adds \textbf{241} digestive primitives (full posed
+anatomy 3,922 primitives total): 32 oral/salivary, 28 upper tract
+(pharynx/oesophagus/stomach), 9 small-intestine wall primitives, 37
+large-intestine, 18 liver/biliary, 7 pancreas, 27 peritoneum/mesentery, 73
+mucosal/internal-detail primitives and 10 flow markers. Each structure uses a
+\code{kDigestiveBase=5000 + catalogueIndex} surface group so smooth union
+occurs only within a structure and distinct organs remain hard-separated.
+Stomach fundus/body/antrum and gallbladder fundus/body plus the peritoneum sac
+use real subtractive inner cavities, oesophageal narrowings use conservative
+subtractive notches, and the anterior digestive cross-section mode adds
+controller-side cutaways through stomach, liver, pancreas, jejunum/ileum,
+colon and omentum/peritoneum. A separate \code{DigestiveMucosa} layer contains
+internal mucosal casts, rugal ridges, colonic lining, biliary lumen contours,
+hepatic lobules plus scalable plicae/villi/microvilli; \code{DigestiveFlow}
+contains multiplicative illustrative stage markers. All primitives retain
+finite positive radii, conservative baked swept-tube metrics and CPU/GPU
+packed-word parity; the BVH lower-bound slope for swept tubes now includes the
+1/1.25 far-field taper-compression margin so thin anisotropic ligaments/omental
+sweeps are never over-pruned (a corner exposed by Task 15 and verified by the
+existing Lipschitz/candidate tests); the Task 15 packed digestive subset is 5,227 vec4
+(83,632\,B), far inside the 4\,MiB/262,144-vec4 combined-field budget.
+
+\section{Digestive visualization and process animation}
+\label{sec:animation}
+
+\code{DigestiveProfile} (serialized under \code{digestive} and included in
+\code{contentHash()}) provides process enable/playback, speed, phase offset,
+stage toggles (oral, oesophageal, gastric, intestinal, colonic,
+biliary/pancreatic), mucosal/villous detail LOD, gastric/colonic distension
+scale and optional isolated structure id. The deterministic illustrative
+process cycle advances food/chyme markers through oral $\rightarrow$
+oesophageal $\rightarrow$ gastric $\rightarrow$ small-intestinal $\rightarrow$
+colonic stages with circulating hepatic/cystic/bile and pancreatic duct
+markers and rhythmic absorption indicators; pausing, resetting phase, speed
+scaling and disabling individual stages change only these markers/geometry
+deterministically. This communicates anatomical pathways and is explicitly
+not a fluid/biochemistry or peristaltic motility simulation. The existing
+human character studio adds a \emph{Digestive} section with 18 mode buttons,
+process/stage/LOD/distension controls and an isolation combo over all 171
+catalogue structures; headless environment overrides include
+\code{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE/LOD/SPEED/DISTENSION/STAGE/ISOLATE}.
+
+\section{Automated validation and measured CPU performance}
+\label{sec:validation}
+
+\code{tests/human_digestive_system_test.cpp} (runner
+\code{scripts/test_human_digestive_system.sh}) passes \textbf{37 checks,
+0 failures}: catalogue validation and required structure counts, complete
+tract/duct/attachment connectivity, 62 layers/100 modes/64 styles schema,
+layer/mode key round-trips, masks and palette aliases, profile serialization/
+round-trip/hash, finite geometry, all major geometry groups, right/left and
+oral/thoracic/abdominal/pelvic placement, organ relations (gallbladder-liver,
+pancreas/ampulla-duodenum, appendix-caecum, pylorus-duodenum), monotonic
+mucosal detail LOD, distension scaling, deterministic phase/stage process
+animation, SDF signs, conservative Lipschitz bounds, normals, style
+attribution in CPU and packed GPU words, packed-field parity and the 4\,MiB
+budget.
+
+Measured CPU results from
+\fpath{logs/human-digestive-system/human_digestive_system_test.log}:
+\begin{itemize}
+\item full-body posed primitives: 3,922; digestive subset: 241
+  (oral/salivary 32, upper tract 28, small intestine 9, large intestine 37,
+  liver/biliary 18, pancreas 7, peritoneum 27, mucosa/internal detail 73,
+  flow 10);
+\item digestive packed SDF field: 5,227 vec4 = 83,632\,B;
+\item full \code{buildAll}: 8.85\,ms in the final isolated run;
+  digestive model build 0.145\,ms; GPU word pack 0.022\,ms; deformer posed
+  update 3.36\,ms; digestive SDF query 2.33\,$\mu$s (host/clock sensitive;
+  the geometry/animation update is CPU-side, while rendered frame times are
+  GPU-bound below).
+\end{itemize}
+Existing suites were updated for the expanded layer/mode/style counts and
+re-run: \code{human_anatomy_test} 2,744 checks,
+\code{human_skeleton_cranial_anatomy_test} 628 checks,
+\code{human_integumentary_system_test} 33 checks,
+\code{human_cardiopulmonary_system_test} 39 checks,
+\code{human_character_test} 2,050 checks (plus the remaining existing
+muscle/connective/validation suites noted in the logs under
+\fpath{logs/human-digestive-system/}) all pass. The clean debug build log
+\fpath{logs/human-digestive-system/worktree_build.log} has no new warnings
+from the Task 15 changes.
+
+\paragraph{GPU validation and performance.}
+Maximum-quality (\code{VULKAN_GRAPHICS_QUALITY=maximum}) headless Vulkan runs
+produced \textbf{97 PNG frames in 29 capture groups} under
+\fpath{logs/human-digestive-system/captures/}; all are 1280x720, exit code 0,
+with zero Khronos validation errors, VUIDs or device-lost messages. All use
+the same custom 1.75\,m character, Maximum preset, studio lighting and
+validation cameras. Across 64 logged Animation Studio \code{lastRender}
+samples the median was \textbf{4.44\,ms} (min 2.34\,ms, max 9.02\,ms; group
+medians 2.80--6.91\,ms); the complete digestive group with all process stages
+active measured 3.88\,ms median, and the per-stage process groups measured
+4.2--6.9\,ms median. Offline project render elapsed times had a 3.10\,s
+median (2.14--14.82\,s including cold/first-group overhead). The engine's
+capture logs report the main GPU texture arrays at 3,067 / 4,160\,MB
+(74\% of the layer pool; 5 maps at 1024$^2$ x 156 layers) in addition to the
+83,632\,B packed digestive field; the engine primary ray budget is logged as
+1024 steps (default). Per-pixel raymarch step histograms and a process-isolated
+VRAM delta are not exposed by the headless validation runner.
+
+\section{Visual evidence (actual Maximum-quality Vulkan renders)}
+\label{sec:evidence}
+
+The images below were produced by the real headless Vulkan Engine validation
+harness (not external substitutes) in Maximum graphics quality with the
+default/custom validation project; each group directory contains
+\code{frame_000000.png}.. for its ordered views, the saved project, manifest
+and full render/validation log.
+\begin{itemize}
+\item Complete digestive anterior/posterior/lateral/three-quarter and torso
+  close-ups: \fpath{logs/human-digestive-system/captures/complete_digestive/};
+\item Oral cavity/palate, tongue, teeth and salivary glands:
+  \fpath{logs/human-digestive-system/captures/oral_cavity/},
+  \fpath{logs/human-digestive-system/captures/tongue/},
+  \fpath{logs/human-digestive-system/captures/teeth/},
+  \fpath{logs/human-digestive-system/captures/salivary_glands/};
+\item Pharynx/oesophagus, stomach, small intestine/mesentery and large
+  intestine/rectum:
+  \fpath{logs/human-digestive-system/captures/pharynx_esophagus/},
+  \fpath{logs/human-digestive-system/captures/stomach/},
+  \fpath{logs/human-digestive-system/captures/small_intestine/},
+  \fpath{logs/human-digestive-system/captures/large_intestine/};
+\item Liver/biliary and pancreas/duodenum:
+  \fpath{logs/human-digestive-system/captures/liver/},
+  \fpath{logs/human-digestive-system/captures/biliary/},
+  \fpath{logs/human-digestive-system/captures/pancreas/};
+\item Peritoneum/mesenteries, tract-only, accessory organs, internal
+  lumens/detail and cross-section:
+  \fpath{logs/human-digestive-system/captures/peritoneum/},
+  \fpath{logs/human-digestive-system/captures/tract_only/},
+  \fpath{logs/human-digestive-system/captures/accessory_organs/},
+  \fpath{logs/human-digestive-system/captures/internal_lumens/},
+  \fpath{logs/human-digestive-system/captures/cross_section/};
+\item Digestive process stages: \fpath{logs/human-digestive-system/captures/process_oral/},
+  \fpath{logs/human-digestive-system/captures/process_esophageal/},
+  \fpath{logs/human-digestive-system/captures/process_gastric/},
+  \fpath{logs/human-digestive-system/captures/process_intestinal/},
+  \fpath{logs/human-digestive-system/captures/process_colonic/},
+  \fpath{logs/human-digestive-system/captures/process_biliary/};
+\item Internal-detail LOD comparison:
+  \fpath{logs/human-digestive-system/captures/lod_coarse/},
+  \fpath{logs/human-digestive-system/captures/lod_fine/};
+\item Isolated structures: \fpath{logs/human-digestive-system/captures/isolate_stomach/},
+  \fpath{logs/human-digestive-system/captures/isolate_liver/},
+  \fpath{logs/human-digestive-system/captures/isolate_pancreas/},
+  \fpath{logs/human-digestive-system/captures/isolate_colon/}.
+\end{itemize}
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-digestive-system/captures/complete_digestive/frame_000005.png}
+\includegraphics[width=0.32\textwidth]{logs/human-digestive-system/captures/oral_cavity/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-digestive-system/captures/stomach/frame_000000.png}
+\caption{Maximum-quality Vulkan renders: complete digestive/accessory system
+(abdominal close-up), oral cavity/palate/tongue/teeth/salivary glands and
+stomach/duodenum/pancreas/biliary relationships.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-digestive-system/captures/small_intestine/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-digestive-system/captures/large_intestine/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-digestive-system/captures/liver/frame_000001.png}
+\caption{Small-intestinal loops with mesentery, haustrated colon/rectum and
+liver with gallbladder/biliary tree.}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.32\textwidth]{logs/human-digestive-system/captures/cross_section/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-digestive-system/captures/pancreas/frame_000000.png}
+\includegraphics[width=0.32\textwidth]{logs/human-digestive-system/captures/process_gastric/frame_000000.png}
+\caption{Digestive cross-section cutaway, pancreas/duodenum/biliary detail and
+illustrative gastric process marker stage.}
+\end{figure}
+
+\section{Anatomical quality matrix and honest limitations}
+\label{sec:quality}
+\begin{tabularx}{\textwidth}{Y l Y}
+\toprule
+Requirement & Status & Evidence / limitation \\
+\midrule
+Oral cavity/palate/tongue/salivary & Implemented & Vestibule/cavity shells, hard/soft palate/uvula, tongue body/root/apex/regions, parotid/submandibular/sublingual glands/ducts/openings; existing 32 teeth and gingiva included in oral/teeth modes. \\
+Pharynx/oesophagus/stomach & Implemented & Naso/oro/laryngopharynx, constrictor regions, three oesophageal parts with four narrowings, UES/LES/GE junction/hiatus, gastric cardia/fundus/body/antrum/canal/pylorus/curvatures/rugae/pyloric sphincter; hollow wall cuts. \\
+Small/large intestine & Implemented & Duodenal 4 parts/DJ flexure, jejunum/ileum loops, ileocaecal junction/sphincter, plicae/villi/microvilli with LOD; caecum/appendix/colon/flexures/sigmoid/rectum/anal canal/sphincters/haustra/taeniae/epiploic tags. \\
+Liver/biliary/pancreas & Implemented & Four lobes/surfaces/porta/lobules, R/L/common hepatic/cystic/common bile ducts, ampulla, hollow gallbladder fundus/body/neck; pancreatic head/uncinate/neck/body/tail and main/accessory ducts connected to descending duodenum. \\
+Peritoneum/mesenteries & Implemented & Hollow parietal peritoneal sac, visceral sheet, greater/lesser omentum and ligaments, mesentery proper, transverse/sigmoid mesocolon, mesoappendix, falciform, peritoneal spaces and fat tags; organ suspension expressed through mesenteric attachments. \\
+Spatial integration & Implemented & Organs constrained to calibrated oral/thoracic/abdominal/pelvic envelopes, right/left orientation, diaphragm/vessel/body-wall relations, continuity/duct chains and measured relations; renal/splenic parenchyma and detailed omental vasculature remain absent prerequisites. \\
+Digestive process animation & Implemented illustrative & Deterministic phase/stage-gated oral/oesophageal/gastric/intestinal/colonic bolus markers, bile/pancreatic duct flows and absorption indicators; not fluid/biochemical or peristaltic physiology. \\
+SDF/CPU-GPU & Preserved & Analytic primitives, conservative Lipschitz, subtractive cavities/cutaways, 4\,MiB budget, CPU/GPU packed parity, no mesh extraction, byte-identical flat shader. \\
+Visualization/tests & Implemented & 13 new layers (62 total), 18 new modes (100 total), 10 new styles (64 total), UI section/controls, 37 checks, existing suites re-run and Maximum-mode captures. \\
+\bottomrule
+\end{tabularx}
+
+\paragraph{Honest limitations.}
+(1) The body remains the calibrated stylised 1.75\,m analytic-SDF skeleton
+(Tasks 02--10 absent), so digestive organs conform to that model rather than a
+patient dataset. (2) Oral/pharyngeal/salivary, hepatic lobule, villous and
+ductal geometries are landmark-derived analytic SDF approximations with
+representative detail; microscopic villi/microvilli and hepatic lobules are
+scalable illustrative clusters, not histological counts. (3) Kidneys, spleen
+parenchyma, biliary/pancreatic sphincter detail and full splanchnic
+angiography are absent from the repository; relationships to those omitted
+structures are described conceptually and not rendered as fabricated organs.
+(4) Peritoneal membranes/mesenteries are simplified smooth plates/shells and
+cleanup of all peritoneal recesses is not simulated. (5) Digestive-process
+markers are deterministic kinematic illustrations, not CFD, motility or
+biochemistry. (6) Oesophageal/stomach/intestinal walls are simplified
+hollow/closed analytic surfaces with representative mucosa; high-detail
+mucosal LOD is intentionally reduced at coarse LOD. (7) Shared-host CPU
+timings and GPU frame times are measured on the validation renderer, not a
+vendor profiler or clinical simulation benchmark; per-mode raymarch step
+histograms are not exposed by the headless validation runner. (8) There is no
+per-layer alpha transparency; surrounding anatomy is hidden by layer masks and
+revealed through cross-section cutaways instead.
+
+\end{document}

@@ -25,6 +25,7 @@
 #include <glm/gtx/quaternion.hpp>
 
 #include "src/core/character/CardiopulmonaryCatalogue.hpp"
+#include "src/core/character/DigestiveCatalogue.hpp"
 #include "src/core/character/FacialAction.hpp"
 #include "src/core/character/AnatomicalLandmarkCatalogue.hpp"
 #include "src/core/character/CharacterAnatomyValidation.hpp"
@@ -445,6 +446,18 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                 : 0u;
             if (prim.surfaceGroup != cpGroup) continue;
         }
+        if (!profile.isolatedDigestiveStructure.empty() &&
+            prim.layer >= AnatomicalLayer::OralDigestive) {
+            static const std::vector<DigestiveStructure> dgStructures =
+                DigestiveCatalogue::createDefaultHuman();
+            const int dgIndex = DigestiveCatalogue::indexOf(
+                dgStructures, profile.isolatedDigestiveStructure.c_str());
+            const uint32_t dgGroup = dgIndex >= 0
+                ? CharacterSurfaceGroupId::kDigestiveBase +
+                      static_cast<uint32_t>(dgIndex)
+                : 0u;
+            if (prim.surfaceGroup != dgGroup) continue;
+        }
         if (mode == CharacterVisualizationMode::DeepMuscles &&
             (prim.layer != AnatomicalLayer::Muscle || prim.depthLayer == 0u))
             continue;
@@ -814,6 +827,60 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             cutaway.subtractive = true;
             visible.push_back(cutaway);
         }
+    } else if (mode == CharacterVisualizationMode::DigestiveCrossSection) {
+        static const std::vector<DigestiveStructure> dgStructures =
+            DigestiveCatalogue::createDefaultHuman();
+        struct DgCut {
+            const char* id;
+            CharacterMaterialStyle style;
+            AnatomicalLayer layer;
+        };
+        const DgCut cuts[] = {
+            {"stomach.body", CharacterMaterialStyle::StomachWall,
+             AnatomicalLayer::Stomach},
+            {"stomach.fundus", CharacterMaterialStyle::StomachWall,
+             AnatomicalLayer::Stomach},
+            {"stomach.antrum", CharacterMaterialStyle::StomachWall,
+             AnatomicalLayer::Stomach},
+            {"liver.right_lobe", CharacterMaterialStyle::Liver,
+             AnatomicalLayer::Liver},
+            {"liver.left_lobe", CharacterMaterialStyle::Liver,
+             AnatomicalLayer::Liver},
+            {"pancreas.body", CharacterMaterialStyle::Pancreas,
+             AnatomicalLayer::Pancreas},
+            {"jejunum.loops", CharacterMaterialStyle::IntestinalWall,
+             AnatomicalLayer::SmallIntestine},
+            {"ileum.loops", CharacterMaterialStyle::IntestinalWall,
+             AnatomicalLayer::SmallIntestine},
+            {"colon.ascending", CharacterMaterialStyle::IntestinalWall,
+             AnatomicalLayer::LargeIntestine},
+            {"colon.transverse", CharacterMaterialStyle::IntestinalWall,
+             AnatomicalLayer::LargeIntestine},
+            {"colon.descending", CharacterMaterialStyle::IntestinalWall,
+             AnatomicalLayer::LargeIntestine},
+            {"peritoneum.parietal", CharacterMaterialStyle::Fascia,
+             AnatomicalLayer::PeritoneumMesentery},
+            {"omentum.greater", CharacterMaterialStyle::VisceralFat,
+             AnatomicalLayer::PeritoneumMesentery}};
+        for (const DgCut& cut : cuts) {
+            const int idx = DigestiveCatalogue::indexOf(dgStructures, cut.id);
+            if (idx < 0) continue;
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::Ellipsoid;
+            cutaway.center = {-0.010f * statureScale, 1.075f * statureScale,
+                              0.070f * statureScale};
+            cutaway.radii = {0.088f * statureScale, 0.078f * statureScale,
+                             0.050f * statureScale};
+            cutaway.style = cut.style;
+            cutaway.layer = cut.layer;
+            cutaway.bone = CharacterBoneId::Lumbar1;
+            cutaway.region = CharacterRegion::Abdomen;
+            cutaway.blendRadius = 0.0018f;
+            cutaway.surfaceGroup = CharacterSurfaceGroupId::kDigestiveBase +
+                                   static_cast<uint32_t>(idx);
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
     }
     CharacterSdfModel model;
     model.build(visible, profile.morphology.effectiveSurfaceBlendScale());
@@ -1100,6 +1167,65 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
         if (!character_.setAnatomyProfile(editProfile_, &profileError,
                                           kAllCharacterRegionsMask)) {
             std::cerr << "[HumanCharacter] cardiopulmonary override failed: "
+                      << profileError << std::endl;
+        }
+    }
+    bool digestiveEnvApplied = false;
+    if (const char* e = std::getenv("VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE")) {
+        editProfile_.digestive.processPhase = static_cast<float>(std::atof(e));
+        digestiveEnvApplied = true;
+    }
+    if (const char* e = std::getenv("VULKAN_HUMAN_ANATOMY_DIGESTIVE_LOD")) {
+        editProfile_.digestive.detailLod = static_cast<float>(std::atof(e));
+        digestiveEnvApplied = true;
+    }
+    if (const char* e = std::getenv("VULKAN_HUMAN_ANATOMY_DIGESTIVE_SPEED")) {
+        editProfile_.digestive.processSpeed = static_cast<float>(std::atof(e));
+        digestiveEnvApplied = true;
+    }
+    if (const char* e = std::getenv("VULKAN_HUMAN_ANATOMY_DIGESTIVE_DISTENSION")) {
+        editProfile_.digestive.distensionScale = static_cast<float>(std::atof(e));
+        digestiveEnvApplied = true;
+    }
+    if (const char* e = std::getenv("VULKAN_HUMAN_ANATOMY_DIGESTIVE_ISOLATE")) {
+        editProfile_.isolatedDigestiveStructure = e;
+        digestiveEnvApplied = true;
+    }
+    if (const char* e = std::getenv("VULKAN_HUMAN_ANATOMY_DIGESTIVE_STAGE")) {
+        editProfile_.digestive.oralStageEnabled = false;
+        editProfile_.digestive.esophagealStageEnabled = false;
+        editProfile_.digestive.gastricStageEnabled = false;
+        editProfile_.digestive.intestinalStageEnabled = false;
+        editProfile_.digestive.colonicStageEnabled = false;
+        editProfile_.digestive.biliaryStageEnabled = false;
+        const std::string stage = e;
+        if (stage.find("oral") != std::string::npos)
+            editProfile_.digestive.oralStageEnabled = true;
+        if (stage.find("esophageal") != std::string::npos)
+            editProfile_.digestive.esophagealStageEnabled = true;
+        if (stage.find("gastric") != std::string::npos)
+            editProfile_.digestive.gastricStageEnabled = true;
+        if (stage.find("intestinal") != std::string::npos)
+            editProfile_.digestive.intestinalStageEnabled = true;
+        if (stage.find("colonic") != std::string::npos)
+            editProfile_.digestive.colonicStageEnabled = true;
+        if (stage.find("biliary") != std::string::npos)
+            editProfile_.digestive.biliaryStageEnabled = true;
+        if (stage.find("all") != std::string::npos) {
+            editProfile_.digestive.oralStageEnabled = true;
+            editProfile_.digestive.esophagealStageEnabled = true;
+            editProfile_.digestive.gastricStageEnabled = true;
+            editProfile_.digestive.intestinalStageEnabled = true;
+            editProfile_.digestive.colonicStageEnabled = true;
+            editProfile_.digestive.biliaryStageEnabled = true;
+        }
+        digestiveEnvApplied = true;
+    }
+    if (digestiveEnvApplied) {
+        std::string profileError;
+        if (!character_.setAnatomyProfile(editProfile_, &profileError,
+                                          kAllCharacterRegionsMask)) {
+            std::cerr << "[HumanCharacter] digestive override failed: "
                       << profileError << std::endl;
         }
     }

@@ -1,6 +1,8 @@
 #include "src/core/character/CharacterAnatomyProfile.hpp"
 
 #include <algorithm>
+#include <cerrno>
+#include <cstdlib>
 #include <cmath>
 #include <utility>
 
@@ -267,6 +269,7 @@ void CharacterAnatomyProfile::sanitize() {
     dental.sanitize();
     biomechanics.sanitize();
     cardiopulmonary.sanitize();
+    digestive.sanitize();
     movement.sanitize();
     interaction.sanitize();
     social.sanitize();
@@ -407,12 +410,20 @@ bool CharacterAnatomyProfile::validate(std::string* error) const {
         if (error) *error = "cardiopulmonary parameters out of range";
         return false;
     }
+    if (!(copy.digestive == digestive)) {
+        if (error) *error = "digestive parameters out of range";
+        return false;
+    }
     if (isolatedConnectiveStructure.size() > 160u) {
         if (error) *error = "isolated connective structure id too long";
         return false;
     }
     if (isolatedCardiopulmonaryStructure.size() > 160u) {
         if (error) *error = "isolated cardiopulmonary structure id too long";
+        return false;
+    }
+    if (isolatedDigestiveStructure.size() > 160u) {
+        if (error) *error = "isolated digestive structure id too long";
         return false;
     }
     return true;
@@ -761,6 +772,20 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     setN(cp, "alveolarLod", cardiopulmonary.alveolarLod);
     documentJsonSetMember(out, "cardiopulmonary", std::move(cp));
 
+    geojson::Value dg = object();
+    setB(dg, "processAnimationEnabled", digestive.processAnimationEnabled);
+    setB(dg, "oralStageEnabled", digestive.oralStageEnabled);
+    setB(dg, "esophagealStageEnabled", digestive.esophagealStageEnabled);
+    setB(dg, "gastricStageEnabled", digestive.gastricStageEnabled);
+    setB(dg, "intestinalStageEnabled", digestive.intestinalStageEnabled);
+    setB(dg, "colonicStageEnabled", digestive.colonicStageEnabled);
+    setB(dg, "biliaryStageEnabled", digestive.biliaryStageEnabled);
+    setN(dg, "processSpeed", digestive.processSpeed);
+    setN(dg, "processPhase", digestive.processPhase);
+    setN(dg, "detailLod", digestive.detailLod);
+    setN(dg, "distensionScale", digestive.distensionScale);
+    documentJsonSetMember(out, "digestive", std::move(dg));
+
     geojson::Value move = object();
     setN(move, "walkSpeed", movement.walkSpeed);
     setN(move, "runSpeed", movement.runSpeed);
@@ -853,13 +878,18 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     setB(out, "microMotionEnabled", microMotionEnabled);
     setS(out, "visualizationMode",
          characterVisualizationModeKey(visualizationMode));
-    documentJsonSetMember(out, "visibleLayerMask",
-                          num(static_cast<double>(visibleLayerMask)));
+    // 64-bit layer masks exceed float64 integer precision once the layer
+    // count passes 53; serialize as an exact decimal string (fromJson still
+    // accepts legacy numeric masks for older documents).
+    setS(out, "visibleLayerMask", std::to_string(visibleLayerMask).c_str());
     if (!isolatedConnectiveStructure.empty())
         setS(out, "isolatedConnectiveStructure", isolatedConnectiveStructure.c_str());
     if (!isolatedCardiopulmonaryStructure.empty())
         setS(out, "isolatedCardiopulmonaryStructure",
              isolatedCardiopulmonaryStructure.c_str());
+    if (!isolatedDigestiveStructure.empty())
+        setS(out, "isolatedDigestiveStructure",
+             isolatedDigestiveStructure.c_str());
     return out;
 }
 
@@ -1112,6 +1142,21 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
         readN(*cp, "flowPulseDensity", c.flowPulseDensity);
         readN(*cp, "alveolarLod", c.alveolarLod);
     }
+    if (const geojson::Value* dg = documentJsonMember(node, "digestive");
+        dg && dg->isObject()) {
+        auto& d = loaded.digestive;
+        readB(*dg, "processAnimationEnabled", d.processAnimationEnabled);
+        readB(*dg, "oralStageEnabled", d.oralStageEnabled);
+        readB(*dg, "esophagealStageEnabled", d.esophagealStageEnabled);
+        readB(*dg, "gastricStageEnabled", d.gastricStageEnabled);
+        readB(*dg, "intestinalStageEnabled", d.intestinalStageEnabled);
+        readB(*dg, "colonicStageEnabled", d.colonicStageEnabled);
+        readB(*dg, "biliaryStageEnabled", d.biliaryStageEnabled);
+        readN(*dg, "processSpeed", d.processSpeed);
+        readN(*dg, "processPhase", d.processPhase);
+        readN(*dg, "detailLod", d.detailLod);
+        readN(*dg, "distensionScale", d.distensionScale);
+    }
     if (const geojson::Value* move = documentJsonMember(node, "movement");
         move && move->isObject()) {
         auto& m = loaded.movement;
@@ -1318,16 +1363,28 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
     if (readS(node, "visualizationMode", modeKey) &&
         characterVisualizationModeFromKey(modeKey.c_str(), mode))
         loaded.visualizationMode = mode;
-    double maskValue = 0.0;
-    if (documentJsonReadNumber(node, "visibleLayerMask", maskValue) &&
-        maskValue >= 0.0)
-        loaded.visibleLayerMask = static_cast<uint64_t>(maskValue) &
-                                  kAllAnatomicalLayersMask;
+    std::string maskText;
+    if (readS(node, "visibleLayerMask", maskText) && !maskText.empty()) {
+        char* endPtr = nullptr;
+        errno = 0;
+        const unsigned long long parsed = std::strtoull(maskText.c_str(), &endPtr, 10);
+        if (errno == 0 && endPtr && *endPtr == '\0')
+            loaded.visibleLayerMask = static_cast<uint64_t>(parsed) &
+                                      kAllAnatomicalLayersMask;
+    } else {
+        double maskValue = 0.0;
+        if (documentJsonReadNumber(node, "visibleLayerMask", maskValue) &&
+            maskValue >= 0.0)
+            loaded.visibleLayerMask = static_cast<uint64_t>(maskValue) &
+                                      kAllAnatomicalLayersMask;
+    }
     std::string isolatedId;
     if (readS(node, "isolatedConnectiveStructure", isolatedId))
         loaded.isolatedConnectiveStructure = isolatedId;
     if (readS(node, "isolatedCardiopulmonaryStructure", isolatedId))
         loaded.isolatedCardiopulmonaryStructure = isolatedId;
+    if (readS(node, "isolatedDigestiveStructure", isolatedId))
+        loaded.isolatedDigestiveStructure = isolatedId;
     if (!loaded.validate(error)) return false;
     *this = std::move(loaded);
     return true;

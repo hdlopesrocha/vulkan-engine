@@ -15,6 +15,7 @@
 #include "src/core/character/CharacterMovementProfile.hpp"
 #include "src/core/character/CharacterSocialProfile.hpp"
 #include "src/core/character/CharacterVisualizationMode.hpp"
+#include "src/core/character/DigestiveProfile.hpp"
 #include "src/core/character/FacialParameters.hpp"
 #include "src/core/character/FatDistribution.hpp"
 #include "src/core/character/FootParameters.hpp"
@@ -44,6 +45,7 @@ public:
     CharacterDentalProfile dental;
     CharacterBiomechanicsProfile biomechanics;
     CardiopulmonaryProfile cardiopulmonary;
+    DigestiveProfile digestive;
     CharacterMovementProfile movement;
 
     std::map<std::string, float> muscleVolumeOverrides;
@@ -71,6 +73,8 @@ public:
     std::string isolatedConnectiveStructure;
     // Task 14: optional cardiopulmonary structure id for isolated inspection.
     std::string isolatedCardiopulmonaryStructure;
+    // Task 15: optional digestive structure id for isolated inspection.
+    std::string isolatedDigestiveStructure;
 
     CharacterInteractionProfile interaction;
     CharacterSocialProfile social;

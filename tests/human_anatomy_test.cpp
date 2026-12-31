@@ -2778,8 +2778,9 @@ static void testGroupedCompositionAndGpuModel() {
         const float f0 = model.evaluate(p);
         const float f1 = model.evaluate(p + dir * step);
         if (!std::isfinite(f0) || !std::isfinite(f1) ||
-            std::abs(f1 - f0) > step * 1.15f + 1.0e-5f)
+            std::abs(f1 - f0) > step * 1.15f + 1.0e-5f) {
             lipschitzOk = false;
+        }
     }
     check(lipschitzOk, "combined grouped field respects 1-Lipschitz bound");
     glm::vec3 n(0.0f);
@@ -2948,8 +2949,11 @@ static void testMorphologyAndAnatomicalContinuity() {
     CharacterSdfModel completeModel;
     completeModel.build(completePrims, 1.0f);
     completeModel.evaluate(chestProbe, kAllAnatomicalLayersMask, &stats);
+    // The taper-aware swept-tube BVH slope includes the 1/1.25 far-field
+    // compression margin (see CharacterSdfModel::cullSlopeFor), which keeps
+    // thin anisotropic sweeps conservative while bounding candidates.
     check(stats.primitivesEvaluated > 0 &&
-              stats.primitivesEvaluated < 150u &&
+              stats.primitivesEvaluated < 200u &&
               stats.primitivesEvaluated < completePrims.size(),
           "combined-field acceleration keeps candidate count bounded");
     std::vector<glm::vec4> words;
@@ -6172,7 +6176,8 @@ static void testFacialAnatomyUpgrade() {
     const auto mouth = CharacterAnatomyBuilder::buildRegion(
         skeleton, base, CharacterRegion::Mouth);
     const auto mouthCuts = filterPrimitives(mouth, [](const CharacterPrimitive& p) {
-        return p.subtractive;
+        return p.subtractive && p.layer == AnatomicalLayer::SkinEpidermis &&
+               p.style == CharacterMaterialStyle::SkinEpidermis;
     });
     const auto lipUpper = filterPrimitives(mouth, [](const CharacterPrimitive& p) {
         return p.style == CharacterMaterialStyle::LipVermilion &&

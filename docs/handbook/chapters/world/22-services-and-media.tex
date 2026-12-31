@@ -1004,6 +1004,39 @@ thoracic containment, animation, LOD, layer/mode schema, serialization,
 SDF/Lipschitz and CPU/GPU packed parity; Maximum-mode screenshots and measured
 CPU timings are archived under \fpath{logs/human-cardiopulmonary/}.
 
+\paragraph{Digestive and accessory-organ reconstruction.}
+The Task 15 upgrade (\fpath{docs/human_digestive_system_anatomical_reconstruction.tex})
+adds the complete digestive tract and accessory organs as analytic SDF
+geometry. It appends thirteen anatomical layers (62 total: oral, salivary
+glands, pharynx/oesophagus, stomach, small intestine, large intestine, liver,
+biliary tree, pancreas, peritoneum/mesentery, digestive mucosa, flow and parietal/visceral peritoneum) and
+eighteen visualization modes (100 total), plus ten material styles (64 total)
+aliased through \code{characterMaterialShaderStyle()} onto the existing 0--34
+GPU palette families so the flat solid-shade SPIR-V stays byte-identical.
+\code{DigestiveCatalogue} defines 171 connected structures: oral
+vestibule/cavity/floor, hard/soft palate/uvula, tongue regions, 32 teeth and
+gingiva, six salivary glands with ducts/openings, pharynx constrictors and
+three oesophageal parts with narrowings/sphincters/GE junction, gastric
+regions/curvatures/rugae/pylorus, four duodenal parts/DJ flexure/jejunum/
+ileum with folds/villi/microvilli, caecum/appendix/colon/flexures/rectum/anal
+canal with sphincters/haustra/taeniae/epiploic tags, four liver lobes with
+surfaces/porta/lobules, hepatic/cystic/common bile ducts and gallbladder,
+pancreatic head/uncinate/neck/body/tail with main/accessory ducts, and
+peritoneum/omentum/mesenteries/spaces. The builder emits 241 digestive
+primitives (3,922 total) with hollow subtractive cavities/notches,
+controller-side digestive cross-section cutaways, scalable mucosal/villous/
+hepatic-lobule detail LOD, distension scaling and deterministic illustrative
+process-stage markers (oral, oesophageal, gastric, intestinal, colonic, bile
+and pancreatic pathways). \code{DigestiveProfile} serializes process speed/
+phase/stage enables, LOD/distension and isolation; the Studio adds a 26th
+section and headless overrides
+\code{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE/LOD/SPEED/DISTENSION/STAGE/ISOLATE}.
+CPU coverage in \fpath{tests/human_digestive_system_test.cpp} (37 checks)
+verifies catalogue/connectivity, schema counts, placement/relations, LOD,
+animation determinism, SDF/Lipschitz/normals and CPU/GPU packed parity;
+Maximum-mode captures and timings live under
+\fpath{logs/human-digestive-system/}.
+
 \paragraph{Procedural locomotion, balance, gait and full-body animation.}
 The opt-in locomotion upgrade (report
 \fpath{docs/human_locomotion_animation_upgrade.tex}) preserves all earlier

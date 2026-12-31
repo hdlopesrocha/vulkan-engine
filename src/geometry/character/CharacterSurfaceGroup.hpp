@@ -77,6 +77,9 @@ struct CharacterSurfaceGroupId {
     static constexpr uint32_t kCardiopulmonaryBase = 4000u;
     static constexpr uint32_t kCirculationFlow = 3900u;
 
+    // Task 15 digestive / accessory-organ / mesenteric structure groups.
+    static constexpr uint32_t kDigestiveBase = 5000u;
+
     // Static body-detail tendon/muscle/fascia/ligament primitives created
     // before the dynamic catalogue keep their own domain so they never merge
     // with dynamic catalogue index 0.

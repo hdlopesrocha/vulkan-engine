@@ -760,3 +760,23 @@ rib/vertebra/disc counts and curvature, shoulder/glenohumeral, pelvic
 dimorphism, dental arches/occlusion/tooth layers, jaw motion, muscle
 attachment consistency), visualization modes, profile switching, determinism,
 CPU/GPU word parity and performance budgets.
+
+### Task 15 digestive system extension
+Task 15 appends eighteen digestive/accessory-organ/peritoneum inspection
+modes to reach 100 modes (`digestive`, `digestive-oral-cavity`,
+`digestive-tongue`, `digestive-teeth`, `digestive-salivary-glands`,
+`digestive-pharynx-esophagus`, `digestive-stomach`,
+`digestive-small-intestine`, `digestive-large-intestine`, `digestive-liver`,
+`digestive-biliary`, `digestive-pancreas`,
+`digestive-peritoneum-mesentery`, `digestive-tract-only`,
+`digestive-accessory-organs`, `digestive-internal-lumens`,
+`digestive-process` and `digestive-cross-section`), thirteen layers (62 total)
+and ten material styles (64 total). Headless overrides are
+`VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE`, `_LOD`, `_SPEED`, `_DISTENSION`,
+`_STAGE` and `_ISOLATE`. The regression suite
+`scripts/test_human_digestive_system.sh` runs
+`tests/human_digestive_system_test.cpp` (37 checks) covering the 171-structure
+digestive catalogue, tract/duct connectivity, spatial placement, mucosal LOD,
+deterministic process stages, SDF/Lipschitz/normals and CPU/GPU packed parity;
+captures are stored under `logs/human-digestive-system/`.
+

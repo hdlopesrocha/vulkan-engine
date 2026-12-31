@@ -223,7 +223,8 @@ profile/mode/pose group with clean PNG frames, manifest, project and render
 log) using identical cameras/lighting per profile and mode.
 
 Rendering integration keeps the frozen `OCTREE_WATER_SHADE_PASS` branch
-byte-identical to the baseline water SPIR-V. The material style enum (0--34 in Task 13; extended to 0--53 by Task 14)
+byte-identical to the baseline water SPIR-V. The material style enum (0--34 in Task 13; extended to 0--53 by Task 14 and
+0--63 by Task 15)
 is packed as `style + 64 * layer` in combined-field primitive word 3 `.w`
 (group style/layer remain unpacked floats). Task 14 CPU styles 35--53 are
 mapped by `characterMaterialShaderStyle()` to the existing 0--34 GPU palette
@@ -235,3 +236,5 @@ below the 1,594,524 B RADV cold-compile crash size and cold-compiles
 successfully. Hard budgets remain:
 combined-field packed words <= 65,536 vec4 (1 MiB) and total primitive
 collection < 2,400.
+
+The 62-layer `visibleLayerMask` is serialized as an exact decimal JSON string because float64 integer precision ends at 53 bits; `fromJson()` still accepts legacy numeric masks.
