@@ -485,10 +485,8 @@ the weather state and the 41 generated stadium cache bases (base~0 plus
 previously compiled flat compatibility path is never selected during these
 captures (adoption/selection logs in the live validation and capture sections).
 
-\begin{table}[htbp]
-\centering
-\small
-\begin{tabularx}{\linewidth}{L{2.9cm}L{3.9cm}r r Y}
+\footnotesize
+\begin{longtable}{L{2.8cm}L{3.7cm}r r L{5.8cm}}
 \toprule
 Surface family & Scene material/alias & Base & Profile & Recipe / live shader path \\
 \midrule
@@ -505,12 +503,12 @@ LED / emissive advertising & led, textLED, ledBlue/Green/Cyan/Amber/Red, menuLED
 Landscaping / vegetation & foliage, coniferDeep, bark, barkDark, flower*, soil, rock & 224--228, 231--233 & 138--142, 145--147 & Bark/Grass/Soil/Rock recipes; \code{proc3StadiumIsVegetation/Bark} micro + weathering \\
 Goal frame / net & goalFrame, goalNet & 240/241 & 154/155 & Painted\_Metal / Stadium\_Smooth\_Coating; net/material branches in \code{Proc3Stadium} \\
 \bottomrule
-\end{tabularx}
 \caption{Representative Football Stadium material families and their
 canonical dedicated bases/profiles, preserved by the compact live-stadium
 correction. All values match the CPU contract suite (2,041 checks) and the
-288-byte GPU record / 253-record table layout.}
-\end{table}
+288-byte GPU record / 253-record table layout.}\\
+\end{longtable}
+\normalsize
 
 \subsection{Visual inspection and representative-material findings}
 \label{sec:visual}
