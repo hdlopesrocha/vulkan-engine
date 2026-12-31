@@ -1,5 +1,12 @@
 #ifndef OCTREE_SURFACE_EFFECT_FIELD_GLSL
 #define OCTREE_SURFACE_EFFECT_FIELD_GLSL
+#ifdef OCTREE_STADIUM_COMPACT_SHADE
+// Compact RADV live-stadium shading variant: no Surface Effects stacks exist
+// in the Football Stadium scene; geometry effects are compiled out.
+#include "../surfaceeffects/SurfaceEffectCommon.glsl"
+#include "../surface/SurfaceRuntime.glsl"
+float seApplyGeometryLayers(int material, uint node, vec3 p, float F) { return F; }
+#else
 
 // Geometric SurfaceEffectStack evaluation for the shared combined SDF field.
 // Included by RaymarchField.glsl after RaymarchPrelude.glsl; every ray path
@@ -161,4 +168,5 @@ float seApplyGeometryLayers(int material, uint node, vec3 p, float F) {
     return F;
 }
 
+#endif // OCTREE_STADIUM_COMPACT_SHADE
 #endif // OCTREE_SURFACE_EFFECT_FIELD_GLSL

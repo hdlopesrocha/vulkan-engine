@@ -1,5 +1,45 @@
 #ifndef PROCEDURAL_SDF_GRAPH_GLSL
 #define PROCEDURAL_SDF_GRAPH_GLSL
+#ifdef OCTREE_STADIUM_COMPACT_SHADE
+// Compact RADV live-stadium shading variant: Football Stadium procedural
+// profiles are graph-less dedicated stadium slots (199..252); the generic
+// Graph interpreter is not used and is compiled out to keep the RADV cold
+// compile below the driver crash size. Fail-safe stubs preserve the probes.
+const int PROC_GRAPH_DEFINITION_COUNT = 113;
+const int PROC_GRAPH_ENTRY_COUNT = 8;
+const uint PROC_GRAPH_NO_INPUT = 0xFFFFFFFFu;
+bool surfGraphPresent(bool useEntryGraphs, int graphIndex) { return false; }
+bool procGraphIndexValid(bool useEntryGraphs, int graphIndex) { return false; }
+struct ProcGraphValue {
+    float sd; float height; vec3 albedo; float roughness; float metallic;
+    float ao; float water; float wet; vec4 weights;
+};
+struct ProcGraphSample {
+    float sd; float validity; vec3 albedo; float roughness; float metallic;
+    float ao; float water; float wet; float height;
+    float primaryWeight; float secondaryWeight; float jointWeight;
+    float accentWeight;
+};
+ProcGraphValue procGraphEvaluateValueLod(bool useEntryGraphs, int graphIndex,
+                                         uint paramsSeed, vec3 q, float qPixel) {
+    ProcGraphValue v; v.sd = 1.0; v.height = 0.5; v.albedo = vec3(0.5);
+    v.roughness = 0.7; v.metallic = 0.0; v.ao = 1.0; v.water = 0.0;
+    v.wet = 0.0; v.weights = vec4(0.65, 0.15, 0.12, 0.08); return v;
+}
+float procGraphEvaluateGeometrySdf(bool useEntryGraphs, int graphIndex,
+                                   uint paramsSeed, vec3 q) { return 1.0; }
+float procGraphEvaluateSdf(bool useEntryGraphs, int graphIndex,
+                           uint paramsSeed, vec3 q) { return 1.0; }
+ProcGraphSample procGraphEvaluateStudioLod(bool useEntryGraphs, int graphIndex,
+                                            uint paramsSeed, vec3 q,
+                                            float qPixel) {
+    ProcGraphSample s; s.sd = 1.0; s.validity = 0.0; s.albedo = vec3(0.5);
+    s.roughness = 0.7; s.metallic = 0.0; s.ao = 1.0; s.water = 0.0;
+    s.wet = 0.0; s.height = 0.5; s.primaryWeight = 1.0;
+    s.secondaryWeight = 0.0; s.jointWeight = 0.0; s.accentWeight = 0.0;
+    return s;
+}
+#else
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Reusable GPU Procedural SDF Graph interpreter.
@@ -670,4 +710,5 @@ ProcGraphSample procGraphEvaluateStudio(bool useEntryGraphs, int graphIndex,
 }
 #endif
 
+#endif // OCTREE_STADIUM_COMPACT_SHADE
 #endif // PROCEDURAL_SDF_GRAPH_GLSL

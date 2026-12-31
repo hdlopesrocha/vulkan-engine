@@ -264,12 +264,21 @@ and never dereferences the renderer after teardown. March-telemetry debug
 views use the same mailbox pattern at Low priority and are skipped until the
 telemetry pipeline is ready. The full procedural water-shading module is
 opt-in with \code{VULKAN_PROCEDURAL_WATER=1} because its cold RADV compile
-exceeded the host memory and time budget. On the reference RADV Mesa 25.2 host
-the live procedural solid-shading pipeline itself reproducibly crashes the
-driver compiler (about 5\,GB RSS before \(\mathtt{libvulkan\_radeon.so}\)
-segfaults); \code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} provides a clean
-compatibility fallback that keeps the procedural geometry trace/displacement
-and the flat shading module (baked texture layers).
+exceeded the host memory and time budget. On the reference RADV Mesa 25.2.8 host
+the full 1,854,024-byte live procedural solid-shading pipeline reproducibly
+crashes the driver compiler (SIGSEGV inside
+\(\mathtt{libvulkan\_radeon.so}\) during
+\code{vkCreateGraphicsPipelines}; the identical SPIR-V compiles on llvmpipe).
+For the Football Stadium scene a scene- and driver-scoped compact live variant
+(\code{ProceduralShadeMode::StadiumCompact},
+\code{OctreeRaymarchShadeStadium.frag.spv}, 1,359,236 bytes) compiles out the
+unused dynamic-SDF/Surface-Effects/Graph runtime while preserving the live
+\code{Proc3Stadium} overlay (microgeometry, weathering, optical clamps and LED
+emission) and compiles below the driver cliff; it is advertised in logs as
+\code{live mode=compact-stadium}. Other scenes and drivers keep the full
+procedural module, and \code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} remains an
+explicit flat compatibility fallback (\code{fallback=flat}) with the
+procedural geometry trace/displacement and baked texture layers.
 
 The experimental Shared Virtual SDF Octree path follows the same rule. Its
 separate trace module is queued asynchronously at High priority when SVSO
@@ -345,9 +354,9 @@ entry points resolve; unsupported drivers report unavailable. \\
 \code{VULKAN_DISABLE_PROCEDURAL_SHADING} & unset & Any value keeps the
 procedural geometry trace/displacement but skips the live procedural solid
 shading request and binds the flat shading module with baked texture layers;
-compatibility fallback for drivers whose compiler crashes on the large
-procedural solid-shading pipeline (RADV Mesa 25.2 Rembrandt). The selected
-variant logs as \code{trace=procedural shade=flat}. \\
+explicit compatibility fallback (the normal Football Stadium RADV Mesa 25.2.8
+path now automatically selects the compact live-stadium module instead). The
+selected variant logs as \code{trace=procedural shade=flat}. \\
 \bottomrule
 \end{tabularx}
 \caption{Pipeline runtime toggles used by diagnostics and benchmarks.}

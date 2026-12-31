@@ -5863,10 +5863,15 @@ public:
         // (baked texture layers) instead of queueing that pipeline.
         const bool proceduralShadingDisabled =
             std::getenv("VULKAN_DISABLE_PROCEDURAL_SHADING") != nullptr;
+        const bool stadiumSceneActive =
+            sceneManager_ && sceneManager_->activeType() &&
+            sceneManager_->activeType()->id == scene::kFootballStadiumType;
         const bool proceduralShadeNeeded =
             activeProceduralMaterial && !virtualDebugView && !wallSceneActive &&
             !proceduralShadingDisabled;
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
+            sceneRenderer->octreeRaymarchRenderer->setStadiumCompactShader(
+                stadiumSceneActive);
             sceneRenderer->octreeRaymarchRenderer->setProceduralShaderRequired(
                 activeProceduralSdf && uboStatic.displacementEnabled != 0u &&
                     !wallSceneActive,

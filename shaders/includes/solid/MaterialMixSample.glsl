@@ -105,6 +105,82 @@ struct CornerMix {
     float procHeight;
 };
 
+#ifdef OCTREE_STADIUM_COMPACT_SHADE
+// Compact RADV live-stadium shading: the dedicated stadium profiles
+// (material bases 199..252) have no GPU SDF definition graph in the base
+// procedural variant. Their runtime-generated procedural cache layer supplies
+// the base albedo/roughness/AO/normal pattern, while this helper executes the
+// profile-driven stadium procedural microgeometry, geometry-aware weathering,
+// optical clamps and LED/lamp emission live from the profile table record.
+void proc3ApplyStadiumLiveOverlay(
+        int material, vec3 worldPos, vec3 surfaceN, vec2 uvScale,
+        float contributionScale, float pixelWorld, uvec4 surfaceRuntime,
+        inout vec3 albedo, inout float roughness, inout float metallic,
+        inout float ao, inout float wet, inout float water,
+        inout float reflectionStrength, inout vec3 emissive,
+        inout float height) {
+    if (!brushIsValid(material) || !proc3BrushEnabled(material)) return;
+    const ProceduralTextureParamsGpu p = proc3BrushParams(material);
+    if (!proc3StadiumMaterialSlot(p)) return;
+    const int id = proc3StadiumId(p);
+    const float ws = proc3WorldScale(uvScale, contributionScale);
+    const vec3 q = proc3CoordinateTransform(p, worldPos, ws);
+    const float qPixel = max(pixelWorld, 0.0) * proc3CoordinateWorldScale(p, ws);
+    const float micro = proc3StadiumMicroHeight(p, id, q, qPixel);
+    const float microAmp = 0.018 + 0.022 * clamp(p.surfaceB.y, 0.0, 1.0);
+    Proc3Sample s;
+    s.height = 0.5;
+    s.relief = 0.0;
+    s.albedo = albedo;
+    s.roughness = clamp(roughness, 0.02, 1.0);
+    s.metallic = clamp(metallic, 0.0, 1.0);
+    s.ao = clamp(ao, 0.0, 1.0);
+    s.primaryWeight = 1.0;
+    s.secondaryWeight = 0.0;
+    s.jointWeight = 0.0;
+    s.accentWeight = 0.0;
+    s.water = clamp(water, 0.0, 1.0);
+    s.wet = clamp(wet, 0.0, 1.0);
+    s.emissive = emissive;
+    s.height = clamp(s.height + micro * microAmp, 0.0, 1.0);
+    s.relief = clamp(s.relief + micro * microAmp * 0.45, -1.0, 1.0);
+    s.albedo *= 1.0 + micro * 0.055 *
+                (0.4 + 0.6 * clamp(p.surfaceB.z, 0.0, 1.0));
+    s.roughness = clamp(s.roughness + micro * 0.035 *
+                        clamp(p.surfaceB.z, 0.0, 1.0), 0.02, 1.0);
+    s.ao = clamp(s.ao * (1.0 - max(-micro, 0.0) * 0.08 *
+                         clamp(p.surfaceB.x, 0.0, 1.0)), 0.10, 1.0);
+    if (!proc3StadiumIsMetal(id)) s.metallic = 0.0;
+    if (proc3StadiumIsOptical(id)) {
+        s.metallic = 0.0;
+        s.roughness = clamp(min(s.roughness, 0.22), 0.02, 1.0);
+    }
+    if (proc3StadiumIsLed(id)) {
+        s.metallic = 0.0;
+        s.roughness = clamp(s.roughness, 0.08, 0.45);
+        s.albedo = mix(s.albedo, vec3(0.018, 0.020, 0.023), 0.78);
+    }
+    const Proc3WeatherControls wc = proc3StadiumDecodeWeather(surfaceRuntime);
+    proc3StadiumApplyWeathering(p, id, q, worldPos, normalize(surfaceN), true,
+                                wc, qPixel, s);
+    if (proc3StadiumIsLed(id)) {
+        const float dim = 1.0 - 0.10 * clamp(wc.intensity * wc.dust, 0.0, 1.0);
+        s.emissive = max(s.emissive,
+                         proc3StadiumLedEmission(p, id, q, qPixel) * dim);
+    }
+    albedo = clamp(s.albedo, 0.0, 1.0);
+    roughness = clamp(s.roughness, 0.02, 1.0);
+    metallic = clamp(s.metallic, 0.0, 1.0);
+    ao = clamp(s.ao, 0.10, 1.0);
+    wet = clamp(s.wet, 0.0, 1.0);
+    water = clamp(s.water, 0.0, 1.0);
+    emissive = s.emissive;
+    height = clamp(s.height, 0.0, 1.0);
+    reflectionStrength = max(reflectionStrength,
+                             clamp(s.water * 0.92 + s.wet * 0.28, 0.0, 1.0));
+}
+#endif
+
 CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                             bool triplanar, vec3 pos, vec3 hitPos, vec3 geomN,
                             vec3 surfaceN, bool sampleNormal, vec2 uvScale) {
@@ -374,6 +450,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         vec3 sampleEmissive = p3 ? procEmissive : vec3(0.0);
         float sampleHeight = 0.0;
 
+#ifndef OCTREE_STADIUM_COMPACT_SHADE
         SurfaceEffectContext seCtx;
         seCtx.basePos = pos;
         seCtx.hitPos = hitPos;
@@ -398,6 +475,16 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                               sampleMetal, sampleAo, sampleWet, sampleWater,
                               sampleRefl, sampleEmissive, sampleHeight);
         albedoAlpha.rgb = sampleAlbedo;
+#else
+        vec3 sampleAlbedo = albedoAlpha.rgb;
+        proc3ApplyStadiumLiveOverlay(
+            m, pos, normalize(surfaceN), uvScale, s, effectPixelWorld,
+            ubo.surfaceRuntime, sampleAlbedo, sampleRough, sampleMetal,
+            sampleAo, sampleWet, sampleWater, sampleRefl, sampleEmissive,
+            sampleHeight);
+        procHeightAccum += clamp(sampleHeight, 0.0, 1.0) * cw;
+        albedoAlpha.rgb = sampleAlbedo;
+#endif
 
         result.albedo += albedoAlpha.rgb * cw;
         result.opacity += albedoAlpha.a * cw;

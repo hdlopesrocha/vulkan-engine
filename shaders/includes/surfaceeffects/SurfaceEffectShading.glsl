@@ -1,5 +1,39 @@
 #ifndef SURFACE_EFFECT_SHADING_GLSL
 #define SURFACE_EFFECT_SHADING_GLSL
+#ifdef OCTREE_STADIUM_COMPACT_SHADE
+// Compact RADV live-stadium shading variant: Surface Effects are absent in
+// the Football Stadium scene, so the PBR stack composition is a no-op. The
+// debug counters and context struct remain for the shared SolidSurface code.
+float gSeLastCoverage = 0.0;
+float gSeLastMaskDistance = 0.0;
+float gSeScratchField = 0.0;
+float gSeErosionField = 0.0;
+float gSeCrackField = 0.0;
+float gSePolishMask = 0.0;
+float gSeActiveLayerCount = 0.0;
+float gSeEvaluatedLayerCount = 0.0;
+float gSeGraphEvaluations = 0.0;
+float gSeMaskEvaluations = 0.0;
+float gSeTextureSamples = 0.0;
+float gSeGeometricFieldEvaluations = 0.0;
+vec3 gSeAdditionalAlbedo = vec3(0.0);
+float gSeAdditionalWeight = 0.0;
+float gSeComposedHeight = 0.0;
+struct SurfaceEffectContext {
+    vec3 basePos; vec3 hitPos; vec3 geomN; vec3 surfaceN; vec3 triW;
+    vec2 uvX; vec2 uvY; vec2 uvZ; vec2 uvScale;
+    float contributionScale; float pixelWorld;
+    bool triplanar; bool surfaceMapped;
+    vec2 mappedTextureUV; vec2 mappedCoord; vec3 T; vec3 B;
+};
+void seApplySurfaceEffects(int material, SurfaceEffectContext ctx,
+                           bool allowNormal, bool applyDominant,
+                           inout vec3 albedo, inout vec3 normal,
+                           inout float roughness, inout float metallic,
+                           inout float ao, inout float wetness,
+                           inout float water, inout float reflectionStrength,
+                           inout vec3 emissive, inout float height) {}
+#else
 
 // Shared post-hit PBR composition of SurfaceEffectStack layers. Included by
 // MaterialMixSample.glsl so both the full solid shading path and the compact
@@ -670,4 +704,5 @@ void seApplySurfaceEffects(
     }
 }
 
+#endif // OCTREE_STADIUM_COMPACT_SHADE
 #endif // SURFACE_EFFECT_SHADING_GLSL

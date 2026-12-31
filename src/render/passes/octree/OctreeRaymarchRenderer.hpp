@@ -292,6 +292,14 @@ public:
                                         std::memory_order_release);
     }
 
+    // Scene-scoped request for the compact live-stadium procedural shading
+    // module. It is only used when the renderer also detects RADV Mesa 25.2.8
+    // (where the full procedural solid-shade module SIGSEGVs during ACO cold
+    // compilation); other drivers keep the normal procedural module.
+    void setStadiumCompactShader(bool enabled) {
+        stadiumCompactShaderRequested_.store(enabled, std::memory_order_release);
+    }
+
     // True while a requested procedural variant is still compiling
     // asynchronously (or its handle has not been adopted yet). Headless
     // capture/benchmark gating uses this so the ready-frame count and exit
@@ -889,8 +897,13 @@ private:
     // render/record thread only).
     std::atomic<bool> proceduralTraceRequested_{false};
     std::atomic<bool> proceduralShadeRequested_{false};
+    std::atomic<bool> stadiumCompactShaderRequested_{false};
     bool proceduralTraceAttempted_ = false;
     bool proceduralShadeAttempted_ = false;
+    // Whether the currently queued live procedural solid-shade job uses the
+    // RADV Mesa 25.2.8 compact-stadium module instead of the full procedural
+    // module (reported at compile and adoption; recorded on the render thread).
+    bool proceduralShadeCompactModule_ = false;
     bool proceduralWaterShadeAttempted_ = false;
     bool proceduralWaterShadingEnabled_ = false;
     // The full compressed water-only shading module duplicates the compressed

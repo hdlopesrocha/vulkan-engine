@@ -38,7 +38,9 @@
 #include "../../includes/octree/RaymarchCompactTrace.glsl"
 #include "../../includes/octree/RaymarchGI.glsl"
 #include "../../includes/octree/RaymarchShadow.glsl"
+#ifndef OCTREE_STADIUM_COMPACT_SHADE
 #include "../../includes/octree/RaymarchDynamicShade.glsl"
+#endif
 
 // Set=3: hit record produced by OctreeRaymarchTrace.frag this frame.
 layout(set = 3, binding = 0) uniform sampler2D hitRecordPosT;
@@ -134,8 +136,12 @@ void main() {
     if (selMeta.z >= 2.5) {
         rvHelperInvocation = !ownHit;
         const uint dynBody = uint(selNormalNode.w + 0.5);
+#ifdef OCTREE_STADIUM_COMPACT_SHADE
+        const vec3 dynColor = vec3(0.02);
+#else
         const vec3 dynColor = rmShadeDynamicHit(hitPos, nearestNormal,
                                                 dynBody, nearestBrush, rd);
+#endif
         outColor = vec4(dynColor, 1.0);
         rvHelperInvocation = false;
         if (!ownHit) discard;

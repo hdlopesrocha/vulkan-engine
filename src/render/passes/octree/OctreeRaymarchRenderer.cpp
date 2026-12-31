@@ -1,5 +1,7 @@
 #include "src/render/passes/octree/OctreeRaymarchRenderer.hpp"
 
+#include "src/render/passes/octree/ProceduralShadeMode.hpp"
+
 #include <chrono>
 
 #include "src/render/scene/RendererUtils.hpp"
@@ -308,14 +310,30 @@ RendererUtils::FullscreenPipelineOpts shadePipelineOpts(VkFormat colorFormat,
     return shadeOpts;
 }
 
+ProceduralShadeMode queryProceduralShadeMode(VulkanApp* app,
+                                             bool stadiumScene) {
+    if (!stadiumScene || !app || app->getPhysicalDevice() == VK_NULL_HANDLE)
+        return ProceduralShadeMode::Full;
+    VkPhysicalDeviceDriverProperties driver{};
+    driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+    VkPhysicalDeviceProperties2 props{};
+    props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    props.pNext = &driver;
+    vkGetPhysicalDeviceProperties2(app->getPhysicalDevice(), &props);
+    return selectProceduralShadeMode(stadiumScene, driver.driverName,
+                                     driver.driverInfo);
+}
+
 VkPipeline createSolidShadePipeline(VulkanApp* app, VkPipelineLayout layout,
                                     VkFormat colorFormat, uint32_t variant,
-                                    bool compileLog, bool depthReject) {
+                                    bool compileLog, bool depthReject,
+                                    const char* shadePathOverride = nullptr) {
     if (!app || static_cast<size_t>(variant) >= kShadeModulePaths.size() ||
         layout == VK_NULL_HANDLE)
         return VK_NULL_HANDLE;
     const char* vertPath = "shaders/renderer/Fullscreen.vert.spv";
-    const char* shadePath = kShadeModulePaths[variant];
+    const char* shadePath = shadePathOverride ? shadePathOverride
+                                              : kShadeModulePaths[variant];
     ShaderStage vertStage(app->getOrCreateShaderModule(vertPath),
                           VK_SHADER_STAGE_VERTEX_BIT);
     if (vertStage.info.module == VK_NULL_HANDLE) {
@@ -337,7 +355,9 @@ VkPipeline createSolidShadePipeline(VulkanApp* app, VkPipelineLayout layout,
         shadePipelineOpts(colorFormat, depthReject);
     if (compileLog) {
         std::cout << "[OctreeRaymarchRenderer] compiling split shading pipeline ("
-                  << shaderVariantName(variant) << ")..." << std::endl;
+                  << shaderVariantName(variant)
+                  << (shadePathOverride ? ", compact-stadium" : "")
+                  << ")..." << std::endl;
     }
     const auto shadeCompileStart = std::chrono::steady_clock::now();
     VkPipeline solid = RendererUtils::buildFullscreenPipeline(
@@ -347,7 +367,9 @@ VkPipeline createSolidShadePipeline(VulkanApp* app, VkPipelineLayout layout,
     if (compileLog) {
         std::cout << "[OctreeRaymarchRenderer] shading pipeline="
                   << solid << " ("
-                  << shaderVariantName(variant) << ", compiled in "
+                  << shaderVariantName(variant)
+                  << (shadePathOverride ? ", compact-stadium" : "")
+                  << ", compiled in "
                   << elapsedMs(shadeCompileStart) << " ms)" << std::endl;
     }
     vertStage.info.module = VK_NULL_HANDLE;
@@ -1330,6 +1352,19 @@ bool OctreeRaymarchRenderer::enqueueProceduralShadePipeline(VulkanApp* app) {
     const VkFormat colorFormat = app->getSwapchainImageFormat();
     const std::string key =
         proceduralTaskKey(asyncInstanceId_, "procedural-shading");
+    const ProceduralShadeMode shadeMode = queryProceduralShadeMode(
+        app, stadiumCompactShaderRequested_.load(std::memory_order_acquire));
+    const bool compactStadium = shadeMode == ProceduralShadeMode::StadiumCompact;
+    proceduralShadeCompactModule_ = compactStadium;
+    const char* shadePathOverride =
+        compactStadium ? proceduralShadeModulePath(shadeMode) : nullptr;
+    if (compactStadium) {
+        std::cout << "[OctreeRaymarchRenderer] RADV Mesa 25.2.8 live-stadium "
+                     "workaround: using compact live procedural shading module "
+                  << proceduralShadeModulePath(shadeMode)
+                  << " (full 1.85 MB module exceeds driver cold-compile limit)"
+                  << std::endl;
+    }
     std::cout << "[OctreeRaymarchRenderer] procedural shading pipeline queued "
                  "(asynchronous compile, High priority); flat shading active "
                  "until ready"
@@ -1337,7 +1372,7 @@ bool OctreeRaymarchRenderer::enqueueProceduralShadePipeline(VulkanApp* app) {
     const bool depthReject = shadeDepthReject_;
     const bool queued = app->pipelineManager().asyncCompiler().enqueue(
         key, PipelinePriority::High,
-        [app, state, layout, colorFormat, depthReject]() -> bool {
+        [app, state, layout, colorFormat, depthReject, shadePathOverride]() -> bool {
             {
                 std::lock_guard<std::mutex> lock(state->mutex);
                 if (state->cancelled) return false;
@@ -1346,11 +1381,12 @@ bool OctreeRaymarchRenderer::enqueueProceduralShadePipeline(VulkanApp* app) {
             try {
                 built = createSolidShadePipeline(
                     app, layout, colorFormat, kShaderVariantProcedural, true,
-                    depthReject);
+                    depthReject, shadePathOverride);
             } catch (const std::exception& e) {
                 std::cerr << "[OctreeRaymarchRenderer] procedural shading "
                              "pipeline asynchronous compile failed ("
-                          << e.what() << "); staying on flat shading."
+                          << e.what() << "); staying on flat shading "
+                             "(fallback=flat)."
                           << std::endl;
                 built = VK_NULL_HANDLE;
             }
@@ -1371,7 +1407,8 @@ bool OctreeRaymarchRenderer::enqueueProceduralShadePipeline(VulkanApp* app) {
             if (discard != VK_NULL_HANDLE) app->releasePipeline(discard);
             if (failed) {
                 std::cerr << "[OctreeRaymarchRenderer] procedural shading "
-                             "pipeline unavailable; staying on flat shading."
+                             "pipeline unavailable; staying on flat shading "
+                             "(fallback=flat)."
                           << std::endl;
                 return false;
             }
@@ -1380,7 +1417,8 @@ bool OctreeRaymarchRenderer::enqueueProceduralShadePipeline(VulkanApp* app) {
     if (!queued) {
         proceduralShadeFailed_.store(true, std::memory_order_release);
         std::cerr << "[OctreeRaymarchRenderer] failed to queue asynchronous "
-                     "procedural shading pipeline; staying on flat shading."
+                     "procedural shading pipeline; staying on flat shading "
+                     "(fallback=flat)."
                   << std::endl;
     }
     return queued;
@@ -1759,8 +1797,23 @@ void OctreeRaymarchRenderer::adoptProceduralPipelines() {
         }
         if (shading[v] != VK_NULL_HANDLE) {
             shadingPipeline_[v] = shading[v];
-            if (v == kShaderVariantProcedural)
-                proceduralShadeReady_.store(true, std::memory_order_release);
+            if (v == kShaderVariantProcedural) {
+                const bool wasReady =
+                    proceduralShadeReady_.exchange(true,
+                                                   std::memory_order_acq_rel);
+                if (!wasReady) {
+                    const ProceduralShadeMode mode =
+                        proceduralShadeCompactModule_
+                            ? ProceduralShadeMode::StadiumCompact
+                            : ProceduralShadeMode::Full;
+                    std::cout << "[OctreeRaymarchRenderer] procedural shading "
+                                 "pipeline adopted (live mode="
+                              << proceduralShadeModeName(mode)
+                              << ", module=" << proceduralShadeModulePath(mode)
+                              << ", handle=" << shading[v] << ")"
+                              << std::endl;
+                }
+            }
         }
         if (waterShading[v] != VK_NULL_HANDLE) {
             waterShadingPipeline_[v] = waterShading[v];
@@ -1956,9 +2009,17 @@ void OctreeRaymarchRenderer::logSelectedVariantOnce() {
                     static_cast<int>(activeShadeVariant_);
     if (loggedVariant_ == key) return;
     loggedVariant_ = key;
+    const char* shadeMode = "flat";
+    if (activeShadeVariant_ == kShaderVariantProcedural) {
+        shadeMode = proceduralShadeModeName(
+            proceduralShadeCompactModule_
+                ? ProceduralShadeMode::StadiumCompact
+                : ProceduralShadeMode::Full);
+    }
     std::cout << "[OctreeRaymarchRenderer] shader variant trace="
               << shaderVariantName(activeTraceVariant_)
               << " shade=" << shaderVariantName(activeShadeVariant_)
+              << " live_mode=" << shadeMode
               << " selected (procedural/compressed variants compile "
                  "asynchronously only when requested; loaded-only frames stay "
                  "flat)"
@@ -2061,6 +2122,7 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     telemetryPipelineAttempted_.fill(false);
     proceduralTraceRequested_.store(false, std::memory_order_release);
     proceduralShadeRequested_.store(false, std::memory_order_release);
+    stadiumCompactShaderRequested_.store(false, std::memory_order_release);
     proceduralTraceReady_.store(false, std::memory_order_release);
     proceduralTraceFailed_.store(false, std::memory_order_release);
     proceduralShadeReady_.store(false, std::memory_order_release);
@@ -2072,6 +2134,7 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     virtualTraceFailed_.store(false, std::memory_order_release);
     proceduralTraceAttempted_ = false;
     proceduralShadeAttempted_ = false;
+    proceduralShadeCompactModule_ = false;
     proceduralWaterShadeAttempted_ = false;
     proceduralWaterShadingEnabled_ = false;
     virtualTraceAttempted_ = false;

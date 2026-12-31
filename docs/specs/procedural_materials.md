@@ -328,6 +328,34 @@ exhaustion/OOM.
 The renderer logs the selected
 `trace=<flat|procedural> shade=<flat|procedural>` variant once per change.
 
+**Compact live-stadium module (RADV Mesa 25.2.8).** The full procedural
+solid-shade module (`OctreeRaymarchShade.frag`, 1,854,024 B) reproducibly
+SIGSEGVs inside `libvulkan_radeon.so` during RADV Mesa 25.2.8 ACO cold
+compilation on the reference Rembrandt host, while the identical SPIR-V
+creates a pipeline on llvmpipe. `ProceduralShadeMode.{hpp,cpp}`
+(`src/render/passes/octree/`) selects `ProceduralShadeMode::StadiumCompact`
+only when the active scene is Football Stadium and the queried driver is
+`radv` with `Mesa 25.2.8` in `driverInfo`; all other scenes/drivers keep
+`ProceduralShadeMode::Full`. The Makefile compiles the same solid-shade
+source with `OCTREE_NO_LEGACY_PROCEDURAL=1 -DOCTREE_STADIUM_COMPACT_SHADE=1`
+into `OctreeRaymarchShadeStadium.frag.spv`. Under the compact macro the
+unused dynamic-SDF evaluator, Surface Effects geometry/shading, Surface
+runtime/Graph interpreter and generic procedural graph interpreter are
+compiled out/stubbed, and `MaterialMixSample.glsl` adds
+`proc3ApplyStadiumLiveOverlay`: over the runtime-generated procedural cache
+base, every dedicated stadium slot (bases 199--252, profiles 113--166) reads
+the live 288-byte GPU record and executes live `Proc3Stadium` microgeometry,
+geometry-aware weathering (`surfaceRuntime`), optical clamps and LED/lamp
+emission. This is a live procedural live-mode pipeline, never the flat
+fallback: compile logs tag `(procedural, compact-stadium)`, adoption logs
+`procedural shading pipeline adopted (live mode=compact-stadium, module=...,
+handle=...)`, and selection logs `shade=procedural live_mode=compact-stadium`.
+The flat module stays bound only while the async job is pending or if the
+live job genuinely fails, in which case the log explicitly includes
+`fallback=flat`. `VULKAN_DISABLE_PROCEDURAL_SHADING=1` remains the explicit
+manual flat compatibility switch. The flat solid-shade SPIR-V stays
+byte-identical to the previous cached baseline.
+
 `ProceduralMaterialScene.glsl` bridges brush indices and the world-space
 profile table (set 0 binding 45), computing `q = worldPos * proc3WorldScale`,
 `proc3ReliefMeters()` and the fallback scalar helpers. The octree raymarcher
@@ -743,7 +771,7 @@ resident on frame 0. No octree or terrain rebuild is needed for widget edits.
    variations generated (≥33 including startup base 0), Open World root budget
    reused, validation clean.
 
-Other env hooks: `VULKAN_DISABLE_PROCEDURAL_SHADING=1` (compatibility fallback: keeps the procedural geometry trace/displacement but skips queueing the very large live procedural shading module and binds the flat shading module with baked texture layers, for drivers whose compiler crashes on that pipeline), `VULKAN_PROCEDURAL_WATER=1` (opt-in full procedural water-only secondary shading variant; default uses the flat water module with baked procedural fallback), `VULKAN_PROCEDURAL_TEST_EDIT=brick|color|group|all_families|all_bases|preview|resolution`,
+Other env hooks: `VULKAN_DISABLE_PROCEDURAL_SHADING=1` (explicit compatibility fallback: keeps the procedural geometry trace/displacement but skips queueing the live procedural shading module and binds the flat shading module with baked texture layers; on RADV Mesa 25.2.8 the normal Football Stadium live path automatically uses the compact live-stadium module instead, while this switch remains available for diagnostics/other drivers), `VULKAN_PROCEDURAL_WATER=1` (opt-in full procedural water-only secondary shading variant; default uses the flat water module with baked procedural fallback), `VULKAN_PROCEDURAL_TEST_EDIT=brick|color|group|all_families|all_bases|preview|resolution`,
 `VULKAN_PROCEDURAL_STATS` (state summary logging), `VULKAN_SDF_MATERIALS_TEST=0..8` /
 `VULKAN_SDF_MATERIAL_SCENE=1` (dedicated SDF Materials scene), `VULKAN_SDF_QUALITY=performance|balanced|high|ultra`
 (procedural SDF quality preset override) and `VULKAN_GENERATE_SCENE=sdf-materials|sdf`.
@@ -912,12 +940,16 @@ material-specific microgeometry, geometry-aware weathering
 the live procedural shading path. `Proc3Stadium.glsl` is compiled out of flat
 (`OCTREE_NO_PROCEDURAL_SDF`) and geometry-only builds, and the flat solid
 shade module remains byte-identical to the cached RADV-safe baseline
-(1,591,668 B) so screenshots can use `VULKAN_DISABLE_PROCEDURAL_SHADING=1`
-without triggering the host driver cold-compile failure. `ProcGraphCommon.glsl`
-and `ProceduralMaterialScene.glsl` bounds-check every `definitionGraphs[113]` /
-`entryGraphs[8]` lookup; under `OCTREE_NO_LEGACY_PROCEDURAL` graph-less stadium
-brushes fall back to their generated cache layer in `MaterialMixSample.glsl`
-instead of returning a neutral sample. Captures under
-`logs/stadium-material-correction/` use the flat compatibility path; the
-live-procedural RADV attempt and its exact blocker are documented in the
-correction audit/implementation reports.
+(1,591,668 B). `ProcGraphCommon.glsl` and `ProceduralMaterialScene.glsl`
+bounds-check every `definitionGraphs[113]` / `entryGraphs[8]` lookup; under
+`OCTREE_NO_LEGACY_PROCEDURAL` graph-less stadium brushes fall back to their
+generated cache layer in `MaterialMixSample.glsl` instead of returning a
+neutral sample. For Football Stadium on RADV Mesa 25.2.8 the compact
+live-stadium module (`OctreeRaymarchShadeStadium.frag.spv`, 1,359,236 B)
+keeps live `Proc3Stadium` microgeometry/weathering/optical/LED evaluation via
+`proc3ApplyStadiumLiveOverlay` over that cache layer and compiles below the
+driver failure; unaffected drivers/scenes keep the full module. The live
+validation evidence, day/night captures, probe logs and remaining limitations
+are recorded in `docs/live_procedural_shading_radv_crash_isolation.tex` and
+`logs/stadium-live-procedural-validation/`; the previous flat-compatibility
+captures remain under `logs/stadium-material-correction/`.

@@ -294,6 +294,7 @@ OUT_SPVS = \
 	$(patsubst shaders/%,$(OUT_DIR)/shaders/%.spv,$(SHADER_FILES)) \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceCompressedFlat.frag.spv \
@@ -362,6 +363,13 @@ $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTrace.frag.spv: shaders/rendere
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShade.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
+# Compact live-stadium shading variant for RADV Mesa 25.2.8 (the full 1.85 MB
+# procedural solid-shade module exceeds the ACO cold-compile limit and
+# SIGSEGVs). Keeps live stadium profile microgeometry/weathering/optical/LED
+# evaluation but compiles out dynamic-SDF, Surface Effects/Graph runtime and
+# the generic graph interpreter that the Football Stadium scene never uses.
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1 -DOCTREE_STADIUM_COMPACT_SHADE=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1 --D OCTREE_STADIUM_COMPACT_SHADE=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)

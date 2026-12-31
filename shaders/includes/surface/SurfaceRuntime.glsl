@@ -1,5 +1,38 @@
 #ifndef SURFACE_RUNTIME_GLSL
 #define SURFACE_RUNTIME_GLSL
+#ifdef OCTREE_STADIUM_COMPACT_SHADE
+// Compact RADV live-stadium shading variant: minimal surface-runtime types
+// needed by RaymarchField's canonical geometry result, without the Graph
+// interpreter or Surface Effects helpers.
+const uint SURF_PROP_ALBEDO = 1u << 0u;
+const uint SURF_PROP_NORMAL = 1u << 1u;
+const uint SURF_PROP_ROUGHNESS = 1u << 2u;
+const uint SURF_PROP_METALLIC = 1u << 3u;
+const uint SURF_PROP_AO = 1u << 4u;
+const uint SURF_PROP_HEIGHT = 1u << 5u;
+const uint SURF_PROP_EMISSIVE = 1u << 6u;
+const uint SURF_PROP_WETNESS = 1u << 7u;
+const uint SURF_PROP_ALL = 0xFFu;
+const uint SURF_GEO_BASE = 1u << 0u;
+const uint SURF_GEO_DISPLACEMENT = 1u << 1u;
+const uint SURF_GEO_PATTERN_CSG = 1u << 2u;
+const uint SURF_GEO_PROCEDURAL = 1u << 3u;
+const uint SURF_GEO_GRAPH = 1u << 4u;
+const uint SURF_GEO_EFFECTS = 1u << 5u;
+const uint SURF_GEO_SNOW = 1u << 6u;
+const int SURF_FIELD_EXACT_TRILINEAR = 0;
+const int SURF_FIELD_DISTANCE_ESTIMATOR = 1;
+const int SURF_FIELD_INVALID = 2;
+const uint SURF_EVAL_GEOMETRY = 1u << 0u;
+const uint SURF_EVAL_MAPPING = 1u << 1u;
+const uint SURF_EVAL_MATERIAL = 1u << 2u;
+const uint SURF_EVAL_SHADOW = 1u << 3u;
+const uint SURF_EVAL_GEOMETRY_ONLY = 1u << 4u;
+struct SurfaceGeometryResult {
+    float field; float base; float maxDisp; float lip; float clearance;
+    float baseError; bool csgField; bool early; int fieldClass; bool valid;
+};
+#else
 
 // Unified procedural surface runtime primitives shared by geometry-only
 // tracing, primary/secondary marching, compact GI/continuation and shading.
@@ -233,4 +266,5 @@ bool surfGraphPresent(bool useEntryGraphs, int graphIndex) {
     return proceduralLab.definitionGraphs[graphIndex].header.x > 0u;
 }
 
+#endif // OCTREE_STADIUM_COMPACT_SHADE
 #endif // SURFACE_RUNTIME_GLSL

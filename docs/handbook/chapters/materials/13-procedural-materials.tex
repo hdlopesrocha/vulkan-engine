@@ -705,7 +705,7 @@ marching; \code{VULKAN_DISPLACEMENT=1/0} overrides the preset. Loaded-only
 scenes stay entirely on the flat trace and flat shade variants.
 \end{itemize}
 
-There are four octree compile variants:
+There are five octree compile variants:
 
 \begin{table}[htbp]
 \centering\small
@@ -733,6 +733,14 @@ Graph or legacy-profile paths when legacy is compiled in, weights, colour,
 roughness, AO, wetness and Lab previews. RADV workaround: returns false from
 \code{rmIndirectGeometryAware()} so GI/continuation use the historical compact
 base-field approximation. \\
+Compact live-stadium solid shade & \code{OCTREE_STADIUM_COMPACT_SHADE=1} &
+Football Stadium + RADV Mesa 25.2.8 only (\code{ProceduralShadeMode}): same
+source as full procedural, with dynamic-SDF, Surface-Effects/Graph runtime and
+generic Graph interpreter compiled out and a live \code{Proc3Stadium} overlay
+(\code{proc3ApplyStadiumLiveOverlay}) over the generated cache layer for bases
+199--252 / profiles 113--166. Compiled module is 1,359,236~B, below the RADV
+ACO cold-compile cliff; logs identify \code{live mode=compact-stadium}. Never
+used as a flat fallback. \\
 Flat water shade / opt-in procedural water shade & default flat; full only
 with \code{VULKAN_PROCEDURAL_WATER=1} & The flat water module samples baked
 procedural arrays for secondary solid hits by default and now compiles.
@@ -1076,9 +1084,13 @@ flat solid-shade SPIR-V remains byte-identical to the cached baseline.
 \code{ProcGraphCommon.glsl} and \code{ProceduralMaterialScene.glsl} bounds-check
 all definition/entry graph lookups, and graph-less stadium profiles fall back
 to their generated cache layer under \code{OCTREE_NO_LEGACY_PROCEDURAL}.
-Consequently RADV compatibility captures show baked albedo/normal/height/
-roughness/AO and material-table properties, while live weathering, LED
-emission, spot-cone lighting and the new \code{sceneReflectionMix()} reflection
-response are validated by shader compilation and the CPU contract; the
-RADV live-procedural attempt and its exact blocker are recorded in the
-correction audit/implementation reports.
+RADV compatibility captures show baked albedo/normal/height/roughness/AO
+and material-table properties; the compact live-stadium module used
+automatically on RADV Mesa 25.2.8 additionally executes the live stadium
+overlay (microgeometry, geometry-aware weathering, optical clamps, LED
+emission) from the live 288-byte profile records without the crashing
+1.85~MB full module. The live validation, probe evidence, captures and
+remaining limitations are recorded in
+\fpath{docs/live_procedural_shading_radv_crash_isolation.tex}; earlier
+flat-compatibility captures and the crash audit remain in the correction
+reports.

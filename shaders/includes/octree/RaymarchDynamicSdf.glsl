@@ -1,5 +1,18 @@
 #ifndef OCTREE_RAYMARCH_DYNAMIC_SDF_GLSL
 #define OCTREE_RAYMARCH_DYNAMIC_SDF_GLSL
+#ifdef OCTREE_STADIUM_COMPACT_SHADE
+// Compact RADV live-stadium shading variant: the Football Stadium scene has no
+// dynamic SDF bodies. Keep the small interfaces used by the shared shadow/GI/
+// shade leaves while compiling out the large brick/character dynamic evaluator.
+struct RmDynHit { bool hit; float t; vec3 normal; uint body; vec3 local; int material; };
+uint rmDynamicShadowSkipBody = 0xFFFFFFFFu;
+RmDynHit rmDynamicIntersect(vec3 ro, vec3 rd, float tMin, float tMax, int maxSteps, bool includeDebris) {
+    RmDynHit h; h.hit = false; h.t = tMax; h.normal = vec3(0.0, 1.0, 0.0);
+    h.body = 0u; h.local = vec3(0.0); h.material = 0; return h;
+}
+bool rmDynamicOccluded(vec3 ro, vec3 rd, float tMax, uint skipBody) { return false; }
+vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) { return vec3(0.5); }
+#else
 #ifdef OCTREE_WATER_SHADE_PASS
 // Frozen pre-combined-field dynamic SDF module for the water-only pass:
 // keeps the RADV cold-compile memory profile/pipeline-cache identity of
@@ -1808,4 +1821,5 @@ void rmDynamicSurfaceDetail(uint idx, vec3 worldPos, uint material,
 }
 
 #endif
+#endif // OCTREE_STADIUM_COMPACT_SHADE
 #endif // OCTREE_RAYMARCH_DYNAMIC_SDF_GLSL
