@@ -233,7 +233,8 @@ def prepare_run_cwd(fresh: bool) -> None:
     RUN_CWD.mkdir(parents=True, exist_ok=True)
     for entry in (ROOT / "bin").iterdir():
         name = entry.name
-        if name in {"app", "server", "screenshot.png", "pipeline_cache.bin", "cache"}:
+        if name in {"app", "server", "screenshot.png", "pipeline_cache.bin",
+                    "cache", "assets"}:
             continue
         link = RUN_CWD / name
         if link.is_symlink():
@@ -241,6 +242,25 @@ def prepare_run_cwd(fresh: bool) -> None:
         elif link.exists():
             continue
         link.symlink_to(entry.resolve())
+    # Build the isolated assets directory without losing the source-only
+    # history database that normal bin/ runs find via ../assets/history.
+    assets = RUN_CWD / "assets"
+    if assets.is_symlink():
+        assets.unlink()
+    assets.mkdir(exist_ok=True)
+    bin_assets = ROOT / "bin" / "assets"
+    if bin_assets.exists():
+        for entry in bin_assets.iterdir():
+            link = assets / entry.name
+            if link.is_symlink() or link.exists():
+                continue
+            link.symlink_to(entry.resolve())
+    history_src = ROOT / "assets" / "history"
+    history_link = assets / "history"
+    if history_src.exists() and not history_link.exists():
+        history_link.symlink_to(history_src.resolve())
+    if not (assets / "history" / "european_civilizations.vkhistory").exists():
+        raise RuntimeError("missing historical database in capture working directory")
     cache_src = ROOT / "bin" / "cache"
     if cache_src.exists() and not (RUN_CWD / "cache").exists():
         shutil.copytree(cache_src, RUN_CWD / "cache")
