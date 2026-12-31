@@ -150,6 +150,8 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/core/io/FileReader.cpp \
     -Wl,--allow-multiple-definition \
     -lstb -lz -lpthread \
+    src/world/trees/TreeParameters.cpp \
+    src/world/botanical/BotanicalBarkMaterial.cpp \
     -o "$OUT"
 
 echo "=== running ==="

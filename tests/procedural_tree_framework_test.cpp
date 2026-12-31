@@ -926,6 +926,15 @@ void testGeometryAndHash() {
     check(changedHash([](tree::TreeParameters& q) {
               q.generationLod = tree::TreeGenerationLod::Coarse;
           }), "hash distinguishes generation LOD");
+    check(!base.materials.empty(), "species preset carries semantic binding");
+    tree::TreeParameters palette = base;
+    palette.foliage.primaryColor = glm::vec3(0.9f, 0.1f, 0.2f);
+    check(tree::treeGeometryConfig(palette).hash ==
+              tree::treeGeometryConfig(base).hash &&
+              tree::treeMaterialConfig(palette).hash !=
+                  tree::treeMaterialConfig(base).hash &&
+              palette.sameGeometry(base) && !palette.sameMaterial(base),
+          "framework geometry/material hashes separate foliage palette");
 }
 
 void testBiomeCatalogueScale() {

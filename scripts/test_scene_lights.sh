@@ -87,5 +87,6 @@ g++ -std=c++20 -O2 -Wall -Wextra -I. \
     src/world/weather/document/WeatherSimulationProfile.cpp \
     src/world/weather/document/WeatherStateJson.cpp \
     -lz \
+    src/world/trees/TreeParameters.cpp \
     -o "$OUT"
 "$OUT"

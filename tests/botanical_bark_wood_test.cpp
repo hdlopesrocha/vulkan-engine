@@ -2,6 +2,7 @@
 // distinct species models, age/diameter/moisture/damage variation, cork removal,
 // exposed wood, serialization, existing material/TreeParameters mapping and
 // deterministic bounded evaluation.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -347,6 +348,26 @@ void testMaterialBridge() {
               withBark.flowersEnabled == base.flowersEnabled &&
               withBark.fruitsEnabled == base.fruitsEnabled,
           "bark material bridge leaves topology/roots/foliage/reproductive unchanged");
+    check(withBark.trunkTwist == base.trunkTwist &&
+              withBark.trunkKnotTendency == base.trunkKnotTendency,
+          "bark appearance bridge preserves trunk twist and knot inputs");
+    check(withBark.sameGeometry(base) && !withBark.sameMaterial(base),
+          "bark appearance bridge is geometry-neutral material change");
+
+    tree::TreeParameters morph = base;
+    morph.trunkTwist = 0.02f;
+    morph.trunkKnotTendency = 0.02f;
+    BotanicalBarkMaterial::applyMorphologyToTreeParameters(cork, morph);
+    check(morph.trunkTwist == std::clamp(std::max(0.02f, cork.twist * 0.5f), 0.0f, 1.5f) &&
+              morph.trunkKnotTendency ==
+                  std::clamp(std::max(0.02f, cork.knotTendency), 0.0f, 1.0f),
+          "explicit bark morphology applies max twist/knot geometry");
+    const float authoredTwist = morph.trunkTwist;
+    const float authoredKnot = morph.trunkKnotTendency;
+    BotanicalBarkMaterial::applyMorphologyToTreeParameters(cork, morph);
+    check(morph.trunkTwist == authoredTwist &&
+              morph.trunkKnotTendency == authoredKnot,
+          "explicit bark morphology does not lower authored geometry");
 }
 
 void testPerformance() {

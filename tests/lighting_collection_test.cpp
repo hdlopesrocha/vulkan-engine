@@ -847,7 +847,27 @@ void testTreeLightEmitter() {
     lit.lightGlow = 0.7f;
     check(defaults.sameGeometry(lit) && lit.sameGeometry(defaults),
           "light-only edits keep geometry equal");
+    check(defaults.sameMaterial(lit) && lit.sameMaterial(defaults),
+          "light-only edits keep material equal");
+    check(!defaults.sameLight(lit) && !lit.sameLight(defaults),
+          "light-only edits change sameLight");
     check(!(defaults == lit), "default equality detects light differences");
+
+    tree::TreeParameters barkOnly = defaults;
+    barkOnly.barkRoughness = defaults.barkRoughness + 0.1f;
+    check(defaults.sameGeometry(barkOnly) && barkOnly.sameGeometry(defaults),
+          "bark appearance edit keeps geometry equal");
+    check(!defaults.sameMaterial(barkOnly) && !barkOnly.sameMaterial(defaults),
+          "bark appearance edit changes sameMaterial");
+    check(defaults.sameLight(barkOnly), "bark appearance edit keeps light equal");
+
+    tree::TreeParameters foliagePalette = defaults;
+    foliagePalette.foliage.primaryColor = glm::vec3(0.7f, 0.2f, 0.1f);
+    check(defaults.sameGeometry(foliagePalette) &&
+              defaults.sameLight(foliagePalette),
+          "foliage palette edit keeps geometry and light equal");
+    check(!defaults.sameMaterial(foliagePalette),
+          "foliage palette edit changes sameMaterial");
 
     tree::TreeParameters otherSeed = defaults;
     otherSeed.seed = defaults.seed + 1;

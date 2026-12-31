@@ -308,11 +308,16 @@ int main(int argc, char** argv) {
               "author handler restores skeleton/root/feature stats: " +
                   document.treeType);
 
+        check(document.parameters.materials.empty(),
+              "loaded v1/v2 tree leaves semantic binding empty: " +
+                  document.treeType);
         const std::string serialized = document.serialize();
         TreeDocument round;
         check(round.deserialize(serialized, &error) &&
                   round.serialize() == serialized,
               "tree canonical serialization round-trips: " + document.treeType);
+        check(round.parameters.materials.empty(),
+              "v2 round-trip leaves semantic binding empty: " + document.treeType);
 
         const ModelDocument* model = modelLibrary.findByType(document.treeType);
         check(model != nullptr,
@@ -337,6 +342,27 @@ int main(int argc, char** argv) {
                   "generated tree model materials are procedural: " +
                       document.treeType);
         }
+    }
+
+    // In-memory species default binding is intentionally not persisted by v2
+    // document formats (deferred to the document v3 task).
+    {
+        tree::TreeHandler handler;
+        handler.params = tree::treeSpeciesParameters(
+            tree::TreeSpeciesId::CorkOak, tree::TreeAgeStage::Mature, 42);
+        handler.generate();
+        TreeDocument document = TreeDocument::fromHandler(
+            handler, "binding-roundtrip", "Binding Roundtrip", "cork-oak",
+            12.0f, 30, {30}, "foliage/binding-roundtrip.vkfoliage");
+        check(!document.parameters.materials.empty(),
+              "in-memory species snapshot has semantic binding before export");
+        const std::string serialized = document.serialize();
+        TreeDocument parsed;
+        check(parsed.deserialize(serialized, &error) &&
+                  parsed.serialize() == serialized,
+              "v2 canonical serialization unchanged with semantic binding: " + error);
+        check(parsed.parameters.materials.empty(),
+              "v2 serialization does not persist in-memory semantic binding");
     }
 
     // Foliage document round-trip.

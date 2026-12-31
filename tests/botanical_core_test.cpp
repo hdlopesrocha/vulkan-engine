@@ -12,6 +12,7 @@
 #include "src/core/io/DocumentJson.hpp"
 #include "src/world/botanical/BotanicalInvalidation.hpp"
 #include "src/world/botanical/BotanicalLayerConfig.hpp"
+#include "src/world/botanical/BotanicalMaterialCatalog.hpp"
 #include "src/world/botanical/BotanicalPlant.hpp"
 #include "src/world/botanical/BotanicalPlantBridge.hpp"
 #include "src/world/botanical/BotanicalPlantRuntime.hpp"
@@ -458,6 +459,24 @@ void testExistingTreeBridgePreservation() {
     withoutMaterial.barkMaterialBase = bridged.barkMaterialBase;
     check(withoutMaterial == bridged,
           "material-only bark edit preserves all geometry/generation inputs");
+    check(materialParams.materials == bridged.materials,
+          "variant bark profile preserves semantic binding identity");
+
+    BotanicalPlant canonicalPlant = plant;
+    if (BotanicalLayerConfig* canonicalBark =
+            canonicalPlant.layer(BotanicalLayerType::BarkSurface)) {
+        canonicalBark->materialProfile = "bark.quercus-ilex";
+        canonicalBark->materialIndex = 28;
+    }
+    const tree::TreeParameters canonical =
+        BotanicalPlantBridge::toTreeParameters(canonicalPlant, *def);
+    check(canonical.materials.trunkBark == "bark.quercus-ilex" &&
+              canonical.materials.branchBark == "bark.quercus-ilex" &&
+              canonical.materials.rootBark == bridged.materials.rootBark &&
+              canonical.materials.deadwood == bridged.materials.deadwood,
+          "canonical bark profile overrides only bark binding slots");
+    check(canonical.barkMaterialBase == 28,
+          "canonical profile mapping keeps legacy material index behavior");
 
     // Disabled roots/foliage/reproductive layers map to existing flags.
     BotanicalPlant disabled = plant;

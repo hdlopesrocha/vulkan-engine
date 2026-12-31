@@ -627,6 +627,24 @@ void testVariationAndValidator() {
           "generation hash distinguishes feature flags");
     check(changed([](tree::TreeParameters& q) { q.foliage.marginSerration += 0.1f; }),
           "generation hash distinguishes leaf morphology");
+    tree::TreeParameters geometryHashBase = good;
+    tree::TreeParameters barkEdit = good;
+    barkEdit.barkRoughness += 0.05f;
+    check(tree::treeGeometryConfig(barkEdit).hash ==
+              tree::treeGeometryConfig(geometryHashBase).hash &&
+              tree::treeMaterialConfig(barkEdit).hash !=
+              tree::treeMaterialConfig(geometryHashBase).hash,
+          "geometry metric preserves geometry hash under material-only edit");
+    tree::TreeParameters lightEdit = good;
+    lightEdit.emitLight = !lightEdit.emitLight;
+    lightEdit.lightIntensity += 10.0f;
+    check(lightEdit.sameGeometry(good) && lightEdit.sameMaterial(good) &&
+              !lightEdit.sameLight(good) &&
+              tree::treeGeometryConfig(lightEdit).hash ==
+                  tree::treeGeometryConfig(good).hash &&
+              tree::treeMaterialConfig(lightEdit).hash !=
+                  tree::treeMaterialConfig(good).hash,
+          "light edit is geometry-neutral and material/light separate");
 }
 
 void removeKey(geojson::Value& obj, const std::string& key) {

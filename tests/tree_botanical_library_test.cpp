@@ -1095,6 +1095,15 @@ void testLegacyCompatibility() {
           "hash includes feature type");
     check(changed([](tree::TreeParameters& q) { q.species = tree::TreeSpeciesId::MadeiraJuniper; }),
           "hash includes new Madeira species");
+    tree::TreeParameters barkOnly = base;
+    barkOnly.barkType = tree::BarkType::Smooth;
+    check(!barkOnly.materials.empty() &&
+              tree::treeGeometryConfig(barkOnly).hash ==
+                  tree::treeGeometryConfig(base).hash &&
+              tree::treeMaterialConfig(barkOnly).hash !=
+                  tree::treeMaterialConfig(base).hash &&
+              barkOnly.sameGeometry(base) && !barkOnly.sameMaterial(base),
+          "library geometry/material hashes split material-only edits");
 }
 
 } // namespace

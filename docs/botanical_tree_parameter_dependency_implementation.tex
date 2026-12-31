@@ -1,0 +1,559 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlist[itemize]{leftmargin=1.5em}
+\setlist[enumerate]{leftmargin=1.8em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible}
+
+\title{Tree Parameter Geometry and Material Dependency\\
+Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+
+\section{Scope and result}
+\label{sec:scope}
+
+This report records the implementation of Task~24 on top of initial baseline
+\code{69a4b8bc}, following
+\fpath{docs/botanical_tree_parameter_dependency_specification.tex}. The work
+adds a six-string semantic \code{BotanicalMaterialBinding} to
+\code{tree::TreeParameters}, explicit geometry/material/light comparison
+groups, independent domain-separated geometry/material configuration hashes
+while preserving the legacy mixed hash byte-compatibly, a material-only
+foliage fast-path predicate, a bark appearance/morphology API split, deterministic
+species-preset bindings, validator integration, canonical
+\code{BotanicalPlantBridge} mappings and material/light-safe UI and active
+TestShape consumers.
+
+The change stays inside the approved core boundary. It does not alter
+\code{.vktree}/\code{.vkfoliage}/\code{.vkmodel} serialization, document~v3,
+assets, \code{BiomeTreeCache}/\code{BiomeTreeModel}, \code{BiomeForestBuilder},
+broad forest stamping, \code{ensureBrush} or active scene brush activation,
+shaders, leaf rendering, tree growth/species morphology or
+\code{TreeMaterialBrush}/octree code.
+
+\section{Files and API changes}
+\label{sec:files}
+
+\begin{longtable}{@{}p{6.2cm}p{9.8cm}@{}}
+\caption{Implemented file and API changes.}\\
+\toprule
+File & Change \\
+\midrule
+\endfirsthead
+\toprule
+File & Change \\
+\midrule
+\endhead
+\fpath{src/world/trees/TreeParameters.hpp} &
+Includes \fpath{BotanicalMaterialBinding.hpp} one-way (never the catalog);
+adds \code{BotanicalMaterialBinding materials} default-empty; declares
+\code{sameGeometry()}, \code{sameMaterial()} and \code{sameLight()}; keeps
+defaulted complete \code{operator==}. \\
+\fpath{src/world/trees/TreeParameters.cpp} (new) &
+Explicit auditable field-group comparison implementations for geometry,
+material and light. No copy-and-zero implementation. \\
+\fpath{src/world/trees/TreeGenerationConfig.hpp/.cpp} &
+Adds \code{kTreeGeometryConfigRevision = 1},
+\code{kTreeMaterialConfigRevision = 1}, \code{treeGeometryConfig()} and
+\code{treeMaterialConfig()}; leaves legacy \code{treeGenerationConfig()}
+implementation byte-compatible. \\
+\fpath{src/world/trees/TreeParametersValidator.cpp} &
+Accepts empty legacy binding; validates non-empty binding through
+\code{BotanicalMaterialCatalog::validateBinding()}; never resolves, fills,
+normalizes or rewrites keys. Existing legacy field validation is unchanged. \\
+\fpath{src/world/botanical/BotanicalBarkMaterial.hpp/.cpp} &
+Adds \code{applyAppearanceToTreeParameters()},
+\code{applyMorphologyToTreeParameters(const BotanicalBarkProfile\&, ...)} and
+the species-profile overload
+\code{applyMorphologyToTreeParameters(const tree::BarkProfile\&, ...)};
+retains \code{applyToTreeParameters()} as an appearance-only compatibility
+wrapper. \\
+\fpath{src/world/trees/species/TreeSpeciesPresets.cpp} &
+\code{applyBaseProfile()} assigns
+\code{BotanicalMaterialCatalog::defaultBinding(profile.id)} and applies bark
+profile twist morphology once through the explicit morphology API while
+preserving authoritative trunk knot values and all pre-existing geometry. \\
+\fpath{src/world/botanical/BotanicalPlantBridge.cpp} &
+Maps exact canonical \code{bark.<slug>}, \code{root.<slug>},
+\code{root-bark.<slug>} and \code{wood.<slug>} profiles to the six binding
+slots; preserves variants, leaf/reproductive layers, legacy indices and
+enables. \\
+\fpath{src/world/trees/TreeGenerator.cpp} &
+Narrows \code{legacyFoliage()} to geometry-affecting conditions only; palette,
+bump, leaf-morphology, \code{leafAttachAngleDeg} and \code{autumnMix} no
+longer select the placement path. \\
+\fpath{src/ui/widgets/TreeWidget.hpp/.cpp} &
+Exposes cached \code{PreviewLeaf} and pure
+\code{refreshPreviewMaterial()}; updates palette colours on cached preview
+leaves when geometry is unchanged and refreshes the light preview marker
+without skeleton/point-cloud regeneration. \\
+\fpath{src/ui/widgets/botanical/BotanicalLabPanel.cpp} &
+``Apply species bark/wood material'' calls the appearance-only API. \\
+\fpath{src/app/MyApp.hpp} &
+Classifies \code{ActiveTreeParamsChangedEvent} into geometry, material and
+light changes explicitly: geometry reloads; material/binding uses a documented
+temporary TestShape-only reload fallback; light-only updates the emitter without
+reload. \\
+\fpath{tests/tree_parameter_dependency_test.cpp} (new),
+\fpath{scripts/test_tree_parameter_dependency.sh} (new) &
+CPU contract suite and standalone runner (3140 checks). \\
+Updated tests and runners &
+\fpath{botanical_bark_wood_test.cpp}, \fpath{botanical_core_test.cpp},
+\fpath{tree_botanical_test.cpp}, \fpath{tree_botanical_library_test.cpp},
+\fpath{procedural_tree_framework_test.cpp}, \fpath{tree_document_test.cpp},
+\fpath{lighting_collection_test.cpp}, plus tree/botanical runners' source
+lists for \fpath{TreeParameters.cpp} and catalog/bark dependencies. \\
+\bottomrule
+\end{longtable}
+
+\section{Complete dependency classification}
+\label{sec:classification}
+
+\subsection{Top-level TreeParameters fields}
+
+\begin{longtable}{@{}p{4.3cm}p{11.7cm}@{}}
+\caption{Top-level field groups. Dual fields appear in both hashes/comparisons.}\\
+\toprule
+Class & Fields \\
+\midrule
+\endfirsthead
+\toprule
+Class & Fields \\
+\midrule
+\endhead
+Geometry (identity/context) &
+\code{species}, \code{ageStage}, \code{generationLod}, \code{season},
+\code{seed}, \code{attractorCount}. \code{species}/\code{ageStage}/\code{season}
+are dual geometry + material/presentation. \\
+Geometry (crown/distribution/growth) &
+\code{crownShape}, \code{crownDistribution}, \code{distributionParams} (all
+nested fields below), \code{crownCenterY}, \code{crownRadiusXZ},
+\code{crownRadiusY}, \code{crownFlattenZ}, \code{crownShellThickness},
+\code{crownAsymmetry}, \code{crownEnvelopeVariation},
+\code{crownDensityDistribution}, \code{influenceRadius}, \code{killRadius},
+\code{segmentLength}, \code{upwardBias}, \code{maxIterations}, \code{maxNodes},
+\code{growth} (all nested fields), \code{environment} (all nested fields),
+\code{branching} (all nested fields). \\
+Geometry (trunk/roots/taper/details) &
+\code{trunkInitialHeight}, \code{trunkCurvature}, \code{trunkAsymmetry},
+\code{trunkBranchingHeight}, \code{trunkIrregularity}, \code{trunkBaseFlare},
+\code{trunkFlareHeight}, \code{trunkTwist},
+\code{trunkCrossSectionIrregularity}, \code{trunkButtressCount},
+\code{trunkHollowFraction}, \code{trunkCavityFraction},
+\code{trunkKnotTendency}, \code{deadBranchFraction},
+\code{brokenBranchFraction}, \code{trunkClusteredStems}, \code{rootsEnabled},
+\code{rootArchitecture}, \code{rootMode}, \code{rootDepth}, \code{rootSpread},
+\code{rootDensity}, \code{rootPrimaryCount}, \code{rootSecondaryDensity},
+\code{rootFineDensity}, \code{rootSurfaceExposure},
+\code{rootButtressFlare}, \code{rootButtressHeight}, \code{rootRadiusScale},
+\code{rootTwist}, \code{rootDownwardBias}, \code{taperFunction},
+\code{rootRadius}, \code{taper}, \code{taperRate}, \code{pipeExponent},
+\code{minRadius}, \code{branchOrderRadiusScale} (all 8 entries),
+\code{radiusVariation}, \code{meshMinSize}. \\
+Geometry (variation/foliage/features) &
+\code{individualVariation}, \code{crownVariation}, \code{branchVariation},
+\code{foliageVariation}, \code{variationIntensity}; foliage geometry subset in
+Table~\ref{tab:foliage}; feature geometry \code{flowersEnabled},
+\code{fruitsEnabled}, \code{flowerType}, \code{fruitType}, \code{flowerSize},
+\code{fruitSize}, \code{flowerDensity}, \code{fruitDensity},
+\code{maxFeatures}, \code{featureClusterRadius}, \code{featureHeightFraction},
+\code{flowerSeason}, \code{fruitSeason}, \code{fruitPersists},
+\code{featureMatureStage}. \\
+Material (binding/bark/features/light) &
+\code{materials} (six slots), \code{barkType}, \code{barkRoughness},
+\code{barkFissureDepth}, \code{barkFissureFrequency},
+\code{barkCorkThickness}, \code{barkPeeling}, \code{barkPlateScale},
+\code{barkPrimaryColor}, \code{barkSecondaryColor}, \code{barkMaterialBase};
+feature presentation \code{flowersEnabled}, \code{fruitsEnabled},
+\code{flowerType}, \code{fruitType}, \code{flowerColor}, \code{fruitColor},
+\code{flowerSize}, \code{fruitSize}, \code{flowerSeason}, \code{fruitSeason},
+\code{fruitPersists}; dual context \code{species}, \code{ageStage},
+\code{season}; foliage material subset in Table~\ref{tab:foliage}; light
+fields \code{emitLight}, \code{lightColor}, \code{lightIntensity},
+\code{lightRange}, \code{lightGlow} (light compared separately by
+\code{sameLight()}). \\
+\bottomrule
+\end{longtable}
+
+\subsection{Nested geometry blocks}
+
+All fields of \code{AttractorDistributionParameters} are geometry-only:
+\code{deriveMinimumSeparation}, \code{minimumSeparation},
+\code{blueNoiseAttempts}, \code{stratifiedCells}, \code{stratifiedJitter},
+\code{clusterCount}, \code{clusterRadius}, \code{clusterDensity},
+\code{clusterVariation}, \code{hybridVolume}, \code{hybridShell},
+\code{hybridUniformRandom}, \code{hybridBlueNoise}, \code{hybridStratified},
+\code{hybridPerlin}, \code{hybridFbm}, \code{hybridClustered},
+\code{densityModulationEnabled}, \code{densityNoise} (all
+\code{TreeNoiseParameters} fields), \code{densityNormalizationStrength},
+\code{normalizeDensity}, \code{targetAcceptedCount}, \code{targetAccepted},
+\code{candidateBudget}, \code{displacementNoise} (all noise fields),
+\code{displacementAmplitude}, \code{independentDisplacementChannels},
+\code{secondaryDisplacementFrequency} and \code{mask}
+(\code{useCrownEnvelope}, \code{surfaceOnly}, \code{surfaceThreshold},
+\code{useHeight}, \code{minHeight}, \code{maxHeight}, \code{useHorizontal},
+\code{minRadius}, \code{maxRadius}, \code{useDirection}, \code{direction},
+\code{minDirectionCos}, \code{useLight}, \code{minLight}, \code{useEnvironment},
+\code{minMoisture}, \code{minSoil}, \code{useProcedural},
+\code{proceduralNoise}, \code{proceduralThreshold}, \code{invertProcedural}).
+Each \code{TreeNoiseParameters} block hashes \code{type}, \code{frequency},
+\code{amplitude}, \code{octaves}, \code{lacunarity}, \code{persistence},
+\code{bias}, \code{strength}, \code{seed}, \code{direction},
+\code{normalize}.
+
+\code{TreeGrowthParameters} is geometry-only: \code{strategy},
+\code{influenceRadius}, \code{killRadius}, \code{segmentLength},
+\code{upwardBias}, \code{direction}, \code{speciesDirection},
+\code{attractorWeight}, \code{directionalWeight}, \code{speciesDirectionWeight},
+\code{gravity}, \code{phototropism}, \code{competitionWeight},
+\code{environmentalSensitivity}. Both the top-level legacy growth fields and
+these nested mirrors are hashed/compared initially, preserving the current
+generator authority without silently changing field ownership.
+\code{TreeGrowthEnvironment} is geometry-only: \code{enabled},
+\code{lightDirection}, \code{lightIntensity}, \code{lightVariation},
+\code{lightSeed}, \code{windDirection}, \code{windIntensity},
+\code{windVariation}, \code{moisture}, \code{soilQuality},
+\code{availableSpace}, \code{neighbourDensity}, \code{terrainNormal}.
+\code{BranchingProfile} is geometry-only: \code{maxBranchOrder},
+\code{branchingFrequency}, \code{branchAngleDeg},
+\code{branchAngleVariationDeg}, \code{branchCurvature},
+\code{branchLengthScale}, \code{branchLengthVariation}, \code{apicalDominance},
+\code{lateralBranching}, \code{orderDistributionBias},
+\code{splitProbability}.
+
+\subsection{Foliage and light boundary}
+
+\begin{longtable}{@{}p{3.4cm}p{12.6cm}@{}}
+\caption{Foliage parameter classification.}\label{tab:foliage}\\
+\toprule
+Class & Fields \\
+\midrule
+\endfirsthead
+\toprule
+Class & Fields \\
+\midrule
+\endhead
+Geometry (\code{sameGeometry} + \code{treeGeometryConfig}) &
+\code{enabled}, \code{density}, \code{minDepthFraction}, \code{minBranchOrder},
+\code{size}, \code{sizeJitter}, \code{lengthScale}, \code{widthScale},
+\code{thickness}, \code{outwardOffset}, \code{surfaceOnly},
+\code{surfaceThreshold}, \code{maxClusters}, \code{seed}, \code{architecture},
+\code{distribution}, \code{whorlCount}, \code{whorlSpacing},
+\code{alongBranchSpacing}, \code{clusterRadius}, \code{clusterGroupCount},
+\code{orientationVariation}, \code{droop}, \code{seasonalDrop}, \code{shape},
+\code{innerDensity}, \code{outerDensity}, \code{sunDensity},
+\code{shadowDensity}, \code{orientationTilt}, \code{clusterOverlap},
+\code{springDensityScale}, \code{autumnDensityScale},
+\code{winterDensityScale}, \code{evergreen}. \\
+Material (\code{sameMaterial} + \code{treeMaterialConfig}) &
+\code{materialIndex}, \code{windResponse}, \code{autumnColor},
+\code{autumnMix}, \code{bump}, \code{bumpFrequency}, \code{bumpAmplitude},
+\code{bumpRotationDeg}, \code{primaryColor}, \code{secondaryColor},
+\code{colorNoiseFrequency}, \code{colorVariation}, \code{marginSerration},
+\code{tipPointedness}, \code{leafCurvature}, \code{midribDepth},
+\code{veinDensity}, \code{compoundLeaflets}, \code{leafAttachAngleDeg},
+\code{youngColor}, \code{oldColor}, \code{sunColor}, \code{shadowColor},
+\code{springColor}, \code{winterColor}. \\
+Light & \code{emitLight}, \code{lightColor}, \code{lightIntensity},
+\code{lightRange}, \code{lightGlow} (\code{sameLight()}; also in
+\code{treeMaterialConfig()}, excluded from \code{treeMaterial} comparison
+\code{sameMaterial()}). \\
+\bottomrule
+\end{longtable}
+
+\section{Configuration hashes and legacy compatibility}
+\label{sec:hashes}
+
+\code{treeGeometryConfig()} starts with domain tag
+\code{0x47454f4d54524545} and revision \code{1}, then hashes the complete
+geometry groups above with explicit \code{std::bit_cast<uint32_t>} float bits,
+booleans as 0/1, enums as integers, array entries element-by-element, nested
+structs field-by-field, and the nested distribution/mask/noise blocks.
+\code{treeMaterialConfig()} starts with distinct domain tag
+\code{0x4d41544554524545} and revision \code{1}, then hashes identity context,
+the six binding strings, bark fields, material foliage fields, feature
+presentation and the five light fields. No raw struct bytes or padding are
+hashed.
+
+Semantic strings are hashed by fixed slot index \code{0..5}, then
+\code{std::string::size()} as an unsigned integer, then each byte as an
+\code{unsigned char}. The hash is independent of \code{std::string} object
+memory/capacity and distinguishes empty versus non-empty strings, length
+changes, byte changes, embedded NUL bytes and slot permutations.
+
+The legacy \code{treeGenerationConfig()} offset basis
+(\code{1469598103934665603}), prime (\code{1099511628211}), field order, field
+set and mixed sensitivity were left untouched. The golden regression values
+recorded before and after the change are identical:
+
+\begin{center}
+\begin{tabular}{@{}l r@{}}
+\toprule
+Snapshot & Legacy FNV-1a hash \\
+\midrule
+Default \code{TreeParameters\{\}} & \code{0x9569afef430a3297} \\
+Default + bark material snapshot & \code{0xd348868c168e8653} \\
+Default + foliage material/palette/bump snapshot & \code{0x7db76ccfb750bc2c} \\
+Default + light fields snapshot & \code{0xbe000dae0d508c8b} \\
+Cork Oak Mature seed 42 & \code{0xbe6afef2c1afce54} \\
+Cork Oak Mature seed 42 + bark/foliage/light edits & \code{0x8633c5c4a3b89eb3} \\
+All 30 species $\times$ 5 age-stage legacy digest & \code{0x253da2a4356f9d22} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The last digest was captured from the unmodified baseline sources and rerun
+after implementation; equality confirms all pre-existing species/age geometry
+and material outputs were preserved.
+
+\section{Comparison semantics and truth table}
+\label{sec:comparison}
+
+\code{sameGeometry()} compares every field classified as geometry in
+Section~\ref{sec:classification}, including dual \code{species},
+\code{ageStage}, \code{season}, feature type/size/season/persistence and
+\code{meshMinSize}; it ignores binding, bark fields, foliage material/palette/
+bump/leaf metadata, feature colours and all light fields. \code{sameMaterial()}
+compares binding, identity context, bark fields, foliage material metadata and
+feature presentation (excluding the five light fields). \code{sameLight()}
+compares only \code{emitLight}, \code{lightColor}, \code{lightIntensity},
+\code{lightRange} and \code{lightGlow}. Defaulted \code{operator==} compares
+all fields including \code{materials}. The CPU suite exercises one-field-at-a-time
+mutations (\textgreater 200 geometry mutations and \textgreater 70 material
+mutations) and verifies the following truth table.
+
+\begin{longtable}{@{}p{4.6cm}p{0.65cm}p{0.65cm}p{0.65cm}p{0.65cm}p{0.65cm}p{5.5cm}@{}}
+\caption{Verified comparison/hash behavior (SG=sameGeometry, SM=sameMaterial,
+SL=sameLight, GH=geometry hash equal, MH=material hash equal).}\\
+\toprule
+Change & SG & SM & SL & GH & MH & Notes \\
+\midrule
+\endfirsthead
+\toprule
+Change & SG & SM & SL & GH & MH & Notes \\
+\midrule
+\endhead
+Pure geometry field & F & T & T & F & T & e.g. seed/crown/root/density. \\
+Dual geometry+material field & F & F & T & F & F & e.g. \code{flowerType},
+\code{flowerSize}, \code{species}, \code{ageStage}, \code{season}. \\
+Semantic binding key & T & F & T & T & F & All six slots + slot order tested. \\
+Bark identity/appearance & T & F & T & T & F & Includes legacy material base. \\
+Foliage material/palette/bump/morphology & T & F & T & T & F & Includes
+\code{windResponse} and \code{materialIndex}. \\
+Feature colour & T & F & T & T & F & Presentation-only. \\
+Foliage placement/silhouette & F & T & T & F & T & Density/size/distribution/etc. \\
+Light field & T & T & F & T & F & Independent \code{sameLight()} group. \\
+\bottomrule
+\end{longtable}
+
+\section{Semantic defaults, validation and bridge mapping}
+\label{sec:binding}
+
+\code{TreeParameters}' default binding is all-empty; the validator accepts
+that legacy state. All 30 \code{TreeSpeciesId} values receive deterministic
+\code{BotanicalMaterialCatalog::defaultBinding(profile.id)} bindings through
+\code{applyBaseProfile()} (covering species, specimen, continuous-age and
+profile application paths), with six populated slots for every species and age
+stage. Known-but-unavailable keys such as \code{bark.fagus-sylvatica} remain
+present, validate, and resolve to unavailable; no fallback substitution occurs.
+Legacy \code{treePresetParameters()} keeps an empty binding; no construction,
+validation or document-loading path fills an empty binding automatically. The
+validator rejects non-canonical grammar, unknown species slugs, wrong organ
+prefixes or partial bindings via \code{validateBinding()}, never calls
+\code{resolve()}, and \code{sanitize()} preserves invalid keys unchanged.
+
+\code{BotanicalPlantBridge::toTreeParameters()} inherits the species preset's
+default binding and applies only exact canonical layer overrides:
+\begin{itemize}[nosep]
+  \item \code{bark.<slug>} on \code{BarkSurface} $\rightarrow$
+        \code{trunkBark} and \code{branchBark};
+  \item \code{root.<slug>} on \code{Roots} $\rightarrow$ canonical
+        \code{root-bark.<slug>} in \code{rootBark};
+  \item exact \code{root-bark.<slug>} $\rightarrow$ \code{rootBark};
+  \item \code{wood.<slug>} on \code{StructuralSystem} $\rightarrow$
+        \code{exposedRoot}, \code{deadwood}, \code{detailWood}.
+\end{itemize}
+\code{leaf.<slug>}, \code{reproductive.<slug>} and \code{secondary.<slug>} are
+not wood slots. Variants such as \code{bark.quercus-suber.alt},
+\code{bark.quercus-suber.corked-aged}, \code{bark.arbutus-unedo.peeling},
+\code{root.quercus-suber.alt} and \code{wood.quercus-suber.alt} are not
+stripped or guessed and leave the binding unchanged. Legacy material indices,
+enable flags and default bridge equality with \code{treeSpecimenParameters()}
+are preserved.
+
+\section{Bark appearance/morphology split and preset preservation}
+\label{sec:bark}
+
+\code{applyAppearanceToTreeParameters()} writes only \code{barkMaterialBase},
+\code{barkPrimaryColor}, \code{barkSecondaryColor}, \code{barkRoughness},
+\code{barkFissureDepth}, \code{barkFissureFrequency}, \code{barkPlateScale},
+\code{barkCorkThickness}, \code{barkPeeling} and \code{barkType};
+\code{trunkTwist}, \code{trunkKnotTendency}, roots, branch/crown geometry,
+foliage and features are untouched. \code{applyToTreeParameters()} delegates to
+it as an appearance-only compatibility wrapper, and the Botanical Lab button
+now calls the appearance API.
+
+\code{applyMorphologyToTreeParameters(const BotanicalBarkProfile\&, ...)}
+provides explicit max-semantics twist/knot geometry contribution for direct
+profile use. Species presets use the \code{tree::BarkProfile} overload, which
+applies the bark twist max once while leaving the already-assigned
+authoritative trunk knot value unchanged (for example banana has trunk knot
+0.08 and bark knot 0.10; no new maximum was introduced). The baseline 30-species
+x 5-stage legacy digest matches exactly, and the suite verifies appearance-only
+edits preserve \code{trunkTwist}/\code{trunkKnotTendency}, explicit morphology
+never lowers authored values, and wrappers preserve geometry.
+
+\section{Foliage placement invariance}
+\label{sec:foliage}
+
+\code{TreeGenerator::legacyFoliage()} now checks only geometry-affecting
+conditions: summer season, broadleaf architecture, terminal distribution, zero
+droop/seasonal drop/foliage variation, default inner/outer/sun/shadow density
+weights, zero orientation tilt/overlap, non-evergreen and default
+spring/autumn/winter density scales. Palette colours, \code{autumnMix},
+\code{marginSerration}, \code{tipPointedness}, \code{leafCurvature},
+\code{midribDepth}, \code{veinDensity}, \code{compoundLeaflets} and
+\code{leafAttachAngleDeg} were removed from path selection; bump parameters and
+colour noise were already outside it.
+
+The CPU suite builds a trunk/root/detail/foliage-rich Cork Oak specimen and
+independently varies every material-only field (binding slots, all bark fields,
+all foliage material index/wind/palette/bump/morphology fields, feature colours
+and all light fields), including a second extended-path baseline with
+\code{orientationTilt} set. For each variant it compares exact tree node
+positions/connectivity/depth/flags, root positions/connectivity/exposure,
+trunk-detail start/end/radii/kind, foliage cluster count/centers/axes/half
+extents/geometric \code{leafShape}, and feature geometry (ignoring material
+colour/tint metadata). All variants are identical; a control edit to
+\code{foliage.size} changes placement/extents.
+
+\section{UI and active TestShape consumers}
+\label{sec:ui}
+
+\code{TreeWidget::PreviewLeaf} stores cached geometry plus palette refresh
+metadata. \code{setParams()} and \code{rebuildPreview()} reuse the existing
+skeleton, point cloud and comparison geometry when
+\code{sameGeometry()} is true, call \code{refreshPreviewMaterial()} to
+recompute leaf colours when \code{sameMaterial()} is false, and keep
+\code{previewParams_} synchronized so light fields refresh the preview's light
+marker when \code{sameLight()} changes. The pure refresh helper is exercised in
+the CPU suite with fixed geometry fields and asserts geometry/texture metadata
+stays unchanged while colours update deterministically.
+
+For \code{ActiveTreeParamsChangedEvent}, \code{MyApp} now branches explicitly:
+geometry changes preserve the existing \code{requestTestShape()} rebuild;
+material/semantic-binding changes call an explicit temporary
+\code{requestTestShape()} fallback noted in source as TestShape-only until the
+cache/material-refresh task provides a no-generator restamp path; light-only
+changes update the active tab snapshot used by \code{TreeLightEmitter} on the
+next frame without any TestShape reload. The comparison test mirrors these
+branches and verifies material/binding and light changes are classified
+correctly. This file does not claim a cache-free material restamp path exists.
+
+\section{Verification runs, warnings and failures}
+\label{sec:verification}
+
+All commands were run as CPU-only checks in the repository. Temporary copies
+with additional link sources were used only where concurrent worktree changes
+broke otherwise-unrelated existing runners; those runner scripts were not
+edited for those unrelated missing sources.
+
+\begin{longtable}{@{}p{5.6cm}p{3.3cm}p{6.1cm}@{}}
+\caption{Executed commands and results.}\\
+\toprule
+Command & Result & Notes \\
+\midrule
+\endfirsthead
+\toprule
+Command & Result & Notes \\
+\endhead
+\fpath{scripts/test_tree_parameter_dependency.sh} & 3140 checks, 0 failures &
+New strict CPU suite (compiled with \code{-Wall -Wextra -Werror}). \\
+\fpath{scripts/test_botanical_material_catalog.sh} & 4381 checks, 0 failures & Catalog regressions. \\
+\fpath{scripts/test_botanical_bark_wood.sh} & 3212 checks, 0 failures & Bark split checks added. \\
+\fpath{scripts/test_botanical_core.sh} & 231 checks, 0 failures & Canonical bridge checks added. \\
+\fpath{scripts/test_tree_material_stamp.sh} & 3921 checks, 0 failures & Task 22 compatibility. \\
+\fpath{scripts/test_botanical_branches.sh} & 11623 checks, 0 failures & Catalog dependency source list updated. \\
+\fpath{scripts/test_botanical_growth.sh} & 2149 checks, 0 failures & Source list updated. \\
+\fpath{scripts/test_botanical_leaves.sh} & 2219 checks, 0 failures & Source list updated. \\
+\fpath{scripts/test_botanical_lighting.sh} & 124 checks, 0 failures & Source list updated. \\
+\fpath{scripts/test_botanical_lod.sh} & 46 checks, 0 failures & Source list updated. \\
+\fpath{scripts/test_botanical_planetary.sh} & 36 checks, 0 failures & Source list updated. \\
+\fpath{scripts/test_botanical_reproductive.sh} & 1104 checks, 0 failures & Source list updated. \\
+\fpath{scripts/test_botanical_roots.sh} & 10560 checks, 0 failures & Source list updated. \\
+\fpath{scripts/test_tree_botanical_library.sh} & 733 checks, 0 failures &
+Direct runner needs existing memory sources; verified with temporary memory-source injection. \\
+\fpath{scripts/test_procedural_tree_framework.sh} & 743 checks, 0 failures &
+Direct runner needs existing memory sources; verified with temporary memory-source injection. \\
+\fpath{scripts/test_tree_botanical.sh} & 897 checks, 0 failures &
+Direct runner lacks existing memory sources and \fpath{GeologicalRockType.cpp};
+verified with temporary source injection. \\
+\fpath{scripts/test_tree_documents.sh} & 2392 checks, 0 failures &
+Same pre-existing missing link sources; verified with temporary injection.
+Includes v2 canonical round-trip and binding-not-persisted checks. \\
+\fpath{scripts/test_scene_lights.sh} & 426 checks, 0 failures &
+Direct script currently fails compiling unrelated dirty
+\fpath{src/world/lighting/DirectionalLight.cpp} missing \code{<algorithm>}; verified
+with temporary \code{-include algorithm}. \\
+\fpath{make -j8 debug} & exit 0 & One warning in unrelated
+\fpath{src/world/clothing/OutfitRuntime.cpp:1529} (\code{-Wshadow}); zero
+warnings/errors in Task~24 files. \\
+\fpath{make docs} & exit 0 & Handbook rebuilt; see verification log. \\
+\bottomrule
+\end{longtable}
+
+Strict standalone compilation of the changed Task~24 sources was also run with
+\code{-Wall -Wextra -Wshadow -Werror} (including
+\fpath{TreeWidget.cpp} with ImGui include path): zero warnings. The new test
+file and \fpath{TreeWidget.hpp} also compiled cleanly under
+\code{-Wall -Wextra -Wshadow -Werror}.
+
+\section{Limitations and migration boundary}
+\label{sec:limitations}
+
+\begin{itemize}[nosep]
+  \item \code{BiomeTreeCache::modelKeyFor()} still consumes legacy
+        \code{treeGenerationConfig()}; migrating generated cache keys to
+        \code{treeGeometryConfig()} + \code{treeMaterialConfig()} and adding
+        no-generator cached restamping is a later cache task.
+  \item Active TestShape material/binding changes currently use the explicit
+        temporary full TestShape reload fallback in \code{MyApp}; the no-generator
+        material refresh/restamp path is not yet present in that architecture.
+  \item Document v2 serialization is unchanged and intentionally does not
+        persist \code{TreeParameters::materials}; loaded v1/v2 documents remain
+        empty-binding, with authoritative persistence deferred to document~v3.
+  \item Forest stamping, scene semantic brush activation, asset regeneration,
+        shaders, leaf-renderer redesign, growth/morphology redesign and
+        \code{TreeMaterialBrush}/octree changes remain out of scope.
+  \item No GPU, visual or full application runtime validation is claimed; the
+        verification above is CPU-only plus the debug build and documentation
+        build.
+\end{itemize}
+
+\end{document}

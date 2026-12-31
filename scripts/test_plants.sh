@@ -79,6 +79,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/geometry/brushes/brush/SimpleBrush.cpp \
     src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.cpp \
     -pthread -lstb -lz \
+    src/world/trees/TreeParameters.cpp \
     -o "$OUT"
 
 echo "=== running ==="
