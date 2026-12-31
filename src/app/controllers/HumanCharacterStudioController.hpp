@@ -13,6 +13,7 @@
 #include "src/core/animation/AnimationValue.hpp"
 #include "src/core/character/AnatomicalLandmark.hpp"
 #include "src/core/character/CharacterAnatomyProfile.hpp"
+#include "src/core/character/ShoulderGirdleMotion.hpp"
 #include "src/core/character/CharacterDefinition.hpp"
 #include "src/core/character/CharacterRegion.hpp"
 #include "src/core/character/CharacterValidationCamera.hpp"
@@ -379,6 +380,33 @@ public:
         refreshAfterEdit();
     }
     int isolatedPelvisSide() const { return isolatedPelvisSide_; }
+    // Capture-only shoulder-girdle isolation (exact bone, region 1=clavicle,
+    // 2=scapula, 3=acromion, 4=coracoid, 5=glenoid, 6=scapular spine, and/or
+    // side +1 left / -1 right).
+    void setIsolatedShoulderBone(int boneValue) {
+        isolatedShoulderBone_ = boneValue;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedShoulderBone() const { return isolatedShoulderBone_; }
+    void setIsolatedShoulderRegion(int region) {
+        isolatedShoulderRegion_ = region;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedShoulderRegion() const { return isolatedShoulderRegion_; }
+    void setIsolatedShoulderSide(int side) {
+        isolatedShoulderSide_ = side;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    int isolatedShoulderSide() const { return isolatedShoulderSide_; }
+    void setShoulderCrossSection(bool enabled) {
+        shoulderCrossSection_ = enabled;
+        bodiesDirty_ = true;
+        refreshAfterEdit();
+    }
+    bool shoulderCrossSection() const { return shoulderCrossSection_; }
     bool resetBiomechanicsControls();
     bool clearMuscleActivationOverrides();
     void analyzeSelfIntersections();
@@ -475,6 +503,12 @@ private:
     int isolatedPelvisBone_ = -1;
     int isolatedPelvisRegion_ = 0;
     int isolatedPelvisSide_ = 0;
+    int isolatedShoulderBone_ = -1;
+    int isolatedShoulderRegion_ = 0;
+    int isolatedShoulderSide_ = 0;
+    bool shoulderCrossSection_ = false;
+    ShoulderGirdleMotion shoulderMotion_{};
+    bool hasShoulderMotion_ = false;
     std::vector<DynamicSdfBodyGpu> bodies_;
     std::vector<glm::vec4> characterWords_;
     CharacterDiagnostics diagnostics_;

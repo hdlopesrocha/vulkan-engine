@@ -157,6 +157,27 @@ enum class CharacterVisualizationMode : uint32_t {
     PelvicInlet,
     PelvicOutlet,
     PelvicCrossSection,
+    // Task 04 shoulder girdle inspection modes.
+    ShoulderGirdleComplete,
+    ShoulderLeft,
+    ShoulderRight,
+    Clavicles,
+    Scapulae,
+    ScapularAnterior,
+    ScapularPosterior,
+    ScapularSpine,
+    Acromion,
+    Coracoid,
+    Glenoid,
+    SternoclavicularJoints,
+    AcromioclavicularJoints,
+    GlenohumeralJoints,
+    CoracoclavicularLigaments,
+    GlenohumeralLigaments,
+    ShoulderRotatorCuff,
+    Scapulothoracic,
+    ShoulderLandmarks,
+    ShoulderLodComparison,
     Count
 };
 
@@ -178,6 +199,7 @@ bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
 bool characterVisualizationIsVertebralMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsThoracicMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsPelvicMode(CharacterVisualizationMode mode);
+bool characterVisualizationIsShoulderMode(CharacterVisualizationMode mode);
 uint32_t characterVisualizationSkinInspectionMode(
     CharacterVisualizationMode mode);
 inline bool characterVisualizationShowsLayer(CharacterVisualizationMode mode,

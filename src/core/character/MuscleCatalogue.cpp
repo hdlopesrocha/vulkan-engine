@@ -13,6 +13,7 @@
 #include "src/core/character/CharacterSkeleton.hpp"
 #include "src/core/character/CharacterAnatomyProfile.hpp"
 #include "src/core/character/CharacterPelvicGirdleLandmarks.hpp"
+#include "src/core/character/CharacterShoulderGirdleLandmarks.hpp"
 
 namespace {
 
@@ -1103,6 +1104,123 @@ void addMidline(std::vector<MuscleDefinition>& out, const char* id,
            profile, depth, bow, contraction, 0.0f);
 }
 
+
+void refineShoulderGirdleAttachments(
+    std::vector<MuscleDefinition>& out,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    const CharacterShoulderGirdleLandmarks::Layout& layout) {
+    const auto sideFor = [&](const std::string& id)
+        -> const CharacterShoulderGirdleLandmarks::Side& {
+        const bool right = id.size() >= 7u &&
+            id.compare(id.size() - 6u, 6u, ".right") == 0;
+        return layout.sides[right ? 1u : 0u];
+    };
+    const auto snap = [&](MuscleDefinition& m, const glm::vec3* newOrigin,
+                          const glm::vec3* newInsertion) {
+        const glm::vec3 oldOrigin = glm::vec3(
+            restWorld[static_cast<size_t>(m.originBone)] *
+            glm::vec4(m.originLocal, 1.0f));
+        const glm::vec3 oldInsertion = glm::vec3(
+            restWorld[static_cast<size_t>(m.insertionBone)] *
+            glm::vec4(m.insertionLocal, 1.0f));
+        const glm::vec3 origin = newOrigin ? *newOrigin : oldOrigin;
+        const glm::vec3 insertion = newInsertion ? *newInsertion : oldInsertion;
+        if (newOrigin) {
+            m.originLocal = glm::vec3(
+                glm::inverse(restWorld[static_cast<size_t>(m.originBone)]) *
+                glm::vec4(origin, 1.0f));
+        }
+        if (newInsertion) {
+            m.insertionLocal = glm::vec3(
+                glm::inverse(restWorld[static_cast<size_t>(m.insertionBone)]) *
+                glm::vec4(insertion, 1.0f));
+        }
+        if (m.restPath.size() < 2u) return;
+        const size_t n = m.restPath.size();
+        for (size_t i = 0; i < n; ++i) {
+            const float t = static_cast<float>(i) /
+                            static_cast<float>(n - 1u);
+            m.restPath[i] += (1.0f - t) * (origin - oldOrigin) +
+                             t * (insertion - oldInsertion);
+        }
+        m.restPath.front() = origin;
+        m.restPath.back() = insertion;
+
+    };
+    for (MuscleDefinition& m : out) {
+        const std::string base = muscleBaseId(m.id);
+        const auto& side = sideFor(m.id);
+        if (base == "pectoralis_major") {
+            snap(m, nullptr, &side.pectoralisMajorInsertion);
+        } else if (base == "pectoralis_major_clavicular") {
+            snap(m, &side.pectoralisMajorClavicleOrigin,
+                 &side.pectoralisMajorInsertion);
+        } else if (base == "pectoralis_major_sternocostal") {
+            const glm::vec3 sternumPoint = layout.sternumRest +
+                glm::vec3(side.sx * 0.010f * layout.base, 0.0f, 0.0f);
+            snap(m, &sternumPoint, &side.pectoralisMajorInsertion);
+        } else if (base == "pectoralis_major_abdominal") {
+            snap(m, nullptr, &side.pectoralisMajorInsertion);
+        } else if (base == "pectoralis_minor") {
+            snap(m, &side.pectoralisMinorOrigin,
+                 &side.pectoralisMinorInsertion);
+        } else if (base == "deltoid_anterior") {
+            snap(m, &side.deltoidClavicleOrigin, &side.deltoidInsertion);
+        } else if (base == "deltoid_lateral") {
+            snap(m, &side.deltoidAcromionOrigin, &side.deltoidInsertion);
+        } else if (base == "deltoid_posterior") {
+            snap(m, &side.deltoidSpineOrigin, &side.deltoidInsertion);
+        } else if (base == "trapezius") {
+            snap(m, nullptr, &side.acromionBase);
+        } else if (base == "trapezius_transversus") {
+            snap(m, nullptr, &side.spineMid);
+        } else if (base == "trapezius_ascendens") {
+            snap(m, nullptr, &side.spineMedialRoot);
+        } else if (base == "latissimus_dorsi") {
+            snap(m, nullptr, &side.latissimusDorsiInsertion);
+        } else if (base == "rhomboids" || base == "rhomboid_major") {
+            snap(m, nullptr, &side.rhomboidMajorInsertion);
+        } else if (base == "rhomboid_minor") {
+            snap(m, nullptr, &side.rhomboidMinorInsertion);
+        } else if (base == "serratus_anterior") {
+            snap(m, &side.serratusAnteriorOrigin,
+                 &side.serratusAnteriorInsertionMid);
+        } else if (base == "levator_scapulae") {
+            snap(m, nullptr, &side.levatorScapulaeInsertion);
+        } else if (base == "subclavius") {
+            const glm::vec3 inset = side.clavicleShaft[4] -
+                glm::vec3(0.0f, side.clavicleThickness[4] * 0.55f, 0.0f);
+            snap(m, &side.firstRibShaftContact, &inset);
+        } else if (base == "supraspinatus") {
+            const glm::vec3 origin = side.supraspinatusOrigin +
+                glm::vec3(0.0f, 0.0f, 0.0027f * layout.base);
+            snap(m, &origin, &side.supraspinatusInsertion);
+        } else if (base == "infraspinatus") {
+            const glm::vec3 origin = side.infraspinatusOrigin +
+                glm::vec3(0.0f, 0.0f, 0.0027f * layout.base);
+            snap(m, &origin, &side.infraspinatusInsertion);
+        } else if (base == "subscapularis") {
+            const glm::vec3 origin = side.subscapularisOrigin -
+                glm::vec3(0.0f, 0.0f, 0.0027f * layout.base);
+            snap(m, &origin, &side.subscapularisInsertion);
+        } else if (base == "teres_minor") {
+            const glm::vec3 origin = side.teresMinorOrigin +
+                glm::vec3(0.0f, 0.0f, 0.0015f * layout.base);
+            snap(m, &origin, &side.teresMinorInsertion);
+        } else if (base == "teres_major") {
+            snap(m, &side.teresMajorOrigin, &side.teresMajorInsertion);
+        } else if (base == "biceps_long_head") {
+            snap(m, &side.bicepsLongHeadOrigin, nullptr);
+        } else if (base == "biceps_short_head") {
+            snap(m, &side.bicepsShortHeadOrigin, nullptr);
+        } else if (base == "coracobrachialis") {
+            snap(m, &side.coracobrachialisOrigin,
+                 &side.coracobrachialisInsertion);
+        } else if (base == "triceps_long_head") {
+            snap(m, &side.tricepsLongHeadOrigin, nullptr);
+        }
+    }
+}
 }  // namespace
 
 std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
@@ -2062,6 +2180,9 @@ std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
                  CharacterBoneId::LeftToe3Proximal, {0.1000f, 0.0320f, 0.0500f},
                  CharacterBoneId::LeftToe3Middle, {0.1020f, 0.0280f, 0.0740f},
                  0.0060f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.14f, 12.0f);
+    refineShoulderGirdleAttachments(out, restWorld,
+        CharacterShoulderGirdleLandmarks::build(
+            skeleton, CharacterAnatomyProfile::defaultHuman()));
     return out;
 }
 

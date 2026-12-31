@@ -106,8 +106,8 @@ static void testInventories() {
           "passage catalogue validates: " + error);
     check(tendons.size() == 150u,
           "150 individually identified tendons (including finger flexor/extensor bundles)");
-    check(fascia.size() == 447u,
-          "447 individually identified fascia, aponeurosis, retinaculum, capsule and ligament structures");
+    check(fascia.size() == 451u,
+          "451 individually identified fascia, aponeurosis, retinaculum, capsule and ligament structures");
     check(passages.size() == 11u,
           "11 major anatomical passages catalogued");
 
@@ -375,7 +375,7 @@ static void testInventories() {
         }
     }
     check(tendonPair && fasciaPair && tendonMirror && fasciaMirror &&
-              tendonPairs == 75 && fasciaPairs == 214,
+              tendonPairs == 75 && fasciaPairs == 216,
           "all left/right tendon and fascia/ligament pairs mirror paths, attachments and metadata (" +
               std::to_string(tendonPairs) + "/" + std::to_string(fasciaPairs) + " pair=" +
               std::to_string(tendonPair) + "/" + std::to_string(fasciaPair) + " mirror=" +

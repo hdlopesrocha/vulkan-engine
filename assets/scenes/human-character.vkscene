@@ -3352,6 +3352,261 @@
           "fovDeg": 36.0,
           "focusRegion": "pelvis",
           "closeUp": true
+        },
+        {
+          "key": "shoulder-girdle-anterior",
+          "displayName": "Complete Shoulder Girdle Anterior",
+          "position": [
+            0.0,
+            1.405,
+            0.58
+          ],
+          "target": [
+            0.0,
+            1.385,
+            0.01
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-girdle-posterior",
+          "displayName": "Complete Shoulder Girdle Posterior",
+          "position": [
+            0.0,
+            1.405,
+            -0.58
+          ],
+          "target": [
+            0.0,
+            1.375,
+            -0.03
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-girdle-left-lateral",
+          "displayName": "Shoulder Girdle Left Lateral",
+          "position": [
+            0.64,
+            1.42,
+            0.02
+          ],
+          "target": [
+            0.1,
+            1.37,
+            -0.02
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-girdle-right-lateral",
+          "displayName": "Shoulder Girdle Right Lateral",
+          "position": [
+            -0.64,
+            1.42,
+            0.02
+          ],
+          "target": [
+            -0.1,
+            1.37,
+            -0.02
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-girdle-superior",
+          "displayName": "Shoulder Girdle Superior",
+          "position": [
+            0.03,
+            1.92,
+            0.06
+          ],
+          "target": [
+            0.03,
+            1.385,
+            0.0
+          ],
+          "fovDeg": 34.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-girdle-inferior",
+          "displayName": "Shoulder Girdle Inferior",
+          "position": [
+            0.03,
+            0.88,
+            0.06
+          ],
+          "target": [
+            0.03,
+            1.385,
+            0.0
+          ],
+          "fovDeg": 34.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-girdle-oblique",
+          "displayName": "Shoulder Girdle Oblique",
+          "position": [
+            0.46,
+            1.58,
+            0.46
+          ],
+          "target": [
+            0.07,
+            1.385,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-glenoid-closeup",
+          "displayName": "Glenoid Cavity Close-Up",
+          "position": [
+            0.37,
+            1.45,
+            0.26
+          ],
+          "target": [
+            0.165,
+            1.386,
+            0.0
+          ],
+          "fovDeg": 25.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-acromioclavicular-closeup",
+          "displayName": "Acromioclavicular Joint Close-Up",
+          "position": [
+            0.29,
+            1.5,
+            0.23
+          ],
+          "target": [
+            0.162,
+            1.429,
+            -0.01
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-sternoclavicular-closeup",
+          "displayName": "Sternoclavicular Joint Close-Up",
+          "position": [
+            0.15,
+            1.45,
+            0.36
+          ],
+          "target": [
+            0.025,
+            1.388,
+            0.095
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-coracoid-closeup",
+          "displayName": "Coracoid Process Close-Up",
+          "position": [
+            0.31,
+            1.46,
+            0.31
+          ],
+          "target": [
+            0.155,
+            1.399,
+            0.008
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-scapulothoracic-cross-section",
+          "displayName": "Scapulothoracic Cross-Section",
+          "position": [
+            -0.62,
+            1.42,
+            -0.26
+          ],
+          "target": [
+            -0.06,
+            1.365,
+            -0.035
+          ],
+          "fovDeg": 32.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-rotator-cuff",
+          "displayName": "Rotator Cuff Posterior View",
+          "position": [
+            0.36,
+            1.5,
+            -0.34
+          ],
+          "target": [
+            0.12,
+            1.39,
+            -0.06
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-context",
+          "displayName": "Shoulder Girdle with Thoracic and Upper-Arm Context",
+          "position": [
+            0.52,
+            1.36,
+            0.92
+          ],
+          "target": [
+            0.0,
+            1.33,
+            0.0
+          ],
+          "fovDeg": 36.0,
+          "focusRegion": "thorax",
+          "closeUp": true
+        },
+        {
+          "key": "shoulder-scapular-posterior-closeup",
+          "displayName": "Scapular Posterior Surface and Fossae",
+          "position": [
+            0.06,
+            1.52,
+            -0.54
+          ],
+          "target": [
+            0.085,
+            1.37,
+            -0.07
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "thorax",
+          "closeUp": true
         }
       ]
     }

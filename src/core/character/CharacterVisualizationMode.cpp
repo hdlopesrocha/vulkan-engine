@@ -227,6 +227,26 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::PelvicInlet: return "pelvic-inlet";
         case CharacterVisualizationMode::PelvicOutlet: return "pelvic-outlet";
         case CharacterVisualizationMode::PelvicCrossSection: return "pelvic-cross-section";
+        case CharacterVisualizationMode::ShoulderGirdleComplete: return "shoulder-girdle-complete";
+        case CharacterVisualizationMode::ShoulderLeft: return "left-shoulder-girdle";
+        case CharacterVisualizationMode::ShoulderRight: return "right-shoulder-girdle";
+        case CharacterVisualizationMode::Clavicles: return "clavicles";
+        case CharacterVisualizationMode::Scapulae: return "scapulae";
+        case CharacterVisualizationMode::ScapularAnterior: return "scapular-anterior";
+        case CharacterVisualizationMode::ScapularPosterior: return "scapular-posterior";
+        case CharacterVisualizationMode::ScapularSpine: return "scapular-spine";
+        case CharacterVisualizationMode::Acromion: return "acromion";
+        case CharacterVisualizationMode::Coracoid: return "coracoid";
+        case CharacterVisualizationMode::Glenoid: return "glenoid";
+        case CharacterVisualizationMode::SternoclavicularJoints: return "sternoclavicular-joints";
+        case CharacterVisualizationMode::AcromioclavicularJoints: return "acromioclavicular-joints";
+        case CharacterVisualizationMode::GlenohumeralJoints: return "glenohumeral-joints";
+        case CharacterVisualizationMode::CoracoclavicularLigaments: return "coracoclavicular-ligaments";
+        case CharacterVisualizationMode::GlenohumeralLigaments: return "glenohumeral-ligaments";
+        case CharacterVisualizationMode::ShoulderRotatorCuff: return "rotator-cuff";
+        case CharacterVisualizationMode::Scapulothoracic: return "scapulothoracic";
+        case CharacterVisualizationMode::ShoulderLandmarks: return "shoulder-landmarks";
+        case CharacterVisualizationMode::ShoulderLodComparison: return "shoulder-lod-comparison";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -474,6 +494,46 @@ const char* characterVisualizationModeDisplayName(
             return "Pelvic Outlet";
         case CharacterVisualizationMode::PelvicCrossSection:
             return "Pelvic Cross-Section";
+        case CharacterVisualizationMode::ShoulderGirdleComplete:
+            return "Complete Shoulder Girdle";
+        case CharacterVisualizationMode::ShoulderLeft:
+            return "Left Shoulder Girdle";
+        case CharacterVisualizationMode::ShoulderRight:
+            return "Right Shoulder Girdle";
+        case CharacterVisualizationMode::Clavicles:
+            return "Clavicles";
+        case CharacterVisualizationMode::Scapulae:
+            return "Scapulae";
+        case CharacterVisualizationMode::ScapularAnterior:
+            return "Scapular Anterior Surface";
+        case CharacterVisualizationMode::ScapularPosterior:
+            return "Scapular Posterior Surface";
+        case CharacterVisualizationMode::ScapularSpine:
+            return "Scapular Spine";
+        case CharacterVisualizationMode::Acromion:
+            return "Acromion";
+        case CharacterVisualizationMode::Coracoid:
+            return "Coracoid Process";
+        case CharacterVisualizationMode::Glenoid:
+            return "Glenoid Cavity";
+        case CharacterVisualizationMode::SternoclavicularJoints:
+            return "Sternoclavicular Joints";
+        case CharacterVisualizationMode::AcromioclavicularJoints:
+            return "Acromioclavicular Joints";
+        case CharacterVisualizationMode::GlenohumeralJoints:
+            return "Glenohumeral Joints";
+        case CharacterVisualizationMode::CoracoclavicularLigaments:
+            return "Coracoclavicular Ligaments";
+        case CharacterVisualizationMode::GlenohumeralLigaments:
+            return "Glenohumeral Ligaments and Capsule";
+        case CharacterVisualizationMode::ShoulderRotatorCuff:
+            return "Rotator Cuff";
+        case CharacterVisualizationMode::Scapulothoracic:
+            return "Scapulothoracic Relationship";
+        case CharacterVisualizationMode::ShoulderLandmarks:
+            return "Shoulder Girdle Landmarks";
+        case CharacterVisualizationMode::ShoulderLodComparison:
+            return "Shoulder Girdle LOD Comparison";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -926,6 +986,32 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::PelvicFloor:
             return anatomicalLayerBit(AnatomicalLayer::Bone) |
                    anatomicalLayerBit(AnatomicalLayer::Muscle);
+        case CharacterVisualizationMode::ShoulderGirdleComplete:
+        case CharacterVisualizationMode::ShoulderLeft:
+        case CharacterVisualizationMode::ShoulderRight:
+        case CharacterVisualizationMode::Clavicles:
+        case CharacterVisualizationMode::Scapulae:
+        case CharacterVisualizationMode::ScapularAnterior:
+        case CharacterVisualizationMode::ScapularPosterior:
+        case CharacterVisualizationMode::ScapularSpine:
+        case CharacterVisualizationMode::Acromion:
+        case CharacterVisualizationMode::Coracoid:
+        case CharacterVisualizationMode::Glenoid:
+        case CharacterVisualizationMode::Scapulothoracic:
+        case CharacterVisualizationMode::ShoulderLandmarks:
+        case CharacterVisualizationMode::ShoulderLodComparison:
+            return anatomicalLayerBit(AnatomicalLayer::Bone);
+        case CharacterVisualizationMode::SternoclavicularJoints:
+        case CharacterVisualizationMode::AcromioclavicularJoints:
+        case CharacterVisualizationMode::GlenohumeralJoints:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::CoracoclavicularLigaments:
+        case CharacterVisualizationMode::GlenohumeralLigaments:
+            return anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::ShoulderRotatorCuff:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::Muscle);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;
@@ -933,6 +1019,7 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
 
 bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
                                        uint32_t boneId) {
+    if (characterVisualizationIsShoulderMode(mode)) return true;
     const auto bone = static_cast<CharacterBoneId>(boneId);
     switch (mode) {
         case CharacterVisualizationMode::Skull:
@@ -1154,6 +1241,34 @@ uint32_t characterVisualizationSkinInspectionMode(
         case CharacterVisualizationMode::SkinSss: return 6u;
         case CharacterVisualizationMode::SkinRegions: return 7u;
         default: return 0u;
+    }
+}
+
+bool characterVisualizationIsShoulderMode(CharacterVisualizationMode mode) {
+    switch (mode) {
+        case CharacterVisualizationMode::ShoulderGirdleComplete:
+        case CharacterVisualizationMode::ShoulderLeft:
+        case CharacterVisualizationMode::ShoulderRight:
+        case CharacterVisualizationMode::Clavicles:
+        case CharacterVisualizationMode::Scapulae:
+        case CharacterVisualizationMode::ScapularAnterior:
+        case CharacterVisualizationMode::ScapularPosterior:
+        case CharacterVisualizationMode::ScapularSpine:
+        case CharacterVisualizationMode::Acromion:
+        case CharacterVisualizationMode::Coracoid:
+        case CharacterVisualizationMode::Glenoid:
+        case CharacterVisualizationMode::SternoclavicularJoints:
+        case CharacterVisualizationMode::AcromioclavicularJoints:
+        case CharacterVisualizationMode::GlenohumeralJoints:
+        case CharacterVisualizationMode::CoracoclavicularLigaments:
+        case CharacterVisualizationMode::GlenohumeralLigaments:
+        case CharacterVisualizationMode::ShoulderRotatorCuff:
+        case CharacterVisualizationMode::Scapulothoracic:
+        case CharacterVisualizationMode::ShoulderLandmarks:
+        case CharacterVisualizationMode::ShoulderLodComparison:
+            return true;
+        default:
+            return false;
     }
 }
 

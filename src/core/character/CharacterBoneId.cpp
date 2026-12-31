@@ -485,6 +485,30 @@ bool characterBoneIsPelvicGirdleBone(CharacterBoneId bone) {
     return characterBoneIsHipBone(bone) || bone == CharacterBoneId::Pelvis;
 }
 
+bool characterBoneIsClavicle(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftClavicle ||
+           bone == CharacterBoneId::RightClavicle;
+}
+
+bool characterBoneIsScapula(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftScapula ||
+           bone == CharacterBoneId::RightScapula;
+}
+
+bool characterBoneIsShoulderGirdleBone(CharacterBoneId bone) {
+    return characterBoneIsClavicle(bone) || characterBoneIsScapula(bone);
+}
+
+int characterShoulderBoneSide(CharacterBoneId bone) {
+    if (bone == CharacterBoneId::LeftClavicle ||
+        bone == CharacterBoneId::LeftScapula)
+        return 1;
+    if (bone == CharacterBoneId::RightClavicle ||
+        bone == CharacterBoneId::RightScapula)
+        return -1;
+    return 0;
+}
+
 int characterHipBoneSide(CharacterBoneId bone) {
     switch (bone) {
         case CharacterBoneId::LeftIlium:

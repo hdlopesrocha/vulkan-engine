@@ -7,8 +7,11 @@
 #include "src/geometry/character/CharacterVertebralInspectionFilter.hpp"
 #include "src/geometry/character/CharacterThoracicInspectionFilter.hpp"
 #include "src/geometry/character/CharacterPelvicInspectionFilter.hpp"
+#include "src/geometry/character/CharacterShoulderInspectionFilter.hpp"
+#include "src/geometry/character/CharacterShoulderGirdleGeometry.hpp"
 #include "src/geometry/character/CharacterIntersectionDetector.hpp"
 #include "src/core/character/BiomechanicalPoseSolver.hpp"
+#include "src/core/character/CharacterShoulderGirdleArticulation.hpp"
 #include "src/geometry/character/CharacterSkinGpuSidecar.hpp"
 #include "src/geometry/character/CharacterSdfPackedField.hpp"
 #include "src/geometry/character/CharacterSdfQueryStats.hpp"
@@ -419,7 +422,11 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               int isolatedThoraxSide = 0,
                               int isolatedPelvisBone = -1,
                               int isolatedPelvisRegion = 0,
-                              int isolatedPelvisSide = 0) {
+                              int isolatedPelvisSide = 0,
+                              int isolatedShoulderBone = -1,
+                              int isolatedShoulderRegion = 0,
+                              int isolatedShoulderSide = 0,
+                              bool shoulderCrossSection = false) {
     if (!instance.initialized()) return false;
     const uint64_t layerMask =
         (profile.effectiveLayerMask() | extraLayerMask) &
@@ -509,6 +516,42 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             }
             if (isolatedPelvisSide != 0 &&
                 characterHipBoneSide(prim.bone) != isolatedPelvisSide)
+                continue;
+        }
+        const bool shoulderMode = characterVisualizationIsShoulderMode(mode);
+        if (shoulderMode && !characterShoulderPrimitiveAllowed(mode, prim))
+            continue;
+        if (shoulderMode &&
+            (isolatedShoulderBone >= 0 || isolatedShoulderRegion != 0 ||
+             isolatedShoulderSide != 0)) {
+            if (prim.layer != AnatomicalLayer::Bone) continue;
+            if (isolatedShoulderBone >= 0 &&
+                static_cast<int>(prim.bone) != isolatedShoulderBone)
+                continue;
+            if (isolatedShoulderRegion != 0) {
+                const auto part =
+                    static_cast<ShoulderPart>(prim.surfaceSubId);
+                bool match = false;
+                switch (isolatedShoulderRegion) {
+                    case 1: match = characterBoneIsClavicle(prim.bone); break;
+                    case 2: match = characterBoneIsScapula(prim.bone); break;
+                    case 3: match = characterBoneIsScapula(prim.bone) &&
+                                CharacterShoulderGirdleGeometry::
+                                    isAcromionPart(prim); break;
+                    case 4: match = characterBoneIsScapula(prim.bone) &&
+                                CharacterShoulderGirdleGeometry::
+                                    isCoracoidPart(prim); break;
+                    case 5: match = characterBoneIsScapula(prim.bone) &&
+                                CharacterShoulderGirdleGeometry::
+                                    isGlenoidPart(prim); break;
+                    case 6: match = characterBoneIsScapula(prim.bone) &&
+                                part == ShoulderPart::ScapularSpine; break;
+                    default: break;
+                }
+                if (!match) continue;
+            }
+            if (isolatedShoulderSide != 0 &&
+                characterShoulderBoneSide(prim.bone) != isolatedShoulderSide)
                 continue;
         }
         if (!instance.isRegionVisible(prim.region)) continue;
@@ -1042,6 +1085,37 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             cutaway.layer = AnatomicalLayer::Bone;
             cutaway.bone = bone;
             cutaway.region = CharacterRegion::Pelvis;
+            cutaway.blendRadius = 0.0012f;
+            cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                static_cast<uint32_t>(bone));
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
+    } else if (mode == CharacterVisualizationMode::Scapulothoracic &&
+               shoulderCrossSection) {
+        // Sagittal scapulothoracic cross-section: remove the lateral right
+        // shoulder/rib portion beyond the mid-scapular plane so the exposed
+        // cut surfaces show the scapula-to-rib gliding interval. One cut per
+        // bone domain stays within the 8-cut GPU budget.
+        const std::array<CharacterBoneId, 12> bones = {
+            CharacterBoneId::LeftScapula, CharacterBoneId::RightScapula,
+            CharacterBoneId::LeftRib2, CharacterBoneId::RightRib2,
+            CharacterBoneId::LeftRib3, CharacterBoneId::RightRib3,
+            CharacterBoneId::LeftRib4, CharacterBoneId::RightRib4,
+            CharacterBoneId::LeftRib5, CharacterBoneId::RightRib5,
+            CharacterBoneId::LeftRib6, CharacterBoneId::RightRib6};
+        for (CharacterBoneId bone : bones) {
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+            cutaway.center = {-0.320f * statureScale, 1.280f * statureScale,
+                              -0.020f * statureScale};
+            cutaway.radii = {0.190f * statureScale, 0.340f * statureScale,
+                             0.200f * statureScale};
+            cutaway.bevel = 0.0015f;
+            cutaway.style = CharacterMaterialStyle::Bone;
+            cutaway.layer = AnatomicalLayer::Bone;
+            cutaway.bone = bone;
+            cutaway.region = characterRegionForBone(bone);
             cutaway.blendRadius = 0.0012f;
             cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
                 static_cast<uint32_t>(bone));
@@ -1595,6 +1669,145 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
                   << isolatedPelvisRegion_ << " side="
                   << isolatedPelvisSide_ << std::endl;
     }
+    isolatedShoulderBone_ = -1;
+    isolatedShoulderRegion_ = 0;
+    isolatedShoulderSide_ = 0;
+    shoulderCrossSection_ = false;
+    const auto parseShoulderSideToken = [](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token == "left" || token == ".left" || token == "_left" ||
+            token == "-left" || token == "l")
+            return 1;
+        if (token == "right" || token == ".right" || token == "_right" ||
+            token == "-right" || token == "r")
+            return -1;
+        return 0;
+    };
+    const auto applyShoulderIsolateToken = [&](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token.empty()) return;
+        const int sideOnly = parseShoulderSideToken(token);
+        if (sideOnly != 0) {
+            isolatedShoulderSide_ = sideOnly;
+            return;
+        }
+        int side = 0;
+        std::string baseToken = token;
+        for (const char* prefix : {"left-", "left_"}) {
+            if (baseToken.rfind(prefix, 0) == 0) {
+                side = 1;
+                baseToken = baseToken.substr(std::string(prefix).size());
+                break;
+            }
+        }
+        if (side == 0) {
+            for (const char* prefix : {"right-", "right_"}) {
+                if (baseToken.rfind(prefix, 0) == 0) {
+                    side = -1;
+                    baseToken = baseToken.substr(std::string(prefix).size());
+                    break;
+                }
+            }
+        }
+        const size_t dot = baseToken.rfind('.');
+        if (dot != std::string::npos && dot + 1 < baseToken.size()) {
+            const int s = parseShoulderSideToken(baseToken.substr(dot));
+            if (s != 0) {
+                side = s;
+                baseToken = baseToken.substr(0, dot);
+            }
+        }
+        int region = 0;
+        if (baseToken == "clavicle") region = 1;
+        else if (baseToken == "scapula") region = 2;
+        else if (baseToken == "acromion") region = 3;
+        else if (baseToken == "coracoid") region = 4;
+        else if (baseToken == "glenoid") region = 5;
+        else if (baseToken == "spine" || baseToken == "scapular_spine")
+            region = 6;
+        if (region != 0) {
+            isolatedShoulderRegion_ = region;
+            if (side != 0) isolatedShoulderSide_ = side;
+            return;
+        }
+        CharacterBoneId bone = CharacterBoneId::Root;
+        bool found = characterBoneFromKey(token.c_str(), bone);
+        if (!found) {
+            for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+                const auto candidate = static_cast<CharacterBoneId>(i);
+                if (!characterBoneIsShoulderGirdleBone(candidate)) continue;
+                std::string display = characterBoneDisplayName(candidate);
+                std::transform(display.begin(), display.end(), display.begin(),
+                               [](unsigned char c) {
+                                   return static_cast<char>(std::tolower(c));
+                               });
+                if (display == token) {
+                    bone = candidate;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found && characterBoneIsShoulderGirdleBone(bone)) {
+            isolatedShoulderBone_ = static_cast<int>(bone);
+            if (side != 0) isolatedShoulderSide_ = side;
+        }
+    };
+    if (const char* shoulderEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE");
+        shoulderEnv && *shoulderEnv) {
+        std::string value(shoulderEnv);
+        size_t startPos = 0;
+        while (startPos <= value.size()) {
+            const size_t comma = value.find(',', startPos);
+            const std::string token = value.substr(
+                startPos, comma == std::string::npos
+                               ? std::string::npos
+                               : comma - startPos);
+            applyShoulderIsolateToken(token);
+            if (comma == std::string::npos) break;
+            startPos = comma + 1;
+        }
+    }
+    if (const char* sideEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_SHOULDER_SIDE");
+        sideEnv && *sideEnv) {
+        applyShoulderIsolateToken(sideEnv);
+    }
+    if (const char* sectionEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_SHOULDER_CROSS_SECTION");
+        sectionEnv && *sectionEnv && std::atoi(sectionEnv) != 0) {
+        shoulderCrossSection_ = true;
+    }
+    if (const char* detailEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_DETAIL");
+        detailEnv && *detailEnv) {
+        const float detail = std::clamp(
+            static_cast<float>(std::atof(detailEnv)), 0.25f, 1.0f);
+        if (std::abs(detail - editProfile_.anatomyDetail) > 1.0e-4f) {
+            editProfile_.anatomyDetail = detail;
+            std::string profileError;
+            if (!character_.setAnatomyProfile(editProfile_, &profileError,
+                                              kAllCharacterRegionsMask)) {
+                std::cerr << "[HumanCharacter] detail override failed: "
+                          << profileError << std::endl;
+            }
+        }
+    }
+    if (isolatedShoulderBone_ >= 0 || isolatedShoulderRegion_ != 0 ||
+        isolatedShoulderSide_ != 0 || shoulderCrossSection_) {
+        std::cout << "[HumanCharacter] isolated shoulder bone="
+                  << isolatedShoulderBone_ << " region="
+                  << isolatedShoulderRegion_ << " side="
+                  << isolatedShoulderSide_ << " crossSection="
+                  << shoulderCrossSection_ << std::endl;
+    }
     if (const char* bodyTypeEnv = std::getenv(
             "VULKAN_HUMAN_ANATOMY_BODY_TYPE")) {
         BodyTypePreset preset = BodyTypePreset::Average;
@@ -1606,6 +1819,61 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
                 std::cerr << "[HumanCharacter] body-type override failed: "
                           << profileError << std::endl;
             }
+        }
+    }
+    if (const char* motionEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_SHOULDER_MOTION");
+        motionEnv && *motionEnv) {
+        ShoulderGirdleMotion motion;
+        std::string tokens(motionEnv);
+        size_t start = 0;
+        bool any = false;
+        while (start <= tokens.size()) {
+            const size_t end = tokens.find_first_of(",+", start);
+            std::string token = tokens.substr(
+                start, end == std::string::npos ? std::string::npos
+                                                : end - start);
+            std::transform(token.begin(), token.end(), token.begin(),
+                           [](unsigned char c) {
+                               return static_cast<char>(std::tolower(c));
+                           });
+            if (token == "elevation") { motion.elevationDeg = 25.0f; any = true; }
+            else if (token == "depression") { motion.elevationDeg = -20.0f; any = true; }
+            else if (token == "protraction") { motion.protractionDeg = 25.0f; any = true; }
+            else if (token == "retraction") { motion.protractionDeg = -20.0f; any = true; }
+            else if (token == "scapular-rotation" || token == "upward-rotation") {
+                motion.upwardRotationDeg = 25.0f; any = true;
+            }
+            else if (token == "flexion") { motion.flexionDeg = 60.0f; any = true; }
+            else if (token == "extension") { motion.flexionDeg = -40.0f; any = true; }
+            else if (token == "abduction") { motion.abductionDeg = 70.0f; any = true; }
+            else if (token == "adduction") { motion.abductionDeg = -20.0f; any = true; }
+            else if (token == "internal-rotation") {
+                motion.internalRotationDeg = 45.0f; any = true;
+            }
+            else if (token == "external-rotation") {
+                motion.internalRotationDeg = -45.0f; any = true;
+            }
+            else if (token == "combined") {
+                motion.elevationDeg = 20.0f;
+                motion.protractionDeg = 15.0f;
+                motion.upwardRotationDeg = 15.0f;
+                motion.flexionDeg = 50.0f;
+                motion.abductionDeg = 40.0f;
+                motion.internalRotationDeg = 20.0f;
+                any = true;
+            }
+            if (end == std::string::npos) break;
+            start = end + 1;
+        }
+        if (any) {
+            shoulderMotion_ = motion;
+            hasShoulderMotion_ = true;
+            character_.pose() = CharacterShoulderGirdleArticulation::apply(
+                character_.skeleton(), character_.anatomyProfile(),
+                character_.pose(), motion, true, true);
+            std::cout << "[HumanCharacter] shoulder motion applied: "
+                      << motionEnv << std::endl;
         }
     }
     bool cardioEnvApplied = false;
@@ -4872,6 +5140,11 @@ bool HumanCharacterStudioController::applyPosePreset(PosePreset preset) {
     PosePresetCatalogue::apply(preset, character_.pose(),
                                &editProfile_.leftHand,
                                &editProfile_.rightHand, &editProfile_.face);
+    if (hasShoulderMotion_) {
+        character_.pose() = CharacterShoulderGirdleArticulation::apply(
+            character_.skeleton(), character_.anatomyProfile(),
+            character_.pose(), shoulderMotion_, true, true);
+    }
     jawOpen_ = editProfile_.face.jawOpen;
     leftEyeBlink_ = editProfile_.face.blinkLeft;
     rightEyeBlink_ = editProfile_.face.blinkRight;
@@ -4989,7 +5262,9 @@ void HumanCharacterStudioController::rebuildBodies() {
                              captureExtraLayerMask_, isolatedVertebraBone_,
                              isolatedThoraxBone_, isolatedThoraxRibLevel_,
                              isolatedThoraxSide_, isolatedPelvisBone_,
-                             isolatedPelvisRegion_, isolatedPelvisSide_);
+                             isolatedPelvisRegion_, isolatedPelvisSide_,
+                             isolatedShoulderBone_, isolatedShoulderRegion_,
+                             isolatedShoulderSide_, shoulderCrossSection_);
     const CharacterSdfModel& model = primaryInfo.model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;

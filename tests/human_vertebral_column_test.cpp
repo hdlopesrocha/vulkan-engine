@@ -264,8 +264,8 @@ int main() {
     const auto fascia = FasciaCatalogue::createDefaultHuman();
     std::string fasciaError;
     check(FasciaCatalogue::validate(fascia, &fasciaError) &&
-              fascia.size() == 447u,
-          "fascia/ligament catalogue validates with spinal additions (447 "
+              fascia.size() == 451u,
+          "fascia/ligament catalogue validates with spinal additions (451 "
           "structures): " + fasciaError);
     std::set<std::string> requiredLigaments = {
         "fascia.all_spine", "fascia.pll_spine", "fascia.ligamentum_flavum",

@@ -17,6 +17,7 @@
 #include "src/geometry/character/CharacterSkullFrame.hpp"
 #include "src/geometry/character/CharacterPelvicGirdleGeometry.hpp"
 #include "src/geometry/character/CharacterThoracicCageGeometry.hpp"
+#include "src/geometry/character/CharacterShoulderGirdleGeometry.hpp"
 #include "src/geometry/character/CharacterVertebralColumnGeometry.hpp"
 
 namespace {
@@ -705,152 +706,14 @@ std::vector<CharacterPrimitive> CharacterSkeletalGeometry::build(
                    std::make_move_iterator(cage.end()));
     }
 
-    // ── Shoulder girdle ────────────────────────────────────────────────
-    for (int side = 0; side < 2; ++side) {
-        const bool left = side == 0;
-        const float sx = left ? 1.0f : -1.0f;
-        const CharacterBoneId clav =
-            left ? CharacterBoneId::LeftClavicle
-                 : CharacterBoneId::RightClavicle;
-        const CharacterBoneId scap =
-            left ? CharacterBoneId::LeftScapula
-                 : CharacterBoneId::RightScapula;
-        const CharacterBoneId shoulder =
-            left ? CharacterBoneId::LeftShoulder
-                 : CharacterBoneId::RightShoulder;
-        const glm::vec3 sj = rest(shoulder);
-        const glm::vec3 sternumRest = rest(CharacterBoneId::Sternum);
-        const glm::vec3 clavRest = rest(clav);
-        (void)clavRest;
-        const float shoulderScale = base * morph.shoulderBreadthScale;
-        const float clavLen = 0.155f * base * morph.clavicleLengthScale *
-                              (0.92f + 0.08f * morph.shoulderBreadthScale);
-        const glm::vec3 scEnd(
-            sx * 0.022f * base,
-            sternumRest.y + 0.075f * base,
-            sternumRest.z - 0.006f * base);
-        const glm::vec3 acEnd(
-            sx * (0.5f * std::abs(sj.x) * 2.0f - 0.020f * base),
-            sj.y + 0.012f * base,
-            sj.z - 0.024f * base);
-        (void)clavLen;
-        // Clavicle: double-curved S-shape with sternal and acromial ends.
-        {
-            const glm::vec3 c0 = scEnd;
-            const glm::vec3 c1 = glm::mix(scEnd, acEnd, 0.25f) +
-                                 glm::vec3(0.0f, 0.002f * base,
-                                           0.012f * base);
-            const glm::vec3 c2 = glm::mix(scEnd, acEnd, 0.52f) +
-                                 glm::vec3(0.0f, 0.004f * base,
-                                           -0.006f * base);
-            const glm::vec3 c3 = glm::mix(scEnd, acEnd, 0.78f) +
-                                 glm::vec3(0.0f, 0.004f * base,
-                                           -0.014f * base);
-            const glm::vec3 c4 = acEnd;
-            const std::vector<glm::vec3> pts = {c0, c1, c2, c3, c4};
-            const float r = 0.0082f * boneRadial;
-            const std::vector<float> widths(5, r);
-            const std::vector<float> thick(5, r * 0.85f);
-            const std::vector<glm::vec3> normals(5,
-                                                 glm::vec3(0, 1, 0));
-            out.push_back(sweptPath(pts, widths, thick, normals, clav,
-                                    0.0015f, 2.1f, 0.9f));
-            out.push_back(ellipsoid(
-                scEnd, {0.010f * boneRadial, 0.010f * boneRadial,
-                        0.010f * boneRadial}, identity, clav, 0.0012f));
-            out.push_back(ellipsoid(
-                acEnd, {0.0085f * boneRadial, 0.0060f * boneRadial,
-                        0.0085f * boneRadial}, identity, clav, 0.0012f));
-        }
-        // Scapula: curved body, spine, acromion, coracoid, glenoid, borders,
-        // superior/inferior angles.
-        {
-            const glm::vec3 scapRest = rest(scap);
-            const glm::vec3 bodyCenter =
-                scapRest + glm::vec3(sx * 0.004f, -0.002f, -0.012f * base);
-            const glm::quat bodyRot =
-                rotY(sx * -0.30f) * rotX(0.16f);
-            out.push_back(roundedBox(
-                bodyCenter,
-                {0.048f * base * (0.92f + 0.08f * morph.shoulderBreadthScale),
-                 0.055f * base, 0.0075f * base}, 0.015f * base, bodyRot,
-                scap, 0.0022f));
-            // Supraspinous/infraspinous fossa plate (thinner curved dorsal).
-            out.push_back(ellipsoid(
-                bodyCenter + bodyRot * glm::vec3(0.0f, -0.008f * base,
-                                                 -0.006f * base),
-                {0.036f * base, 0.040f * base, 0.010f * base}, bodyRot, scap,
-                0.0024f));
-            // Spine of scapula running from medial border to acromion.
-            const glm::vec3 spineMedial =
-                scapRest + glm::vec3(-sx * 0.032f * base, 0.030f * base,
-                                     -0.010f * base);
-            const glm::vec3 spineLateral =
-                scapRest + glm::vec3(sx * 0.030f * base, 0.036f * base,
-                                     -0.004f * base);
-            out.push_back(capsule(spineMedial, spineLateral,
-                                  0.0070f * boneRadial, 0.0085f * boneRadial,
-                                  scap, 0.0018f));
-            // Acromion process to AC joint.
-            const glm::vec3 acromion =
-                acEnd + glm::vec3(sx * 0.002f, -0.002f * base,
-                                  -0.010f * base);
-            out.push_back(capsule(spineLateral, acromion,
-                                  0.0085f * boneRadial, 0.0110f * boneRadial,
-                                  scap, 0.0018f));
-            out.push_back(ellipsoid(
-                acromion, {0.012f * boneRadial, 0.007f * boneRadial,
-                           0.010f * boneRadial}, identity, scap, 0.0014f));
-            // Coracoid process curving anteriorly and laterally beneath
-            // clavicle.
-            const glm::vec3 coracoidBase =
-                scapRest + glm::vec3(sx * 0.018f * base, 0.030f * base,
-                                     0.006f * base);
-            const glm::vec3 coracoidTip =
-                scapRest + glm::vec3(sx * 0.036f * base, 0.020f * base,
-                                     0.030f * base);
-            out.push_back(capsule(coracoidBase, coracoidTip,
-                                  0.0080f * boneRadial, 0.0055f * boneRadial,
-                                  scap, 0.0016f));
-            // Glenoid cavity (concave socket ellipsoid facing lateral) and
-            // glenoid neck.
-            const glm::vec3 glenoidCenter =
-                sj + glm::vec3(-sx * 0.014f * base, -0.006f * base,
-                               -0.001f * base);
-            out.push_back(ellipsoid(
-                glenoidCenter,
-                {0.0095f * base, 0.018f * base, 0.016f * base},
-                rotY(sx * 0.2f), scap, 0.0016f));
-            out.push_back(capsule(
-                spineLateral + glm::vec3(0.0f, -0.005f * base, 0.0f),
-                glenoidCenter + glm::vec3(sx * 0.010f * base,
-                                          0.010f * base, 0.0f),
-                0.0080f * boneRadial, 0.0070f * boneRadial, scap, 0.0016f));
-            // Medial (vertebral) border, lateral border, superior angle and
-            // inferior angle.
-            const glm::vec3 medialTop =
-                scapRest + glm::vec3(-sx * 0.036f * base, 0.048f * base,
-                                     -0.012f * base);
-            const glm::vec3 medialBottom =
-                scapRest + glm::vec3(-sx * 0.030f * base, -0.050f * base,
-                                     -0.014f * base);
-            out.push_back(capsule(medialTop, medialBottom,
-                                  0.0055f * boneRadial, 0.0045f * boneRadial,
-                                  scap, 0.0016f));
-            out.push_back(capsule(
-                glenoidCenter + glm::vec3(0.0f, -0.012f * base, 0.0f),
-                medialBottom + glm::vec3(sx * 0.010f * base,
-                                          -0.004f * base, -0.004f * base),
-                0.0060f * boneRadial, 0.0040f * boneRadial, scap, 0.0016f));
-            out.push_back(ellipsoid(
-                medialTop, {0.008f * base, 0.008f * base, 0.007f * base},
-                identity, scap, 0.0014f));
-            out.push_back(ellipsoid(
-                medialBottom,
-                {0.009f * base, 0.010f * base, 0.007f * base},
-                rotY(sx * 0.2f), scap, 0.0014f));
-        }
-        (void)shoulderScale;
+    // ── Shoulder girdle: bilateral clavicles, scapulae, acromion/
+    //    coracoid/glenoid and SC/AC/GH cartilage (Task 04) ───────────────
+    {
+        auto shoulder = CharacterShoulderGirdleGeometry::build(skeleton,
+                                                               profile);
+        out.insert(out.end(),
+                   std::make_move_iterator(shoulder.begin()),
+                   std::make_move_iterator(shoulder.end()));
     }
 
     // ── Pelvis: bilateral os coxae, acetabula, obturator foramina,

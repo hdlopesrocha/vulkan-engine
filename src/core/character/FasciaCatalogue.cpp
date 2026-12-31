@@ -12,6 +12,7 @@
 #include "src/core/character/CharacterSkeleton.hpp"
 #include "src/core/character/CharacterThoracicCageLandmarks.hpp"
 #include "src/core/character/CharacterPelvicGirdleLandmarks.hpp"
+#include "src/core/character/CharacterShoulderGirdleLandmarks.hpp"
 
 namespace {
 
@@ -518,11 +519,205 @@ void addStructureMidlineExplicit(
     }
 }
 
+
+void refineShoulderGirdleFascia(
+    std::vector<FasciaDefinition>& out,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    const CharacterShoulderGirdleLandmarks::Layout& layout) {
+    using Side = CharacterShoulderGirdleLandmarks::Side;
+    const auto sideFor = [&](const std::string& id) -> const Side& {
+        const bool right = id.size() >= 7u &&
+            id.compare(id.size() - 6u, 6u, ".right") == 0;
+        return layout.sides[right ? 1u : 0u];
+    };
+    const auto pushOutside = [&](glm::vec3 p, const glm::vec3& center,
+                                 float minRadius) {
+        const glm::vec3 d = p - center;
+        const float l = glm::length(d);
+        if (l < 1.0e-6f) return center + glm::vec3(0.0f, 0.0f, minRadius);
+        if (l < minRadius) return center + d * (minRadius / l);
+        return p;
+    };
+    const auto setPath = [&](FasciaDefinition& d, const glm::vec3& A,
+                             const glm::vec3& B,
+                             const std::vector<glm::vec3>& guides) {
+        d.pointALocal = toBoneLocal(restWorld, d.boneA, A);
+        d.pointBLocal = toBoneLocal(restWorld, d.boneB, B);
+        d.restPath.clear();
+        d.restPath.push_back(A);
+        for (const glm::vec3& g : guides) d.restPath.push_back(g);
+        d.restPath.push_back(B);
+    };
+    const auto arcGuides = [&](const Side& s, const glm::vec3& A,
+                               const glm::vec3& B, float clearance,
+                               const glm::vec3& bulge) {
+        std::vector<glm::vec3> g;
+        const float minR = s.humeralHeadRadius + clearance * layout.base;
+        for (float t : {0.33f, 0.66f}) {
+            glm::vec3 p = glm::mix(A, B, t) + bulge *
+                (std::sin(glm::pi<float>() * t) * layout.base);
+            p = pushOutside(p, s.humeralHeadCenter, minR);
+            g.push_back(p);
+        }
+        return g;
+    };
+    const float base = layout.base;
+    for (FasciaDefinition& d : out) {
+        if (d.layer != AnatomicalLayer::LigamentCapsule) continue;
+        const std::string prefix = "fascia.";
+        if (d.id.rfind(prefix, 0) != 0) continue;
+        std::string baseId = d.id.substr(prefix.size());
+        if (baseId.size() > 6u &&
+            (baseId.compare(baseId.size() - 5u, 5u, ".left") == 0))
+            baseId = baseId.substr(0, baseId.size() - 5u);
+        else if (baseId.size() > 7u &&
+                 baseId.compare(baseId.size() - 6u, 6u, ".right") == 0)
+            baseId = baseId.substr(0, baseId.size() - 6u);
+        const Side& s = sideFor(d.id);
+        const glm::vec3 Hc = s.humeralHeadCenter;
+        if (baseId == "shoulder_capsule") {
+            const glm::vec3 A = s.glenoidPosteriorRim;
+            const glm::vec3 B = Hc + glm::vec3(s.sx * 0.004f * base,
+                                               -0.022f * base, 0.0f);
+            setPath(d, A, B, arcGuides(s, A, B, 0.012f,
+                                       -s.glenoidSide * 0.006f));
+            d.width = 0.0070f;
+            d.thickness = 0.0022f;
+            d.geometryKind = "capsule";
+            d.wrapsJoint = true;
+        } else if (baseId == "glenohumeral_superior_ligament") {
+            const glm::vec3 A = s.glenoidSuperiorRim;
+            const glm::vec3 B = s.greaterTubercle +
+                glm::vec3(0.0f, 0.006f * base, 0.0f);
+            setPath(d, A, B, arcGuides(s, A, B, 0.010f,
+                                       s.glenoidUp * 0.005f));
+            d.width = 0.0068f;
+            d.thickness = 0.0022f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "glenohumeral_middle_ligament") {
+            const glm::vec3 A = s.glenoidAnteriorRim;
+            const glm::vec3 B = s.lesserTubercle;
+            setPath(d, A, B, arcGuides(s, A, B, 0.010f,
+                                       s.glenoidSide * 0.006f));
+            d.width = 0.0072f;
+            d.thickness = 0.0022f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "glenohumeral_inferior_ligament") {
+            const glm::vec3 A = s.glenoidInferiorRim;
+            const glm::vec3 B = Hc + glm::vec3(s.sx * 0.004f * base,
+                                               -0.022f * base, 0.0f);
+            setPath(d, A, B, arcGuides(s, A, B, 0.012f,
+                                       -s.glenoidUp * 0.006f));
+            d.width = 0.0074f;
+            d.thickness = 0.0022f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "coracohumeral_ligament") {
+            const glm::vec3 A = s.coracoidCoracoacromialAttachment;
+            const glm::vec3 B = s.greaterTubercle +
+                glm::vec3(0.0f, 0.007f * base, 0.0f);
+            setPath(d, A, B, arcGuides(s, A, B, 0.010f,
+                                       s.glenoidUp * 0.004f +
+                                       s.glenoidSide * 0.004f));
+            d.width = 0.0068f;
+            d.thickness = 0.0022f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "coracoacromial_ligament") {
+            const glm::vec3 A = s.coracoidCoracoacromialAttachment;
+            const glm::vec3 B = glm::mix(s.acromionCenter, s.acromionTip,
+                                         0.68f);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                glm::vec3(0.0f, 0.007f * base, 0.003f * base)});
+            d.width = 0.0072f;
+            d.thickness = 0.0022f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "coracoclavicular_conoid") {
+            const glm::vec3 A = s.coracoidConoidAttachment;
+            const glm::vec3 B = s.conoidTubercle;
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                glm::vec3(0.0f, 0.002f * base, -0.005f * base)});
+            d.width = 0.0070f;
+            d.thickness = 0.0025f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "coracoclavicular_trapezoid") {
+            const glm::vec3 A = s.coracoidTrapezoidAttachment;
+            const glm::vec3 B = s.trapezoidLineEnd;
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                glm::vec3(0.0f, 0.002f * base, 0.004f * base)});
+            d.width = 0.0082f;
+            d.thickness = 0.0025f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "acromioclavicular_ligament" ||
+                   baseId == "acromioclavicular_inferior_ligament") {
+            const bool inferior =
+                baseId == "acromioclavicular_inferior_ligament";
+            const float up = inferior ? -0.0010f : 0.0060f;
+            const float guideUp = inferior ? -0.0065f : 0.0060f;
+            const glm::vec3 A = s.acromionFacet +
+                glm::vec3(0.0f, up * base, 0.0f);
+            const glm::vec3 B = s.acromialFacet +
+                glm::vec3(0.0f, up * 0.8f * base, 0.0f);
+            const glm::vec3 mid = glm::mix(A, B, 0.5f);
+            setPath(d, A, B,
+                    {mid + glm::vec3(0.0f, guideUp * base, 0.0f)});
+            d.width = 0.0056f;
+            d.thickness = 0.0020f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "sternoclavicular_anterior_ligament" ||
+                   baseId == "sternoclavicular_posterior_ligament") {
+            const bool anterior =
+                baseId == "sternoclavicular_anterior_ligament";
+            const float zs = anterior ? 0.0050f : -0.0050f;
+            const float zg = anterior ? 0.0100f : -0.0100f;
+            const glm::vec3 A = s.scManubriumFacet +
+                glm::vec3(0.0f, 0.0f, zs * base);
+            const glm::vec3 B = s.sternalFacet +
+                glm::vec3(0.0f, 0.0f, zs * base);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                glm::vec3(0.0f, 0.0f, zg * base)});
+            d.width = 0.0060f;
+            d.thickness = 0.0020f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "costoclavicular_ligament") {
+            const glm::vec3 A = s.firstRibShaftContact;
+            const glm::vec3 B = s.clavicleShaft[2] -
+                glm::vec3(0.0f, s.clavicleThickness[2] * 0.55f, 0.0f);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                glm::vec3(s.sx * 0.003f * base, 0.0f, 0.005f * base)});
+            d.width = 0.0080f;
+            d.thickness = 0.0024f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "interclavicular_ligament") {
+            const glm::vec3 A = glm::vec3(
+                s.sx * layout.manubriumHalfW * 0.42f,
+                layout.manubriumTop - 0.0025f * base,
+                layout.sternumZ + 0.0015f * base);
+            const glm::vec3 B = s.sternalEnd +
+                glm::vec3(-s.sx * 0.006f * base, 0.006f * base,
+                          0.001f * base);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                glm::vec3(0.0f, 0.006f * base, 0.002f * base)});
+            d.width = 0.0070f;
+            d.thickness = 0.0022f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "superior_transverse_scapular_ligament") {
+            const glm::vec3 A = s.superiorBorderMid;
+            const glm::vec3 B = s.superiorBorderLateral;
+            setPath(d, A, B, {s.suprascapularNotch +
+                glm::vec3(0.0f, 0.006f * base, 0.001f * base)});
+            d.width = 0.0060f;
+            d.thickness = 0.0020f;
+            d.geometryKind = "ligament_bundle";
+        }
+    }
+}
 }  // namespace
 
 std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
     CharacterSkeleton skeleton;
     const auto restWorld = skeleton.restWorld();
+    const auto shoulderLayout =
+        CharacterShoulderGirdleLandmarks::build(
+            skeleton, CharacterAnatomyProfile::defaultHuman());
     std::vector<FasciaDefinition> out;
     out.reserve(64);
     // Task 05 vertebral-column ligament guidance: all spinal ligaments are
@@ -2116,6 +2311,34 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
         {{0.0000f, 1.4860f, 0.0520f}}, 0.0013f, 0.0400f, 1.05f,
         true, "DeepFascia", "sheet", "axillary passage",
         "pectoralis_minor", 0.12f);
+    {
+        const auto& s = shoulderLayout.sides[0];
+        const float inv = 1.0f / CharacterSkeleton::statureScale();
+        const auto ds = [&](const glm::vec3& p) { return p * inv; };
+        addStructureBilateralExplicit(out,
+            "acromioclavicular_inferior_ligament",
+            "Acromioclavicular Inferior Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+            restWorld, CharacterBoneId::LeftScapula,
+            ds(s.acromionFacet), CharacterBoneId::LeftClavicle,
+            ds(s.acromialFacet),
+            {ds(glm::mix(s.acromionFacet, s.acromialFacet, 0.5f) +
+                glm::vec3(0.0f, -0.005f, 0.0f))},
+            0.0022f, 0.0070f, 1.50f, true, "Ligament", "ligament_bundle",
+            "acromioclavicular joint", "deltoid_lateral;supraspinatus",
+            0.10f);
+        addStructureBilateralExplicit(out,
+            "superior_transverse_scapular_ligament",
+            "Superior Transverse Scapular Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::Thorax,
+            restWorld, CharacterBoneId::LeftScapula,
+            ds(s.superiorBorderMid), CharacterBoneId::LeftScapula,
+            ds(s.superiorBorderLateral),
+            {ds(s.suprascapularNotch + glm::vec3(0.0f, 0.005f, 0.0f))},
+            0.0020f, 0.0060f, 1.35f, false, "Ligament", "ligament_bundle",
+            "suprascapular notch", "supraspinatus;subscapularis", 0.10f);
+    }
+    refineShoulderGirdleFascia(out, restWorld, shoulderLayout);
     return out;
 }
 
