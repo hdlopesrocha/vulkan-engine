@@ -888,14 +888,16 @@ ResidentialBuilding ResidentialBuildingGenerator::generate(
         ArchitecturalComponents::addEira(e.plan(), {0.0f, 0.0f, -e.D * 0.5f - 2.2f},
                                         3.4f, 2.4f, Role::Paving);
     }
-    // Per-primitive material/simplicity adjustments by detail level.
+    // Per-primitive simplicity adjustments by detail level. The model
+    // "tile" field is the octree SDF minimum cell size, so it must stay well
+    // below wall/opening thickness or the raymarch field aliases into holes.
+    const float maxCell = cfg.detailLevel <= 0 ? 0.22f
+                       : cfg.detailLevel >= 2 ? 0.10f : 0.15f;
     for (auto& prim : b.plan.primitives) {
+        prim.tileSize = std::min(prim.tileSize, maxCell);
         if (cfg.detailLevel <= 0) {
-            // Massing LOD: coarser tiles.
-            prim.tileSize = std::max(prim.tileSize, 0.45f);
             prim.simplifier = 0.12f;
         } else if (cfg.detailLevel >= 2) {
-            prim.tileSize = std::min(prim.tileSize, 0.14f);
             prim.simplifier = 0.03f;
         }
     }

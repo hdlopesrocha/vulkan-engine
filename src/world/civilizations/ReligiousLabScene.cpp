@@ -66,9 +66,9 @@ void ReligiousLabScene::loadScene(
         const glm::vec3 lo = combined_.boundsMin(), hi = combined_.boundsMax();
         ArchitecturalComponents::addBox(combined_, ArchitecturalPrimitive::Operation::Add,
             ArchitecturalMaterialRole::Paving,
-            {0.5f * (lo.x + hi.x), -0.5f, 0.5f * (lo.z + hi.z)},
-            {(hi.x - lo.x) + 20.0f, 0.16f, (hi.z - lo.z) + 20.0f},
-            "lab-ground", "ground-slab", 0.5f);
+            {0.5f * (lo.x + hi.x), -0.9f, 0.5f * (lo.z + hi.z)},
+            {(hi.x - lo.x) + 20.0f, 1.0f, (hi.z - lo.z) + 20.0f},
+            "lab-ground", "ground-slab", 0.4f);
     }
     if (octrees.empty() || !octrees[0] || updateHandlers.empty() || deleteHandlers.empty()) {
         error_ = "ReligiousLabScene requires opaque layer and handlers"; std::cerr << "[ReligiousLab] " << error_ << std::endl; return;

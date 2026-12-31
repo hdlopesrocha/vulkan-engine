@@ -64,8 +64,8 @@ void GardenLabScene::loadScene(
         const glm::vec3 lo = combined_.boundsMin(), hi = combined_.boundsMax();
         ArchitecturalComponents::addBox(combined_, ArchitecturalPrimitive::Operation::Add,
             ArchitecturalMaterialRole::Lawn,
-            {0.5f * (lo.x + hi.x), -1.2f, 0.5f * (lo.z + hi.z)},
-            {(hi.x - lo.x) + 30.0f, 0.2f, (hi.z - lo.z) + 30.0f},
+            {0.5f * (lo.x + hi.x), -1.75f, 0.5f * (lo.z + hi.z)},
+            {(hi.x - lo.x) + 30.0f, 1.3f, (hi.z - lo.z) + 30.0f},
             "lab-ground", "ground-slab", 0.5f);
     }
     if (octrees.empty() || !octrees[0] || updateHandlers.empty() || deleteHandlers.empty()) {

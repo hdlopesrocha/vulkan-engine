@@ -377,8 +377,10 @@ def wait_scene_ready(base: str, proc: subprocess.Popen, log_path: Path,
             text = log_path.read_text(errors="replace")[log_offset:]
             gen_count = len(re.findall(r"(?m)^" + re.escape(LABS[kind]["generated"]), text))
             camera_ok = (not require_camera_view) or ("[CivilizationLab] camera view mode=" in text)
+            raymarch_ok = "[raymarch] published revision" in text and "surfaceSeen=" in text
             if (scene.get("contentReady") and not scene.get("contentLoading") and
-                    scene.get("name") == title and gen_count >= require_builds and camera_ok):
+                    scene.get("name") == title and gen_count >= require_builds and
+                    camera_ok and raymarch_ok):
                 # Give the final render pass / raymarch sample a brief settle.
                 time.sleep(1.0)
                 return time.monotonic() - started, text
@@ -687,6 +689,7 @@ def run_captures(out: Path, xdisplay: str, port: int, frames: int,
     env_extra = {"VULKAN_CIVILIZATION_LAB_VIEW": str(view_mode)}
     if flat_compat:
         env_extra["VULKAN_DISABLE_PROCEDURAL_SHADING"] = "1"
+        env_extra["VULKAN_DISPLACEMENT"] = "0"
     server = AgentServer(out, xdisplay, port, "capture-server.log", env_extra)
     try:
         print("[capture] starting Maximum agent server ...", flush=True)
@@ -796,6 +799,7 @@ def run_live_tests(out: Path, xdisplay: str, port: int, timeout: float,
     }
     if flat_compat:
         env_extra["VULKAN_DISABLE_PROCEDURAL_SHADING"] = "1"
+        env_extra["VULKAN_DISPLACEMENT"] = "0"
     server = AgentServer(out, xdisplay, port + 1, "live-server.log", env_extra)
     titles = {}
     for k in ("architecture", "religious", "gardens", "agriculture"):
@@ -943,7 +947,8 @@ def main() -> int:
                         text=True).strip(),
                     "createdUtc": manifest.get("createdUtc", utc_now()),
                     "environment": environment,
-                    "compatibility": ("VULKAN_DISABLE_PROCEDURAL_SHADING=1"
+                    "compatibility": ("VULKAN_DISABLE_PROCEDURAL_SHADING=1 "
+                                      "VULKAN_DISPLACEMENT=0"
                                       if args.flat_shading_compat else None),
                 })
                 if live_results:

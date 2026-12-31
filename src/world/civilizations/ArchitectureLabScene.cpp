@@ -40,11 +40,11 @@ ArchitecturalPlan mergePlans(const std::vector<ArchitecturalPlan>& parts,
     if (includeGround) {
         const glm::vec3 lo = combined.boundsMin(), hi = combined.boundsMax();
         const float cx = 0.5f * (lo.x + hi.x), cz = 0.5f * (lo.z + hi.z);
-        const float sx = (hi.x - lo.x) + 16.0f, sz = (hi.z - lo.z) + 16.0f;
+        const float sx = (hi.x - lo.x) + 6.0f, sz = (hi.z - lo.z) + 6.0f;
         ArchitecturalComponents::addBox(combined,
             ArchitecturalPrimitive::Operation::Add,
             ArchitecturalMaterialRole::Paving,
-            {cx, -0.5f, cz}, {sx, 0.16f, sz}, "lab-ground", "ground-slab", 0.5f);
+            {cx, -0.7f, cz}, {sx, 0.6f, sz}, "lab-ground", "ground-slab", 0.15f);
     }
     return combined;
 }
