@@ -2415,10 +2415,17 @@ Both modes resolve models through the app-owned \code{sceneforest::BiomeTreeCach
 The first forest that needs trees generates the nine \code{TreeHandler}
 models and bakes their \code{LayerImpostorAtlas} data once (bounded by
 \code{VULKAN_TREE_BAKE_UNITS}); every later scene forest reuses those
-immutable atlases and creates only per-scene impostor instances and leaf-card
-templates. A \code{BiomeTreeModel} holds the tree handler, shared atlas,
-seed base and world height. The same cache is safe under concurrent builds
-and supports cancellation.
+immutable geometry/atlas artifacts and creates only per-scene impostor
+instances and leaf-card templates. A \code{BiomeTreeModel} is a lightweight
+material view referencing the shared geometry/atlas artifacts plus its
+six-slot semantic binding, seed base, world height and effective foliage wind
+response; material-only edits return a fresh view without rebuilding geometry.
+The same cache is safe under concurrent builds, supports cancellation, and
+forwards workers' procedural-brush activation requests to the main/render
+thread; \code{BiomeForestBuilder} validates one reusable semantic stamp plan
+per unit before mutation, fails closed on unavailable non-empty bindings with
+slot/species diagnostics, and preserves explicit legacy raw policy for empty
+bindings.
 
 Placement uses \code{treeimpostor::findBiomeForests}. For an OSM mask, only
 coarse cells and final trunks inside mapped woodland are accepted, and the

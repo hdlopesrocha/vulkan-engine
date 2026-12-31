@@ -32,6 +32,7 @@
 #include "src/world/trees/LayerFoliage.hpp"
 #include "src/world/trees/TreeBiomeCatalog.hpp"
 #include "src/world/trees/TreeHandler.hpp"
+#include "src/world/trees/TreeMaterialStampPlan.hpp"
 #include "src/world/trees/TreeImpostor.hpp"
 #include "src/world/trees/TreeImpostorSpot.hpp"
 #include "src/world/trees/TreeParameters.hpp"
@@ -593,15 +594,40 @@ void MadeiraCinematicScene::buildForeground(std::vector<Octree*>& octrees) {
                 sourceLabel = layer == 2 ? "generated-willow"
                                          : "generated-broadleaf";
             }
+            // Generated foreground fallbacks are synthetic editor/cinematic
+            // models, not authored .vktree semantic assets. Explicitly clear
+            // their preset default binding and use the documented legacy raw
+            // material policy rather than pretending they are authored
+            // semantic bindings.
+            params.materials = {};
             model = treeCache_->getOrBuildModel(params, worldHeight, family,
                                                 settings, nullptr,
                                                 "MadeiraCinematicForeground");
             authored = false;
+            std::cout << "[MadeiraCinematic] foreground '" << spec.layerName
+                      << "': generated fallback uses explicit legacy raw "
+                         "material policy (empty semantic binding)"
+                      << std::endl;
         }
         if (!model || !model->tree || !model->atlas) {
             std::cerr << "[MadeiraCinematic] foreground model build failed for '"
                       << spec.layerName << "'" << std::endl;
             continue;
+        }
+        tree::TreeMaterialStampPlan materialPlan;
+        bool semanticStamp = false;
+        if (!model->materials.empty()) {
+            std::string planError;
+            if (!tree::TreeMaterialStampPlan::build(
+                    model->materials, materialPlan, &planError)) {
+                std::cerr << "[MadeiraCinematic] foreground '" << spec.layerName
+                          << "' source=" << sourceLabel
+                          << " semantic material preflight failed: "
+                          << planError << std::endl;
+                continue;
+            }
+            semanticStamp = true;
+            treeCache_->requestMaterialActivation(materialPlan);
         }
 
         auto impostor = std::make_shared<LayerImpostor>();
@@ -622,7 +648,7 @@ void MadeiraCinematicScene::buildForeground(std::vector<Octree*>& octrees) {
             static_cast<uint64_t>(0x4d414445u + layer);
         foliageAsset->cards = foliage::FoliageSystem::buildTemplate(
             *model->tree, foliageAsset->family, foliage_, model->seedBase, -1,
-            foliageAsset->tint);
+            foliageAsset->tint, model->foliageWindResponse);
         foliageAsset->transforms.reserve(impostor->instances.size());
 
         Octree& target = *octrees[layerIndex];
@@ -643,11 +669,29 @@ void MadeiraCinematicScene::buildForeground(std::vector<Octree*>& octrees) {
                                            instance.position,
                                            glm::degrees(instance.yaw), 0.0f,
                                            0.0f);
-            model->tree->applyToOctree(target, noop, noop, transform,
-                                       trunkMaterial, simplifier,
-                                       glm::vec2(1.0f, 1.0f));
+            if (semanticStamp) {
+                std::string stampError;
+                if (!model->tree->applyToOctree(
+                        target, noop, noop, transform, materialPlan,
+                        simplifier, glm::vec2(1.0f, 1.0f), &stampError)) {
+                    std::cerr << "[MadeiraCinematic] foreground '"
+                              << spec.layerName << "' source=" << sourceLabel
+                              << " semantic stamp failed: " << stampError
+                              << std::endl;
+                    break;
+                }
+            } else {
+                model->tree->applyToOctree(target, noop, noop, transform,
+                                           trunkMaterial, simplifier,
+                                           glm::vec2(1.0f, 1.0f));
+            }
             foliageAsset->transforms.push_back(transform);
             ++stamped;
+        }
+        if (semanticStamp && stamped != instanceCount) {
+            std::cerr << "[MadeiraCinematic] foreground '" << spec.layerName
+                      << "' skipped after semantic stamp failure\n";
+            continue;
         }
         foregroundImpostors_[layer] = std::move(impostor);
         foregroundFoliage_[layer] = foliageAsset;

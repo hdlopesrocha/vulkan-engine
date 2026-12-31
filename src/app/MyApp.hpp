@@ -958,6 +958,9 @@ public:
     // Main, Lisbon and Madeira forests. Declared before globalTrees_ so the
     // cache outlives the layers that reference it.
     std::shared_ptr<sceneforest::BiomeTreeCache> biomeTreeCache_;
+    uint64_t treeMaterialGeneration_ = 0;
+    bool treeMaterialActivationFailureLogged_ = false;
+    bool treeMaterialActivationFailed_ = false;
     // Shared baked desert plant models (four Fibonacci-patterned families x
     // two generations), reused by every Desert scene load.
     std::shared_ptr<PlantCache> plantCache_;
@@ -1771,6 +1774,20 @@ public:
                          "(procedural_materials.bin)" << std::endl;
             if (std::getenv("VULKAN_SDF_QUALITY") == nullptr)
                 settings.proceduralSdf = proceduralMaterials_->quality();
+        }
+        if (proceduralMaterials_ && proceduralMaterials_->ready()) {
+            if (biomeTreeCache_) {
+                biomeTreeCache_->setMaterialActivationCallback(
+                    [this](int rawBrush) {
+                        if (proceduralMaterials_)
+                            proceduralMaterials_->requestBrushActivation(rawBrush);
+                    });
+            }
+            if (treeMaterialGeneration_ == 0) {
+                ++treeMaterialGeneration_;
+                proceduralMaterials_->beginActivationGeneration(
+                    treeMaterialGeneration_);
+            }
         }
     }
 
@@ -3298,6 +3315,19 @@ public:
         if (!biomeTreeCache_) {
             biomeTreeCache_ = std::make_shared<sceneforest::BiomeTreeCache>();
         }
+        if (biomeTreeCache_ && proceduralMaterials_ &&
+            proceduralMaterials_->ready()) {
+            biomeTreeCache_->setMaterialActivationCallback(
+                [this](int rawBrush) {
+                    if (proceduralMaterials_)
+                        proceduralMaterials_->requestBrushActivation(rawBrush);
+                });
+            if (treeMaterialGeneration_ == 0) {
+                ++treeMaterialGeneration_;
+                proceduralMaterials_->beginActivationGeneration(
+                    treeMaterialGeneration_);
+            }
+        }
         if (!plantCache_) {
             plantCache_ = std::make_shared<PlantCache>();
         }
@@ -4672,6 +4702,36 @@ public:
 
 // (setup implementation defined out-of-line below)
 
+    bool drainTreeMaterialActivation() {
+        if (!proceduralMaterials_ ||
+            proceduralMaterials_->activationGeneration() == 0) {
+            treeMaterialActivationFailed_ = false;
+            return true;
+        }
+        std::string activationError;
+        if (!proceduralMaterials_->activatePendingBrushes(&activationError)) {
+            treeMaterialActivationFailed_ = true;
+            if (!treeMaterialActivationFailureLogged_) {
+                treeMaterialActivationFailureLogged_ = true;
+                std::cerr << "[TreeMaterials] activation failed: "
+                          << activationError << std::endl;
+            }
+            return false;
+        }
+        treeMaterialActivationFailed_ = false;
+        treeMaterialActivationFailureLogged_ = false;
+        return true;
+    }
+
+    bool treeMaterialActivationReady() const {
+        if (!proceduralMaterials_ ||
+            proceduralMaterials_->activationGeneration() == 0)
+            return true;
+        return !treeMaterialActivationFailed_ &&
+               proceduralMaterials_->isActivationReady(
+                   proceduralMaterials_->activationGeneration());
+    }
+
     void update(float deltaTime) override {
         if (animationStudio_) animationStudio_->beginInteractiveFrame(deltaTime);
         // Deterministic animation mode drives scene time from the evaluated
@@ -4693,6 +4753,7 @@ public:
         if (proceduralMaterials_) {
             proceduralMaterials_->setQuality(settings.proceduralSdf);
             proceduralMaterials_->update(this, simDelta);
+            (void)drainTreeMaterialActivation();
         }
         // Cinematic scene runtimes: deterministic brick-sign construction and
         // biome-text composition/flow. Driven by the same scene clock as the
@@ -4943,10 +5004,16 @@ public:
         if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer &&
             sceneContentReady() &&
             !sceneContentLoading()) {
-            refreshRaymarchTable(simDelta);
-            const uint64_t frameIndex = getCurrentFrame();
-            sceneRenderer->octreeRaymarchRenderer->upload(frameIndex, raymarchTable_);
-            refreshCompressedTable(frameIndex);
+            // Do not publish a raymarch revision referencing tree procedural
+            // brushes until their checked activation succeeded for this scene
+            // generation. Pending requests stay queued for retry on the next
+            // main/render-thread drain.
+            if (treeMaterialActivationReady()) {
+                refreshRaymarchTable(simDelta);
+                const uint64_t frameIndex = getCurrentFrame();
+                sceneRenderer->octreeRaymarchRenderer->upload(frameIndex, raymarchTable_);
+                refreshCompressedTable(frameIndex);
+            }
         }
         updateWildlifeRuntime(simDelta);
         updateInsectEcologyRuntime(simDelta);
@@ -5559,12 +5626,17 @@ public:
         // scenes pass only non-procedural raw brushes and never activate
         // procedural SDF or its shader variant.
         if (proceduralMaterials_) {
+            (void)drainTreeMaterialActivation();
             proceduralMaterials_->setActiveLabComposition(
                 (labSceneActive_ || activeSceneIsBiomeText()) && labGpu_ &&
                     labGpu_->ready() && labGpu_->activeEntryCount() > 0,
                 labGpu_ ? labGpu_->maxReliefMeters() : 0.0f);
-            proceduralMaterials_->setActiveSceneBrushes(
-                raymarchTable_.activeBrushIndices);
+            if (treeMaterialActivationReady()) {
+                proceduralMaterials_->setActiveSceneBrushes(
+                    raymarchTable_.activeBrushIndices);
+            } else {
+                proceduralMaterials_->setActiveSceneBrushes({});
+            }
         }
         const bool surfaceLabActive =
             sceneManager_ && sceneManager_->activeType() &&
@@ -8644,8 +8716,11 @@ public:
     // Procedural generator owns intermediates, per-slot storage views and a
     // timestamp query pool; persist edited profiles/quality first, then release
     // them while the device is still valid.
+    if (biomeTreeCache_) biomeTreeCache_->setMaterialActivationCallback({});
     if (proceduralMaterials_) {
         proceduralMaterials_->saveProfiles("procedural_materials.bin");
+        proceduralMaterials_->endActivationGeneration(
+            treeMaterialGeneration_);
         proceduralMaterials_->shutdown(this);
     }
     if (surfaceEffectStore.hasAnyEffects()) {

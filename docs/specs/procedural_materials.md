@@ -79,7 +79,17 @@ procedural brush is prepared, `ProceduralMaterialGenerator::ensureBrush()`
 walks the `MaterialMixLibrary` (direct, group variations, terrain mixer groups,
 texture mixer entries) and assigns cache slots for every base material the
 shader may sample. All 32 distinct variations of the built-in Material Groups
-fit simultaneously in the 41-layer cache.
+fit simultaneously in the 41-layer cache. `ensureBase()`/`ensureBrush()` are
+checked (`bool` + diagnostic) and enforce slot capacity/pinned-pool failures
+without corrupting existing mappings. Semantic tree builders publish plain raw
+procedural-brush requests through a mutex-backed `ProceduralMaterialActivation`
+queue; only the main/render thread drains them through
+`activatePendingBrushes()`, expands brushes to bases, pins generation-owned
+bases against LRU eviction, generates synchronously and reports failures while
+keeping requests pending for retry and blocking raymarch publication until
+ready. Generation tokens reject obsolete requests and release pins on scene
+replacement/shutdown; texture recreation clears readiness so the next
+activation regenerates required bases.
 
 ### CPU model and catalogue
 
@@ -637,7 +647,12 @@ changes in `MyApp` and are snapshotted into `LoadOptions`/`SceneTab`
 (`testMaterialBrushes`, sentinel `kNoTestMaterialOverride = 0x7fffffff`).
 
 `TestObjectCatalog` routes every brush (SimpleBrush, SvgBrush, tree bark,
-pattern materials, SDF-Given cube) through `materialBrush(role, default)`.
+pattern materials, SDF-Given cube) through `materialBrush(role, default)`. This editor/test shape path remains an unrelated raw material-index path and
+does not interpret the six-slot botanical semantic binding; likewise
+`PlantCache`, `DesertBiome` plant layers and `TestObjectCatalog` tree roles stay
+outside semantic tree stamping (authored `.vktree` runtime trees use
+`TreeMaterialStampPlan` and the semantic `TreeHandler::applyToOctree` overload;
+empty legacy bindings or synthetic fallbacks use explicit raw policy).
 `MyApp::prepareLoadOptions()` warms procedural picks synchronously
 (`ensureBrush(..., true)`), configures per-entry MSB materials for the shared
 multi-material mixer, and ensures all group variations before Dynamic

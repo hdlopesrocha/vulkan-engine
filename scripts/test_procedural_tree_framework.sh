@@ -14,6 +14,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/procedural_tree_framework_test.cpp \
     src/world/trees/TreeGeometry.cpp \
     src/world/trees/TreeHandler.cpp \
+    src/world/trees/TreeMaterialStampPlan.cpp \
     src/world/trees/TreeMaterialSlot.cpp \
     src/world/trees/TreeMaterialBrush.cpp \
     src/world/botanical/BotanicalMaterialMode.cpp \
@@ -82,6 +83,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     -pthread -lstb -lz \
     src/world/trees/TreeParameters.cpp \
     src/world/botanical/BotanicalBarkMaterial.cpp \
+    src/core/memory/*.cpp \
     -o "$OUT"
 
 echo "=== running ==="

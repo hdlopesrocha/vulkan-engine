@@ -13,6 +13,7 @@
 #include "src/world/botanical/BotanicalMaterialCatalog.hpp"
 #include "src/world/trees/TreeMaterialBrush.hpp"
 #include "src/world/trees/TreeMaterialSlot.hpp"
+#include "src/world/trees/TreeMaterialStampPlan.hpp"
 
 namespace tree {
 
@@ -166,10 +167,14 @@ bool stampWithValidatedBrushes(
     Octree::OctreeNodeDataHandler& updateHandler,
     Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model,
     const std::array<int, kTreeMaterialSlotCount>& brushes,
-    const Simplifier& simplifier, glm::vec2 uvScale, std::string* error) {
+    const Simplifier& simplifier, glm::vec2 uvScale, std::string* error,
+    float stampMinSizeOverride = 0.0f) {
     const std::vector<TreeSegment> all = collectAllSegments(handler);
     const float radiusFloor = radiusFloorFor(model, handler.params.meshMinSize);
-    const float minSize = std::max(0.01f, handler.params.meshMinSize);
+    const float effectiveMinSize =
+        stampMinSizeOverride > 0.0f ? stampMinSizeOverride
+                                    : handler.params.meshMinSize;
+    const float minSize = std::max(0.01f, effectiveMinSize);
     const TreeGeometry geometry(all, model, radiusFloor);
     if (geometry.shapeCount() == 0) return true;
 
@@ -243,15 +248,50 @@ bool TreeHandler::applyToOctree(
     Octree& octree, Octree::OctreeNodeDataHandler& updateHandler,
     Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model,
     const BotanicalMaterialBinding& binding, const Simplifier& simplifier,
-    glm::vec2 uvScale, std::string* error) const {
+    glm::vec2 uvScale, std::string* error,
+    float stampMinSizeOverride) const {
     if (error) error->clear();
-    std::array<BotanicalMaterialResolution, kTreeMaterialSlotCount>
-        resolutions{};
-    std::array<int, kTreeMaterialSlotCount> brushes{};
-    if (!preflightBinding(binding, resolutions, brushes, error)) return false;
+    TreeMaterialStampPlan plan;
+    std::string planError;
+    if (!TreeMaterialStampPlan::build(binding, plan, &planError)) {
+        if (error) *error = planError;
+        return false;
+    }
     return stampWithValidatedBrushes(*this, octree, updateHandler,
-                                     deleteHandler, model, brushes, simplifier,
-                                     uvScale, error);
+                                     deleteHandler, model, plan.brushes(),
+                                     simplifier, uvScale, error,
+                                     stampMinSizeOverride);
+}
+
+bool TreeHandler::applyToOctree(
+    Octree& octree, Octree::OctreeNodeDataHandler& updateHandler,
+    Octree::OctreeNodeDataHandler& deleteHandler, const Transformation& model,
+    const TreeMaterialStampPlan& plan, const Simplifier& simplifier,
+    glm::vec2 uvScale, std::string* error,
+    float stampMinSizeOverride) const {
+    if (error) error->clear();
+    if (!plan.valid()) {
+        if (error) {
+            *error = plan.error().empty()
+                         ? "tree material stamp plan is invalid"
+                         : plan.error();
+        }
+        return false;
+    }
+    for (std::size_t i = 0; i < plan.brushes().size(); ++i) {
+        if (!isValidBrush(plan.brushes()[i])) {
+            if (error) {
+                *error = "tree material stamp plan: invalid brush for slot '" +
+                         std::string(treeMaterialSlotName(
+                             static_cast<TreeMaterialSlot>(i))) + "'";
+            }
+            return false;
+        }
+    }
+    return stampWithValidatedBrushes(*this, octree, updateHandler,
+                                     deleteHandler, model, plan.brushes(),
+                                     simplifier, uvScale, error,
+                                     stampMinSizeOverride);
 }
 
 #ifdef TREE_MATERIAL_STAMP_TEST_SEAM

@@ -221,10 +221,26 @@ eucalyptus 9/20/34 m, pine 5/10/16 m) and forest-LOD octree leaves
 nine units from the botanical species profiles at forest-LOD budgets
 (`generationLod = Medium`, capped nodes/iterations/foliage sizes) while
 preserving `treeType`, layer names, family slugs, placement materials and trunk
-materials. `BiomeTreeCache` keys immutable models by
-`treeGenerationConfig(params)` hash plus family/tint, preferring authored
-`.vktree` assets and falling back to generation for missing assets/species
-overrides. `TreeParameters::sameGeometry` still excludes light-only fields.
+materials. `BiomeTreeCache` separates immutable `BiomeTreeGeometryArtifact`
+(skeleton/clusters; generated `treeGeometryConfig()` or complete authored
+geometry fingerprint), `BiomeTreeAtlasArtifact` (geometry/family/seed/tint/bake
+inputs) and lightweight `BiomeTreeModel` material views (geometry+atlas+material
+key, explicit six-slot binding, view-specific world height/seed/legacy
+presentation and effective `foliageWindResponse`). Material-only changes reuse
+geometry/atlas pointers while returning fresh views; authored model-set
+freshness includes each unit's current view key. Preferring authored `.vktree`
+assets and generator fallback for missing assets/species overrides is unchanged.
+`TreeParameters::sameGeometry` still excludes light-only fields. The runtime
+semantic path uses reusable `tree::TreeMaterialStampPlan` validation and
+`TreeHandler::applyToOctree(..., plan, ...)`; non-empty unavailable bindings
+fail closed with slot/key/species diagnostics, while empty legacy bindings use
+explicit raw compatibility. `BiomeForestBuilder`, `TreeLabValidationScene`
+(validation minimum-size override) and authored `MadeiraCinematicScene`
+foreground assets propagate semantic plans and publish procedural-brush
+activation requests through the cache to the main/render-thread generator
+queue; generated Madeira fallbacks clear their binding and use explicit legacy
+raw material policy. `PlantCache` and unrelated plant/editor material paths
+remain outside the botanical semantic binding system.
 
 ## Tree Lab editor
 

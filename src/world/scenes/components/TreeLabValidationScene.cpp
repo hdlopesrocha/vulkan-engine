@@ -28,6 +28,7 @@
 #include "src/world/trees/LayerFoliage.hpp"
 #include "src/world/trees/TreeBiomeCatalog.hpp"
 #include "src/world/trees/TreeHandler.hpp"
+#include "src/world/trees/TreeMaterialStampPlan.hpp"
 #include "src/world/trees/TreeImpostor.hpp"
 #include "src/world/trees/TreeImpostorSpot.hpp"
 #include "src/world/trees/TreeValidationCatalog.hpp"
@@ -331,6 +332,18 @@ void TreeLabValidationScene::loadScene(
                       << entry.treeType << '\n';
             continue;
         }
+        tree::TreeMaterialStampPlan materialPlan;
+        std::string planError;
+        if (!tree::TreeMaterialStampPlan::build(
+                treeDocument.parameters.materials, materialPlan, &planError)) {
+            std::cerr << "[TreeLabValidation] stage=" << stage
+                      << " treeType=" << entry.treeType
+                      << " species=" << entry.speciesSlug
+                      << " semantic material preflight failed: " << planError
+                      << '\n';
+            continue;
+        }
+        treeCache_->requestMaterialActivation(materialPlan);
         Octree& target = *octrees[layerIndex];
         target.setMin(glm::vec3(-rootHalf, -rootHalf, -rootHalf));
         target.setLength(2.0f * rootHalf);
@@ -361,19 +374,20 @@ void TreeLabValidationScene::loadScene(
         // Authored validation-library documents carry canonical-unit skeletons
         // with a coarse default meshMinSize; stamp at a world-space validation
         // resolution so thin branches and roots keep their silhouette instead
-        // of collapsing into coarse voxel blobs.
-        const tree::TreeGeometry geometry =
-            model->tree->buildGeometry(treeTransform);
-        if (geometry.shapeCount() > 0) {
-            const float minSize = std::clamp(
-                treeDocument.worldHeight * 0.04f, 0.25f, 0.65f);
-            const int trunkMaterial =
-                model->trunkMaterial >= 0 ? model->trunkMaterial
-                                          : treeDocument.trunkMaterial;
-            target.apply(AddSignedDistanceOperation(), geometry.sdf(),
-                         SimpleBrush(trunkMaterial),
-                         TriplanarMappingPainter(settings.treeUvScale),
-                         minSize, simplifier, noop, noop);
+        // of collapsing into coarse voxel blobs. The semantic stamp overload
+        // retains the radius-floor based on handler.params.meshMinSize while
+        // applying this explicit minimum-size override in one geometry/apply.
+        const float minSize = std::clamp(
+            treeDocument.worldHeight * 0.04f, 0.25f, 0.65f);
+        std::string stampError;
+        if (!model->tree->applyToOctree(
+                target, noop, noop, treeTransform, materialPlan, simplifier,
+                settings.treeUvScale, &stampError, minSize)) {
+            std::cerr << "[TreeLabValidation] stage=" << stage
+                      << " treeType=" << entry.treeType
+                      << " species=" << entry.speciesSlug
+                      << " semantic stamp failed: " << stampError << '\n';
+            continue;
         }
 
         auto foliageAsset = std::make_shared<LayerFoliage>();
@@ -387,7 +401,7 @@ void TreeLabValidationScene::loadScene(
             static_cast<uint64_t>(0x54524545u + stage);
         foliageAsset->cards = foliage::FoliageSystem::buildTemplate(
             *model->tree, foliageFamily, foliage_, model->seedBase, -1,
-            foliageAsset->tint);
+            foliageAsset->tint, model->foliageWindResponse);
         foliageAsset->transforms.push_back(treeTransform);
         stageImpostors_[stage] = std::move(impostor);
         stageFoliage_[stage] = std::move(foliageAsset);

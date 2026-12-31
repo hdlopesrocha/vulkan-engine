@@ -46,7 +46,8 @@ public:
         std::uint32_t seed = 0u,
         int leafTypeOverride = -1,
         const glm::vec3& tint = glm::vec3(1.0f),
-        float viewDistance = 0.0f);
+        float viewDistance = 0.0f,
+        float windResponseOverride = 0.0f);
 
     // Builds one shared card arrangement for a tree model in normalized tree
     // space. Every instance of the model references this set and applies its
@@ -58,7 +59,8 @@ public:
         const FoliageSettings& settings,
         std::uint32_t seed = 0u,
         int leafTypeOverride = -1,
-        const glm::vec3& tint = glm::vec3(1.0f));
+        const glm::vec3& tint = glm::vec3(1.0f),
+        float windResponseOverride = 0.0f);
 
     // Append variant used by buildAll() and by loaders that already own the
     // destination vector. See buildTree() for the card-LOD distance.
@@ -70,7 +72,8 @@ public:
                            std::uint32_t seed = 0u,
                            int leafTypeOverride = -1,
                            const glm::vec3& tint = glm::vec3(1.0f),
-                           float viewDistance = 0.0f);
+                           float viewDistance = 0.0f,
+                           float windResponseOverride = 0.0f);
 
     // Builds every spot into one flat instance vector. Spots must use the same
     // tree transform that stamps the SDF geometry and the baked impostor.

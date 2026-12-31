@@ -80,7 +80,8 @@ std::vector<FoliageInstance> FoliageSystem::buildTree(
         std::uint32_t seed,
         int leafTypeOverride,
         const glm::vec3& tint,
-        float viewDistance) {
+        float viewDistance,
+        float windResponseOverride) {
     std::vector<FoliageInstance> out;
     const std::size_t clusters = tree.generator.foliage.size();
     if (clusters > 0 && settings.cardsPerCluster > 0) {
@@ -89,7 +90,7 @@ std::vector<FoliageInstance> FoliageSystem::buildTree(
         out.reserve(clusters * perCluster);
     }
     appendTree(out, tree, model, family, settings, seed, leafTypeOverride, tint,
-               viewDistance);
+               viewDistance, windResponseOverride);
     return out;
 }
 
@@ -99,13 +100,14 @@ FoliageSystem::buildTemplate(const tree::TreeHandler& tree,
                              const FoliageSettings& settings,
                              std::uint32_t seed,
                              int leafTypeOverride,
-                             const glm::vec3& tint) {
+                             const glm::vec3& tint,
+                             float windResponseOverride) {
     // Identity model: the card centres, axes, size and stiffness stay in the
     // generator's normalized space. The GPU composes them with each tree
     // instance's Transformation.
     auto cards = std::make_shared<std::vector<FoliageInstance>>();
     *cards = buildTree(tree, Transformation(), family, settings, seed,
-                       leafTypeOverride, tint);
+                       leafTypeOverride, tint, 0.0f, windResponseOverride);
     return cards;
 }
 
@@ -117,7 +119,8 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
                                std::uint32_t seed,
                                int leafTypeOverride,
                                const glm::vec3& tint,
-                               float viewDistance) {
+                               float viewDistance,
+                               float windResponseOverride) {
     const std::vector<tree::FoliageCluster>& clusters = tree.generator.foliage;
     if (clusters.empty() || !tree.params.foliage.enabled ||
         !settings.enabled || settings.cardsPerCluster <= 0) {
@@ -241,7 +244,10 @@ void FoliageSystem::appendTree(std::vector<FoliageInstance>& out,
             float stiffness =
                 heightStiffness(cardCenter.y, base.y, treeHeight, heightJitter);
             const float windResponse = glm::clamp(
-                tree.params.foliage.windResponse, 0.1f, 4.0f);
+                windResponseOverride > 0.0f
+                    ? windResponseOverride
+                    : tree.params.foliage.windResponse,
+                0.1f, 4.0f);
             if (windResponse != 1.0f) {
                 stiffness = glm::clamp(stiffness / std::sqrt(windResponse),
                                        0.05f, 1.0f);

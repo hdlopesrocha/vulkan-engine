@@ -266,7 +266,14 @@ reuse one `BiomeTreeCache`: the first forest loads the nine authored
 `.vktree` `TreeHandler`s (with their `.vkfoliage` parameter documents) and bakes
 their shared `LayerImpostorAtlas` data, and later scenes only create per-scene
 billboard instances plus the per-layer card templates and transforms. Generator
-fallback covers missing assets or species overrides.
+fallback covers missing assets or species overrides. The cache now stores
+immutable geometry and atlas artifacts separately from semantic material views;
+card templates consume `BiomeTreeModel::foliageWindResponse` (passed as the
+`FoliageSystem::buildTemplate`/`appendTree` wind-response override) so a
+material-only view never reuses stale `windResponse` from a shared geometry
+handler. Automatic tree placement/stamp builders validate one reusable
+`TreeMaterialStampPlan` per unit, fail closed on unavailable non-empty bindings,
+and forward procedural activation requests to the main/render-thread generator.
 Each forest model now owns **one** local-space card set (its clusters ×
 `cardsPerCluster`); every placed tree reuses that set, so the shared card
 memory is independent of the number of trees. An enabled build-time card LOD

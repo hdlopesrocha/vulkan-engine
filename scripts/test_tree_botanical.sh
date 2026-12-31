@@ -25,6 +25,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/world/landmarks/document/ModelDocumentLibrary.cpp \
     src/world/trees/TreeGeometry.cpp \
     src/world/trees/TreeHandler.cpp \
+    src/world/trees/TreeMaterialStampPlan.cpp \
     src/world/trees/TreeMaterialSlot.cpp \
     src/world/trees/TreeMaterialBrush.cpp \
     src/world/botanical/BotanicalMaterialMode.cpp \
@@ -85,6 +86,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/world/geotime/GeologicalSpatialInfluence.cpp \
     src/world/geotime/GeologicalEvent.cpp \
     src/world/geotime/GeologicalTimelineConfig.cpp \
+    src/world/geotime/GeologicalRockType.cpp \
     src/world/geotime/GeologicalPreset.cpp \
     src/world/ecosystem/EcosystemConfig.cpp \
     src/world/ecosystem/EcosystemPreset.cpp \
@@ -148,6 +150,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
     src/core/io/FileReader.cpp \
+    src/core/memory/*.cpp \
     -Wl,--allow-multiple-definition \
     -lstb -lz -lpthread \
     src/world/trees/TreeParameters.cpp \

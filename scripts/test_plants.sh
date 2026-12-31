@@ -19,6 +19,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/world/plants/PlantInfo.cpp \
     src/world/trees/TreeGeometry.cpp \
     src/world/trees/TreeHandler.cpp \
+    src/world/trees/TreeMaterialStampPlan.cpp \
     src/world/trees/TreeMaterialSlot.cpp \
     src/world/trees/TreeMaterialBrush.cpp \
     src/world/botanical/BotanicalMaterialMode.cpp \
@@ -80,6 +81,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/geometry/brushes/textureCoordinates/TriplanarMappingPainter.cpp \
     -pthread -lstb -lz \
     src/world/trees/TreeParameters.cpp \
+    src/core/memory/*.cpp \
     -o "$OUT"
 
 echo "=== running ==="

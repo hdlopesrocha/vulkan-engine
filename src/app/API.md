@@ -305,3 +305,12 @@ the active builder's `wildlifeWorld()` via
 - `MyApp::bindChunkResidency(LocalScene&)`, `unbindChunkResidency()`, `pumpChunkResidency()`, `consumeChunkResidencyInvalidations()`; binds only the active coordinated local scene and unbinds before reset/switch/cleanup. `SceneServer` startup is refused when any chunk is non-resident and served scenes block residency transitions.
 - `RaymarchBuildResult` adds `contentEpoch` and `sceneIdentity`; `isRaymarchResultCurrent()` checks host generation, content epoch, source scene and active non-remote state. Stale builds are discarded and schedule full dirty retry.
 - `VULKAN_RESIDENCY_TEST` opt-in hook (`VULKAN_RESIDENCY_TEST_DIR`) initializes a temp store, saves/registers non-root chunks, validates in-flight page-out, baseline/paged-out/page-in captures, pointer-reuse cycles, cancellation, server-startup refusal and served refusal.
+
+
+## Semantic tree material activation lifecycle (`MyApp`)
+
+- `prepareLoadOptions(LoadOptions&)` increments `treeMaterialGeneration_`, calls `ProceduralMaterialGenerator::beginActivationGeneration(generation)` when ready and resets the once-per-generation failure log latch.
+- Bring-up/init installs `BiomeTreeCache::setMaterialActivationCallback` forwarding `requestBrushActivation()` and ensures generation 1 is active once the generator is ready.
+- `drainTreeMaterialActivation()` (called from `update()` and `preRenderPass()`) calls `activatePendingBrushes()` on the main/render thread, logging `[TreeMaterials] activation failed:` once per generation; failed drains keep pending requests for retry and set `treeMaterialActivationFailed_`; successful drains clear it and re-arm diagnostics. `treeMaterialActivationReady()` requires `isActivationReady(currentGeneration)`.
+- While activation is not ready, `update()` skips `refreshRaymarchTable()`/table upload and `preRenderPass()` sets an empty active scene brush list so ungenerated tree procedural brushes are not sampled; once ready the pending table build/publish resumes.
+- Shutdown clears the cache callback, calls `endActivationGeneration(treeMaterialGeneration_)` and then `ProceduralMaterialGenerator::shutdown()`.

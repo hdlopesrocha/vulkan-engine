@@ -862,6 +862,10 @@ bool ProceduralMaterialGenerator::initialize(
     sourceCount_ = sourceCount;
     baseCount_ = kBaseMaterialCount;
     poolLayers_ = poolLayers;
+    activation_.clearAll();
+    activation_.configureSlots(static_cast<uint32_t>(poolLayers_.size()));
+    activatedGeneration_ = 0;
+    activationReady_ = false;
     for (uint32_t layer : poolLayers_) {
         if (layer >= textures_->layerAmount) {
             std::fprintf(stderr, "[ProceduralMaterials] pool layer %u exceeds array count %u\n",
@@ -1019,6 +1023,9 @@ void ProceduralMaterialGenerator::shutdown(VulkanApp* app) {
     activeProceduralMixRevision_ = 0;
     activeProceduralConfigured_ = false;
     activeUseFallbackAll_ = true;
+    activation_.clearAll();
+    activatedGeneration_ = 0;
+    activationReady_ = false;
     thumbnailsRequested_ = false;
     thumbnailsReady_ = false;
     thumbnailRefreshPending_ = true;
@@ -1041,6 +1048,7 @@ void ProceduralMaterialGenerator::onTextureArraysRecreated(VulkanApp* app) {
     writeDescriptors(app);
     updateMemoryStats();
     std::fill(slotGenerated_.begin(), slotGenerated_.end(), false);
+    activationReady_ = false;
     for (uint32_t base = 0; base < baseCount_; ++base) {
         const int slot = slotForBase(base);
         if (slot >= 0) pending_[base] = true;
@@ -1050,33 +1058,23 @@ void ProceduralMaterialGenerator::onTextureArraysRecreated(VulkanApp* app) {
 
 int ProceduralMaterialGenerator::assignSlot(VulkanApp* app, uint32_t base) {
     if (base >= baseCount_) return -1;
-    int slot = baseToSlot_[base];
+    int slot = activation_.slotForBase(base);
     if (slot >= 0) {
+        activation_.touchBase(base);
         slotLastUse_[static_cast<size_t>(slot)] = ++useCounter_;
         return slot;
     }
-    const uint32_t slots = static_cast<uint32_t>(poolLayers_.size());
-    for (uint32_t i = 0; i < slots; ++i) {
-        if (slotBase_[i] < 0) { slot = static_cast<int>(i); break; }
-    }
-    if (slot < 0) {
-        uint64_t oldest = UINT64_MAX;
-        for (uint32_t i = 0; i < slots; ++i) {
-            if (slotLastUse_[i] < oldest) {
-                oldest = slotLastUse_[i];
-                slot = static_cast<int>(i);
-            }
-        }
-        if (slot < 0) return -1;
-        const int oldBase = slotBase_[static_cast<size_t>(slot)];
-        if (oldBase >= 0) {
-            baseToSlot_[static_cast<size_t>(oldBase)] = -1;
-            pending_[static_cast<size_t>(oldBase)] = false;
-            const uint32_t fallbackLayer =
-                static_cast<uint32_t>(oldBase) < sourceCount_
-                    ? static_cast<uint32_t>(oldBase) : 0u;
-            publishMapping(static_cast<uint32_t>(oldBase), fallbackLayer);
-        }
+    uint32_t evictedBase = std::numeric_limits<uint32_t>::max();
+    slot = activation_.assignBase(base, &evictedBase);
+    if (slot < 0) return -1;
+    if (evictedBase != std::numeric_limits<uint32_t>::max()) {
+        const int oldBase = static_cast<int>(evictedBase);
+        baseToSlot_[static_cast<size_t>(oldBase)] = -1;
+        pending_[static_cast<size_t>(oldBase)] = false;
+        const uint32_t fallbackLayer =
+            static_cast<uint32_t>(oldBase) < sourceCount_
+                ? static_cast<uint32_t>(oldBase) : 0u;
+        publishMapping(static_cast<uint32_t>(oldBase), fallbackLayer);
         ++stats_.cacheEvictions;
         if (mixLibrary_ && oldBase >= 0)
             std::cout << "[ProceduralMaterials] cache evicted base " << oldBase
@@ -1094,12 +1092,38 @@ int ProceduralMaterialGenerator::assignSlot(VulkanApp* app, uint32_t base) {
     return slot;
 }
 
-void ProceduralMaterialGenerator::ensureBase(uint32_t base, bool generateNow) {
-    if (base >= baseCount_) return;
+bool ProceduralMaterialGenerator::ensureBaseChecked(uint32_t base,
+                                                   bool generateNow,
+                                                   std::string* error) {
+    if (base >= baseCount_) {
+        if (error) *error = "procedural base out of range: " +
+                             std::to_string(base);
+        return false;
+    }
     const int slot = assignSlot(app_, base);
-    if (slot < 0) return;
+    if (slot < 0) {
+        if (error) {
+            *error = "procedural cache slot capacity exhausted for base " +
+                     std::to_string(base) +
+                     " (all slots assigned or pinned)";
+        }
+        return false;
+    }
     if (!isBaseGenerated(base)) pending_[base] = true;
-    if (generateNow && app_ && initialized_) generateBaseNow(app_, base);
+    if (generateNow && app_ && initialized_) {
+        if (!generateBaseNow(app_, base)) {
+            if (error) *error = "procedural base generation failed: " +
+                                 std::to_string(base);
+            return false;
+        }
+    }
+    if (error) error->clear();
+    return true;
+}
+
+bool ProceduralMaterialGenerator::ensureBase(uint32_t base, bool generateNow,
+                                             std::string* error) {
+    return ensureBaseChecked(base, generateNow, error);
 }
 
 void ProceduralMaterialGenerator::collectBrushMaterials(
@@ -1166,23 +1190,181 @@ void ProceduralMaterialGenerator::collectBrushMaterials(
     }
 }
 
-void ProceduralMaterialGenerator::ensureBrush(int brush, bool generateNow) {
-    if (!isProceduralBrush(brush)) return;
+bool ProceduralMaterialGenerator::ensureBrush(int brush, bool generateNow,
+                                              std::string* error) {
+    if (!isProceduralBrush(brush)) {
+        if (error) error->clear();
+        return true;
+    }
     std::vector<uint32_t> bases;
     const uint32_t rawBase = static_cast<uint32_t>(brushBaseIndex(brush));
     collectBrushMaterials(rawBase, bases);
     std::sort(bases.begin(), bases.end());
     bases.erase(std::unique(bases.begin(), bases.end()), bases.end());
+    bool anyValid = false;
     for (uint32_t base : bases) {
         if (base >= baseCount_) continue;
-        assignSlot(app_, base);
+        anyValid = true;
+        if (!ensureBaseChecked(base, false, error)) return false;
+    }
+    if (!anyValid) {
+        if (error) *error = "procedural brush expands to no catalogue base: " +
+                             std::to_string(brush);
+        return false;
     }
     if (generateNow && app_ && initialized_) {
         for (uint32_t base : bases) {
             if (base >= baseCount_) continue;
-            if (isBaseDirty(base)) generateBaseNow(app_, base);
+            if (isBaseDirty(base) && !generateBaseNow(app_, base)) {
+                if (error) *error = "procedural base generation failed: " +
+                                     std::to_string(base);
+                return false;
+            }
         }
     }
+    if (error) error->clear();
+    return true;
+}
+
+bool ProceduralMaterialGenerator::requestBrushActivation(int rawBrush) {
+    // Thread-safe: only touches the mutex-protected activation queue.
+    return activation_.requestCurrentBrush(rawBrush);
+}
+
+bool ProceduralMaterialGenerator::requestBrushActivationForGeneration(
+    uint64_t generation, int rawBrush) {
+    return activation_.requestBrush(generation, rawBrush);
+}
+
+void ProceduralMaterialGenerator::beginActivationGeneration(
+    uint64_t generation) {
+    activation_.beginGeneration(generation);
+    activatedGeneration_ = 0;
+    activationReady_ = false;
+}
+
+void ProceduralMaterialGenerator::endActivationGeneration(
+    uint64_t generation) {
+    activation_.endGeneration(generation);
+    if (activatedGeneration_ == generation) {
+        activatedGeneration_ = 0;
+        activationReady_ = false;
+    }
+}
+
+bool ProceduralMaterialGenerator::ensureBrushForGeneration(
+    int brush, uint64_t generation, bool generateNow, std::string* error) {
+    if (generation == 0 || activation_.currentGeneration() != generation) {
+        if (error) {
+            *error = "obsolete procedural material activation generation " +
+                     std::to_string(generation);
+        }
+        return false;
+    }
+    if (!isProceduralBrush(brush)) {
+        if (error) error->clear();
+        return true;
+    }
+    if (generateNow && (!initialized_ || app_ == nullptr)) {
+        if (error) {
+            *error = "procedural material generator is not initialized";
+        }
+        return false;
+    }
+    std::vector<uint32_t> bases;
+    const uint32_t rawBase = static_cast<uint32_t>(brushBaseIndex(brush));
+    collectBrushMaterials(rawBase, bases);
+    std::sort(bases.begin(), bases.end());
+    bases.erase(std::unique(bases.begin(), bases.end()), bases.end());
+    bool anyValid = false;
+    for (uint32_t base : bases) {
+        if (base >= baseCount_) continue;
+        anyValid = true;
+        // Pin before assignment so assignSlot can never evict an active tree
+        // base. Failure leaves existing mappings untouched.
+        if (!activation_.pinBase(base, generation, error)) return false;
+        if (!ensureBaseChecked(base, false, error)) return false;
+    }
+    if (!anyValid) {
+        if (error) {
+            *error = "procedural brush expands to no catalogue base: " +
+                     std::to_string(brush);
+        }
+        return false;
+    }
+    if (generateNow) {
+        for (uint32_t base : bases) {
+            if (base >= baseCount_) continue;
+            if (isBaseDirty(base) && !generateBaseNow(app_, base)) {
+                if (error) {
+                    *error = "procedural base generation failed: " +
+                             std::to_string(base);
+                }
+                return false;
+            }
+        }
+    }
+    if (error) error->clear();
+    return true;
+}
+
+bool ProceduralMaterialGenerator::activatePendingBrushes(
+    std::string* error, std::vector<int>* activatedBrushes) {
+    if (activatedBrushes) activatedBrushes->clear();
+    if (!initialized_ || app_ == nullptr) {
+        if (error) *error = "procedural material generator is not initialized";
+        return false;
+    }
+    const uint64_t generation = activation_.currentGeneration();
+    if (generation == 0) {
+        if (error) *error = "no active scene generation for activation";
+        return false;
+    }
+    std::vector<int> requests;
+    if (!activation_.takeRequests(generation, requests, error)) return false;
+    if (requests.empty()) {
+        // Texture recreation marks readiness false while keeping assigned/pinned
+        // slots; regenerate them if the generation was already activated.
+        if (activatedGeneration_ == generation && !activationReady_) {
+            regenerateAssignedNow(app_);
+        }
+        activatedGeneration_ = generation;
+        activationReady_ = true;
+        if (error) error->clear();
+        return true;
+    }
+    for (int brush : requests) {
+        if (!ensureBrushForGeneration(brush, generation, true, error)) {
+            // Preserve already-pinned bases/mappings (never evict active
+            // material slots) but keep every requested brush pending for a
+            // later retry; the scene stays gated until activation succeeds.
+            for (int pending : requests)
+                (void)activation_.requestBrush(generation, pending);
+            activatedGeneration_ = 0;
+            activationReady_ = false;
+            return false;
+        }
+        if (activatedBrushes) activatedBrushes->push_back(brush);
+    }
+    activatedGeneration_ = generation;
+    activationReady_ = true;
+    if (error) error->clear();
+    return true;
+}
+
+bool ProceduralMaterialGenerator::isActivationReady(uint64_t generation) const {
+    return generation != 0 && activatedGeneration_ == generation &&
+           activationReady_ && activation_.currentGeneration() == generation;
+}
+
+uint64_t ProceduralMaterialGenerator::activationGeneration() const {
+    return activation_.currentGeneration();
+}
+
+void ProceduralMaterialGenerator::resetActivationState() {
+    activation_.clearAll();
+    activatedGeneration_ = 0;
+    activationReady_ = false;
 }
 
 void ProceduralMaterialGenerator::ensureAllGroupMaterials(bool generateNow) {
@@ -1199,7 +1381,7 @@ void ProceduralMaterialGenerator::ensureAllGroupMaterials(bool generateNow) {
     }
     std::sort(bases.begin(), bases.end());
     bases.erase(std::unique(bases.begin(), bases.end()), bases.end());
-    for (uint32_t base : bases) assignSlot(app_, base);
+    for (uint32_t base : bases) (void)assignSlot(app_, base);
     if (generateNow && app_ && initialized_) {
         for (uint32_t base : bases) generateBaseNow(app_, base);
     }
@@ -1680,6 +1862,10 @@ void ProceduralMaterialGenerator::regenerateAssignedNow(VulkanApp* app) {
     }
     if (previewBase_ >= 0 && isBaseGenerated(static_cast<uint32_t>(previewBase_)))
         previewDirty_ = true;
+    const uint64_t generation = activation_.currentGeneration();
+    if (generation != 0 && activatedGeneration_ == generation) {
+        activationReady_ = true;
+    }
 }
 
 VkDescriptorSet ProceduralMaterialGenerator::previewDescriptorSet() {

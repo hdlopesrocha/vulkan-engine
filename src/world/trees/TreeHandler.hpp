@@ -18,6 +18,8 @@
 
 namespace tree {
 
+class TreeMaterialStampPlan;
+
 // Owns one generated tree and turns its skeleton into octree geometry.
 // Generation is pure CPU work; the scene loader runs it on the content build
 // thread, never while the renderer is reading the tree.
@@ -131,7 +133,22 @@ public:
                        const BotanicalMaterialBinding& binding,
                        const Simplifier& simplifier,
                        glm::vec2 uvScale = glm::vec2(0.01f),
-                       std::string* error = nullptr) const;
+                       std::string* error = nullptr,
+                       float stampMinSizeOverride = 0.0f) const;
+
+    // Reusable-plan semantic stamp overload. `plan` must have been produced by
+    // TreeMaterialStampPlan::build() and is immutable/read-only. The optional
+    // explicit minimum-size override affects only the Octree::apply minimum
+    // size; radius-floor semantics remain based on params.meshMinSize.
+    bool applyToOctree(Octree& octree,
+                       Octree::OctreeNodeDataHandler& updateHandler,
+                       Octree::OctreeNodeDataHandler& deleteHandler,
+                       const Transformation& model,
+                       const TreeMaterialStampPlan& plan,
+                       const Simplifier& simplifier,
+                       glm::vec2 uvScale = glm::vec2(0.01f),
+                       std::string* error = nullptr,
+                       float stampMinSizeOverride = 0.0f) const;
 
 #ifdef TREE_MATERIAL_STAMP_TEST_SEAM
     // Narrow test-only seam for the otherwise unreachable all-six-equal

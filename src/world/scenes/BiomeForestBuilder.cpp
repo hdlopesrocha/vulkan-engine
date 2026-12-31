@@ -24,6 +24,7 @@
 #include "src/core/math/geometry/BoundingBox.hpp"
 #include "src/core/math/geometry/BoundingSphere.hpp"
 #include "src/world/trees/TreeHandler.hpp"
+#include "src/world/trees/TreeMaterialStampPlan.hpp"
 #include "src/world/trees/TreeParameters.hpp"
 #include "src/core/settings/FoliageCardLod.hpp"
 #include "src/world/trees/foliage/FoliageSystem.hpp"
@@ -44,8 +45,14 @@ struct Unit {
     size_t index = 0;
     std::vector<treeimpostor::Spot> spots;
     std::shared_ptr<LayerFoliage> foliage;
+    std::shared_ptr<const tree::TreeMaterialStampPlan> materialPlan;
+    bool legacyRaw = false;
     int trunkMaterial = -1;
     float worldHeight = 0.0f;
+    bool materialFailed = false;
+    bool stampFailed = false;
+    float foliageWindResponse = 1.0f;
+    std::string materialError;
     std::string log;
     // Stamp measurement, filled by the worker that owns the unit. The tree
     // SDF apply and the leaf-card builder are timed separately; their sum is
@@ -297,7 +304,40 @@ Assets build(const HeightFunction& heightFunction,
                         static_cast<treebiome::Family>(unit.family),
                         unit.generation) +
                     ": baked model missing\n";
+                unit.materialFailed = true;
                 continue;
+            }
+
+            // Preflight semantic material availability before creating any
+            // runtime assets or writing the target octree. Non-empty bindings
+            // are strict: unavailable/invalid identities skip the complete
+            // unit (no partial octree and no published unit assets).
+            if (!model.materials.empty()) {
+                auto plan = std::make_shared<tree::TreeMaterialStampPlan>();
+                std::string planError;
+                if (!tree::TreeMaterialStampPlan::build(
+                        model.materials, *plan, &planError)) {
+                    unit.materialFailed = true;
+                    unit.materialError = planError;
+                    unit.log = "\t[" + std::string(name) + "] " +
+                        treebiome::layerName(
+                            static_cast<treebiome::Family>(unit.family),
+                            unit.generation) +
+                        ": semantic material preflight failed: " +
+                        planError + "\n";
+                    std::cerr << unit.log;
+                    continue;
+                }
+                unit.materialPlan = std::move(plan);
+                if (treeCache)
+                    treeCache->requestMaterialActivation(*unit.materialPlan);
+            } else {
+                unit.legacyRaw = true;
+                unit.trunkMaterial =
+                    model.trunkMaterial >= 0
+                        ? model.trunkMaterial
+                        : treebiome::trunkMaterial(
+                              static_cast<treebiome::Family>(unit.family));
             }
 
             auto impostor = std::make_shared<LayerImpostor>();
@@ -324,8 +364,8 @@ Assets build(const HeightFunction& heightFunction,
                 static_cast<uint64_t>(unit.generation + 1u);
             assets.foliage[unit.index] = foliageAsset;
             unit.foliage = std::move(foliageAsset);
-            unit.trunkMaterial = model.trunkMaterial;
             unit.worldHeight = model.worldHeight;
+            unit.foliageWindResponse = model.foliageWindResponse;
         }
         const double instanceSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - instanceStart).count();
@@ -360,7 +400,8 @@ Assets build(const HeightFunction& heightFunction,
             const auto foliageStart = std::chrono::steady_clock::now();
             foliageAsset->cards = foliage::FoliageSystem::buildTemplate(
                 treeHandler, foliageAsset->family, foliageSettings,
-                foliageAsset->seedBase, -1, foliageAsset->tint);
+                foliageAsset->seedBase, -1, foliageAsset->tint,
+                unit.foliageWindResponse);
             const auto foliageEnd = std::chrono::steady_clock::now();
             unit.foliageSeconds += std::chrono::duration<double>(
                 foliageEnd - foliageStart).count();
@@ -375,11 +416,30 @@ Assets build(const HeightFunction& heightFunction,
                     glm::vec3(inst.scale), inst.position,
                     glm::degrees(inst.yaw), 0.0f, 0.0f);
                 const auto sdfStart = std::chrono::steady_clock::now();
-                treeHandler.applyToOctree(
-                    treeLayer, noop, noop, treeModel,
-                    unit.trunkMaterial >= 0 ? unit.trunkMaterial
-                                            : treebiome::trunkMaterial(familyId),
-                    Simplifier(0.05f), settings.treeUvScale);
+                if (unit.materialPlan) {
+                    std::string stampError;
+                    const bool stamped = treeHandler.applyToOctree(
+                        treeLayer, noop, noop, treeModel, *unit.materialPlan,
+                        Simplifier(0.05f), settings.treeUvScale, &stampError);
+                    if (!stamped) {
+                        unit.stampFailed = true;
+                        unit.materialFailed = true;
+                        unit.materialError = stampError;
+                        return false;
+                    }
+                } else if (unit.legacyRaw) {
+                    treeHandler.applyToOctree(
+                        treeLayer, noop, noop, treeModel,
+                        unit.trunkMaterial, Simplifier(0.05f),
+                        settings.treeUvScale);
+                } else {
+                    unit.stampFailed = true;
+                    unit.materialFailed = true;
+                    unit.materialError =
+                        "tree unit has neither semantic plan nor explicit "
+                        "legacy raw material policy";
+                    return false;
+                }
                 unit.sdfSeconds += std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - sdfStart).count();
                 foliageAsset->transforms.push_back(treeModel);
@@ -531,6 +591,29 @@ Assets build(const HeightFunction& heightFunction,
             }
             for (std::thread& worker : stampWorkers) worker.join();
         }
+
+        // A unit that failed during semantic stamping must not be published via
+        // the final assets snapshot even if earlier instances/units succeeded.
+        for (Unit& unit : units) {
+            if (unit.stampFailed) {
+                const std::size_t index = unit.index;
+                if (index < assets.impostors.size())
+                    assets.impostors[index].reset();
+                if (index < assets.foliage.size())
+                    assets.foliage[index].reset();
+                unit.foliage.reset();
+                if (!unit.materialError.empty()) {
+                    unit.log = "\t[" + std::string(name) + "] " +
+                        treebiome::layerName(
+                            static_cast<treebiome::Family>(unit.family),
+                            unit.generation) +
+                        ": semantic stamp failed: " + unit.materialError +
+                        "\n";
+                    std::cerr << unit.log;
+                }
+            }
+        }
+
         const double stampSeconds = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - stampStart).count();
         // Busy time is the sum of the units' own stamp loops. Effective

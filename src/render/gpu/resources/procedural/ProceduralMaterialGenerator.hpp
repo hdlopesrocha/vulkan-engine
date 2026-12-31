@@ -14,6 +14,7 @@
 #include "src/render/gpu/resources/Buffer.hpp"
 #include "src/render/gpu/resources/TextureImage.hpp"
 #include "src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp"
+#include "src/render/gpu/resources/procedural/ProceduralMaterialActivation.hpp"
 
 class VulkanApp;
 class TextureArrayManager;
@@ -138,9 +139,32 @@ public:
     // MaterialMixLibrary, so all variants of a procedural group are resident.
     // `generateNow` synchronously generates them (used before scene loads and
     // for explicit cache warm-up); otherwise update() drains the pending queue.
-    void ensureBase(uint32_t base, bool generateNow = false);
-    void ensureBrush(int brush, bool generateNow = false);
+    bool ensureBase(uint32_t base, bool generateNow = false,
+                    std::string* error = nullptr);
+    bool ensureBrush(int brush, bool generateNow = false,
+                     std::string* error = nullptr);
     void ensureAllGroupMaterials(bool generateNow = false);
+
+    // Thread-safe plain-brush request publication (safe from content/worker
+    // threads). The actual ensureBrush work happens only in
+    // activatePendingBrushes() on the render/main thread.
+    bool requestBrushActivation(int rawBrush);
+    bool requestBrushActivationForGeneration(uint64_t generation, int rawBrush);
+
+    // Render/main-thread scene generation activation lifecycle. begin/end
+    // release previous pins and reject obsolete queued requests; activate
+    // drains queued brushes through checked ensureBrush and pins expanded
+    // procedural bases for the active generation.
+    void beginActivationGeneration(uint64_t generation);
+    void endActivationGeneration(uint64_t generation);
+    bool activatePendingBrushes(std::string* error = nullptr,
+                                std::vector<int>* activatedBrushes = nullptr);
+    [[nodiscard]] bool isActivationReady(uint64_t generation) const;
+    [[nodiscard]] uint64_t activationGeneration() const;
+    bool ensureBrushForGeneration(int brush, uint64_t generation,
+                                  bool generateNow = true,
+                                  std::string* error = nullptr);
+    void resetActivationState();
 
     // Per-frame pump called from MyApp::update() before frame recording.
     // Detects edits, coalesces/throttles dispatches, refreshes the selected
@@ -257,6 +281,8 @@ private:
     void syncAllSceneParams();
     int assignSlot(VulkanApp* app, uint32_t base);
     void collectBrushMaterials(uint32_t baseBrush, std::vector<uint32_t>& out) const;
+    bool ensureBaseChecked(uint32_t base, bool generateNow,
+                           std::string* error);
     // Recomputes activeProceduralBases_ from activeRawBrushes_ and the
     // current material mix library; sets activeUseFallbackAll_ when
     // unconfigured or an active procedural brush cannot be resolved.
@@ -318,6 +344,9 @@ private:
     ProceduralSdfSettings quality_ =
         ProceduralSdfSettings::preset(ProceduralSdfQuality::Balanced);
     std::vector<int32_t> activeRawBrushes_;
+    ProceduralMaterialActivation activation_;
+    uint64_t activatedGeneration_ = 0;
+    bool activationReady_ = false;
     std::vector<uint32_t> activeProceduralBases_;
     uint64_t activeProceduralMixRevision_ = 0;
     bool activeProceduralConfigured_ = false;

@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -11,32 +12,33 @@
 #include <unordered_set>
 
 #include "src/world/scenes/BiomeForestBuildSettings.hpp"
+#include "src/world/scenes/BiomeTreeAtlasArtifact.hpp"
+#include "src/world/scenes/BiomeTreeGeometryArtifact.hpp"
 #include "src/world/scenes/BiomeTreeModel.hpp"
 #include "src/world/trees/TreeBiomeFamily.hpp"
 #include "src/core/memory/MemoryReclaimProvider.hpp"
 
 class MemoryBudgetController;
+class TreeDocumentLibrary;
 
 namespace tree {
 struct TreeParameters;
+class TreeMaterialStampPlan;
 }
 class TreeDocument;
 
 namespace sceneforest {
 
-// App-owned cache of baked tree models.
+// App-owned cache of baked tree models with domain-separated immutable
+// artifacts:
+//   - BiomeTreeGeometryArtifact: generated/authored skeleton/clusters only;
+//   - BiomeTreeAtlasArtifact: impostor atlas for geometry/family/seed/tint;
+//   - BiomeTreeModel: lightweight material view (binding + presentation).
 //
-// The Main, Lisbon, Madeira and Open World forests use the same nine
-// family/generation trees by default. Building a model (TreeHandler generation
-// + impostor atlas rasterisation) is the expensive half of a forest load; this
-// cache builds it once and lets each scene place/stamp instances. Models are
-// keyed by a stable TreeGenerationConfig hash plus canopy atlas family/tint so
-// different species, ages, noise, growth strategies and generation LOD cannot
-// collide, while identical configurations share one immutable model.
-//
-// Thread-safe: GlobalTrees builds on its background thread while a content
-// loader may request the same cache on the build thread. Per-key builds are
-// synchronized; cancellation removes any in-flight key and returns null.
+// Semantic material bindings never participate in geometry or atlas keys.
+// Material-only changes reuse geometry/atlas pointers while returning a fresh
+// immutable material view. Per-key builds are synchronized with condition
+// variables; cancellation never leaves an in-flight key cached.
 class BiomeTreeCache : public MemoryReclaimProvider {
 public:
     static constexpr size_t kLayerCount =
@@ -48,7 +50,6 @@ public:
     BiomeTreeCache(const BiomeTreeCache&) = delete;
     BiomeTreeCache& operator=(const BiomeTreeCache&) = delete;
 
-    // Register this cache as a reconstructible reclaim provider. Non-owning.
     void setMemoryBudgetController(MemoryBudgetController* controller);
 
     const char* memoryReclaimName() const override;
@@ -62,25 +63,26 @@ public:
     MemoryReclaimProvider::Result memoryReclaim(
         std::uint64_t targetBytes, bool urgent) override;
 
-    // Returns the shared model set, building it on first use. `cancel` may be
-    // null. Returns null if the build was cancelled/failed; a later call may
-    // retry. Different settings resolve/build models by generation config so
-    // a later request cannot receive a stale model from a previous config.
+    // Returns the shared model set, building it on first use. The key includes
+    // settings plus the actual geometry/material view keys of every canonical
+    // unit, including authored library contents, so a material-only authored
+    // change refreshes the view set without rebuilding geometry/atlas. `cancel`
+    // may be null; returns null if cancelled/failed and retries on later calls.
     std::shared_ptr<const ModelSet> getOrBuild(
         const BuildSettings& settings, std::atomic<bool>* cancel,
         const char* logName);
 
-    // Builds or reuses one immutable model for an explicit generation
-    // configuration. Used by the nine-layer builder and by callers that want
-    // to select an arbitrary species/age profile through BuildSettings.
+    // Builds or reuses one immutable material view from generated parameters.
+    // Geometry and atlas are cached independently from the material key.
     std::shared_ptr<const BiomeTreeModel> getOrBuildModel(
         const tree::TreeParameters& params, float worldHeight,
         treebiome::Family family, const BuildSettings& settings,
         std::atomic<bool>* cancel, const char* logName);
 
-    // Builds (or reuses) one immutable model from an authored `.vktree`
-    // document. The authored skeleton is loaded directly; the space
-    // colonization generator is never run.
+    // Builds (or reuses) one immutable material view from an authored
+    // `.vktree` document. Geometry is fully fingerprinted (skeleton, clusters,
+    // roots, features, cavities, details and geometry parameters); binding-only
+    // changes share geometry/atlas while returning a distinct material view.
     std::shared_ptr<const BiomeTreeModel> getOrBuildAuthoredModel(
         const TreeDocument& document, treebiome::Family family,
         const BuildSettings& settings, std::atomic<bool>* cancel,
@@ -88,11 +90,41 @@ public:
 
     bool ready() const;
 
+    // App-owned activation transport. Workers call requestMaterialActivation()
+    // with an immutable validated plan; the sink (set on the main thread by
+    // MyApp) forwards only deduplicated procedural raw brushes to the
+    // generator's thread-safe request queue. No Vulkan/generator call occurs
+    // from cache or stamp workers.
+    void setMaterialActivationCallback(std::function<void(int)> callback);
+    void requestMaterialActivation(const tree::TreeMaterialStampPlan& plan);
+
 private:
     std::shared_ptr<const ModelSet> build(
-        const BuildSettings& settings, std::atomic<bool>* cancel,
+        const BuildSettings& settings,
+        const TreeDocumentLibrary* authoredLibrary,
+        bool hasAuthoredLibrary,
+        const std::string& authoredError,
+        std::atomic<bool>* cancel,
         const char* logName);
     std::uint64_t modelSetKey(const BuildSettings& settings) const;
+
+    std::shared_ptr<const BiomeTreeGeometryArtifact> acquireGeometry(
+        std::uint64_t geometryKey, std::uint32_t seedBase,
+        std::atomic<bool>* cancel, const char* logName,
+        const std::function<std::shared_ptr<tree::TreeHandler>()>& builder);
+    std::shared_ptr<const BiomeTreeAtlasArtifact> acquireAtlas(
+        std::uint64_t atlasKey, std::uint64_t geometryKey,
+        std::atomic<bool>* cancel, const char* logName,
+        const BiomeTreeGeometryArtifact& geometry,
+        treebiome::Family family, const BuildSettings& settings);
+    std::shared_ptr<const BiomeTreeModel> acquireView(
+        std::uint64_t viewKey, std::shared_ptr<const BiomeTreeGeometryArtifact> geometry,
+        std::shared_ptr<const BiomeTreeAtlasArtifact> atlas,
+        const BotanicalMaterialBinding& materials,
+        std::uint64_t geometryKey, std::uint64_t atlasKey,
+        std::uint64_t materialKey, float worldHeight,
+        int legacyTrunkMaterial, float foliageWindResponse,
+        std::atomic<bool>* cancel, const char* logName);
 
     mutable std::mutex mutex_;
     std::condition_variable cv_;
@@ -100,16 +132,38 @@ private:
     std::uint64_t modelsKey_ = 0;
     bool hasModelsKey_ = false;
     bool building_ = false;
-    std::unordered_map<std::uint64_t, std::shared_ptr<const BiomeTreeModel>>
+
+    std::unordered_map<std::uint64_t,
+                       std::shared_ptr<const BiomeTreeGeometryArtifact>>
+        geometryCache_;
+    std::unordered_map<std::uint64_t,
+                       std::shared_ptr<const BiomeTreeAtlasArtifact>>
+        atlasCache_;
+    std::unordered_map<std::uint64_t,
+                       std::shared_ptr<const BiomeTreeModel>>
         modelCache_;
+    std::unordered_set<std::uint64_t> buildingGeometry_;
+    std::unordered_set<std::uint64_t> buildingAtlases_;
     std::unordered_set<std::uint64_t> buildingModels_;
+    std::unordered_map<std::uint64_t, std::uint64_t> geometryLastUse_;
+    std::unordered_map<std::uint64_t, std::uint64_t> atlasLastUse_;
     std::unordered_map<std::uint64_t, std::uint64_t> modelLastUse_;
     MemoryBudgetController* memoryBudgetController_ = nullptr;
     std::uint64_t useTick_ = 0;
+    mutable std::mutex activationMutex_;
+    std::function<void(int)> materialActivationCallback_;
 
+    std::shared_ptr<const BiomeTreeGeometryArtifact> trackGeometry(
+        std::shared_ptr<BiomeTreeGeometryArtifact> artifact);
+    std::shared_ptr<const BiomeTreeAtlasArtifact> trackAtlas(
+        std::shared_ptr<BiomeTreeAtlasArtifact> artifact);
     std::shared_ptr<const BiomeTreeModel> trackModel(
         std::shared_ptr<BiomeTreeModel> model);
-    static std::uint64_t estimateModelBytes(const BiomeTreeModel& model);
+    static std::uint64_t estimateGeometryBytes(
+        const BiomeTreeGeometryArtifact& geometry);
+    static std::uint64_t estimateAtlasBytes(
+        const BiomeTreeAtlasArtifact& atlas);
+    static std::uint64_t estimateViewBytes(const BiomeTreeModel& model);
 };
 
 } // namespace sceneforest

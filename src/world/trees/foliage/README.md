@@ -41,6 +41,7 @@ their mip chains cannot bleed into a neighbouring spray.
 
 ## Build contract
 
+- `FoliageSystem::buildTemplate()`, `buildTree()` and `appendTree()` accept an optional positive `windResponseOverride`; `BiomeForestBuilder`, `TreeLabValidationScene` and `MadeiraCinematicScene` pass `BiomeTreeModel::foliageWindResponse` so material-only cache views never reuse a stale `windResponse` from shared geometry handlers.
 - `FoliageSystem::buildTree()` / `appendTree()` read
   `tree.generator.foliage` and the generator's crown dimensions. They do not
   regenerate or modify the tree.

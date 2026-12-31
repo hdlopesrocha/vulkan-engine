@@ -61,6 +61,7 @@ runtime.
 | `TreeMaterialLookupStats.hpp` | Caller-owned per-query diagnostics (`visitedNodes`, `candidateCapsules`, `evaluatedCapsules`). |
 | `TreeMaterialSelection.hpp` | Complete deterministic selection tuple (`slot`, original `segmentIndex`, exact `distance`, `brush`). |
 | `TreeMaterialBrush.hpp/.cpp` | Immutable position-aware `BrushPainter`: exact tapered-capsule parity, deterministic `(distance, slot priority, original segment index)` tie-break, local-space conservative AABB BVH with `m_minScale` lower-bound scaling, no per-node allocation/string/catalog lookup, optional index-less brute reference. |
+| `TreeMaterialStampPlan.hpp/.cpp` | Immutable reusable CPU stamp plan: validates all six slots once through `BotanicalMaterialCatalog`, stores typed resolutions and resolved octree brushes plus diagnostics; rejects empty/partial/invalid/unavailable bindings and owns no GPU resources. |
 | `TreeHandler.*` | Emits branch, root and trunk-detail segments, packs all of them into one `TreeGeometry`, and applies the complete tree to the octree once. |
 | `TreePresets.hpp` | Legacy Runions/Lane/Prusinkiewicz paper archetypes plus Cork Oak age series (unchanged compatibility surface). |
 | `TreeBiomeCatalog.hpp` | Nine canonical biome units (three families x young/mature/old) now sourced from the botanical species profiles at forest-LOD budgets while preserving asset identities/heights/materials. |
@@ -75,16 +76,23 @@ runtime.
 - Geometry/material/light separation (Task 24): `sameGeometry()` compares only fields that can change generated skeleton, topology, radii/roots/details, foliage placement/extents, feature geometry or `meshMinSize`; `sameMaterial()` compares semantic binding, bark/foliage/feature material and presentation fields and excludes the five light fields; `sameLight()` compares light emission independently. `treeGeometryConfig()`/`treeMaterialConfig()` mirror those groups with distinct domain tags and schema revisions, while legacy `treeGenerationConfig()` stays byte-compatible. Material-only edits preserve tree generator output: the foliage legacy-path predicate ignores palettes, bump and leaf morphology, and `BotanicalBarkMaterial::applyAppearanceToTreeParameters()` never writes `trunkTwist`/`trunkKnotTendency` (morphology is applied once by `applyMorphologyToTreeParameters()` during species preset construction). Species presets receive deterministic catalog default bindings; legacy `treePresetParameters()` stays empty; `.vktree` v3 persists the binding and all 159 committed production assets are migrated to v3 with authoritative six-slot bindings (legacy v1/v2 documents still load with empty bindings). `TreeWidget::refreshPreviewMaterial()` re-evaluates palette colours on cached preview leaves without skeleton regeneration; `MyApp` routes material-only active TestShape edits through an explicit temporary TestShape reload fallback (no-generator cache refresh is deferred).
 - Root modes (`UndergroundOnly`, `VisibleOnly`, `Both`) and architectures (taproot, heart, lateral, surface, buttress, fibrous) generate parent-indexed `RootNode` chains; roots are included in `TreeHandler::rootSegments()`, `TreeGeometry`, the tree octree stamp, `.vktree` snapshots and `.vkmodel` exports.
 - Foliage distances are deliberate lower bounds: under-estimation costs extra octree subdivision, over-estimation would punch holes in the surface. Foliage shapes/parameters extend the existing cluster/card/leaf-cluster architecture without changing the 80-byte `FoliageInstance` ABI; the runtime `SdfVegetationSceneBuilder` remains owned by its app team and ignores additive fields it does not consume.
-- `TreeHandler::applyToOctree` has a second semantic overload accepting a complete
-  `BotanicalMaterialBinding` and returning `bool` with descriptive `error`. It
-  preflights all six slots (typed catalog resolution plus
-  `BotanicalMaterialCatalog::toOctreeBrush`) before any octree mutation, collects
-  the complete flat segment list and radius floor once, builds one `TreeGeometry`,
-  uses `SimpleBrush` when all six validated brushes are equal or one immutable
-  `TreeMaterialBrush` otherwise, and issues exactly one `Octree::apply`. The
-  original raw-int `applyToOctree` overload remains unchanged. `scripts/test_tree_material_stamp.sh`
-  covers the exhaustive slot mapping, capsule/floor parity, BVH/brute-force
-  parity with scaled lower bounds, 14 stamping categories and the stress report.
+- `TreeHandler::applyToOctree` has semantic overloads accepting either a complete
+  `BotanicalMaterialBinding` or a prevalidated immutable `TreeMaterialStampPlan`,
+  both returning `bool` with descriptive `error`. `TreeMaterialStampPlan::build`
+  validates all six slots once (typed catalog resolution plus
+  `BotanicalMaterialCatalog::toOctreeBrush`), so repeated instances of one model
+  reuse the same plan without re-resolving the binding. Preflight occurs before
+  any octree mutation; stamping collects the complete flat segment list and
+  radius floor once, builds one `TreeGeometry`, uses `SimpleBrush` when all six
+  validated brushes are equal or one immutable `TreeMaterialBrush` otherwise,
+  and issues exactly one `Octree::apply`. The optional explicit `stampMinSizeOverride`
+  changes only the `Octree::apply` minimum cell size for validation-scene
+  resolution (`radiusFloor` continues to derive from `params.meshMinSize`); its
+  default `0` preserves existing behavior. The original raw-int `applyToOctree`
+  overload remains unchanged for explicit legacy compatibility.
+  `scripts/test_tree_material_stamp.sh` covers the exhaustive slot mapping,
+  plan reuse/validation, capsule/floor parity, BVH/brute-force parity with scaled
+  lower bounds, min-size override, 14 stamping categories and the stress report.
 - `TreeHandler::applyToOctree` builds the complete tree first: one `TreeGeometry` collects every branch/root/detail capsule, one multi-input union combines them, and one AABB encloses the result. The tree octree SDF carries branches/roots; leaves remain vegetation-cluster/card representations.
 - `TreeDocument` v3 (`vulkan-tree`; explicit v1/v2 and versionless legacy documents load transparently, canonical writer emits v3 with six-slot `parameters.materials`) and `FoliageDocument` v2 (`vulkan-foliage`; unchanged sidecar, populate only `parameters.foliage`) serialize botanical/root/feature/cavity/season/LOD metadata; missing tree version means implicit legacy v2 and legacy documents never infer semantic bindings. Committed production assets are v3 with preserved snapshots migrated by `scripts/migrate_tree_asset_semantic_bindings.sh`; `.vkmodel` export remains `ModelDocument` v1 with legacy material indices: procedural materials, branch/root/trunk capsules, foliage/flower/fruit ellipsoid proxies, cavity `cut` operations, impostor solids, LOD summaries in `extraFields.tree.lods` and deterministic stats/hash via `TreeExportStats`.
 - `TreeValidationCatalog` exposes 30 entries x five stages (150) and seven camera presets with output paths under `assets/trees/library/<slug>/` and `assets/models/trees/library/<slug>/`; `scripts/generate_tree_assets.sh` (and `tests/tree_document_test.cpp --generate-assets/--generate-library/--generate-all`) runs the headless export pipeline without launching the app.

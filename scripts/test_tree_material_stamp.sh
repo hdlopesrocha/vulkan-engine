@@ -16,6 +16,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     -DTREE_MATERIAL_STAMP_TEST_SEAM \
     tests/tree_material_stamp_test.cpp \
     src/world/trees/TreeMaterialSlot.cpp \
+    src/world/trees/TreeMaterialStampPlan.cpp \
     src/world/trees/TreeMaterialBrush.cpp \
     src/world/trees/TreeHandler.cpp \
     src/world/trees/TreeGeometry.cpp \

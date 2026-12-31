@@ -46,6 +46,15 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party/Vulkan-Headers/include \
     -o "$CPU_BIN"
 "$CPU_BIN"
 
+# CPU contract test for pure procedural tree-brush activation queue, generation
+# tokens, base pinning/eviction protection and slot exhaustion.
+ACT_BIN="${TMPDIR:-/tmp}/procedural_material_activation_test"
+g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party -Ithird_party/Vulkan-Headers/include \
+    tests/procedural_material_activation_test.cpp \
+    src/render/gpu/resources/procedural/ProceduralMaterialActivation.cpp \
+    -o "$ACT_BIN"
+"$ACT_BIN"
+
 # CPU contract test for continuous 3D coordinates, true-SDF displacement,
 # conservative Lipschitz bounds/stepping, central-difference normals,
 # categorized per-material GLSL file coverage and CPU microbenchmark.

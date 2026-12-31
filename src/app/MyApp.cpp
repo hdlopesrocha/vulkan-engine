@@ -3130,6 +3130,13 @@ void MyApp::prepareContentLoad(scene::SceneTab& tab) {
 }
 
 void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
+    if (proceduralMaterials_ && proceduralMaterials_->ready()) {
+        ++treeMaterialGeneration_;
+        proceduralMaterials_->beginActivationGeneration(
+            treeMaterialGeneration_);
+        treeMaterialActivationFailureLogged_ = false;
+        treeMaterialActivationFailed_ = false;
+    }
     options.videoBrushIndex = videoTestMaterialIndex;
     options.sdfGivenBrushIndex = sdfGivenMaterialIndex;
     options.textureMixerBrushIndex = grassSandMixerBrush_;

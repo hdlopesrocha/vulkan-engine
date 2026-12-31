@@ -498,7 +498,7 @@ Generation LOD (Full/Medium/Coarse) reduces skeleton and foliage work
 separately from rendering LOD; legacy \code{treeGenerationConfig()} remains
 the mixed explicit-field hash used by the keyed immutable \code{BiomeTreeCache},
 while \code{treeGeometryConfig()} and \code{treeMaterialConfig()} expose the
-separated geometry/material keys for the deferred cache migration;
+separated geometry/material keys consumed by the immutable artifact cache;
 \code{BuildSettings} can select species/age per family layer while the default
 nine-layer forest keeps its legacy catalogue. The \code{TreeWidget} adds
 logical sections for Species (30-species selector/botanical info/age/reset),
@@ -573,6 +573,63 @@ resolves the trunk/branch/root and wood slots through a mix of procedural and
 verified legacy brushes, while unavailable beech/willow bark is rejected
 explicitly).
 
+\paragraph{Semantic material runtime integration (Task 30).}
+\code{BiomeTreeCache} now stores three independent immutable artifacts:
+\code{BiomeTreeGeometryArtifact} (generated skeleton/clusters keyed by
+\code{treeGeometryConfig()}, or an authored fingerprint covering tree type,
+every node/cluster/root/feature/cavity/detail field, impostor seed and geometry
+parameters), \code{BiomeTreeAtlasArtifact} (impostor atlas keyed by geometry
+key, family, seed base, effective tint and bark colour) and lightweight
+\code{BiomeTreeModel} material views keyed by geometry+atlas+material group
+(\code{treeMaterialConfig()} plus the explicit six-slot binding and legacy
+scalar), world height, seed and legacy presentation field. Material-only changes
+reuse geometry/atlas pointers while returning a fresh view; the composed
+model-set key includes every canonical unit's current authored/generated view
+key, so authored library binding edits refresh views without rebuilding
+geometry. Single-flight condition-variable builds, cancellation without stale
+caching, iterative reclaim and single-count byte accounting keep artifact
+ownership safe across concurrent callers and external references.
+
+All runtime stamping paths share the immutable CPU
+\code{tree::TreeMaterialStampPlan}: construction resolves all six slots once
+through the semantic catalogue into typed resolutions and octree brushes,
+retains per-slot diagnostics and rejects empty/partial/invalid/unavailable
+bindings. \code{TreeHandler::applyToOctree(..., plan, ...)} accepts the plan
+(plus an optional validation-only minimum-size override that does not alter the
+radius floor) and preserves one \code{TreeGeometry}/union/AABB and one
+\code{Octree::apply()} per tree. \code{BiomeForestBuilder} preflights one plan
+per unit before creating assets or mutating octrees, fails closed on unavailable
+non-empty bindings with slot/key/species diagnostics, publishes no failed unit
+assets and forwards deduplicated procedural brushes through the cache's
+thread-safe activation transport; empty legacy bindings use explicit raw policy.
+\code{TreeLabValidationScene} applies the same plan per stage with the
+validation minimum-size formula and independent fail-closed stages while
+preserving transforms, height scaling, foliage/impostor, ground slab and
+cameras. \code{MadeiraCinematicScene} semantically stamps authored foreground
+assets and explicitly clears bindings on generated fallbacks under legacy raw
+policy. \code{FoliageSystem::buildTemplate()}/\code{appendTree()} accept a
+positive \code{windResponseOverride}; builders pass the view's
+\code{foliageWindResponse}, preventing stale material-group wind scalars when
+geometry handlers are shared across material-only views. \code{PlantCache},
+\code{DesertBiome} plant layers and Test Object catalogues remain outside the
+botanical semantic binding system.
+
+Procedural material activation is explicit and render-thread affine.
+\code{ProceduralMaterialActivation} provides a mutex-backed generation-token
+queue, pin ownership and LRU slot policy. Workers only enqueue plain raw brush
+IDs; \code{MyApp} owns the scene generation token, forwards cache requests into
+\code{ProceduralMaterialGenerator::requestBrushActivation()}, drains
+\code{activatePendingBrushes()} on the main/render thread before raymarch
+publication/first sampling, expands brushes to catalogue/material-group bases,
+pins those bases for the generation, runs checked \code{ensureBrush()}/
+\code{ensureBase()} generation and reports failures. Pinned bases are never LRU
+eviction victims; all-pinned capacity returns explicit failure without evicting
+existing mappings, and failed drains keep requests pending and gate raymarch
+publication until ready. Generation replacement/shutdown releases pins and
+rejects obsolete requests; texture recreation clears readiness so the next drain
+regenerates required bases. \code{MyApp} does not publish a new raymarch
+revision referencing tree procedural brushes before activation is ready.
+
 \subsection{Authored documents, VK Model export and validation library}
 
 \code{FoliageDocument} is version 2 (reads v1 with neutral defaults) and
@@ -626,9 +683,12 @@ with species/stage/season filters.
 \code{assets/scenes/tree-lab-validation.vkscene} is the built-in
 \code{tree-lab-validation} scene. \code{TreeLabValidationScene} reads the
 validation catalogue, loads the selected species' precomputed five stages
-through \code{BiomeTreeCache} onto five dedicated layers (ids 3--7), stamps
-their branch/root/detail SDF skeletons and attaches baked impostor/leaf-card
-assets; it adds a ground slab hidden for root close-ups and resolves the seven
+through \code{BiomeTreeCache} onto five dedicated layers (ids 3--7), preflights
+each stage's six-slot semantic binding and stamps the branch/root/detail SDF
+skeleton through the reusable plan + validation minimum-size override, and
+attaches baked impostor/leaf-card assets; unavailable non-empty species fail
+closed per stage with diagnostics while the ground slab and other stages remain
+intact. It adds a ground slab hidden for root close-ups and resolves the seven
 validation cameras. \code{VULKAN_TREE_VALIDATION_SPECIES},
 \code{VULKAN_TREE_VALIDATION_STAGE}, \code{VULKAN_TREE_VALIDATION_VIEW} and
 \code{VULKAN_TREE_VALIDATION_GROUND=0} select the configuration;
@@ -641,9 +701,11 @@ assets by slug/filename keywords (\code{banana-plant}, \code{canary-laurel},
 \subsection{Shared model cache and forest placement}
 
 The app-owned \code{BiomeTreeCache} loads the nine authored biome tree models
-from \fpath{assets/trees/*.vktree} (three families times three generations)
-and bakes their impostor atlases once, returning an immutable set of
-\code{BiomeTreeModel} entries. Each \code{.vktree} references a v2
+from \fpath{assets/trees/*.vktree} (three families times three generations),
+separates immutable geometry and atlas artifacts from lightweight
+\code{BiomeTreeModel} semantic material views, and bakes each impostor atlas
+once; a model set is an immutable snapshot refreshed when any canonical unit's
+view key (including authored binding content) changes. Each \code{.vktree} references a v2
 \fpath{assets/trees/foliage/*.vkfoliage} parameter document, stores the
 authored skeleton/root/cluster/feature snapshot and references a generated
 procedural \code{.vkmodel} listed by scenes in tree \code{dynamicLayers};

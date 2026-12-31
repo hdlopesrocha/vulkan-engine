@@ -39,7 +39,7 @@ live in `src/app/scenes/`.
 | `TestObjectCatalog.hpp`, `TestShapeMaterials.hpp/.cpp`, `TestScene.hpp` | Shared test-shape geometry catalogue, per-role material catalogue and camera helper used by the generic `test-shape` view. Catalogue stamps use `painterScale` (default `1.0`, real-world 1 m triplanar cycle); Main's `HeightmapIslandTerrain` overrides it to `0.01` (historical 100 m cycle) and the generic Test/Lab views read `sceneConfiguration.painterScale`. |
 | `MusicScene.hpp/.cpp` | Music-scene descriptor/camera fallback; capsule instances are `.vkscene` objects. |
 | `ProceduralBiomeTextLayout.hpp` | Shared layout constants for the biome-text cinematic runtime. |
-| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp`, `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp`, `PlantCache.hpp/.cpp`, `GlobalTrees.hpp/.cpp` | Shared scene-local/global forest and plant builders, caches and late-binding assets. `BiomeTreeCache` prefers authored `.vktree` assets (`TreeDocumentLibrary`) for the nine canonical units and restores their authored skeleton directly instead of running space colonization; generator fallback covers missing assets/species/overrides. |
+| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp`, `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp`, `BiomeTreeGeometryArtifact.hpp`, `BiomeTreeAtlasArtifact.hpp`, `PlantCache.hpp/.cpp`, `GlobalTrees.hpp/.cpp` | Shared scene-local/global forest and plant builders, caches and late-binding assets. `BiomeTreeCache` separates immutable geometry, impostor-atlas and semantic-material view artifacts with domain-separated keys; authored `.vktree` assets (`TreeDocumentLibrary`) are fully fingerprinted and material-only changes reuse geometry/atlas while returning a fresh view. `BiomeForestBuilder` validates one reusable `TreeMaterialStampPlan` per unit before any stamping, reports unavailable bindings fail-closed with slot/species diagnostics, preserves empty-binding legacy raw policy, and forwards procedural-brush activation requests through the cache transport. |
 | `SceneStatistics.hpp/.cpp`, `SceneLayerStatistics.hpp` | Per-scene resource snapshot for MP4 export stats JSON: layer list, per-layer octree node count/memory estimate, impostor atlas/instance memory, foliage card/transform memory, process RSS and optional GPU heap usage/budget. |
 | `InfiniteTerrainListener.hpp/.cpp` | Camera-following terrain listener used by `HeightmapIslandTerrain`. |
 | `OpenWorldTerrainConfig.hpp/.cpp`, `OpenWorldTerrainSettings.hpp/.cpp` | Open-world scale constants and `.vkscene` terrain configuration codec, including optional `ecosystem` (`EcosystemConfig`), `worldGenesis` (`WorldGenesisConfig`) and `surfaceFormation` (`SurfaceFormationConfig`) blocks alongside environment/vegetation/linear/hydrology/climate/erosion blocks. |
@@ -141,3 +141,38 @@ scene-context appearance path; existing GPU layouts and
 `ProceduralTextureParamsGpu` stay untouched.
 
 Phase 5 additions to `LocalScene`: monotonic CPU `chunkContentEpoch()`/`bumpChunkContentEpoch()`, `invalidateChunkPointerCaches()`, whole-tree operation read guard, coherent shared-lock saves, and `withLayerTreeReadLock()` for nested debug/reemit walks. Chunk residency coordination is explicit opt-in and remains Vulkan-free at this layer.
+
+
+## Semantic material runtime integration (Task 30)
+
+`BiomeTreeCache` owns three immutable artifact pools:
+`BiomeTreeGeometryArtifact` (skeleton/clusters/seed only, keyed by
+`treeGeometryConfig()` for generated parameters or a complete document
+fingerprint covering tree type, every node/cluster/root/feature/cavity/detail
+field, impostor seed and geometry parameters for authored documents),
+`BiomeTreeAtlasArtifact` (impostor atlas keyed by geometry key, family, seed
+base, effective tint and bark colour), and lightweight `BiomeTreeModel`
+material views keyed by geometry+atlas+material group (`treeMaterialConfig()`
+plus the explicit six-slot binding and legacy scalar), world height, seed and
+legacy trunk presentation field. Geometry and atlas caches never hash the
+semantic binding, so material-only edits reuse them. `getOrBuild(settings)`
+includes every canonical unit's current authored/generated view key in its
+composed key, so authored-library binding changes refresh material views; all
+builds are single-flight per key, cancellation never caches a partial
+artifact, and memory accounting counts geometry/atlas/view bytes once while
+retaining any artifact still referenced by a live view or model set.
+`setMaterialActivationCallback`/`requestMaterialActivation` provide the
+worker-to-main-thread activation transport (plain raw procedural brushes only).
+
+`BiomeForestBuilder` preflights a unit's semantic binding into one shared
+`TreeMaterialStampPlan` before creating assets or mutating the target octree;
+non-empty unavailable/invalid bindings skip the unit with species/asset/slot/
+catalogue diagnostics and no published impostor/foliage assets. Empty bindings
+use an explicit legacy raw policy. Successful stamping calls the semantic
+`TreeHandler::applyToOctree(..., plan, ...)` overload once per tree instance
+and passes the view's `foliageWindResponse` to `FoliageSystem::buildTemplate`.
+`TreeLabValidationScene` uses the same plan + explicit validation minimum-size
+override, preserving transforms/height scaling/foliage/impostor/ground/camera
+behavior, with per-stage fail-closed preflight. `MadeiraCinematicScene` uses
+the semantic path for authored assets and explicitly clears generated
+fallback bindings under the documented legacy raw policy.

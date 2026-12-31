@@ -135,9 +135,17 @@ keeps its historical `0.01` (100 m cycle) in `HeightmapIslandTerrain`,
 - `SceneLayerStatistics`: `id`, `name`, `renderer`, `enabled`, `hasOctree`, `octreeNodes`, `octreeMemoryBytes`, `impostorInstances`, `impostorMemoryBytes`, `foliageTransforms`, `foliageCards`, `foliageMemoryBytes`.
 - `SceneStatistics`: `valid`, `sceneType`, `octreeNodes`, `octreeMemoryBytes`, `impostorMemoryBytes`, `foliageMemoryBytes`, `processMemoryBytes`, `gpuMemoryUsageBytes`, `gpuMemoryBudgetBytes`, `std::vector<SceneLayerStatistics> layers`; `static SceneStatistics collect(const Scene&)`; `static uint64_t residentMemoryBytes()`; `void setGpuMemory(uint64_t usageBytes, uint64_t budgetBytes)`.
 
-## `BiomeTreeCache` authored assets
+## `BiomeTreeCache` artifacts and semantic views
 
-`BiomeTreeCache::getOrBuildAuthoredModel(const TreeDocument&, Family, const BuildSettings&, std::atomic<bool>*, const char* logName)` restores the authored skeleton/clusters without running the generator and bakes the impostor atlas; `BiomeTreeModel::trunkMaterial` carries the authored trunk base. `BiomeForestCache::build()` loads `TreeDocumentLibrary` for canonical units.
+- `BiomeTreeGeometryArtifact`: immutable `shared_ptr<const TreeHandler> tree`, `uint32_t seedBase`, `uint64_t geometryKey`.
+- `BiomeTreeAtlasArtifact`: immutable `shared_ptr<const LayerImpostorAtlas> atlas`, `uint64_t atlasKey`.
+- `BiomeTreeModel`: lightweight material view with canonical `geometry`/`atlasArtifact` plus compatibility aliases `tree`/`atlas`/`seedBase`, `BotanicalMaterialBinding materials`, `float foliageWindResponse`, `float worldHeight`, legacy `int trunkMaterial`, and `geometryKey`/`atlasKey`/`materialKey`/`viewKey`.
+- `BiomeTreeCache::getOrBuild(const BuildSettings&, std::atomic<bool>*, const char* logName)` returns a shared model set; composed key covers settings and every canonical unit's current authored/generated view key (authored library snapshot changes refresh material views without rebuilding geometry/atlas).
+- `BiomeTreeCache::getOrBuildModel(const tree::TreeParameters&, float worldHeight, treebiome::Family, const BuildSettings&, std::atomic<bool>*, const char*)` and `getOrBuildAuthoredModel(const TreeDocument&, treebiome::Family, const BuildSettings&, std::atomic<bool>*, const char*)` return immutable material views, reusing geometry/atlas artifacts for material-only changes; generated geometry uses `treeGeometryConfig()`, authored geometry hashes all geometry-affecting document content (never node/cluster counts).
+- `BiomeTreeCache::setMaterialActivationCallback(std::function<void(int)>)`, `requestMaterialActivation(const tree::TreeMaterialStampPlan&)`, `ready()`: worker-safe transport of deduplicated raw procedural brush requests to the main/render-thread generator queue; no Vulkan/generator calls occur on worker threads.
+- `MemoryReclaimProvider` overrides `memoryReclaimName()`/`memoryReclaimSubsystem()`/`memoryReclaimCategory()`/`memoryReclaimableBytes()`/`memoryCacheBytes()`/`memoryCacheEntries()`/`memoryReclaim(targetBytes, urgent)`; immutable artifacts referenced by live views/model sets are never reclaimed and byte accounting charges each artifact once.
+- `BiomeForestBuilder` (`BiomeForestBuilder.hpp`) resolves per-unit `TreeMaterialStampPlan`, fails closed on unavailable non-empty bindings without partial stamps/publication, preserves empty-binding legacy raw policy, and forwards activation requests through the cache.
+- `TreeLabValidationScene` uses semantic plans with explicit validation minimum-size override; `MadeiraCinematicScene` uses authored semantic bindings and explicit empty-binding legacy raw policy for generated fallbacks.
 
 Phase 12: `OpenWorldTerrainSettings::geologicalTime`
 (`GeologicalTimelineConfig`, default disabled, `terrainConfiguration.geologicalTime`

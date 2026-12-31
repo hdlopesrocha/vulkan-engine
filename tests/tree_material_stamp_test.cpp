@@ -48,6 +48,7 @@
 #include "src/world/trees/TreeMaterialLookupStats.hpp"
 #include "src/world/trees/TreeMaterialSelection.hpp"
 #include "src/world/trees/TreeMaterialSlot.hpp"
+#include "src/world/trees/TreeMaterialStampPlan.hpp"
 #include "src/world/trees/TreePresets.hpp"
 #include "src/world/trees/TreeSegment.hpp"
 
@@ -1140,6 +1141,99 @@ void runStress(const tree::TreeHandler& handler, const Transformation& model) {
           "stress 95th-percentile evaluated capsules meets <=64 target");
 }
 
+
+void testMaterialStampPlanAndMinSizeOverride(
+    const tree::TreeHandler& handler, const Transformation& model) {
+    BotanicalMaterialBinding binding;
+    binding.trunkBark = "bark.quercus-suber";
+    binding.branchBark = "bark.eucalyptus-globulus";
+    binding.rootBark = "root-bark.olea-europaea";
+    binding.exposedRoot = "wood.fagus-sylvatica";
+    binding.deadwood = "wood.quercus-suber";
+    binding.detailWood = "wood.eucalyptus-globulus";
+
+    tree::TreeMaterialStampPlan plan;
+    std::string error;
+    check(tree::TreeMaterialStampPlan::build(binding, plan, &error) &&
+              plan.valid() && error.empty(),
+          "stamp plan builds for complete mixed binding: " + error);
+    check(plan.binding() == binding, "stamp plan retains exact binding");
+    check(plan.resolutions().size() == tree::kTreeMaterialSlotCount &&
+              plan.brushes().size() == tree::kTreeMaterialSlotCount,
+          "stamp plan exposes all six resolutions and brushes");
+    const std::array<int, tree::kTreeMaterialSlotCount> expected = {
+        makeProceduralBrush(30), 28, makeProceduralBrush(27), 32,
+        makeProceduralBrush(32), 32};
+    check(plan.brushes() == expected,
+          "stamp plan brushes use existing MSB procedural/legacy conversion");
+    check(plan.hasProceduralBrushes(),
+          "mixed stamp plan reports procedural brushes");
+    for (std::size_t i = 0; i < plan.brushes().size(); ++i) {
+        check(plan.resolutions()[i].available(),
+              "stamp plan resolution is available");
+    }
+
+    tree::TreeMaterialStampPlan repeated;
+    check(tree::TreeMaterialStampPlan::build(binding, repeated, &error) &&
+              repeated.valid() && repeated.brushes() == plan.brushes() &&
+              repeated.binding() == plan.binding(),
+          "stamp plan construction is deterministic and reusable");
+
+    tree::TreeMaterialStampPlan emptyPlan;
+    check(!tree::TreeMaterialStampPlan::build(
+              BotanicalMaterialBinding{}, emptyPlan, &error) &&
+              !emptyPlan.valid() && error.find("empty") != std::string::npos,
+          "empty binding rejected by stamp plan");
+    BotanicalMaterialBinding partial = binding;
+    partial.deadwood.clear();
+    check(!tree::TreeMaterialStampPlan::build(partial, emptyPlan, &error) &&
+              error.find("deadwood") != std::string::npos,
+          "partial binding rejected by stamp plan");
+    BotanicalMaterialBinding unavailable =
+        BotanicalMaterialCatalog::defaultBinding(tree::TreeSpeciesId::Beech);
+    check(!tree::TreeMaterialStampPlan::build(unavailable, emptyPlan, &error) &&
+              error.find("fagus-sylvatica") != std::string::npos,
+          "known unavailable identity rejected by stamp plan");
+
+    Octree direct = makeOctree();
+    Octree planned = makeOctree();
+    Octree::OctreeNodeDataHandler noop = [](const OctreeNodeData&) {};
+    error.clear();
+    check(handler.applyToOctree(direct, noop, noop, model, binding,
+                                kSimplifier, glm::vec2(0.01f), &error),
+          "direct semantic stamp succeeds: " + error);
+    std::string planError;
+    check(handler.applyToOctree(planned, noop, noop, model, plan,
+                                kSimplifier, glm::vec2(0.01f), &planError) &&
+              planError.empty(),
+          "plan semantic stamp succeeds: " + planError);
+    check(snapshotOctree(direct) == snapshotOctree(planned),
+          "plan semantic stamp matches direct semantic stamp exactly");
+
+    Octree invalidOctree = makeOctree();
+    const auto beforeInvalid = snapshotOctree(invalidOctree);
+    tree::TreeMaterialStampPlan invalid;
+    error.clear();
+    check(!handler.applyToOctree(invalidOctree, noop, noop, model, invalid,
+                                 kSimplifier, glm::vec2(0.01f), &error) &&
+              !error.empty() && snapshotOctree(invalidOctree) == beforeInvalid,
+          "invalid plan fails before octree mutation");
+
+    Octree defaultSize = makeOctree();
+    Octree overrideSize = makeOctree();
+    check(handler.applyToOctree(defaultSize, noop, noop, model, plan,
+                                kSimplifier, glm::vec2(0.01f), &error),
+          "default min-size plan stamp succeeds: " + error);
+    check(handler.applyToOctree(overrideSize, noop, noop, model, plan,
+                                kSimplifier, glm::vec2(0.01f), &error,
+                                0.75f),
+          "explicit min-size override plan stamp succeeds: " + error);
+    check(snapshotOctree(defaultSize) != snapshotOctree(overrideSize),
+          "explicit min-size override changes octree refinement");
+    check(handler.params.meshMinSize == 2.0f,
+          "explicit min-size override does not mutate cached handler params");
+}
+
 }  // namespace
 
 int main() {
@@ -1166,6 +1260,7 @@ int main() {
     testUnavailablePreflightBeforeOctreeMutation(handler, model);
     testLegacyOverload(handler, model);
     testMixedProceduralLegacyMsb(handler, model);
+    testMaterialStampPlanAndMinSizeOverride(handler, model);
     testDeterminismRepeated(handler, model);
     runStress(handler, model);
 

@@ -4,25 +4,39 @@
 #include <bit>
 #include <chrono>
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <semaphore>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
-#include "src/world/trees/TreeGenerationConfig.hpp"
-#include "src/world/trees/TreeHandler.hpp"
-#include "src/world/trees/TreeParameters.hpp"
-#include "src/world/trees/foliage/FoliageTreeFamily.hpp"
-#include "src/world/trees/species/TreeSpeciesPresets.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
+#include "src/world/botanical/BotanicalMaterialBinding.hpp"
 #include "src/world/trees/TreeBiomeCatalog.hpp"
 #include "src/world/trees/TreeBiomeFamily.hpp"
+#include "src/world/trees/TreeGenerationConfig.hpp"
+#include "src/world/trees/TreeHandler.hpp"
 #include "src/world/trees/TreeImpostor.hpp"
+#include "src/world/trees/TreeMaterialStampPlan.hpp"
+#include "src/world/trees/TreeParameters.hpp"
+#include "src/core/types/BrushIndex.hpp"
 #include "src/world/trees/document/TreeDocument.hpp"
 #include "src/world/trees/document/TreeDocumentLibrary.hpp"
-#include "src/core/memory/MemoryBudgetController.hpp"
+#include "src/world/trees/foliage/FoliageTreeFamily.hpp"
+#include "src/world/trees/species/TreeSpeciesPresets.hpp"
 
 namespace sceneforest {
 namespace {
+
+constexpr std::uint64_t kGeometryGenDomain = 0x42494f47454f4d31ull;
+constexpr std::uint64_t kGeometryDocDomain = 0x42494f47454f4d32ull;
+constexpr std::uint64_t kAtlasDomain = 0x42494f41544c4153ull;
+constexpr std::uint64_t kMaterialGenDomain = 0x42494f4d41544731ull;
+constexpr std::uint64_t kMaterialDocDomain = 0x42494f4d41544432ull;
+constexpr std::uint64_t kViewDomain = 0x42494f5649455731ull;
+constexpr std::uint32_t kAtlasSchemaRevision = 1u;
 
 bool cancelled(const std::atomic<bool>* cancel) {
     return cancel != nullptr && cancel->load(std::memory_order_acquire);
@@ -34,36 +48,209 @@ void mix64(std::uint64_t& hash, std::uint64_t value) {
 }
 
 void mixFloat(std::uint64_t& hash, float value) {
-    mix64(hash, static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(value)));
+    mix64(hash, static_cast<std::uint64_t>(
+                    std::bit_cast<std::uint32_t>(value)));
+}
+
+void mixInt(std::uint64_t& hash, int value) {
+    mix64(hash, static_cast<std::uint64_t>(
+                    static_cast<std::uint32_t>(value)));
+}
+
+void mixBool(std::uint64_t& hash, bool value) {
+    mix64(hash, value ? 1ull : 0ull);
+}
+
+void mixString(std::uint64_t& hash, const std::string& text) {
+    mix64(hash, static_cast<std::uint64_t>(text.size()));
+    for (unsigned char c : text) mix64(hash, static_cast<std::uint64_t>(c));
+}
+
+void mixVec3(std::uint64_t& hash, const glm::vec3& value) {
+    mixFloat(hash, value.x);
+    mixFloat(hash, value.y);
+    mixFloat(hash, value.z);
+}
+
+void mixBinding(std::uint64_t& hash,
+                const BotanicalMaterialBinding& binding) {
+    mixString(hash, binding.trunkBark);
+    mixString(hash, binding.branchBark);
+    mixString(hash, binding.rootBark);
+    mixString(hash, binding.exposedRoot);
+    mixString(hash, binding.deadwood);
+    mixString(hash, binding.detailWood);
+}
+
+std::uint64_t geometryKeyForParameters(const tree::TreeParameters& params) {
+    std::uint64_t key = kGeometryGenDomain;
+    mix64(key, tree::treeGeometryConfig(params).hash);
+    return key;
+}
+
+std::uint64_t geometryKeyForDocument(const TreeDocument& document) {
+    std::uint64_t key = kGeometryDocDomain;
+    mixString(key, document.treeType);
+    mix64(key, tree::treeGeometryConfig(document.parameters).hash);
+    mix64(key, static_cast<std::uint64_t>(document.impostorSeed));
+    mix64(key, static_cast<std::uint64_t>(document.nodes.size()));
+    for (const tree::TreeNode& node : document.nodes) {
+        mixVec3(key, node.position);
+        mixFloat(key, node.radius);
+        mixInt(key, node.parent);
+        mixInt(key, node.depth);
+        mixInt(key, node.branchOrder);
+        mixBool(key, node.dead);
+        mixBool(key, node.broken);
+        mixBool(key, node.trunk);
+    }
+    mix64(key, static_cast<std::uint64_t>(document.clusters.size()));
+    for (const tree::FoliageCluster& cluster : document.clusters) {
+        mixVec3(key, cluster.center);
+        mixVec3(key, cluster.axisX);
+        mixVec3(key, cluster.axisY);
+        mixVec3(key, cluster.axisZ);
+        mixFloat(key, cluster.halfX);
+        mixFloat(key, cluster.halfY);
+        mixFloat(key, cluster.halfZ);
+        mixFloat(key, cluster.tint);
+        mixFloat(key, cluster.ageTint);
+        mixFloat(key, cluster.sunTint);
+        mixInt(key, cluster.season);
+        mixInt(key, cluster.leafShape);
+        mixVec3(key, cluster.color);
+    }
+    mix64(key, static_cast<std::uint64_t>(document.roots.size()));
+    for (const tree::RootNode& root : document.roots) {
+        mixVec3(key, root.position);
+        mixFloat(key, root.radius);
+        mixInt(key, root.parent);
+        mixInt(key, root.depth);
+        mixInt(key, root.branchOrder);
+        mixBool(key, root.exposed);
+    }
+    mix64(key, static_cast<std::uint64_t>(document.features.size()));
+    for (const tree::BotanicalFeature& feature : document.features) {
+        mixInt(key, static_cast<int>(feature.type));
+        mixVec3(key, feature.center);
+        mixVec3(key, feature.axisX);
+        mixVec3(key, feature.axisY);
+        mixVec3(key, feature.axisZ);
+        mixFloat(key, feature.halfX);
+        mixFloat(key, feature.halfY);
+        mixFloat(key, feature.halfZ);
+        mixVec3(key, feature.color);
+        mixInt(key, static_cast<int>(feature.season));
+        mixBool(key, feature.mature);
+        mixBool(key, feature.isFlower);
+    }
+    mix64(key, static_cast<std::uint64_t>(document.cavities.size()));
+    for (const tree::TreeCavity& cavity : document.cavities) {
+        mixVec3(key, cavity.center);
+        mixVec3(key, cavity.radii);
+        mixBool(key, cavity.hollow);
+        mixInt(key, cavity.trunkNode);
+    }
+    mix64(key, static_cast<std::uint64_t>(document.detailSegments.size()));
+    for (const tree::TreeSegment& detail : document.detailSegments) {
+        mixVec3(key, detail.start);
+        mixVec3(key, detail.end);
+        mixFloat(key, detail.r1);
+        mixFloat(key, detail.r2);
+        mixInt(key, detail.depth);
+        mixInt(key, detail.branchOrder);
+        mixInt(key, static_cast<int>(detail.kind));
+        mixBool(key, detail.dead);
+        mixBool(key, detail.exposed);
+    }
+    return key;
+}
+
+std::uint32_t seedBaseForParameters(const tree::TreeParameters& params) {
+    return static_cast<std::uint32_t>(params.seed) * 2654435761u;
+}
+
+std::uint32_t seedBaseForDocument(const TreeDocument& document) {
+    return document.impostorSeed != 0u
+               ? document.impostorSeed
+               : static_cast<std::uint32_t>(
+                     std::max(1, document.parameters.seed)) *
+                     2654435761u;
+}
+
+std::uint64_t atlasKeyFor(std::uint64_t geometryKey,
+                          treebiome::Family family,
+                          std::uint32_t seedBase,
+                          const glm::vec3& settingsTint) {
+    std::uint64_t key = kAtlasDomain;
+    mix64(key, kAtlasSchemaRevision);
+    mix64(key, geometryKey);
+    mix64(key, static_cast<std::uint64_t>(family));
+    mix64(key, static_cast<std::uint64_t>(seedBase));
+    const glm::vec3 familyTint = foliage::defaultFamilyTint(
+        static_cast<foliage::TreeFamily>(family));
+    const glm::vec3 effectiveTint = settingsTint * familyTint;
+    mixVec3(key, effectiveTint);
+    mixVec3(key, treebiome::trunkBarkColor(family));
+    return key;
+}
+
+std::uint64_t materialKeyForParameters(const tree::TreeParameters& params) {
+    std::uint64_t key = kMaterialGenDomain;
+    mix64(key, tree::treeMaterialConfig(params).hash);
+    return key;
+}
+
+std::uint64_t materialKeyForDocument(const TreeDocument& document) {
+    std::uint64_t key = kMaterialDocDomain;
+    mix64(key, tree::treeMaterialConfig(document.parameters).hash);
+    mixInt(key, document.trunkMaterial);
+    mixBinding(key, document.parameters.materials);
+    return key;
+}
+
+std::uint64_t viewKeyFor(std::uint64_t geometryKey,
+                         std::uint64_t atlasKey,
+                         std::uint64_t materialKey,
+                         float worldHeight,
+                         std::uint32_t seedBase,
+                         int legacyTrunkMaterial,
+                         const BotanicalMaterialBinding& materials) {
+    std::uint64_t key = kViewDomain;
+    mix64(key, geometryKey);
+    mix64(key, atlasKey);
+    mix64(key, materialKey);
+    mixFloat(key, worldHeight);
+    mix64(key, static_cast<std::uint64_t>(seedBase));
+    mixInt(key, legacyTrunkMaterial);
+    mixBinding(key, materials);
+    return key;
 }
 
 std::uint64_t authoredModelKey(const TreeDocument& document,
                                treebiome::Family family,
                                const BuildSettings& settings) {
-    std::uint64_t key = 1469598103934665603ull;
-    for (unsigned char c : document.treeType) {
-        key ^= c;
-        key *= 1099511628211ull;
-    }
-    mix64(key, static_cast<std::uint64_t>(document.nodes.size()));
-    mix64(key, static_cast<std::uint64_t>(document.clusters.size()));
-    mix64(key, static_cast<std::uint64_t>(document.parameters.seed));
-    mix64(key, static_cast<std::uint64_t>(family));
-    mixFloat(key, settings.foliage.tint.x);
-    mixFloat(key, settings.foliage.tint.y);
-    mixFloat(key, settings.foliage.tint.z);
-    return key;
+    const std::uint64_t geometryKey = geometryKeyForDocument(document);
+    const std::uint32_t seedBase = seedBaseForDocument(document);
+    const std::uint64_t atlasKey =
+        atlasKeyFor(geometryKey, family, seedBase, settings.foliage.tint);
+    const std::uint64_t materialKey = materialKeyForDocument(document);
+    return viewKeyFor(geometryKey, atlasKey, materialKey,
+                      document.worldHeight, seedBase,
+                      document.trunkMaterial, document.parameters.materials);
 }
 
 std::uint64_t modelKeyFor(const tree::TreeParameters& params,
+                          float worldHeight,
                           treebiome::Family family,
                           const BuildSettings& settings) {
-    std::uint64_t key = tree::treeGenerationConfig(params).hash;
-    mix64(key, static_cast<std::uint64_t>(family));
-    mixFloat(key, settings.foliage.tint.x);
-    mixFloat(key, settings.foliage.tint.y);
-    mixFloat(key, settings.foliage.tint.z);
-    return key;
+    const std::uint64_t geometryKey = geometryKeyForParameters(params);
+    const std::uint32_t seedBase = seedBaseForParameters(params);
+    const std::uint64_t atlasKey =
+        atlasKeyFor(geometryKey, family, seedBase, settings.foliage.tint);
+    const std::uint64_t materialKey = materialKeyForParameters(params);
+    return viewKeyFor(geometryKey, atlasKey, materialKey, worldHeight,
+                      seedBase, -1, params.materials);
 }
 
 tree::TreeParameters parametersForUnit(const BuildSettings& settings,
@@ -97,26 +284,76 @@ tree::TreeParameters parametersForUnit(const BuildSettings& settings,
     return p;
 }
 
+bool explicitTreeOverrides(const BuildSettings& settings) {
+    return settings.treeLeafSize > 0.0f || settings.treeNodeCap > 0 ||
+           settings.treeClusterCap > 0 || settings.treeFoliageSize > 0.0f;
+}
+
+std::uint64_t generatedViewKeyForUnit(const BuildSettings& settings,
+                                      treebiome::Family family,
+                                      size_t generation) {
+    const tree::TreeParameters params =
+        parametersForUnit(settings, family, generation);
+    return modelKeyFor(params, treebiome::worldHeight(family, generation),
+                       family, settings);
+}
+
+std::uint64_t authoredViewKeyForUnit(const TreeDocument& document,
+                                     treebiome::Family family,
+                                     const BuildSettings& settings) {
+    return authoredModelKey(document, family, settings);
+}
+
 } // namespace
 
 std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::getOrBuild(
     const BuildSettings& settings, std::atomic<bool>* cancel,
     const char* logName) {
-    const std::uint64_t key = modelSetKey(settings);
+    const bool explicitOverrides = explicitTreeOverrides(settings);
+    TreeDocumentLibrary authoredLibrary;
+    std::string authoredError;
+    bool hasAuthoredLibrary = false;
+    if (!settings.useSpeciesProfiles) {
+        hasAuthoredLibrary = authoredLibrary.loadBuiltins(&authoredError);
+    }
+    const bool useAuthored = hasAuthoredLibrary && !explicitOverrides;
+
+    std::uint64_t composedKey = modelSetKey(settings);
+    for (size_t familyIndex = 0; familyIndex < treebiome::kFamilyCount;
+         ++familyIndex) {
+        const auto family = static_cast<treebiome::Family>(familyIndex);
+        for (size_t generation = 0; generation < treebiome::kGenerations;
+             ++generation) {
+            const TreeDocument* authored = nullptr;
+            if (useAuthored) {
+                authored = authoredLibrary.findByType(
+                    treebiome::treeTypeName(family, generation));
+            }
+            const std::uint64_t unitKey =
+                authored ? authoredViewKeyForUnit(*authored, family, settings)
+                         : generatedViewKeyForUnit(settings, family,
+                                                   generation);
+            mix64(composedKey, unitKey);
+        }
+    }
+
     for (;;) {
         std::unique_lock<std::mutex> lock(mutex_);
-        if (models_ && hasModelsKey_ && modelsKey_ == key) return models_;
+        if (models_ && hasModelsKey_ && modelsKey_ == composedKey)
+            return models_;
         if (building_) {
             cv_.wait(lock, [this]() { return !building_; });
             continue;
         }
         building_ = true;
         lock.unlock();
-        std::shared_ptr<const ModelSet> built = build(settings, cancel, logName);
+        std::shared_ptr<const ModelSet> built =
+            build(settings, &authoredLibrary, useAuthored, authoredError,
+                  cancel, logName);
         lock.lock();
         if (built) {
             models_ = built;
-            modelsKey_ = key;
+            modelsKey_ = composedKey;
             hasModelsKey_ = true;
         }
         building_ = false;
@@ -125,7 +362,8 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::getOrBuild(
     }
 }
 
-std::uint64_t BiomeTreeCache::modelSetKey(const BuildSettings& settings) const {
+std::uint64_t BiomeTreeCache::modelSetKey(
+    const BuildSettings& settings) const {
     std::uint64_t key = 1469598103934665603ull;
     mix64(key, settings.useSpeciesProfiles ? 1ull : 0ull);
     for (tree::TreeSpeciesId id : settings.familySpecies)
@@ -150,7 +388,8 @@ BiomeTreeCache::~BiomeTreeCache() {
         memoryBudgetController_->unregisterReclaimProvider(this);
 }
 
-void BiomeTreeCache::setMemoryBudgetController(MemoryBudgetController* controller) {
+void BiomeTreeCache::setMemoryBudgetController(
+    MemoryBudgetController* controller) {
     if (memoryBudgetController_ == controller) return;
     if (memoryBudgetController_)
         memoryBudgetController_->unregisterReclaimProvider(this);
@@ -167,36 +406,89 @@ MemorySubsystem BiomeTreeCache::memoryReclaimSubsystem() const {
     return MemorySubsystem::Vegetation;
 }
 
-std::uint64_t BiomeTreeCache::estimateModelBytes(const BiomeTreeModel& model) {
-    std::uint64_t bytes = sizeof(BiomeTreeModel);
-    if (model.tree) {
-        bytes += model.tree->stats.nodes * 96ull +
-                 model.tree->stats.segments * 96ull +
-                 model.tree->stats.foliageClusters * 128ull;
+std::uint64_t BiomeTreeCache::estimateGeometryBytes(
+    const BiomeTreeGeometryArtifact& geometry) {
+    std::uint64_t bytes = sizeof(BiomeTreeGeometryArtifact);
+    if (geometry.tree) {
+        bytes += geometry.tree->stats.nodes * 96ull +
+                 geometry.tree->stats.segments * 96ull +
+                 geometry.tree->stats.foliageClusters * 128ull;
     }
-    if (model.atlas) {
-        bytes += model.atlas->atlas.capacity() +
-                 model.atlas->normalAtlas.capacity();
-        for (const auto& mip : model.atlas->mips) bytes += mip.capacity();
+    return bytes;
+}
+
+std::uint64_t BiomeTreeCache::estimateAtlasBytes(
+    const BiomeTreeAtlasArtifact& atlas) {
+    std::uint64_t bytes = sizeof(BiomeTreeAtlasArtifact);
+    if (atlas.atlas) {
+        bytes += atlas.atlas->atlas.capacity() +
+                 atlas.atlas->normalAtlas.capacity();
+        for (const auto& mip : atlas.atlas->mips) bytes += mip.capacity();
         bytes += sizeof(LayerImpostorAtlas);
     }
     return bytes;
 }
 
+std::uint64_t BiomeTreeCache::estimateViewBytes(
+    const BiomeTreeModel& model) {
+    (void)model;
+    return sizeof(BiomeTreeModel);
+}
+
+std::shared_ptr<const BiomeTreeGeometryArtifact>
+BiomeTreeCache::trackGeometry(
+    std::shared_ptr<BiomeTreeGeometryArtifact> artifact) {
+    if (!artifact) return {};
+    if (!memoryBudgetController_) return artifact;
+    const std::uint64_t bytes = estimateGeometryBytes(*artifact);
+    MemoryBudgetController* controller = memoryBudgetController_;
+    controller->accounting().recordAllocation(
+        bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
+        MemorySubsystem::Vegetation, kMemoryRegionGlobal);
+    std::shared_ptr<BiomeTreeGeometryArtifact> owner = std::move(artifact);
+    return std::shared_ptr<const BiomeTreeGeometryArtifact>(
+        owner.get(), [controller, bytes, owner](
+                         const BiomeTreeGeometryArtifact*) mutable {
+            controller->accounting().recordDeallocation(
+                bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
+                MemorySubsystem::Vegetation, kMemoryRegionGlobal);
+            owner.reset();
+        });
+}
+
+std::shared_ptr<const BiomeTreeAtlasArtifact> BiomeTreeCache::trackAtlas(
+    std::shared_ptr<BiomeTreeAtlasArtifact> artifact) {
+    if (!artifact) return {};
+    if (!memoryBudgetController_) return artifact;
+    const std::uint64_t bytes = estimateAtlasBytes(*artifact);
+    MemoryBudgetController* controller = memoryBudgetController_;
+    controller->accounting().recordAllocation(
+        bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
+        MemorySubsystem::Vegetation, kMemoryRegionGlobal);
+    std::shared_ptr<BiomeTreeAtlasArtifact> owner = std::move(artifact);
+    return std::shared_ptr<const BiomeTreeAtlasArtifact>(
+        owner.get(), [controller, bytes, owner](
+                         const BiomeTreeAtlasArtifact*) mutable {
+            controller->accounting().recordDeallocation(
+                bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
+                MemorySubsystem::Vegetation, kMemoryRegionGlobal);
+            owner.reset();
+        });
+}
+
 std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::trackModel(
     std::shared_ptr<BiomeTreeModel> model) {
     if (!model) return {};
-    if (!memoryBudgetController_) {
-        return model;
-    }
-    const std::uint64_t bytes = estimateModelBytes(*model);
+    if (!memoryBudgetController_) return model;
+    const std::uint64_t bytes = estimateViewBytes(*model);
     MemoryBudgetController* controller = memoryBudgetController_;
     controller->accounting().recordAllocation(
         bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
         MemorySubsystem::Vegetation, kMemoryRegionGlobal);
     std::shared_ptr<BiomeTreeModel> owner = std::move(model);
     return std::shared_ptr<const BiomeTreeModel>(
-        owner.get(), [controller, bytes, owner](const BiomeTreeModel*) mutable {
+        owner.get(), [controller, bytes, owner](
+                         const BiomeTreeModel*) mutable {
             controller->accounting().recordDeallocation(
                 bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
                 MemorySubsystem::Vegetation, kMemoryRegionGlobal);
@@ -207,16 +499,24 @@ std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::trackModel(
 std::uint64_t BiomeTreeCache::memoryCacheBytes() const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::uint64_t total = 0;
+    for (const auto& [key, artifact] : geometryCache_) {
+        (void)key;
+        if (artifact) total += estimateGeometryBytes(*artifact);
+    }
+    for (const auto& [key, artifact] : atlasCache_) {
+        (void)key;
+        if (artifact) total += estimateAtlasBytes(*artifact);
+    }
     for (const auto& [key, model] : modelCache_) {
         (void)key;
-        if (model) total += estimateModelBytes(*model);
+        if (model) total += estimateViewBytes(*model);
     }
     return total;
 }
 
 std::uint64_t BiomeTreeCache::memoryCacheEntries() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return modelCache_.size();
+    return geometryCache_.size() + atlasCache_.size() + modelCache_.size();
 }
 
 std::uint64_t BiomeTreeCache::memoryReclaimableBytes() const {
@@ -224,7 +524,15 @@ std::uint64_t BiomeTreeCache::memoryReclaimableBytes() const {
     std::uint64_t total = 0;
     for (const auto& [key, model] : modelCache_) {
         if (!model || buildingModels_.count(key) != 0u) continue;
-        if (model.use_count() == 1) total += estimateModelBytes(*model);
+        if (model.use_count() == 1) total += estimateViewBytes(*model);
+    }
+    for (const auto& [key, atlas] : atlasCache_) {
+        if (!atlas || buildingAtlases_.count(key) != 0u) continue;
+        if (atlas.use_count() == 1) total += estimateAtlasBytes(*atlas);
+    }
+    for (const auto& [key, geometry] : geometryCache_) {
+        if (!geometry || buildingGeometry_.count(key) != 0u) continue;
+        if (geometry.use_count() == 1) total += estimateGeometryBytes(*geometry);
     }
     return total;
 }
@@ -235,33 +543,244 @@ MemoryReclaimProvider::Result BiomeTreeCache::memoryReclaim(
     MemoryReclaimProvider::Result result;
     std::lock_guard<std::mutex> lock(mutex_);
     struct Candidate {
+        enum class Kind { Model, Atlas, Geometry } kind;
         std::uint64_t key;
         std::uint64_t lastUse;
         std::uint64_t bytes;
     };
-    std::vector<Candidate> candidates;
-    for (const auto& [key, model] : modelCache_) {
-        if (!model || buildingModels_.count(key) != 0u) continue;
-        if (model.use_count() != 1) continue; // external/pinned reference
-        const auto it = modelLastUse_.find(key);
-        candidates.push_back({key, it == modelLastUse_.end() ? 0u : it->second,
-                              estimateModelBytes(*model)});
-    }
-    std::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) {
-                  return a.lastUse < b.lastUse;
-              });
-    for (const Candidate& candidate : candidates) {
+    for (;;) {
         if (targetBytes != 0 && result.bytesFreed >= targetBytes) break;
-        const auto it = modelCache_.find(candidate.key);
-        if (it == modelCache_.end()) continue;
-        const std::uint64_t bytes = candidate.bytes;
-        modelCache_.erase(it);
-        modelLastUse_.erase(candidate.key);
-        result.bytesFreed += bytes;
+        Candidate best{};
+        bool found = false;
+        auto consider = [&](Candidate candidate) {
+            if (!found || candidate.lastUse < best.lastUse ||
+                (candidate.lastUse == best.lastUse &&
+                 static_cast<int>(candidate.kind) <
+                     static_cast<int>(best.kind))) {
+                best = candidate;
+                found = true;
+            }
+        };
+        for (const auto& [key, model] : modelCache_) {
+            if (!model || buildingModels_.count(key) != 0u) continue;
+            if (model.use_count() != 1) continue;
+            const auto it = modelLastUse_.find(key);
+            consider({Candidate::Kind::Model, key,
+                      it == modelLastUse_.end() ? 0u : it->second,
+                      estimateViewBytes(*model)});
+        }
+        for (const auto& [key, atlas] : atlasCache_) {
+            if (!atlas || buildingAtlases_.count(key) != 0u) continue;
+            if (atlas.use_count() != 1) continue;
+            const auto it = atlasLastUse_.find(key);
+            consider({Candidate::Kind::Atlas, key,
+                      it == atlasLastUse_.end() ? 0u : it->second,
+                      estimateAtlasBytes(*atlas)});
+        }
+        for (const auto& [key, geometry] : geometryCache_) {
+            if (!geometry || buildingGeometry_.count(key) != 0u) continue;
+            if (geometry.use_count() != 1) continue;
+            const auto it = geometryLastUse_.find(key);
+            consider({Candidate::Kind::Geometry, key,
+                      it == geometryLastUse_.end() ? 0u : it->second,
+                      estimateGeometryBytes(*geometry)});
+        }
+        if (!found) break;
+        if (best.kind == Candidate::Kind::Model) {
+            modelCache_.erase(best.key);
+            modelLastUse_.erase(best.key);
+        } else if (best.kind == Candidate::Kind::Atlas) {
+            atlasCache_.erase(best.key);
+            atlasLastUse_.erase(best.key);
+        } else {
+            geometryCache_.erase(best.key);
+            geometryLastUse_.erase(best.key);
+        }
+        result.bytesFreed += best.bytes;
         ++result.entriesEvicted;
     }
     return result;
+}
+
+std::shared_ptr<const BiomeTreeGeometryArtifact>
+BiomeTreeCache::acquireGeometry(
+    std::uint64_t geometryKey, std::uint32_t seedBase,
+    std::atomic<bool>* cancel, const char* logName,
+    const std::function<std::shared_ptr<tree::TreeHandler>()>& builder) {
+    const char* name = logName ? logName : "BiomeTreeCache";
+    for (;;) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (const auto it = geometryCache_.find(geometryKey);
+            it != geometryCache_.end()) {
+            geometryLastUse_[geometryKey] = ++useTick_;
+            return it->second;
+        }
+        if (buildingGeometry_.count(geometryKey) != 0u) {
+            cv_.wait(lock, [this, geometryKey]() {
+                return geometryCache_.count(geometryKey) != 0u ||
+                       buildingGeometry_.count(geometryKey) == 0u;
+            });
+            continue;
+        }
+        buildingGeometry_.insert(geometryKey);
+        lock.unlock();
+
+        std::shared_ptr<tree::TreeHandler> handler;
+        try {
+            handler = builder();
+        } catch (const std::exception& e) {
+            std::cerr << "[" << name << "] geometry build failed: "
+                      << e.what() << std::endl;
+        } catch (...) {
+            std::cerr << "[" << name << "] geometry build failed (unknown error)"
+                      << std::endl;
+        }
+
+        std::shared_ptr<const BiomeTreeGeometryArtifact> tracked;
+        if (handler && !cancelled(cancel)) {
+            auto artifact = std::make_shared<BiomeTreeGeometryArtifact>();
+            artifact->tree = std::move(handler);
+            artifact->seedBase = seedBase;
+            artifact->geometryKey = geometryKey;
+            tracked = trackGeometry(std::move(artifact));
+        }
+        lock.lock();
+        if (tracked) {
+            geometryCache_[geometryKey] = tracked;
+            geometryLastUse_[geometryKey] = ++useTick_;
+        }
+        buildingGeometry_.erase(geometryKey);
+        cv_.notify_all();
+        return tracked;
+    }
+}
+
+std::shared_ptr<const BiomeTreeAtlasArtifact> BiomeTreeCache::acquireAtlas(
+    std::uint64_t atlasKey, std::uint64_t geometryKey,
+    std::atomic<bool>* cancel, const char* logName,
+    const BiomeTreeGeometryArtifact& geometry, treebiome::Family family,
+    const BuildSettings& settings) {
+    (void)geometryKey;
+    const char* name = logName ? logName : "BiomeTreeCache";
+    for (;;) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (const auto it = atlasCache_.find(atlasKey);
+            it != atlasCache_.end()) {
+            atlasLastUse_[atlasKey] = ++useTick_;
+            return it->second;
+        }
+        if (buildingAtlases_.count(atlasKey) != 0u) {
+            cv_.wait(lock, [this, atlasKey]() {
+                return atlasCache_.count(atlasKey) != 0u ||
+                       buildingAtlases_.count(atlasKey) == 0u;
+            });
+            continue;
+        }
+        buildingAtlases_.insert(atlasKey);
+        lock.unlock();
+
+        std::shared_ptr<const LayerImpostorAtlas> atlas;
+        try {
+            if (geometry.tree) {
+                atlas = treeimpostor::bakeAtlas(
+                    *geometry.tree, geometry.seedBase,
+                    treebiome::trunkBarkColor(family),
+                    settings.foliage.tint *
+                        foliage::defaultFamilyTint(
+                            static_cast<foliage::TreeFamily>(family)),
+                    family);
+            }
+        } catch (const std::exception& e) {
+            std::cerr << "[" << name << "] atlas build failed: " << e.what()
+                      << std::endl;
+        } catch (...) {
+            std::cerr << "[" << name << "] atlas build failed (unknown error)"
+                      << std::endl;
+        }
+
+        std::shared_ptr<const BiomeTreeAtlasArtifact> tracked;
+        if (atlas && !cancelled(cancel)) {
+            auto artifact = std::make_shared<BiomeTreeAtlasArtifact>();
+            artifact->atlas = std::move(atlas);
+            artifact->atlasKey = atlasKey;
+            tracked = trackAtlas(std::move(artifact));
+        }
+        lock.lock();
+        if (tracked) {
+            atlasCache_[atlasKey] = tracked;
+            atlasLastUse_[atlasKey] = ++useTick_;
+        }
+        buildingAtlases_.erase(atlasKey);
+        cv_.notify_all();
+        return tracked;
+    }
+}
+
+std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::acquireView(
+    std::uint64_t viewKey,
+    std::shared_ptr<const BiomeTreeGeometryArtifact> geometry,
+    std::shared_ptr<const BiomeTreeAtlasArtifact> atlas,
+    const BotanicalMaterialBinding& materials,
+    std::uint64_t geometryKey, std::uint64_t atlasKey,
+    std::uint64_t materialKey, float worldHeight,
+    int legacyTrunkMaterial, float foliageWindResponse,
+    std::atomic<bool>* cancel, const char* logName) {
+    const char* name = logName ? logName : "BiomeTreeCache";
+    for (;;) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (const auto it = modelCache_.find(viewKey);
+            it != modelCache_.end()) {
+            modelLastUse_[viewKey] = ++useTick_;
+            return it->second;
+        }
+        if (buildingModels_.count(viewKey) != 0u) {
+            cv_.wait(lock, [this, viewKey]() {
+                return modelCache_.count(viewKey) != 0u ||
+                       buildingModels_.count(viewKey) == 0u;
+            });
+            continue;
+        }
+        buildingModels_.insert(viewKey);
+        lock.unlock();
+
+        std::shared_ptr<const BiomeTreeModel> tracked;
+        try {
+            if (!cancelled(cancel) && geometry && geometry->tree && atlas &&
+                atlas->atlas) {
+                auto view = std::make_shared<BiomeTreeModel>();
+                view->tree = geometry->tree;
+                view->atlas = atlas->atlas;
+                view->seedBase = geometry->seedBase;
+                view->worldHeight = worldHeight;
+                view->trunkMaterial = legacyTrunkMaterial;
+                view->materials = materials;
+                view->foliageWindResponse = foliageWindResponse;
+                view->geometry = geometry;
+                view->atlasArtifact = atlas;
+                view->geometryKey = geometryKey;
+                view->atlasKey = atlasKey;
+                view->materialKey = materialKey;
+                view->viewKey = viewKey;
+                tracked = trackModel(std::move(view));
+            }
+        } catch (const std::exception& e) {
+            std::cerr << "[" << name << "] material view build failed: "
+                      << e.what() << std::endl;
+        } catch (...) {
+            std::cerr << "[" << name
+                      << "] material view build failed (unknown error)"
+                      << std::endl;
+        }
+
+        lock.lock();
+        if (tracked) {
+            modelCache_[viewKey] = tracked;
+            modelLastUse_[viewKey] = ++useTick_;
+        }
+        buildingModels_.erase(viewKey);
+        cv_.notify_all();
+        return tracked;
+    }
 }
 
 std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildModel(
@@ -269,130 +788,64 @@ std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildModel(
     treebiome::Family family, const BuildSettings& settings,
     std::atomic<bool>* cancel, const char* logName) {
     const char* name = logName ? logName : "BiomeTreeCache";
-    const std::uint64_t key = modelKeyFor(params, family, settings);
-    for (;;) {
-        std::unique_lock<std::mutex> lock(mutex_);
-        if (const auto it = modelCache_.find(key); it != modelCache_.end()) {
-            modelLastUse_[key] = ++useTick_;
-            return it->second;
-        }
-        if (buildingModels_.count(key) != 0u) {
-            cv_.wait(lock, [this, key]() {
-                return modelCache_.count(key) != 0u ||
-                       buildingModels_.count(key) == 0u;
-            });
-            continue;
-        }
-        buildingModels_.insert(key);
-        lock.unlock();
+    const std::uint64_t geometryKey = geometryKeyForParameters(params);
+    const std::uint32_t seedBase = seedBaseForParameters(params);
+    const std::uint64_t atlasKey =
+        atlasKeyFor(geometryKey, family, seedBase, settings.foliage.tint);
+    const std::uint64_t materialKey = materialKeyForParameters(params);
+    const std::uint64_t viewKey = viewKeyFor(
+        geometryKey, atlasKey, materialKey, worldHeight, seedBase, -1,
+        params.materials);
 
-        std::shared_ptr<BiomeTreeModel> built;
-        try {
-            auto treeHandler = std::make_shared<tree::TreeHandler>();
-            treeHandler->params = params;
-            treeHandler->generate();
-            if (!cancelled(cancel)) {
-                const std::uint32_t seedBase =
-                    static_cast<std::uint32_t>(params.seed) * 2654435761u;
-                auto atlas = treeimpostor::bakeAtlas(
-                    *treeHandler, seedBase,
-                    treebiome::trunkBarkColor(family),
-                    settings.foliage.tint *
-                        foliage::defaultFamilyTint(
-                            static_cast<foliage::TreeFamily>(family)),
-                    family);
-                if (atlas) {
-                    built = std::make_shared<BiomeTreeModel>();
-                    built->tree = std::move(treeHandler);
-                    built->atlas = std::move(atlas);
-                    built->seedBase = seedBase;
-                    built->worldHeight = worldHeight;
-                }
-            }
-        } catch (const std::exception& e) {
-            std::cerr << "[" << name << "] model build failed: " << e.what()
-                      << std::endl;
-        } catch (...) {
-            std::cerr << "[" << name << "] model build failed (unknown error)"
-                      << std::endl;
-        }
-
-        std::shared_ptr<const BiomeTreeModel> tracked = trackModel(std::move(built));
-        lock.lock();
-        if (tracked) {
-            modelCache_[key] = tracked;
-            modelLastUse_[key] = ++useTick_;
-        }
-        buildingModels_.erase(key);
-        cv_.notify_all();
-        return tracked;
-    }
+    std::shared_ptr<const BiomeTreeGeometryArtifact> geometry =
+        acquireGeometry(geometryKey, seedBase, cancel, name,
+                        [&]() -> std::shared_ptr<tree::TreeHandler> {
+                            auto handler =
+                                std::make_shared<tree::TreeHandler>();
+                            handler->params = params;
+                            handler->generate();
+                            return handler;
+                        });
+    if (!geometry || cancelled(cancel)) return {};
+    std::shared_ptr<const BiomeTreeAtlasArtifact> atlas = acquireAtlas(
+        atlasKey, geometryKey, cancel, name, *geometry, family, settings);
+    if (!atlas || cancelled(cancel)) return {};
+    return acquireView(viewKey, geometry, atlas, params.materials,
+                       geometryKey, atlasKey, materialKey, worldHeight, -1,
+                       params.foliage.windResponse, cancel, name);
 }
 
-std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::getOrBuildAuthoredModel(
+std::shared_ptr<const BiomeTreeModel>
+BiomeTreeCache::getOrBuildAuthoredModel(
     const TreeDocument& document, treebiome::Family family,
     const BuildSettings& settings, std::atomic<bool>* cancel,
     const char* logName) {
     const char* name = logName ? logName : "BiomeTreeCache";
-    const std::uint64_t key = authoredModelKey(document, family, settings);
-    for (;;) {
-        std::unique_lock<std::mutex> lock(mutex_);
-        if (const auto it = modelCache_.find(key); it != modelCache_.end()) {
-            modelLastUse_[key] = ++useTick_;
-            return it->second;
-        }
-        if (buildingModels_.count(key) != 0u) {
-            cv_.wait(lock, [this, key]() {
-                return modelCache_.count(key) != 0u ||
-                       buildingModels_.count(key) == 0u;
-            });
-            continue;
-        }
-        buildingModels_.insert(key);
-        lock.unlock();
+    const std::uint64_t geometryKey = geometryKeyForDocument(document);
+    const std::uint32_t seedBase = seedBaseForDocument(document);
+    const std::uint64_t atlasKey =
+        atlasKeyFor(geometryKey, family, seedBase, settings.foliage.tint);
+    const std::uint64_t materialKey = materialKeyForDocument(document);
+    const std::uint64_t viewKey = viewKeyFor(
+        geometryKey, atlasKey, materialKey, document.worldHeight, seedBase,
+        document.trunkMaterial, document.parameters.materials);
 
-        std::shared_ptr<BiomeTreeModel> built;
-        try {
-            auto treeHandler = std::make_shared<tree::TreeHandler>();
-            document.applyToHandler(*treeHandler);
-            if (!cancelled(cancel)) {
-                const std::uint32_t seedBase = document.impostorSeed != 0u
-                    ? document.impostorSeed
-                    : static_cast<std::uint32_t>(std::max(1, treeHandler->params.seed)) * 2654435761u;
-                auto atlas = treeimpostor::bakeAtlas(
-                    *treeHandler, seedBase,
-                    treebiome::trunkBarkColor(family),
-                    settings.foliage.tint *
-                        foliage::defaultFamilyTint(
-                            static_cast<foliage::TreeFamily>(family)),
-                    family);
-                if (atlas) {
-                    built = std::make_shared<BiomeTreeModel>();
-                    built->tree = std::move(treeHandler);
-                    built->atlas = std::move(atlas);
-                    built->seedBase = seedBase;
-                    built->worldHeight = document.worldHeight;
-                    built->trunkMaterial = document.trunkMaterial;
-                }
-            }
-        } catch (const std::exception& e) {
-            std::cerr << "[" << name << "] authored model build failed: "
-                      << e.what() << std::endl;
-        } catch (...) {
-            std::cerr << "[" << name << "] authored model build failed (unknown error)"
-                      << std::endl;
-        }
-
-        std::shared_ptr<const BiomeTreeModel> tracked = trackModel(std::move(built));
-        lock.lock();
-        if (tracked) {
-            modelCache_[key] = tracked;
-            modelLastUse_[key] = ++useTick_;
-        }
-        buildingModels_.erase(key);
-        cv_.notify_all();
-        return tracked;
-    }
+    std::shared_ptr<const BiomeTreeGeometryArtifact> geometry =
+        acquireGeometry(geometryKey, seedBase, cancel, name,
+                        [&]() -> std::shared_ptr<tree::TreeHandler> {
+                            auto handler =
+                                std::make_shared<tree::TreeHandler>();
+                            document.applyToHandler(*handler);
+                            return handler;
+                        });
+    if (!geometry || cancelled(cancel)) return {};
+    std::shared_ptr<const BiomeTreeAtlasArtifact> atlas = acquireAtlas(
+        atlasKey, geometryKey, cancel, name, *geometry, family, settings);
+    if (!atlas || cancelled(cancel)) return {};
+    return acquireView(viewKey, geometry, atlas, document.parameters.materials,
+                       geometryKey, atlasKey, materialKey, document.worldHeight,
+                       document.trunkMaterial,
+                       document.parameters.foliage.windResponse, cancel, name);
 }
 
 bool BiomeTreeCache::ready() const {
@@ -400,8 +853,36 @@ bool BiomeTreeCache::ready() const {
     return models_ != nullptr;
 }
 
+void BiomeTreeCache::setMaterialActivationCallback(
+    std::function<void(int)> callback) {
+    std::lock_guard<std::mutex> lock(activationMutex_);
+    materialActivationCallback_ = std::move(callback);
+}
+
+void BiomeTreeCache::requestMaterialActivation(
+    const tree::TreeMaterialStampPlan& plan) {
+    if (!plan.valid()) return;
+    std::function<void(int)> callback;
+    {
+        std::lock_guard<std::mutex> lock(activationMutex_);
+        callback = materialActivationCallback_;
+    }
+    if (!callback) return;
+    std::vector<int> distinctProcedural;
+    for (int brush : plan.brushes()) {
+        if (!isProceduralBrush(brush)) continue;
+        if (std::find(distinctProcedural.begin(), distinctProcedural.end(),
+                      brush) == distinctProcedural.end()) {
+            distinctProcedural.push_back(brush);
+        }
+    }
+    for (int brush : distinctProcedural) callback(brush);
+}
+
 std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::build(
-    const BuildSettings& settings, std::atomic<bool>* cancel,
+    const BuildSettings& settings,
+    const TreeDocumentLibrary* authoredLibrary, bool hasAuthoredLibrary,
+    const std::string& authoredError, std::atomic<bool>* cancel,
     const char* logName) {
     const char* name = logName ? logName : "BiomeTreeCache";
     auto models = std::make_shared<ModelSet>();
@@ -426,31 +907,22 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::build(
     };
 
     std::cout << "[" << name << "] tree model cache build ("
-              << buildUnits << " units" << (settings.useSpeciesProfiles
-                                                ? ", species profiles" : "")
+              << buildUnits << " units"
+              << (settings.useSpeciesProfiles ? ", species profiles" : "")
               << ")" << std::endl;
 
-    // Authored `.vktree` assets are authoritative for the nine canonical
-    // biome units. Their skeleton/cluster snapshots are loaded directly; the
-    // generator only runs as a fallback when an asset is absent, a species
-    // override is active, or explicit tree overrides request a new bake.
-    TreeDocumentLibrary authoredLibrary;
-    std::string authoredError;
-    const bool hasAuthoredTrees =
-        !settings.useSpeciesProfiles &&
-        authoredLibrary.loadBuiltins(&authoredError);
-    if (hasAuthoredTrees) {
+    const bool explicitOverrides = explicitTreeOverrides(settings);
+    const bool useAuthored =
+        hasAuthoredLibrary && !explicitOverrides && authoredLibrary != nullptr;
+    if (useAuthored) {
         std::cout << "[" << name << "] authored trees: "
-                  << authoredLibrary.documents().size()
+                  << authoredLibrary->documents().size()
                   << " .vktree asset(s)" << std::endl;
     } else if (!settings.useSpeciesProfiles && !authoredError.empty()) {
         std::cout << "[" << name << "] authored tree library unavailable ("
                   << authoredError << "); using generator fallback"
                   << std::endl;
     }
-    const bool explicitTreeOverrides =
-        settings.treeLeafSize > 0.0f || settings.treeNodeCap > 0 ||
-        settings.treeClusterCap > 0 || settings.treeFoliageSize > 0.0f;
 
     std::vector<std::thread> workers;
     workers.reserve(kLayerCount);
@@ -459,8 +931,7 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::build(
              ++generation) {
             const size_t index = family * treebiome::kGenerations + generation;
             workers.emplace_back([this, &models, &settings, &slots, cancel,
-                                  &authoredLibrary, hasAuthoredTrees,
-                                  explicitTreeOverrides, index, family,
+                                  authoredLibrary, useAuthored, index, family,
                                   generation, name]() {
                 SlotGuard slot(slots);
                 if (cancelled(cancel)) return;
@@ -468,8 +939,8 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::build(
                     static_cast<treebiome::Family>(family);
                 const auto unitStart = std::chrono::steady_clock::now();
                 const TreeDocument* authored = nullptr;
-                if (hasAuthoredTrees && !explicitTreeOverrides) {
-                    authored = authoredLibrary.findByType(
+                if (useAuthored) {
+                    authored = authoredLibrary->findByType(
                         treebiome::treeTypeName(familyId, generation));
                 }
                 std::shared_ptr<const BiomeTreeModel> model;
@@ -494,6 +965,7 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::build(
                           << " nodes, " << model->tree->stats.foliageClusters
                           << " clusters, "
                           << (authored ? "authored .vktree" : "generated")
+                          << ", material view " << model->materialKey
                           << ", model+atlas " << seconds << " s"
                           << std::endl;
             });

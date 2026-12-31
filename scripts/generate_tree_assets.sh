@@ -30,6 +30,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/world/landmarks/document/ModelDocument.cpp \
     src/world/trees/TreeGeometry.cpp \
     src/world/trees/TreeHandler.cpp \
+    src/world/trees/TreeMaterialStampPlan.cpp \
     src/world/trees/TreeMaterialSlot.cpp \
     src/world/trees/TreeMaterialBrush.cpp \
     src/world/botanical/BotanicalMaterialMode.cpp \
@@ -72,6 +73,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -I. 
     src/core/io/GeoJsonValue.cpp \
     src/core/io/JsonWriter.cpp \
     -lstb -lz -lpthread \
+    src/core/memory/*.cpp \
     -o "$OUT"
 
 echo "=== running ==="

@@ -28,6 +28,7 @@ build_tree_asset_migration_common() {
         src/world/landmarks/document/ModelDocumentLibrary.cpp
         src/world/trees/TreeGeometry.cpp
         src/world/trees/TreeHandler.cpp
+        src/world/trees/TreeMaterialStampPlan.cpp
         src/world/trees/TreeMaterialSlot.cpp
         src/world/trees/TreeMaterialBrush.cpp
         src/world/botanical/BotanicalMaterialMode.cpp
