@@ -23,15 +23,15 @@ void AgricultureLabScene::loadScene(
     std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) {
     error_.clear(); combined_ = {};
     const SceneDocument* doc = sceneDocument();
-    if (!doc) { error_ = "AgricultureLabScene has no SceneDocument"; return; }
+    if (!doc) { error_ = "AgricultureLabScene has no SceneDocument"; std::cerr << "[AgricultureLab] " << error_ << std::endl; return; }
     const geojson::Value* cfg = doc->configObject("agricultureLab");
-    if (!cfg) { error_ = "sceneConfiguration.agricultureLab missing"; return; }
+    if (!cfg) { error_ = "sceneConfiguration.agricultureLab missing"; std::cerr << "[AgricultureLab] " << error_ << std::endl; return; }
     AgricultureLabRecipe recipe;
-    if (!recipe.fromJson(*cfg)) { error_ = "invalid agricultureLab recipe"; return; }
+    if (!recipe.fromJson(*cfg)) { error_ = "invalid agricultureLab recipe"; std::cerr << "[AgricultureLab] " << error_ << std::endl; return; }
     HistoricalDatabase db;
     std::string dbError;
     if (!HistoricalDatabase::loadBuiltin(db, &dbError)) {
-        error_ = "failed to load historical database: " + dbError; return;
+        error_ = "failed to load historical database: " + dbError; std::cerr << "[AgricultureLab] " << error_ << std::endl; return;
     }
     std::vector<ArchitecturalPlan> parts;
     float cursorX = 0.0f;
@@ -69,17 +69,17 @@ void AgricultureLabScene::loadScene(
             "lab-ground", "ground-slab", 0.6f);
     }
     if (octrees.empty() || !octrees[0] || updateHandlers.empty() || deleteHandlers.empty()) {
-        error_ = "AgricultureLabScene requires opaque layer and handlers"; return;
+        error_ = "AgricultureLabScene requires opaque layer and handlers"; std::cerr << "[AgricultureLab] " << error_ << std::endl; return;
     }
     ModelDocument model;
     std::string parseError;
     if (!model.deserialize(combined_.serializeModelDocument(), &parseError)) {
-        error_ = "generated model rejected: " + parseError; return;
+        error_ = "generated model rejected: " + parseError; std::cerr << "[AgricultureLab] " << error_ << std::endl; return;
     }
     std::string stampError;
     if (!model.stamp(*octrees[0], updateHandlers[0], deleteHandlers[0],
                      glm::vec3(0.0f), 0.0f, &stampError)) {
-        error_ = "ModelDocument stamp failed: " + stampError; return;
+        error_ = "ModelDocument stamp failed: " + stampError; std::cerr << "[AgricultureLab] " << error_ << std::endl; return;
     }
     std::cout << "[AgricultureLab] generated " << parts.size() << " landscape(s), "
               << combined_.primitiveCount() << " SDF operations" << std::endl;

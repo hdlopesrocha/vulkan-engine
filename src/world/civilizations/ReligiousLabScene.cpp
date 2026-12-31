@@ -23,15 +23,15 @@ void ReligiousLabScene::loadScene(
     std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) {
     error_.clear(); combined_ = {};
     const SceneDocument* doc = sceneDocument();
-    if (!doc) { error_ = "ReligiousLabScene has no SceneDocument"; return; }
+    if (!doc) { error_ = "ReligiousLabScene has no SceneDocument"; std::cerr << "[ReligiousLab] " << error_ << std::endl; return; }
     const geojson::Value* cfg = doc->configObject("religiousLab");
-    if (!cfg) { error_ = "sceneConfiguration.religiousLab missing"; return; }
+    if (!cfg) { error_ = "sceneConfiguration.religiousLab missing"; std::cerr << "[ReligiousLab] " << error_ << std::endl; return; }
     ReligiousLabRecipe recipe;
-    if (!recipe.fromJson(*cfg)) { error_ = "invalid religiousLab recipe"; return; }
+    if (!recipe.fromJson(*cfg)) { error_ = "invalid religiousLab recipe"; std::cerr << "[ReligiousLab] " << error_ << std::endl; return; }
     HistoricalDatabase db;
     std::string dbError;
     if (!HistoricalDatabase::loadBuiltin(db, &dbError)) {
-        error_ = "failed to load historical database: " + dbError; return;
+        error_ = "failed to load historical database: " + dbError; std::cerr << "[ReligiousLab] " << error_ << std::endl; return;
     }
     std::vector<ArchitecturalPlan> parts;
     float cursorX = 0.0f;
@@ -71,17 +71,17 @@ void ReligiousLabScene::loadScene(
             "lab-ground", "ground-slab", 0.5f);
     }
     if (octrees.empty() || !octrees[0] || updateHandlers.empty() || deleteHandlers.empty()) {
-        error_ = "ReligiousLabScene requires opaque layer and handlers"; return;
+        error_ = "ReligiousLabScene requires opaque layer and handlers"; std::cerr << "[ReligiousLab] " << error_ << std::endl; return;
     }
     ModelDocument model;
     std::string parseError;
     if (!model.deserialize(combined_.serializeModelDocument(), &parseError)) {
-        error_ = "generated model rejected: " + parseError; return;
+        error_ = "generated model rejected: " + parseError; std::cerr << "[ReligiousLab] " << error_ << std::endl; return;
     }
     std::string stampError;
     if (!model.stamp(*octrees[0], updateHandlers[0], deleteHandlers[0],
                      glm::vec3(0.0f), 0.0f, &stampError)) {
-        error_ = "ModelDocument stamp failed: " + stampError; return;
+        error_ = "ModelDocument stamp failed: " + stampError; std::cerr << "[ReligiousLab] " << error_ << std::endl; return;
     }
     std::cout << "[ReligiousLab] generated " << parts.size() << " building(s), "
               << combined_.primitiveCount() << " SDF operations" << std::endl;

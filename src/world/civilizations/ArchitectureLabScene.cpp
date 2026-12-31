@@ -57,16 +57,15 @@ void ArchitectureLabScene::loadScene(
     error_.clear();
     combined_ = {};
     const SceneDocument* doc = sceneDocument();
-    if (!doc) { error_ = "ArchitectureLabScene has no SceneDocument"; return; }
+    if (!doc) { error_ = "ArchitectureLabScene has no SceneDocument"; std::cerr << "[ArchitectureLab] " << error_ << std::endl; return; }
     const geojson::Value* cfg = doc->configObject("architectureLab");
-    if (!cfg) { error_ = "sceneConfiguration.architectureLab missing"; return; }
+    if (!cfg) { error_ = "sceneConfiguration.architectureLab missing"; std::cerr << "[ArchitectureLab] " << error_ << std::endl; return; }
     ArchitectureLabRecipe recipe;
-    if (!recipe.fromJson(*cfg)) { error_ = "invalid architectureLab recipe"; return; }
+    if (!recipe.fromJson(*cfg)) { error_ = "invalid architectureLab recipe"; std::cerr << "[ArchitectureLab] " << error_ << std::endl; return; }
     HistoricalDatabase db;
     std::string dbError;
     if (!HistoricalDatabase::loadBuiltin(db, &dbError)) {
-        error_ = "failed to load historical database: " + dbError;
-        return;
+        error_ = "failed to load historical database: " + dbError; std::cerr << "[ArchitectureLab] " << error_ << std::endl; return;
     }
     std::vector<ArchitecturalPlan> parts;
     std::vector<glm::vec3> offsets;
@@ -89,25 +88,21 @@ void ArchitectureLabScene::loadScene(
     }
     combined_ = mergePlans(parts, offsets, recipe.includeGround);
     if (octrees.empty() || !octrees[0]) {
-        error_ = "ArchitectureLabScene requires an opaque layer";
-        return;
+        error_ = "ArchitectureLabScene requires an opaque layer"; std::cerr << "[ArchitectureLab] " << error_ << std::endl; return;
     }
     if (updateHandlers.empty() || deleteHandlers.empty()) {
-        error_ = "ArchitectureLabScene missing octree handlers";
-        return;
+        error_ = "ArchitectureLabScene missing octree handlers"; std::cerr << "[ArchitectureLab] " << error_ << std::endl; return;
     }
     ModelDocument model;
     std::string parseError;
     const std::string modelJson = combined_.serializeModelDocument();
     if (!model.deserialize(modelJson, &parseError)) {
-        error_ = "generated model rejected by ModelDocument: " + parseError;
-        return;
+        error_ = "generated model rejected by ModelDocument: " + parseError; std::cerr << "[ArchitectureLab] " << error_ << std::endl; return;
     }
     std::string stampError;
     if (!model.stamp(*octrees[0], updateHandlers[0], deleteHandlers[0],
                      glm::vec3(0.0f), 0.0f, &stampError)) {
-        error_ = "ModelDocument stamp failed: " + stampError;
-        return;
+        error_ = "ModelDocument stamp failed: " + stampError; std::cerr << "[ArchitectureLab] " << error_ << std::endl; return;
     }
     std::cout << "[ArchitectureLab] generated " << parts.size()
               << " building(s), " << combined_.primitiveCount()

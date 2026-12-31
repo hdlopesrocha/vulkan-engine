@@ -23,15 +23,15 @@ void GardenLabScene::loadScene(
     std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers) {
     error_.clear(); combined_ = {};
     const SceneDocument* doc = sceneDocument();
-    if (!doc) { error_ = "GardenLabScene has no SceneDocument"; return; }
+    if (!doc) { error_ = "GardenLabScene has no SceneDocument"; std::cerr << "[GardenLab] " << error_ << std::endl; return; }
     const geojson::Value* cfg = doc->configObject("gardenLab");
-    if (!cfg) { error_ = "sceneConfiguration.gardenLab missing"; return; }
+    if (!cfg) { error_ = "sceneConfiguration.gardenLab missing"; std::cerr << "[GardenLab] " << error_ << std::endl; return; }
     GardenLabRecipe recipe;
-    if (!recipe.fromJson(*cfg)) { error_ = "invalid gardenLab recipe"; return; }
+    if (!recipe.fromJson(*cfg)) { error_ = "invalid gardenLab recipe"; std::cerr << "[GardenLab] " << error_ << std::endl; return; }
     HistoricalDatabase db;
     std::string dbError;
     if (!HistoricalDatabase::loadBuiltin(db, &dbError)) {
-        error_ = "failed to load historical database: " + dbError; return;
+        error_ = "failed to load historical database: " + dbError; std::cerr << "[GardenLab] " << error_ << std::endl; return;
     }
     std::vector<ArchitecturalPlan> parts;
     float cursorX = 0.0f;
@@ -69,17 +69,17 @@ void GardenLabScene::loadScene(
             "lab-ground", "ground-slab", 0.5f);
     }
     if (octrees.empty() || !octrees[0] || updateHandlers.empty() || deleteHandlers.empty()) {
-        error_ = "GardenLabScene requires opaque layer and handlers"; return;
+        error_ = "GardenLabScene requires opaque layer and handlers"; std::cerr << "[GardenLab] " << error_ << std::endl; return;
     }
     ModelDocument model;
     std::string parseError;
     if (!model.deserialize(combined_.serializeModelDocument(), &parseError)) {
-        error_ = "generated model rejected: " + parseError; return;
+        error_ = "generated model rejected: " + parseError; std::cerr << "[GardenLab] " << error_ << std::endl; return;
     }
     std::string stampError;
     if (!model.stamp(*octrees[0], updateHandlers[0], deleteHandlers[0],
                      glm::vec3(0.0f), 0.0f, &stampError)) {
-        error_ = "ModelDocument stamp failed: " + stampError; return;
+        error_ = "ModelDocument stamp failed: " + stampError; std::cerr << "[GardenLab] " << error_ << std::endl; return;
     }
     std::cout << "[GardenLab] generated " << parts.size() << " garden(s), "
               << combined_.primitiveCount() << " SDF operations" << std::endl;

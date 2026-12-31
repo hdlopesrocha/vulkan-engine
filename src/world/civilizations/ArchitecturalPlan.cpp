@@ -125,6 +125,19 @@ geojson::Value ArchitecturalPlan::toModelDocumentJson() const {
         planjson::setMember(materials, name, std::move(m));
     }
     planjson::setMember(root, "materials", std::move(materials));
+    geojson::Value impostor = planjson::makeObject();
+    planjson::setNumber(impostor, "seed", static_cast<double>(seed));
+    planjson::setNumber(impostor, "height", std::max(hi.y - lo.y, 0.1f));
+    planjson::setNumber(impostor, "handoffDistance", 60.0);
+    geojson::Value solids = planjson::makeArray();
+    geojson::Value box = planjson::makeObject();
+    planjson::setString(box, "type", "box");
+    planjson::setVec3(box, "center", 0.5f * (lo + hi));
+    planjson::setVec3(box, "half", glm::max(0.5f * (hi - lo), glm::vec3(0.05f)));
+    planjson::setVec3(box, "color", glm::vec3(0.70f, 0.62f, 0.52f));
+    solids.array.push_back(std::move(box));
+    planjson::setMember(impostor, "solids", std::move(solids));
+    planjson::setMember(root, "impostor", std::move(impostor));
     geojson::Value ops = planjson::makeArray();
     for (const auto& p : primitives) ops.array.push_back(p.toModelOperation(p.materialName()));
     planjson::setMember(root, "operations", std::move(ops));
