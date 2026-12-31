@@ -700,7 +700,6 @@ left superficial vs right deep comparison) and `MuscleContraction`
 
 The validation catalogue appends 34 views after the preserved 87-view baseline,
 plus 7 integration views (`brain-posterior`, `shoulder-front/back/side/three-quarter`,
-EAD
 `skeleton-shoulder-back/three-quarter`), the 21 Task 05 vertebral views (`vertebral-column-posterior` .. `vertebral-context-posterior`) and the 15 Task 06 thoracic views (`thoracic-cage-anterior/posterior/lateral/oblique`, `thoracic-upper-ribs`, `thoracic-mid-ribs`, `thoracic-lower-ribs`, `thoracic-floating-ribs`, `thoracic-sternum-anterior/lateral`, `thoracic-costochondral`, `thoracic-costovertebral`, `thoracic-costotransverse`, `thoracic-cross-section`, `thoracic-context`) and the 15 Task 07 pelvic views (`pelvic-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `pelvic-acetabular-closeup`, `pelvic-sacroiliac-closeup`, `pelvic-pubic-symphysis-closeup`, `pelvic-obturator-foramina-closeup`, `pelvic-inlet`, `pelvic-outlet`, `pelvic-floor-context`, `pelvic-context`) the 15 Task 04 shoulder views (`shoulder-girdle-anterior/posterior/left-lateral/right-lateral/superior/inferior/oblique`, `shoulder-glenoid-closeup`, `shoulder-acromioclavicular-closeup`, `shoulder-sternoclavicular-closeup`, `shoulder-coracoid-closeup`, `shoulder-scapulothoracic-cross-section`, `shoulder-rotator-cuff`, `shoulder-context`, `shoulder-scapular-posterior-closeup`) and the 15 Task 08 upper-limb views (`upper-limbs-anterior/posterior/left-lateral/medial/superior/inferior/oblique`, `upper-limb-elbow-closeup`, `upper-limb-wrist-closeup`, `upper-limb-carpal-tunnel`, `upper-limb-palm`, `upper-limb-dorsal-hand`, `upper-limb-thumb`, `upper-limb-finger-joints`, `upper-limb-context`) and the 15 Task 09 lower-limb views (`lower-limbs-anterior/posterior/left-lateral/medial/superior/inferior/oblique`, `lower-limb-hip-closeup`, `lower-limb-knee-closeup`, `lower-limb-ankle-closeup`, `lower-limb-foot-plantar`, `lower-limb-foot-dorsal`, `lower-limb-foot-arch`, `lower-limb-toes-closeup`, `lower-limb-context`), and the 29 Task 02 craniofacial views (`skull-anterior`, `skull-posterior`, `skull-left/right-lateral`, `skull-left/right-three-quarter`, `skull-superior`, `skull-inferior`, `skull-base-inferior-oblique`, `skull-orbit-left/right`, `skull-nasal-aperture`, `skull-zygomatic-left/right`, `skull-mandible-anterior/left-lateral`, `skull-mandibular-notch-left`, `skull-tmj-condyle-left`, `skull-foramen-magnum`, `skull-occipital-condyles`, `skull-sphenoid-basicranium`, `skull-ethmoid-cribriform`, `skull-hard-palate`, `skull-temporal-left`, `skull-sutures-superior-oblique`, `skull-cervical-context`, `skull-hyoid`, `skull-ossicles-left/right`), for 253 total; the authored validation scenes
 (`assets/scenes/human-anatomy-validation.vkscene` and
 `assets/scenes/human-character.vkscene`) mirror the complete catalogue:
@@ -806,7 +805,6 @@ The Task 08 dedicated suite is `scripts/test_human_upper_limbs_hands.sh`
 (`tests/human_upper_limbs_hands_test.cpp`), and evidence is stored under
 `logs/human-upper-limbs-hands/`.
 
-EAD
 ### Task 09 lower limb and foot extension
 Task 09 appends twenty-one lower-limb modes to reach 201 visualization modes:
 `lower-limbs-complete`, `left-lower-limb`, `right-lower-limb`, `femora`,
@@ -830,13 +828,18 @@ The Task 09 dedicated suite is `scripts/test_human_lower_limbs_feet.sh`
 (`tests/human_lower_limbs_feet_test.cpp`), and evidence is stored under
 `logs/human-lower-limbs-feet/`.
 
-Task 02 appends 29 craniofacial cameras (253 total count including the 15 Task 09 lower-limb and 29 Task 02 additions) covering anterior,
+Task 02 appends 29 craniofacial cameras (224 -> 253 total) covering anterior,
 posterior, left/right lateral, left/right three-quarter, superior, inferior,
 inferior-oblique base, left/right orbital, nasal aperture, left/right
 zygomatic, mandible anterior/left-lateral, left mandibular notch/condyle, left
 TMJ condyle, foramen magnum, occipital condyles, sphenoid/basicranium, ethmoid
 cribriform, hard palate, left temporal/mastoid, superior-oblique vault
-sutures, cervical context, hyoid and left/right auditory ossicles. Capture-only
+sutures, cervical context, hyoid and left/right auditory ossicles. The
+`skull` visualization mode's bone filter excludes cervical vertebrae, so
+`skull-cervical-context` shows skull-only geometry in that mode; render the
+same camera with the existing `skeleton` mode for upper-cervical-spine context
+(evidence under `logs/human-skull-reconstruction/final/cervical_context/`).
+Capture-only
 `VULKAN_HUMAN_ANATOMY_SKULL_ISOLATE=<vault|face|mandible|hyoid|ossicles|basicranium|bone-key|display-name>`
 (optionally with `left`/`right`) filters skull primitives in
 `HumanCharacterStudioController`; the dedicated focused suite is
