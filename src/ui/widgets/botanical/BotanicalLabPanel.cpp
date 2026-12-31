@@ -236,9 +236,10 @@ void BotanicalLabPanel::drawBarkAndWood(tree::TreeParameters& params,
     changed |= ImGui::ColorEdit3("Bark young color",
                                  &params.barkSecondaryColor.x);
     if (ImGui::Button("Apply species bark/wood material")) {
-        BotanicalBarkMaterial::applyToTreeParameters(bark_, wood_, params);
+        BotanicalBarkMaterial::applyAppearanceToTreeParameters(
+            bark_, wood_, params);
         changed = true;
-        statusText_ = "Applied bark/wood material (no topology change)";
+        statusText_ = "Applied bark/wood appearance (geometry unchanged)";
     }
     ImGui::TextDisabled("Wood grain %.2f rings %.2f knots %.2f decay %.2f",
                         wood_.grainStrength, wood_.ringContrast,

@@ -37,8 +37,37 @@ public:
     using ShapeCallback = std::function<void(TestShape)>;
     using PresetCallback = std::function<void(tree::TreePreset)>;
 
+    // Cached preview leaf. Geometry fields (center/axis/extents/shape) are
+    // preserved during material-only refresh; color metadata is re-evaluated
+    // from the palette/season fields without regenerating the skeleton.
+    struct PreviewLeaf {
+        glm::vec2 center{0.0f};
+        glm::vec2 axis{1.0f, 0.0f};
+        float halfLong = 0.0f;
+        float halfShort = 0.0f;
+        glm::vec3 color{0.0f};
+        tree::FoliageShape shape = tree::FoliageShape::Round;
+        float tint = 0.5f;
+        float ageTint = 0.5f;
+        float sunTint = 0.5f;
+        bool evaluatedColor = false;
+    };
+
     TreeWidget(ApplyCallback onApply, ShapeCallback onSelectShape,
                PresetCallback onPresetSelected);
+
+    // Pure material-refresh helper used by setParams()/rebuildPreview() and
+    // exposed for CPU tests: updates only leaf colours, never geometry.
+    static void refreshPreviewMaterial(std::vector<PreviewLeaf>& leaves,
+                                       const tree::TreeParameters& params) {
+        const tree::FoliageParameters& f = params.foliage;
+        for (PreviewLeaf& leaf : leaves) {
+            leaf.color = leaf.evaluatedColor
+                ? evaluatedPreviewColor(params, leaf.tint, leaf.ageTint,
+                                        leaf.sunTint)
+                : legacyPreviewColor(f, leaf.tint);
+        }
+    }
 
     void render() override;
 
@@ -70,14 +99,6 @@ private:
         bool dead = false;
         bool broken = false;
     };
-    struct PreviewLeaf {
-        glm::vec2 center{0.0f};
-        glm::vec2 axis{1.0f, 0.0f};
-        float halfLong = 0.0f;
-        float halfShort = 0.0f;
-        glm::vec3 color{0.0f};
-        tree::FoliageShape shape = tree::FoliageShape::Round;
-    };
     struct PreviewPoint {
         glm::vec2 position{0.0f};
         float depth = 0.0f;
@@ -92,6 +113,44 @@ private:
 
     void applyNow();
     void markDirty();
+    static glm::vec3 evaluatedPreviewColor(const tree::TreeParameters& params,
+                                           float tintValue, float ageTint,
+                                           float sunTint) {
+        const tree::FoliageParameters& f = params.foliage;
+        const float tint = glm::clamp(tintValue * f.colorVariation, 0.0f, 1.0f);
+        glm::vec3 base = glm::mix(f.primaryColor, f.secondaryColor, tint);
+        const float sun = glm::clamp(sunTint, 0.0f, 1.0f);
+        const float age = glm::clamp(ageTint, 0.0f, 1.0f);
+        glm::vec3 col = glm::mix(f.shadowColor, base, 0.55f + 0.45f * sun);
+        col = glm::mix(col, f.sunColor, 0.30f * sun);
+        col = glm::mix(f.youngColor, col, 0.35f + 0.65f * age);
+        col = glm::mix(col, f.oldColor, 0.22f * age);
+        switch (params.season) {
+            case tree::TreeSeason::Spring:
+                col = glm::mix(col, f.springColor, 0.42f);
+                break;
+            case tree::TreeSeason::Autumn:
+                col = glm::mix(col, f.autumnColor,
+                               glm::clamp(f.autumnMix, 0.0f, 1.0f) * 0.85f);
+                break;
+            case tree::TreeSeason::Winter:
+                col = glm::mix(col, f.winterColor, 0.38f);
+                break;
+            case tree::TreeSeason::Summer:
+            default:
+                break;
+        }
+        return glm::clamp(col, glm::vec3(0.0f), glm::vec3(1.0f));
+    }
+    static glm::vec3 legacyPreviewColor(const tree::FoliageParameters& f,
+                                        float tint) {
+        const float blend = glm::clamp(tint * f.colorVariation, 0.0f, 1.0f);
+        glm::vec3 color = glm::mix(f.primaryColor, f.secondaryColor, blend);
+        if (f.autumnMix > 0.0f)
+            color = glm::mix(color, f.autumnColor,
+                             glm::clamp(f.autumnMix, 0.0f, 1.0f));
+        return color;
+    }
     void rebuildPreview();
     void rebuildPointCloud();
     void rebuildComparison();

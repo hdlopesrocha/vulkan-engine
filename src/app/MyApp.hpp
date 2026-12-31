@@ -8880,8 +8880,26 @@ public:
             treeParams_ = e->params;
             if (!sceneManager_) return;
             sceneManager_->setActiveTreeParams(e->params);
-            if (isTreeShape(selectedTestShape_) && !previous.sameGeometry(e->params))
+            if (!isTreeShape(selectedTestShape_)) return;
+            if (!previous.sameGeometry(e->params)) {
                 sceneManager_->requestTestShape(selectedTestShape_, e->params);
+                return;
+            }
+            if (!previous.sameMaterial(e->params)) {
+                // Temporary TestShape-only fallback until the cache/material
+                // refresh task adds a no-generator restamp path. Material or
+                // semantic-binding edits must never be silently dropped; this
+                // reload remains intentionally isolated to the active TestShape
+                // here rather than changing BiomeTreeCache/forest stamping.
+                sceneManager_->requestTestShape(selectedTestShape_, e->params);
+                return;
+            }
+            if (!previous.sameLight(e->params)) {
+                // Light-only edits already updated the active tab snapshot
+                // above; TreeLightEmitter is evaluated from it on the next
+                // frame, with no skeleton/octree rebuild or TestShape reload.
+                return;
+            }
             return;
         }
         if (auto e = std::dynamic_pointer_cast<ActiveTestTextConfigChangedEvent>(event)) {

@@ -170,16 +170,25 @@ void TreeWidget::appendPreviewTree(const tree::TreeGenerator& generator,
         const glm::vec2 projected(c.axisX.x, c.axisX.y);
         if (glm::dot(projected, projected) > 0.04f)
             axis = glm::normalize(projected);
-        const float blend = glm::clamp(c.tint * f.colorVariation, 0.0f, 1.0f);
-        glm::vec3 color = glm::mix(f.primaryColor, f.secondaryColor, blend);
-        if (c.color != glm::vec3(0.0f)) color = c.color;
-        else if (f.autumnMix > 0.0f)
-            color = glm::mix(color, f.autumnColor, glm::clamp(f.autumnMix, 0.0f, 1.0f));
+        const bool evaluated = c.leafShape >= 0 || c.season >= 0;
+        glm::vec3 color = evaluated
+            ? evaluatedPreviewColor(params, c.tint, c.ageTint, c.sunTint)
+            : legacyPreviewColor(f, c.tint);
+        if (!evaluated && c.color != glm::vec3(0.0f)) color = c.color;
         const tree::FoliageShape shape = c.leafShape >= 0
             ? static_cast<tree::FoliageShape>(c.leafShape) : f.shape;
-        foliage.push_back({glm::vec2(c.center.x, c.center.y), axis, halfLong,
-                           halfLong * previewShapeAspect(shape), color,
-                           shape});
+        PreviewLeaf leaf;
+        leaf.center = glm::vec2(c.center.x, c.center.y);
+        leaf.axis = axis;
+        leaf.halfLong = halfLong;
+        leaf.halfShort = halfLong * previewShapeAspect(shape);
+        leaf.color = color;
+        leaf.shape = shape;
+        leaf.tint = c.tint;
+        leaf.ageTint = c.ageTint;
+        leaf.sunTint = c.sunTint;
+        leaf.evaluatedColor = evaluated;
+        foliage.push_back(leaf);
     }
 }
 
@@ -206,12 +215,15 @@ TreeWidget::TreeWidget(ApplyCallback onApply, ShapeCallback onSelectShape,
 }
 
 void TreeWidget::setParams(const tree::TreeParameters& params) {
-    const bool same =
+    const bool sameGeometry =
         previewValid_ && params.sameGeometry(previewParams_);
+    const bool sameMaterial =
+        previewValid_ && params.sameMaterial(previewParams_);
     params_ = params;
     dirty_ = false;
     lastChangeTime_ = -1.0;
-    if (same) {
+    if (sameGeometry) {
+        if (!sameMaterial) refreshPreviewMaterial(previewFoliage_, params_);
         previewParams_ = params_;
     } else {
         previewValid_ = false;
@@ -241,6 +253,8 @@ void TreeWidget::rebuildPointCloud() {
 
 void TreeWidget::rebuildPreview() {
     if (previewValid_ && params_.sameGeometry(previewParams_)) {
+        if (!params_.sameMaterial(previewParams_))
+            refreshPreviewMaterial(previewFoliage_, params_);
         previewParams_ = params_;
         return;
     }
@@ -530,6 +544,19 @@ void TreeWidget::drawPreviewScene(
         }
     }
 
+    if (params_.emitLight) {
+        const glm::vec3 light = glm::clamp(params_.lightColor,
+                                           glm::vec3(0.0f),
+                                           glm::vec3(1.0f));
+        const float glow = std::clamp(params_.lightGlow, 0.0f, 5.0f);
+        const ImVec2 lightPos(hi.x - 16.0f, lo.y + 16.0f);
+        draw->AddCircleFilled(
+            lightPos, 6.0f + 2.5f * glow,
+            ImGui::GetColorU32(ImVec4(light.r, light.g, light.b, 0.28f)), 24);
+        draw->AddCircleFilled(
+            lightPos, 4.0f,
+            ImGui::GetColorU32(ImVec4(light.r, light.g, light.b, 0.95f)), 16);
+    }
     if (footer && *footer) {
         draw->AddText(ImVec2(lo.x + 6.0f, lo.y + 4.0f),
                       IM_COL32(200, 204, 210, 220), footer);
