@@ -212,8 +212,11 @@ CharacterPelvicGirdleLandmarks::build(const CharacterSkeleton& skeleton,
             glm::vec3(sx * headR * 0.20f, -headR * 1.10f, -headR * 0.38f);
 
         // Ilium wing orientation and landmarks.
-        const glm::vec3 zInit(sx, 0.0f, -0.10f - 0.04f * flareFrac);
-        const glm::vec3 yHint(sx * (0.10f + 0.08f * flareFrac), 1.0f, -0.08f);
+        // Orient the iliac wing blade obliquely (posterolateral normal), so
+        // its broad mediolateral/vertical surface flares visibly from both
+        // anterior and lateral views instead of appearing edge-on.
+        const glm::vec3 zInit(sx * 0.48f, 0.0f, -0.88f);
+        const glm::vec3 yHint(sx * (0.18f + 0.11f * flareFrac), 1.0f, -0.05f);
         const glm::vec3 wingNormal = glm::normalize(zInit);
         glm::vec3 wingUp = glm::normalize(yHint);
         wingUp -= wingNormal * glm::dot(wingUp, wingNormal);
@@ -229,8 +232,8 @@ CharacterPelvicGirdleLandmarks::build(const CharacterSkeleton& skeleton,
             pelvisCenter.y + 0.050f * base,
             -0.008f * zD);
         side.wingHalfExtents = glm::vec3(
-            0.040f * px * (0.96f + 0.04f * seedWave),
-            0.052f * base,
+            0.0355f * px * (0.96f + 0.04f * seedWave),
+            0.050f * base,
             0.0075f * px * (0.85f + 0.15f * robust));
 
         const float sinFlare = std::sin(flare);
@@ -259,11 +262,11 @@ CharacterPelvicGirdleLandmarks::build(const CharacterSkeleton& skeleton,
         side.piis = side.psis +
             glm::vec3(sx * 0.002f * base, -0.022f * base, 0.004f * zD);
         side.iliacFossa = side.wingCenter -
-            wingNormal * (side.wingHalfExtents.z * 0.95f) +
-            wingWidth * (0.010f * base) - wingUp * (0.012f * base);
-        side.glutealSurface = side.wingCenter +
             wingNormal * (side.wingHalfExtents.z * 0.95f) -
-            wingWidth * (0.008f * base) + wingUp * (0.010f * base);
+            wingUp * (0.012f * base);
+        side.glutealSurface = side.wingCenter +
+            wingNormal * (side.wingHalfExtents.z * 0.95f) +
+            wingUp * (0.010f * base);
         side.iliacBodyCenter = glm::mix(
             side.wingCenter - wingUp * (0.042f * base),
             side.acetabulumOuterCenter +

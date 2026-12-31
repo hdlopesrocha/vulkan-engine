@@ -114,6 +114,35 @@ CharacterPrimitive sweptSegment(const glm::vec3& a, const glm::vec3& b,
     return p;
 }
 
+CharacterPrimitive sweptTaperedSegment(const glm::vec3& a,
+                                        const glm::vec3& b,
+                                        float widthA, float widthB,
+                                        float thickness,
+                                        const glm::vec3& normal,
+                                        CharacterBoneId bone, float blend,
+                                        PelvicPart part) {
+    CharacterPrimitive p = basePrimitive(
+        CharacterPrimitiveKind::SweptTube, 0.5f * (a + b),
+        glm::vec3(std::max(widthA, widthB), std::max(thickness, 0.0005f),
+                  std::max(0.5f * glm::length(b - a), 0.004f)),
+        glm::quat(1.0f, 0.0f, 0.0f, 0.0f), bone,
+        CharacterMaterialStyle::Bone, AnatomicalLayer::Bone, blend, part);
+    p.center = 0.5f * (a + b);
+    CharacterSweepSample sa;
+    sa.position = a - p.center;
+    sa.radii = glm::vec2(std::max(widthA, 0.0005f),
+                         std::max(thickness, 0.0005f));
+    sa.normal = normal;
+    CharacterSweepSample sb = sa;
+    sb.position = b - p.center;
+    sb.radii = glm::vec2(std::max(widthB, 0.0005f),
+                         std::max(thickness, 0.0005f));
+    p.sweep = {sa, sb};
+    p.profilePower = 2.15f;
+    p.sweepCapScale = 0.88f;
+    return p;
+}
+
 CharacterPrimitive curvedPlate(const glm::vec3& center,
                                const glm::vec3& halfExtents,
                                const glm::quat& rotation,
@@ -156,30 +185,44 @@ void addIlium(std::vector<CharacterPrimitive>& out,
     const float radial = base * robust;
     const CharacterBoneId bone = side.ilium;
 
-    // Broad curved flared iliac wing: a short chain of conservative
-    // two-station swept tubes with wide anteroposterior cross-section and
-    // thin mediolateral thickness, bowed along the wing normal and flared
-    // superiorly. This yields a differentiable curved sheet-like wing without
-    // using a flat box or generic ellipsoid.
-    const std::array<glm::vec3, 4> wingStations = {
-        side.wingCenter - side.wingUp * (side.wingHalfExtents.y * 0.94f) +
-            side.wingNormal * (0.001f * base),
-        side.wingCenter - side.wingUp * (side.wingHalfExtents.y * 0.32f) +
-            side.wingNormal * (0.005f * base) -
-            side.wingWidthAxis * (0.004f * base),
-        side.wingCenter + side.wingUp * (side.wingHalfExtents.y * 0.32f) +
-            side.wingNormal * (0.005f * base) +
-            side.wingWidthAxis * (0.004f * base),
-        side.wingCenter + side.wingUp * (side.wingHalfExtents.y * 0.94f) +
-            side.wingNormal * (0.001f * base)};
-    const float wingWidth = side.wingHalfExtents.x * 0.94f;
-    const float wingThick = side.wingHalfExtents.z;
-    for (size_t wi = 0; wi + 1u < wingStations.size(); ++wi) {
-        out.push_back(sweptSegment(
-            wingStations[wi], wingStations[wi + 1u], wingWidth, wingThick,
-            side.wingNormal, bone, 0.0020f * base, PelvicPart::IliumWing,
-            CharacterMaterialStyle::Bone, AnatomicalLayer::Bone, 0.88f));
-    }
+    // Broad curved flared iliac wing: three tapered conservative swept
+    // panels (anterior ASIS-to-tubercle fan, posterior tubercle-to-PSIS fan,
+    // and a central anterior-to-posterior fan). Each panel narrows toward the
+    // iliac body and widens to a crest chord, so the wing follows the real
+    // curved crest arc in both horizontal and coronal planes instead of
+    // sitting as a flat plate or leaving the crest arch detached. The swept
+    // panels remain differentiable with a thin posterolateral thickness.
+    const glm::vec3 wingBase =
+        side.wingCenter - side.wingUp * (0.017f * base);
+    const float wingThick = 0.0075f * base * (0.85f + 0.15f * robust);
+    const float wingBottomWidth = 0.011f * base;
+    const auto addWingPanel = [&](const glm::vec3& bottom,
+                                  const glm::vec3& edgeA,
+                                  const glm::vec3& edgeB,
+                                  float bottomWidth) {
+        const glm::vec3 top = 0.5f * (edgeA + edgeB);
+        const glm::vec3 chord = edgeB - edgeA;
+        const float chordLen = glm::length(chord);
+        glm::vec3 tangent = top - bottom;
+        const float tangentLen = glm::length(tangent);
+        if (chordLen < 1.0e-5f || tangentLen < 1.0e-5f) return;
+        const glm::vec3 chordDir = chord / chordLen;
+        tangent /= tangentLen;
+        glm::vec3 normal = glm::cross(chordDir, tangent);
+        const float normalLen = glm::length(normal);
+        if (normalLen < 1.0e-5f) return;
+        normal /= normalLen;
+        const float topWidth = 0.5f * chordLen + 0.0025f * base;
+        out.push_back(sweptTaperedSegment(
+            bottom, top, bottomWidth, topWidth, wingThick, normal, bone,
+            0.0020f * base, PelvicPart::IliumWing));
+    };
+    addWingPanel(wingBase + glm::vec3(0.0f, 0.0f, 0.010f * base),
+                 side.asis, side.crestTubercle, wingBottomWidth);
+    addWingPanel(wingBase + glm::vec3(0.0f, 0.0f, -0.010f * base),
+                 side.crestTubercle, side.psis, wingBottomWidth);
+    addWingPanel(wingBase, side.crestAnterior, side.crestPosterior,
+                 wingBottomWidth * 0.92f);
     (void)curvedPlate;
 
     // Crest: sacroiliac-to-ASIS arch following the curved flared wing edge.
@@ -225,6 +268,17 @@ void addIlium(std::vector<CharacterPrimitive>& out,
         glm::quat(1, 0, 0, 0), bone, 0.0014f * base,
         CharacterMaterialStyle::Bone, AnatomicalLayer::Bone,
         PelvicPart::IliumCrest));
+    // Short anterior/posterior border ridges keep the AIIS and PIIS
+    // prominences continuous with the ASIS/PSIS and wing instead of
+    // leaving them as isolated ellipsoids.
+    out.push_back(capsule(
+        side.aiis, side.asis, 0.0042f * base, 0.0048f * base, bone,
+        0.0014f * base, CharacterMaterialStyle::Bone, AnatomicalLayer::Bone,
+        PelvicPart::IliumSpine));
+    out.push_back(capsule(
+        side.piis, side.psis, 0.0040f * base, 0.0045f * base, bone,
+        0.0014f * base, CharacterMaterialStyle::Bone, AnatomicalLayer::Bone,
+        PelvicPart::IliumSpine));
 
     if (extraDetail) {
         const glm::vec3 ridgeA = side.wingCenter +
@@ -249,13 +303,12 @@ void addIlium(std::vector<CharacterPrimitive>& out,
         CharacterMaterialStyle::Bone, AnatomicalLayer::Bone,
         PelvicPart::IliumAuricular));
 
-    // Iliac body bridging the wing into the acetabular roof.
+    // Iliac body bridging the fan wing roots into the acetabular roof.
     out.push_back(capsule(
-        side.wingCenter - side.wingUp * (0.036f * base) +
-            side.wingNormal * (0.002f * base),
+        wingBase,
         side.acetabulumOuterCenter +
             glm::vec3(0.0f, 0.009f * base, 0.0f),
-        0.0140f * radial, 0.0190f * radial, bone, 0.0020f * base,
+        0.0155f * radial, 0.0200f * radial, bone, 0.0020f * base,
         CharacterMaterialStyle::Bone, AnatomicalLayer::Bone,
         PelvicPart::IliumBody));
 
