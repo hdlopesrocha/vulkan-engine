@@ -6,6 +6,11 @@ deterministic cell priority evaluation; it does not implement traversal
 queues, scheduling budgets, fairness accumulation, hysteresis, residency
 integration, GPU streaming or ray-marching changes.
 
+Task C (`docs/specs/hierarchical_work_scheduling.md`) consumes this module's
+snapshot/evaluator/`CellPriority` comparator unchanged; its scheduler-owned
+fairness state feeds `CellPriorityInput::fairnessAgeBucket` before evaluation
+without changing Task B comparator semantics.
+
 Architecture contract: `docs/camera_prioritized_morton_progressive_sdf_rendering_architecture.tex`.
 Implementation report: `docs/camera_prioritized_morton_task_b_implementation.tex`.
 

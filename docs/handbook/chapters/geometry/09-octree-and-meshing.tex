@@ -1304,3 +1304,90 @@ full-evaluation, comparator and sorting timings plus exact-vs-centre/sphere
 distance error on a deterministic 16,384-cell workload, with raw results under
 \fpath{logs/camera-prioritized-morton/task-b/}; it is a wall-clock CPU
 microbenchmark, not frame time or GPU validation.
+
+\section{Hierarchical work queues and frame budgets (Phase 6B Task C)}
+\label{sec:hierarchical-work-schedules}
+Task C extends \fpath{src/geometry/octree/traversal/} with a Vulkan-free,
+value-based scheduler that consumes Task B snapshots, inputs, priorities and
+comparator without duplicating geometry math or changing comparator semantics.
+Scheduling identity is a value tuple of canonical Task A Morton key, layer ID
+and stable work ID (\code{WorkIdentity}); default construction is invalid and
+no \code{OctreeNode*} or allocator address participates. \code{WorkCandidateInput}
+registers a Task B \code{CellPriorityInput}, optional same-layer strict-Morton-
+ancestor parent, work class, positive weighted cost and expandable flag.
+\code{WorkItem} snapshots escape as immutable values carrying identity, parent/
+child association, effective state (\code{Pending}, \code{Ready},
+\code{Deferred}, \code{Selected}, \code{Completed}, \code{Cancelled},
+\code{Invalid}), evaluated fairness-adjusted cell input, Task B priority,
+fairness/hysteresis state, generation and revision.
+
+The frontier is incrementally managed without requiring a complete octree walk
+per frame. Parent/child associations persist in \code{childrenOf()} and child
+counts; scheduling a child never removes its parent. Expandable valid evaluated
+entries emit one immutable expansion request during the expansion stage while
+remaining queued unless cancelled, completed or invalidated. No Task D
+progressive representation publication or rendering visibility transition is
+performed.
+
+Priority queues are organized per evaluation epoch (caller snapshot ID) as
+nested ordered maps \code{visibilityBand -> detailDeficitBand -> ordered set},
+whose set comparator is the unchanged Task B
+\code{CellPriority::comparePriority} followed by deterministic
+\code{WorkIdentity}. Highest-priority discovery reads map/set begins without a
+global per-frame sort. A snapshot-ID change makes old-epoch queues stale and
+non-selectable; evaluation rotates deterministically among stale refresh,
+pending-new evaluation and bounded rolling fairness-bucket refresh within the
+evaluation budget. A separate fairness index orders queued items by static
+queue-start frame (lazy deferred age) then Task B priority/identity. Outside
+cells remain valid, queued and resumable; invalid Task B results are stored
+\code{Invalid} and never queued or dispatched.
+
+\code{FrameBudget} defines four independent integer limits: priority
+evaluation, frontier expansion, work selection and weighted dispatch work
+units (defaults 256/32/16/256; \code{kUnlimited} explicit unlimited; zero is a
+valid disabled finite limit). Each stage consumes only its own counter; the
+dispatch stage stops when the next valid candidate's cost exceeds remaining
+dispatch units instead of skipping to cheaper work. \code{FrameScheduleResult}
+reports initial/consumed/remaining budgets, candidates examined/evaluated,
+frontier expansions, selected items, deferred items, invalid items and
+per-stage exhaustion flags. Rejected stale-generation, invalid-configuration
+or invalid-snapshot frames change no state and do not advance the frame index.
+
+Fairness state is scheduler-owned: while valid work remains queued,
+\code{deferredFrames} advances deterministically per completed frame and
+\code{bucket = min(cap, deferredFrames * perFrame)} is fed into a copy of
+\code{CellPriorityInput} before Task B \code{evaluate()}. Selection resets
+deferred/bucket and increments \code{serviceCount}; accumulation saturates
+safely. A configured cross-band service quota
+(\code{fairnessQuotaPeriodFrames}, default 8; zero disables) tries the oldest
+eligible deferred current-epoch item before normal selection on due frames,
+preventing starvation across visibility/detail bands without altering the Task
+B comparator. Outside and invalid cells obey the same rules: Outside is
+serviceable, invalid never enters queues.
+
+Scheduling hysteresis is policy-only. A normal selection activates a sticky
+\code{(visibilityBand, detailDeficitBand)} group for bounded follow-up frames
+\code{selectedFrame+1 .. selectedFrame+hysteresisRetentionFrames} (default 2;
+zero disables), preferring the sticky identity if still queued or else the
+best Task B item in the group. Repeated service never extends expiry; fairness
+quota takes precedence and does not alter sticky state; snapshot/epoch change,
+generation invalidation, expiry, empty group or sticky-identity removal clears
+hysteresis. Explicit \code{cancelWork}/\code{completeWork}/\code{resumeWork}
+transitions prevent duplicate dispatch and preserve unselected deferred work;
+\code{invalidateGeneration()} rejects old generation tokens with
+\code{StaleGeneration}.
+
+The standalone CPU suite (\fpath{scripts/test_hierarchical_work_queue.sh},
+3,670 checks, 0 failures, normal and ASan/UBSan) covers frontier and lifecycle,
+Task B integration, budgets/weights/unlimited/overflow, fairness saturation and
+quotas, hysteresis bounds and invalidation, resumption/generation rejection,
+determinism under insertion permutations and bounded 512-cell stress. The CPU
+benchmark (\fpath{scripts/bench_hierarchical_work_queue.sh}) records median
+timings for 64--65,536 candidates including hierarchy extraction, frontier
+expansion, full/bounded frames, fairness refresh, hysteresis overhead,
+resumption, memory and a benchmark-only full-global-sort reference; raw data
+live under \fpath{logs/camera-prioritized-morton/task-c/}. The implementation
+report is \fpath{docs/camera_prioritized_morton_task_c_implementation.tex} and
+its contract is \fpath{docs/specs/hierarchical_work_scheduling.md}. Task C
+remains CPU-only and does not integrate renderer/GPU/ray-march/residency or
+implement Task D.
