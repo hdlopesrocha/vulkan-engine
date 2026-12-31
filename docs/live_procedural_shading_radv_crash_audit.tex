@@ -1,0 +1,391 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\title{Live Procedural Shading RADV Crash Isolation and Cross-Driver Validation --- Phase 1 Audit}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\sloppy
+\maketitle
+\tableofcontents
+
+\section{Scope and baseline}
+This audit was written before any implementation change for the live
+procedural-shading RADV crash isolation task. The baseline repository state at
+task start was master \code{75f7ad69} (\code{docs: add stadium material
+assignment correction implementation report}), which follows the completed
+Football Stadium material assignment correction commits
+\code{e2fffaba}, \code{670b090e}, \code{670d9b1e}, \code{f0f6fef0},
+\code{908f4414}, \code{a623ca24}, \code{6e369bec} and \code{75f7ad69}.
+The correction established canonical stadium profile slots 113--166,
+dedicated material bases 199--252, the one-to-one mapping
+\code{profileSlot = 113 + (materialBase - 199)}, a 253-record GPU table, the
+288-byte \code{ProceduralTextureParamsGpu} record, 54 canonical profiles over
+41 active bases, and preserved geometry/seat/placement-hash
+(\code{a4ea70222ff621a9}) invariants. Its final Maximum day/night captures
+used the explicit flat compatibility path
+(\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1}) because the live procedural solid
+shading pipeline crashed the RADV driver during cold compilation.
+
+The shared working tree also contains unrelated uncommitted changes from
+concurrent agents (anatomy, botanical runtime, Morton/progressive LOD,
+procedural material activation, documentation). They were inspected only as
+context and are not part of this task; this task stages only its own files.
+
+\section{Hardware, software and Vulkan environment}
+The environment was queried on the current host rather than inferred from
+older reports.
+
+\begin{tabularx}{\linewidth}{L{4.6cm}Y}
+\toprule
+Component & Measured / queried value \\
+\midrule
+Host / kernel & \code{um690s}; Linux \code{6.8.0-155-generic} x86\_64 \\
+CPU / RAM & AMD Ryzen 9 6900HX, 16 threads (8 cores / 16 logical), 27\,GiB RAM, 8\,GiB swap \\
+GPU 0 (target) & AMD Radeon Graphics (RADV REMBRANDT), \code{vendorID=0x1002}, \code{deviceID=0x1681}, integrated GPU, Vulkan API 1.4.318, driver version 25.2.8 \\
+GPU 0 driver & \code{DRIVER_ID_MESA_RADV}, driverName \code{radv}, driverInfo \code{Mesa 25.2.8-0ubuntu0.24.04.5}, conformance 1.4.0.0, UUID \code{00000000-3500-...} \\
+GPU 1 (alternative) & \code{llvmpipe (LLVM 20.1.2, 256 bits)}, CPU device, Vulkan API 1.4.318, driver version 25.2.8, \code{DRIVER_ID_MESA_LLVMPIPE}, conformance 1.3.1.1 \\
+Vulkan loader / tools & Loader/Vulkan tools 1.4.313.0; instance version 1.4.313; \code{glslc} shaderc v2023.8; \code{spirv-val}/\code{spirv-opt}/\code{spirv-dis} SPIRV-Tools v2025.1/v2025.2 \\
+Installed layers & \code{VK_LAYER_KHRONOS_validation} 1.4.313, sync2, GPU-assisted on demand; crash diagnostic/renderdoc/monitor layers also present \\
+Mesa packages & \code{mesa-vulkan-drivers} 25.2.8-0ubuntu0.24.04.5, \code{libvulkan\_radeon.so} 15,214,456 B; LLVM libraries 15/17/18/20 present; RADV uses its ACO compiler for graphics by default (historical repository notes and \code{RADV\_DEBUG} options in library); llvmpipe uses LLVM 20.1.2 \\
+Core pattern & \code{|/usr/share/apport/apport ...}; shell \code{ulimit -c 0}; no apport report was created for the previous app crash \\
+Pipeline cache & Existing device pipeline cache 224,952,656 B at \fpath{cache/pipelines/}, loaded at startup (1,052\,ms) \\
+\bottomrule
+\end{tabularx}
+
+\section{Previous live-probe evidence and reproduction contract}
+\subsection{Archived evidence}
+The previous task's final live attempt is archived under
+\fpath{logs/stadium-material-correction/live/}:
+\begin{itemize}
+\item \fpath{result.txt}: \code{probe_status=1}, \code{server_status=139},
+\code{server_state=exited-during-probe},
+\code{flat_compatibility_env=unset}.
+\item \fpath{probe.json}: \code{scene_ready=true}, \code{pipeline_ready=false},
+\code{pipeline_failed=false}, \code{compile_wait_seconds=184.605},
+\code{render_requested=false}, \code{render_ok=false},
+\code{live_shading=false}; error \code{RuntimeError: server process
+exited/crashed while compiling the live procedural shading pipeline}.
+\item \fpath{server.log}: scene loaded
+(\code{LocalScene::loadScene Ok! 1053.459658s}, \code{content ready: expected
+chunk events=98 (file)}), raymarch table published revision~1 (4,016,331
+nodes, build 9,187\,ms, upload 482.9\,ms), then
+\code{[OctreeRaymarchRenderer] procedural shading pipeline queued (asynchronous
+compile, High priority); flat shading active until ready} and
+\code{[OctreeRaymarchRenderer] compiling split shading pipeline
+(procedural)...}; no subsequent completion line and no Vulkan validation error,
+VUID or device-lost message before termination.
+\item \fpath{attempt2_live_attempt.log}: shell reports
+\code{Segmentation fault (core dumped)} for the process started with
+\code{VULKAN\_DISABLE\_PROCEDURAL\_SHADING} unset.
+\item \fpath{attempt1_early_stop/}: an earlier early-stop run confirmed live
+mode starts on the flat fallback while the asynchronous procedural pipeline is
+queued and compiling; it was stopped before the compile outcome and is not a
+validation result.
+\end{itemize}
+
+\subsection{Reproduction contract}
+The same live probe command/environment is the reproduction baseline:
+\begin{lstlisting}
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -lc \
+  'scripts/run_stadium_live_procedural_probe.sh'
+\end{lstlisting}
+It starts \code{bin/app} in Maximum headless agent-server mode
+(\code{VULKAN_GRAPHICS_QUALITY=maximum}, 1280$\times$720,
+\code{VULKAN_HIDE_WINDOW=1}, \code{VULKAN_HIDE_UI=1}, \code{VULKAN_SERVE=1},
+port 8102, \code{VULKAN_TIME=Afternoon}, \code{VULKAN_WEATHER=PartlyCloudy},
+\code{VULKAN_CLOUDS=1}, \code{VULKAN_SIM_PAUSED=1}, \code{--serve=8102
+--headless --local --scene assets/scenes/football-stadium.vkscene}) with
+\code{VULKAN\_DISABLE\_PROCEDURAL\_SHADING} unset. The probe waits for
+\code{contentReady}, then waits for the asynchronous procedural shading
+pipeline to be adopted, fail over to flat, or kill the process; it requests a
+render only after a live procedural variant is selected. A separate diagnostic
+must record whether failure occurs in GLSL/SPIR-V generation, shader-module
+creation, pipeline creation, driver compile, adoption or first execution.
+
+\section{Live procedural pipeline lifecycle}
+The source audit traced the complete lifecycle; the key call sites are listed
+with file references.
+
+\begin{enumerate}
+\item \textbf{Startup and module load.} \code{VulkanApp} creates the logical
+device, validation layers (debug), shared \code{PipelineManager}, and loads
+\code{cache/pipelines/<identity>.bin}
+(\fpath{src/render/gpu/core/VulkanApp.cpp:528--6031}).
+\code{OctreeRaymarchRenderer::init()} builds the flat trace and solid-shade
+pipelines synchronously through
+\code{createTracePipeline}/\code{createShadePipelines} and
+\code{RendererUtils::buildFullscreenPipeline}
+(\fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp:227--420, 1072--1149}).
+Shader modules are content-addressed and cached through
+\code{PipelineManager}/\code{ShaderModuleCache} using
+\code{vkCreateShaderModule} (\fpath{src/render/gpu/core/VulkanApp.cpp:321,
+3803--3813}; \fpath{src/render/gpu/pipeline/ShaderModuleCache.cpp}).
+\item \textbf{Scene and procedural data.} Football Stadium content loads
+through \code{LocalScene}/\code{SceneManager}; the procedural generator
+publishes the 253-record \code{ProceduralTextureParamsGpu} table at set~0
+binding~45 and bakes cache layers; the octree raymarch table is built and
+uploaded asynchronously. At startup the renderer logs the six-module variant
+fingerprint, including \code{OctreeRaymarchShade.frag.spv 1854024 B}.
+\item \textbf{Variant request.} In \code{MyApp::preRenderPass()}/\code{MyApp.hpp}
+(\fpath{src/app/MyApp.hpp:5830--5900};
+\fpath{src/app/MyApp.cpp:3877}) the app computes
+\code{activeProceduralMaterial} and calls
+\code{setProceduralShaderRequired(proceduralShaderTrace_,
+proceduralShaderShade_)}. \code{proceduralShadeNeeded} is true for the
+Football Stadium because active procedural brushes exist,
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING} is unset, no virtual debug view or
+wall-destruction scene is active. Stadium graphics policy disables
+displacement/tessellation, so in the current baseline only the solid shading
+variant (not the procedural geometry trace) is requested.
+\item \textbf{Async queue and worker.} \code{resolveShaderVariants()} calls
+\code{enqueueProceduralShadePipeline()}
+(\fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp:1325--1390,
+1819--1950}). It captures the \code{VulkanApp*}, shading pipeline layout,
+swapchain color format and depth-reject flag in a shared
+\code{ProceduralAsyncState} mailbox and enqueues a High-priority job on
+\code{AsyncPipelineCompiler}
+(\fpath{src/render/gpu/pipeline/AsyncPipelineCompiler.cpp}),
+which runs \code{createSolidShadePipeline()} on a worker thread. The render
+thread does not block and keeps the flat variant bound until adoption.
+\item \textbf{Vulkan pipeline creation.} The worker loads/caches the
+\code{Fullscreen.vert.spv} and \code{OctreeRaymarchShade.frag.spv} shader
+modules, constructs \code{FullscreenPipelineOpts} (no vertex input, triangle
+list, dynamic viewport/scissor, depth test \code{GREATER} with depth reject,
+no depth write, single color attachment) and calls
+\code{RendererUtils::buildFullscreenPipeline()}
+(\fpath{src/render/scene/RendererUtils.hpp:58--233}). That builds a canonical
+\code{GraphicsPipelineDesc}, hashes layout/shader content through
+\code{PipelineManager}/\code{ShaderStageKey}, and enters
+\code{PipelineRegistry::getOrCreateGraphics()}
+(\fpath{src/render/gpu/pipeline/PipelineRegistry.cpp}), which acquires the
+compile-credit semaphore (default one concurrent driver compile for RADV
+stability) and invokes \code{vkCreateGraphicsPipelines()} with the shared
+device \code{VkPipelineCache}. There are no specialization constants in the
+shader-stage create info; shader variants are selected by compile-time GLSL
+macros (\code{OCTREE\_NO\_LEGACY\_PROCEDURAL=1} for the base procedural
+\code{OctreeRaymarchShade.frag}, \code{OCTREE\_NO\_PROCEDURAL\_SDF=1} for
+\code{OctreeRaymarchShadeFlat.frag}).
+\item \textbf{Adoption and rendering.} On success the worker publishes the
+handle into the mailbox; \code{adoptProceduralPipelines()} sets
+\code{proceduralShadeReady\_} and stores \code{shadingPipeline_[procedural]},
+then \code{resolveShaderVariants()} selects \code{shade=procedural} and
+\code{logSelectedVariantOnce()} logs
+\code{[OctreeRaymarchRenderer] shader variant trace=flat shade=procedural
+selected}. \code{drawShading()} binds the adopted pipeline; the frame then
+executes live procedural sampling. On asynchronous failure the worker logs
+\code{procedural shading pipeline asynchronous compile failed (...)} or
+\code{unavailable; staying on flat shading} and flat remains active. A driver
+segfault during \code{vkCreateGraphicsPipelines} terminates the process before
+either outcome.
+\item \textbf{Resource/lifetime notes.} Shader modules are owned by
+\code{VulkanApp}'s \code{ShaderModuleCache}, not by the temporary
+\code{ShaderStage} holders; pipeline layout handles are created in
+\code{init()} and released in cleanup; the async job captures raw layout and
+app pointers, and cleanup cancels the mailbox and releases any discarded
+pipeline. Pipeline creation is serialized by \code{PipelineRegistry}'s compile
+credit (default 1). The server's shared \code{VkPipelineCache} is used for
+pipeline creation. These invariants were checked in source and are candidates
+for validation-layer testing, not assumed defects.
+\end{enumerate}
+
+\section{Shader module dependency map and sizes}
+The solid procedural shading module is
+\fpath{shaders/renderer/octree/OctreeRaymarchShade.frag} compiled by the
+Makefile with \code{-DOCTREE_NO_LEGACY_PROCEDURAL=1}. Its include chain is:
+\begin{itemize}
+\item \code{RaymarchPrelude.glsl}, \code{RaymarchField.glsl} (via
+\code{SurfaceEffectField.glsl}), \code{RaymarchHitRing.glsl},
+\code{RaymarchDebugHelpers.glsl}, \code{RaymarchRootSchedule.glsl},
+\code{RaymarchRefine.glsl}, \code{RaymarchHitAccept.glsl},
+\code{RaymarchHitResolve.glsl}, \code{RaymarchCompactTrace.glsl},
+\code{RaymarchGI.glsl}, \code{RaymarchShadow.glsl},
+\code{RaymarchDynamicShade.glsl};
+\item \code{RaymarchShadeBody.glsl} $\rightarrow$ \code{RiverSurface.glsl}
+and \code{SolidSurface.glsl};
+\item \code{SolidSurface.glsl} $\rightarrow$ \code{Clouds.glsl},
+\code{AtmosphereLut.glsl}, \code{Snow.glsl}, \code{Lightning.glsl},
+\code{SurfaceWater.glsl}, \code{Foliage.glsl}, \code{VegetationClump.glsl},
+\code{TextureMapping.glsl}, \code{MaterialMixSample.glsl},
+\code{SceneLighting.glsl};
+\item \code{MaterialMixSample.glsl} $\rightarrow$ \code{MaterialMixCore.glsl},
+\code{Textures.glsl}, \code{SceneBindings.glsl},
+\code{ProceduralMaterialScene.glsl}, \code{SurfaceEffectShading.glsl};
+\item \code{ProceduralMaterialScene.glsl} $\rightarrow$
+\code{ProceduralSdfGraph.glsl} and, under
+\code{OCTREE\_NO\_LEGACY\_PROCEDURAL}, \code{common/Proc3Types.glsl},
+\code{common/Proc3Math.glsl}, \code{common/Proc3Lattice.glsl},
+\code{ProceduralTextureLab.glsl}. \code{Proc3Math.glsl} includes
+\code{common/Proc3Displacement.glsl}, \code{common/Proc3Stadium.glsl} and
+\code{common/Proc3Appearance.glsl} when
+\code{OCTREE\_PROCEDURAL\_GEOMETRY\_ONLY}/\code{OCTREE\_NO\_PROCEDURAL\_SDF}
+are not defined; \code{ProceduralMaterial3D.glsl} and the
+\code{materials/*/Category.glsl} recipes are excluded by
+\code{OCTREE\_NO\_LEGACY\_PROCEDURAL}.
+\item \code{SurfaceEffectShading.glsl} $\rightarrow$
+\code{surface/SurfaceRuntime.glsl} $\rightarrow$
+\code{ProceduralSdfGraph.glsl} (Graph runtime), plus the Surface Effects mask/
+field code.
+\end{itemize}
+The previous task modified \code{Proc3Math.glsl}, \code{Proc3Stadium.glsl},
+\code{ProcGraphCommon.glsl}, \code{ProceduralMaterialScene.glsl},
+\code{MaterialMixSample.glsl}, the masonry/metal/coating category headers and
+added \code{Stadium\_Smooth\_Coating.glsl}/\code{Stadium\_Brushed\_Metal.glsl}.
+Under \code{OCTREE\_NO\_LEGACY\_PROCEDURAL} the category recipes are excluded
+from this module, while \code{Proc3Stadium.glsl} (profile microgeometry,
+weathering, optical clamps and LED emission) and the graph bounds helpers
+remain in the procedural shading module. The flat module
+(\code{OCTREE\_NO\_PROCEDURAL\_SDF}) excludes \code{ProceduralMaterialScene}
+and every \code{proc3*}/\code{Proc3Stadium} branch but still compiles the
+generic Graph runtime and Surface Effects shading.
+
+Current built SPIR-V sizes (debug build, 31 December 2026):
+\begin{tabularx}{\linewidth}{L{5.2cm}r r Y}
+\toprule
+Module & Bytes & SHA-256 (prefix) & Role \\
+\midrule
+\code{OctreeRaymarchShadeFlat.frag.spv} & 1,591,668 & \code{1773ae3f...} & flat solid shade (current compatibility path) \\
+\code{OctreeRaymarchShade.frag.spv} & 1,854,024 & \code{d2e01ae0...} & live procedural solid shade (crash target) \\
+\code{OctreeRaymarchTraceFlat.frag.spv} & 610,780 & \code{6770a0d6...} & flat traversal \\
+\code{OctreeRaymarchTrace.frag.spv} & 738,288 & --- & procedural geometry-only traversal \\
+\code{OctreeRaymarchWaterShadeFlat.frag.spv} & 1,358,684 & --- & flat water shade \\
+\code{Fullscreen.vert.spv} & 1,168 & --- & fullscreen vertex stage \\
+\bottomrule
+\end{tabularx}
+Both \code{OctreeRaymarchShade.frag.spv} and
+\code{OctreeRaymarchShadeFlat.frag.spv} pass
+\code{spirv-val --target-env vulkan1.3}. The historical repository notes
+record an earlier RADV Mesa 25.2.8 cold-compile crash threshold around
+1,594,524\,B for the procedural solid-shade module; the current flat module
+is 1,591,668\,B (below it) while the live procedural module is 1,854,024\,B
+(about 259\,kB above it). The previous task's procedural module grew to this
+size while the flat module was deliberately held below the observed crash
+size.
+
+\section{Candidate failure points and initial assessment}
+\begin{enumerate}
+\item \textbf{H1 (high suspicion) --- RADV/ACO compiler crash driven by
+procedural solid-shade size/complexity.} The crash occurs inside
+\code{vkCreateGraphicsPipelines} in the worker thread, only for the larger
+procedural module, after a long compile (184.6\,s) and with no Vulkan
+validation error. The procedural module is 262\,kB larger than flat and is
+~259\,kB above the previously recorded crash threshold; it includes
+\code{Proc3Stadium.glsl} and extra \code{ProceduralMaterialScene} helpers that
+flat excludes. This could be memory pressure, NIR inliner/ACO optimizer stack
+or a construct in the added code. Size alone does not prove the cause; the
+isolation matrix must separate size from specific constructs.
+\item \textbf{H2 (medium) --- specific shader construct from the stadium
+correction or Proc3Stadium/graph path triggers a compiler bug.} Candidate
+constructs: the new profile-ID mapping/helper branches, graph bounds helper,
+graph-less live fallback predicates, \code{Proc3Stadium} microgeometry/
+weathering/emission branches, or the large per-profile switch trees. These
+are present in the procedural module and not in flat (or only partly).
+Controlled compile-time feature isolation and minimal reproducer tests will
+distinguish this from pure size.
+\item \textbf{H3 (low) --- app-side pipeline/async lifetime or thread-safety
+defect.} \code{vkCreateGraphicsPipelines} runs on an async worker while the
+main thread records flat frames and the pipeline cache/layouts are shared.
+Source shows content-addressed module caching, captured layout handles,
+mailbox cancellation and a compile-credit semaphore, and the server had no
+validation errors before SIGSEGV. A synchronous pipeline creation test, gdb
+backtrace and validation-layer run are still required before ruling it out.
+\item \textbf{H4 (low) --- Vulkan state/layout/specialization mismatch.}
+Procedural and flat pipelines use the same \code{shadingLayout_}, vertex
+module, depth/color state and no specialization constants; flat compiles
+successfully. Minimal pipeline reproduction using the same SPIR-V and layout
+will verify the failure is shader-driven rather than state-driven.
+\item \textbf{H5 (environmental) --- Mesa 25.2.8/RADV compiler defect
+specific to Rembrandt/ACO.} The host also exposes llvmpipe (LLVM 20.1.2) via
+the same Vulkan loader. Cross-driver isolation on llvmpipe and diagnostic
+RADV/LLVM/noopt flags (if supported) can demonstrate driver specificity
+without destructive installation.
+\end{enumerate}
+Initial assessment: the evidence strongly supports a RADV driver compile
+crash in the procedural solid-shade pipeline (not a GLSL syntax error, SPIR-V
+validation error, or missing module), with the leading hypothesis being
+compiler complexity/crash on the large procedural module; the exact
+construct/size threshold and whether it is fixable by a targeted shader/
+pipeline change remains to be established by Phase~2.
+
+\section{Phase 2 diagnostic plan}
+\begin{enumerate}
+\item Reproduce the original crash on the Football Stadium Maximum live probe
+without \code{VULKAN\_DISABLE\_PROCEDURAL\_SHADING}; preserve complete
+logs, timing, exit status and, if possible, a backtrace/core. Use
+\code{ulimit -c unlimited} and/or \code{gdb} with signal handling on a
+diagnostic rerun; confirm the exact failing API call and thread.
+\item Run a minimal independent Vulkan pipeline reproducer using the same
+\code{Fullscreen.vert.spv} + \code{OctreeRaymarchShade.frag.spv}, the same
+pipeline layout/state and a short-lived headless instance. This avoids the
+~17-minute Football Stadium content build for isolation iterations and allows
+per-run driver diagnostics. Test flat vs procedural SPIR-V, synchronous vs
+async creation, and repeated runs.
+\item Shader-module isolation: disassemble/inspect SPIR-V statistics
+(instruction counts, functions, OpSwitch, loops, array sizes, function call
+graph, stage inputs/outputs, decorations), validate with \code{spirv-val},
+compare against flat; test compile-time feature variants of
+\code{OctreeRaymarchShade.frag} (Proc3Stadium off, graph helpers off, category
+mapping off, Surface Effects branches off, etc.) to identify which feature
+groups push the compiler over the failure threshold. Each variant is a
+clearly named diagnostic build/config, never a silent production disable.
+\item Driver comparison: run the same minimal pipeline on llvmpipe via the
+Lavapipe ICD (and any other non-destructive available Vulkan device) to
+confirm whether the crash is RADV-specific; try non-destructive
+\code{RADV\_DEBUG=llvm}/\code{noopt} diagnostics if supported by this Mesa
+build and document exact results. Do not replace or remove system drivers.
+\item If a fix is identified, implement the minimal targeted correction
+(preserve profile slots 113--166, bases 199--252, one-to-one mapping,
+253-record table, 288-byte layout, aliases/HSV, grass mask, family dispatch,
+profile 151 floor recipe, acrylic/LED semantics, geometry/placement hash),
+then run the mandatory live Football Stadium validation with the feature flag
+unset and produce day/night Maximum captures only after confirming
+\code{shade=procedural} adoption and an actual live frame.
+\end{enumerate}
+
+\section{Planned validation and deliverables}
+\begin{itemize}
+\item Live validation logs proving: scene loaded; procedural tables
+published; procedural shading pipeline queued; compilation completed;
+adoption succeeded; \code{shader variant trace=... shade=procedural selected};
+live frame rendered; no validation errors/device loss/crash.
+\item Maximum 1280$\times$720 day and night fixed-camera captures with
+manifests (camera ID, config, pipeline mode, timestamp, bytes, SHA-256,
+renderer log reference) under
+\fpath{logs/stadium-live-procedural-validation/renders/{day,night}/}, plus
+actual visual inspection of representative materials and LOD views.
+\item CPU regressions: \fpath{scripts/test_stadium_procedural_materials.sh}
+(2,041), \fpath{scripts/test_football_stadium_scene.sh} (99),
+\fpath{scripts/test_procedural_materials.sh} (2,534 + 2,056);
+\code{spirv-val} of affected modules; \code{make -j8 debug} zero new
+warnings; explicit observation that the flat compatibility fallback remains
+available and is never counted as live.
+\item Audit PDF and final implementation report PDF under
+\fpath{logs/reports/stadium-live-procedural-validation/}, with author block
+\code{Henrique Lopes Rocha} / \code{https://hdlopesrocha.github.io/} and PDF
+author metadata, never an email.
+\end{itemize}
+
+\end{document}

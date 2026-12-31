@@ -1,0 +1,795 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\title{Live Procedural Shading RADV Crash Isolation and Cross-Driver Validation --- Final Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\sloppy
+\maketitle
+\tableofcontents
+
+\section{Executive summary}
+The Football Stadium live procedural shading crash is isolated to a
+RADV Mesa 25.2.8 driver failure inside \code{vkCreateGraphicsPipelines} while
+cold-compiling the full 1,854,024-byte procedural solid-shading SPIR-V module.
+A single-threaded standalone Vulkan program with the engine's exact pipeline
+layout reproduces the SIGSEGV in \fpath{libvulkan_radeon.so} with no scene,
+async compiler or application state; \code{vkCreateShaderModule} succeeds,
+\code{spirv-val} passes, and llvmpipe creates the identical pipeline.
+The corrective work is a narrow, scene- and driver-scoped compact live-stadium
+module selected only for Football Stadium on RADV Mesa 25.2.8: it keeps the
+complete live stadium overlay (profile-driven microgeometry, geometry-aware
+weathering, optical clamps and LED emission from the 288-byte GPU records for
+bases 199--252 / profiles 113--166) while compiling out the unused dynamic-SDF,
+Surface Effects/Graph runtime and generic Graph interpreter. The resulting
+1,359,236-byte module compiled on RADV in 75.7\,s (standalone) and 105.5\,s in
+the live app under validation load, was adopted, selected as
+\code{shade=procedural live_mode=compact-stadium}, and rendered all 28
+Maximum 1280$\times$720 day and night cameras with clean validation logs.
+The flat compatibility module remains byte-identical and explicit
+(\code{fallback=flat} / \code{VULKAN_DISABLE_PROCEDURAL_SHADING=1}) only for
+compile-time or genuine failure. CPU suites preserve 2,041 / 99 / 2,534 /
+2,056 checks, the new pipeline contract test passes, all affected SPIR-V
+passes validation, and the debug build is warning-free.
+
+\section{Baseline, environment and preserved scope}
+The task started from master \code{75f7ad69} following the completed Football
+Stadium material assignment correction commits
+\code{e2fffaba}--\code{75f7ad69}. The Phase~1 audit was written before any
+implementation change in \fpath{docs/live_procedural_shading_radv_crash_audit.tex}
+(compiled at \fpath{logs/reports/stadium-live-procedural-validation/live_procedural_shading_radv_crash_audit.pdf}).
+The shared worktree contained unrelated concurrent changes (anatomy, botanical
+runtime, progressive/Morton LOD); only task-owned files were modified, staged,
+committed and reported here.
+
+\begin{tabularx}{\linewidth}{L{4.4cm}Y}
+\toprule
+Component & Queried value \\
+\midrule
+Host / kernel & Linux \code{6.8.0-155-generic} x86\_64; AMD Ryzen 9 6900HX, 16 threads, 27\,GiB RAM, 8\,GiB swap \\
+Target GPU & AMD Radeon Graphics (RADV REMBRANDT), \code{vendorID=0x1002}, \code{deviceID=0x1681}, Vulkan API 1.4.318 \\
+Target driver & \code{driverName=radv}, \code{driverInfo=Mesa 25.2.8-0ubuntu0.24.04.5}, \code{DRIVER_ID_MESA_RADV}; ACO backend; \fpath{libvulkan_radeon.so} 15,214,456 B \\
+Alternative device & \code{llvmpipe (LLVM 20.1.2, 256 bits)}, Vulkan API 1.4.318, \code{driverInfo=Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)} \\
+Loader / shader tools & Vulkan loader/instance 1.4.313.0; \code{glslc} shaderc v2023.8; \code{spirv-val}/\code{spirv-dis} SPIRV-Tools v2025.1/v2025.2; \code{VK_LAYER_KHRONOS_validation} 1.4.313 \\
+Pipeline cache & Existing device cache \fpath{cache/pipelines/} 224,952,656 B, loaded at startup (warm flat pipelines) \\
+\bottomrule
+\end{tabularx}
+
+The Football Stadium correction invariants remain unchanged: canonical
+procedural profile slots 113--166, dedicated material/brush bases 199--252,
+the one-to-one mapping \code{profileSlot = 113 + (materialBase - 199)}, the
+253-record GPU procedural material table, the 288-byte
+\code{ProceduralTextureParamsGpu} record, all 129 aliases with their
+intentional HSV variations, all nine model assets, the grass mask restricted
+to bases 229/230, category/family dispatch, profile 151
+\code{Linoleum_Floor_001}, acrylic/LED semantics, coordinate/LOD
+architecture, geometry/seat counts and placement hash
+\code{a4ea70222ff621a9}.
+
+\section{Previous crash evidence and reproduction}
+\subsection{Archived previous live attempt}
+The previous task's live attempt is archived under
+\fpath{logs/stadium-material-correction/live/}: Football Stadium Maximum
+1280$\times$720 headless server with \code{VULKAN_DISABLE_PROCEDURAL_SHADING}
+unset loaded the scene, published the 4,016,331-node raymarch table, queued
+the asynchronous procedural solid-shading job, logged
+\code{compiling split shading pipeline (procedural)...}, and died with
+SIGSEGV (server status 139) after 184.605\,s with no preceding Vulkan
+validation error or device-lost message.
+
+\subsection{Pre-fix live replay}
+The pre-fix engine binary and full procedural shader were preserved in
+\fpath{logs/stadium-live-procedural-validation/diagnostics/baseline_repro/}
+(\code{bin/app} SHA-256
+\code{bda8099ea2564822346d04dab5861904d37a950cfcf1a04479d661c09207d70f};
+\fpath{OctreeRaymarchShade.frag.spv} SHA-256
+\code{d2e01ae049fca06e1ba130ff85103cf5b511d1e4e08b0e295fbb69fc6fdf58cd})
+and a pre-fix live replay script was prepared
+(\fpath{diagnostics/run_baseline_live_repro.sh}). A fresh replay was started,
+but the Football Stadium scene load itself takes roughly 17 minutes on the
+shared host; under the shared GPU-lock queue it was stopped during scene load
+to prioritize the corrected live validation. Its partial log is preserved as
+evidence under \fpath{diagnostics/baseline_repro/out_aborted_scene_load/}
+with an explicit note and is \emph{not} claimed as a new crash observation.
+The failure evidence for this task is therefore the archived original live
+crash in \fpath{logs/stadium-material-correction/live/} (status 139 after
+184.605\,s inside the procedural compile) plus the deterministic
+single-threaded minimal reproducer below, which reproduces the same driver
+crash on the exact preserved 1,854,024 B SPIR-V module without the engine or
+scene.
+
+\subsection{Minimal standalone reproducer}
+A standalone Vulkan program \fpath{logs/stadium-live-procedural-validation/diagnostics/minimal_pipeline_repro.cpp}
+was built to isolate the driver call from the engine scene, async compiler
+and scene lifetime. It mirrors the engine's solid-shading pipeline layout:
+Four descriptor sets (dynamically reflected from each module's SPIR-V
+resource interface), 72-byte fragment push-constant range, dynamic rendering
+(single swapchain color format plus \code{VK_FORMAT_D32_SFLOAT} depth),
+triangle list fullscreen draw, no vertex input, dynamic viewport/scissor,
+depth test \code{VK_COMPARE_OP_GREATER} with depth reject, no specialization
+constants, and the same shared pipeline cache semantics. The reproducer
+selects a device by name, loads exactly two SPIR-V modules, calls
+\code{vkCreateShaderModule} and then one synchronous
+\code{vkCreateGraphicsPipelines} on the main thread.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\linewidth}{L{3.4cm}L{3.4cm}Y}
+\toprule
+Reproducer module & Device & Result (preserved log) \\
+\midrule
+Flat solid shade, 1,591,668 B & RADV Rembrandt & \code{vkCreateShaderModule} 1.06\,ms; \code{vkCreateGraphicsPipelines} succeeded in 115,302\,ms, peak RSS 8,692,320\,KB (\fpath{diagnostics/minimal_radv_flat.log}) \\
+Full procedural shade, 1,854,024 B & RADV Rembrandt & \code{vkCreateShaderModule} succeeded (1.67\,ms); SIGSEGV inside \fpath{libvulkan_radeon.so} during \code{vkCreateGraphicsPipelines} on the single-threaded main thread; gdb backtrace in \fpath{diagnostics/minimal_radv_gdb.log} \\
+Full procedural shade, 1,854,024 B & llvmpipe (LLVM 20.1.2) & \code{vkCreateGraphicsPipelines} succeeded in 79,270\,ms, peak RSS 3,512,096\,KB (\fpath{diagnostics/minimal_llvmpipe_proc.log}) \\
+Diagnostic compact procedural prototype, 1,353,276 B & RADV Rembrandt & \code{vkCreateGraphicsPipelines} succeeded in 70,161\,ms, peak RSS 5,740,864\,KB (\fpath{diagnostics/minimal_radv_compact_test.log}) \\
+Production compact live-stadium module, 1,359,236 B, SHA-256 \code{82480102b13737fd4bbcbe1d92612d54b044152e55096d5293defa8e13902754} & RADV Rembrandt & \code{vkCreateShaderModule} succeeded (0.99\,ms); \code{vkCreateGraphicsPipelines} succeeded in 75,726\,ms, peak RSS 5,893,864\,KB (\fpath{diagnostics/minimal_radv_prod_compact.log}) \\
+\bottomrule
+\end{tabularx}
+\caption{Standalone \code{vkCreateGraphicsPipelines} isolation. The crash is
+reproduced without the engine, scene loading, async pipeline worker or
+lifetime logic, and the same SPIR-V compiles on llvmpipe.}
+\end{table}
+
+\section{Pipeline lifecycle analysis}
+The complete trace is in the Phase~1 audit. In summary:
+\begin{enumerate}
+\item \code{OctreeRaymarchRenderer::init()} builds flat trace/solid-shade
+pipelines synchronously and loads/uses the shared \code{VkPipelineCache}.
+\item In \code{MyApp::preRenderPass()} the active procedural material state
+sets \code{proceduralShadeNeeded} (disabled only by the explicit
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING} compatibility switch, virtual debug
+views, or wall-destruction scenes). \code{setProceduralShaderRequired()} is
+called on the main scene renderer and every scene-view pane.
+\item \code{resolveShaderVariants()} calls
+\code{enqueueProceduralShadePipeline()}, which captures the \code{VulkanApp*},
+shading pipeline layout, swapchain color format, depth-reject flag and now the
+selected live module mode into a shared \code{ProceduralAsyncState} mailbox.
+A High-priority job runs on \code{PipelineManager::asyncCompiler()}.
+\item The worker loads the content-addressed SPIR-V modules through
+\code{ShaderModuleCache} (\code{vkCreateShaderModule} succeeds) and calls
+\code{RendererUtils::buildFullscreenPipeline()} $\to$
+\code{PipelineRegistry::getOrCreateGraphics()} $\to$
+\code{vkCreateGraphicsPipelines()}. No specialization constants are used;
+source variants are compile-time GLSL definitions. The shared compile credit
+serializes driver compilations.
+\item On success the worker publishes the \code{VkPipeline} into the mailbox;
+\code{adoptProceduralPipelines()} moves it to
+\code{shadingPipeline_[kShaderVariantProcedural]} and
+\code{resolveShaderVariants()} selects it. The renderer logs
+\code{procedural shading pipeline adopted (...) } and
+\code{shader variant ... shade=procedural ... selected}. Frames keep binding
+the flat module only until this adoption.
+\item On compile failure the worker publishes a failure flag; the renderer logs
+\code{procedural shading pipeline unavailable; staying on flat shading
+(fallback=flat)} and keeps the flat module. Cleanup cancels the mailbox and
+releases published-but-unadopted handles; the job checks cancellation before
+and after the driver call and never dereferences the renderer after teardown.
+\end{enumerate}
+The previous crash occurred inside step~4 during
+\code{vkCreateGraphicsPipelines}. The minimal reproducer confirms the same
+call crashes on the same module without any application state.
+
+\section{Controlled isolation matrix and results}
+\subsection{Shader/module and SPIR-V validation}
+Both procedural and flat solid-shade modules pass
+\code{spirv-val --target-env vulkan1.3}. The full procedural module measures
+1,854,024 B (718 \code{OpFunction} definitions, 113,291 \code{spirv-dis}
+lines) versus 1,591,668 B for the flat baseline (616 functions, 97,609 lines).
+The procedural module's extra 102 functions include the live
+\code{proc3Stadium*} helpers, generic Proc3Appearance/Displacement/Lab,
+\code{ProcGraph*} live sample helpers and dynamic/spot/shading helpers; the
+largest extra functions include \code{proc3SubtypeFeatureParams} (1,363
+instructions), \code{proc3StadiumApplyWeathering} (1,305),
+\code{proc3StadiumMicroHeight} (1,019) and
+\code{proc3ApplyProfileAppearanceAt} (922). \code{vkCreateShaderModule}
+succeeds for the 1,854,024 B module; the crash is strictly later in pipeline
+creation. Compiling with \code{glslc -O} is independently unusable on this
+module (the optimizer crashes with a stack overflow/SIGSEGV in glslang),
+which is why the normal unoptimized build path was kept and is recorded as
+an environmental limitation, not used as the correction.
+
+\subsection{Feature and complexity isolation}
+Controlled diagnostic SPIR-V variants compiled from the same source under
+additional compile-time stubs/switches are stored in
+\fpath{logs/stadium-live-procedural-validation/diagnostics/variants/}. These
+variants were diagnostic only (not production), each with a single feature
+group removed:
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\linewidth}{L{4.4cm}r L{6.3cm}}
+\toprule
+Variant & Bytes & Removed/changed group \\
+\midrule
+\code{baseline.spv} / full solid shade & 1,854,024 & none (baseline procedural) \\
+\code{no_stadium_full.spv} & 1,795,624 & live stadium block removed \\
+\code{stub_subtype_params.spv} & 1,832,840 & subtype parameter helper stubbed \\
+\code{no_lab.spv} & 1,829,120 & Lab composition helper removed \\
+\code{no_stadium_and_subtype.spv} & 1,774,416 & stadium block + subtype helper \\
+\code{proc_no_dyn.spv} & 1,731,748 & dynamic SDF helper removed \\
+\code{flat_no_dyn.spv} & 1,469,224 & flat path with dynamic removed \\
+\code{compact_flat_test.spv} & 1,074,608 & compact stubs on flat path \\
+\code{compact_proc_test.spv} & 1,353,276 & compact stubs on procedural path (prototype) \\
+\code{stadium_compact_prod1.spv} & 1,359,236 & production compact-stadium prototype \\
+\bottomrule
+\end{tabularx}
+\caption{Purpose-built diagnostic variants and sizes. All compile with the
+normal unoptimized path; sizes are not by themselves proof of the root cause
+but correlate with driver compile success (Section~\ref{sec:root-cause}).}
+\end{table}
+
+The flat solid-shade module remains byte-identical to the pre-task cached
+baseline: SHA-256
+\code{1773ae3f8f7ca8857e69e3cb82c537c018edd0026d6ce33e68db0338d70b0a40}.
+The full procedural module also remains byte-identical
+(\code{d2e01ae049fca06e1ba130ff85103cf5b511d1e4e08b0e295fbb69fc6fdf58cd}).
+
+\subsection{Vulkan pipeline isolation}
+The standalone reproducer uses the engine's actual layout (reflected
+descriptor sets, same dynamic rendering attachments and depth policy, 72-byte
+push constant range, identical shader stages and no specialization
+constants). It has no scene, async worker, swapchain presentation or
+application lifetime. The crash is deterministic on RADV Mesa 25.2.8; the
+same pipeline creates successfully on llvmpipe. Vulkan validation reports no
+error before the RADV crash (the process terminates inside the driver), and
+the corrected live debug run is validation-clean thereafter.
+
+\subsection{Driver comparison and limits}
+Only RADV Mesa 25.2.8 and llvmpipe (Mesa 25.2.8/LLVM 20.1.2) are available in
+this environment; no other physical GPU, AMDVLK installation or alternate
+RADV/Mesa version was destructively installed. llvmpipe compiles the exact
+same 1,854,024 B procedural SPIR-V that crashes RADV, demonstrating a
+driver/compiler-specific failure rather than invalid SPIR-V or engine state.
+
+\section{Root-cause assessment}
+\label{sec:root-cause}
+\textbf{Verified.} The failure is a RADV Mesa 25.2.8 driver crash
+(\code{SIGSEGV} inside \fpath{libvulkan_radeon.so}) during
+\code{vkCreateGraphicsPipelines} for the full 1,854,024 B procedural
+solid-shading module. \code{vkCreateShaderModule} succeeds, \code{spirv-val}
+passes, the identical single-threaded minimal pipeline reproduces the crash
+with no application state, and llvmpipe creates the same pipeline. The crash
+is not caused by GLSL syntax/SPIR-V generation, application async lifetime,
+scene state, swapchain presentation, specialization constants or a
+Vulkan validation error.
+
+\textbf{Strongly supported hypothesis.} RADV Mesa 25.2.8's ACO cold compiler
+has a size/complexity-sensitive failure on this module: the flat module
+(1,591,668 B) is just below the historical crash size (about 1,594,524 B)
+and compiles in the minimal reproducer at 115.3\,s / 8.69\,GB peak RSS, while
+the procedural module (1,854,024 B) crashes after roughly 185\,s in the app.
+Removing large unused feature groups (dynamic SDF, Surface Effects/Graph
+runtime, generic Graph interpreter) reduces the production compact module to
+1,359,236 B and the driver creates its pipeline successfully (70.2\,s /
+5.74\,GB on the prototype). The exact ACO internal faulting instruction/line
+is unresolved because the installed driver is stripped; the backtrace shows
+only stripped frames in \fpath{libvulkan_radeon.so}. No upstream Mesa fix was
+installed.
+
+\textbf{Unresolved / environmental limits.} The exact internal ACO defect
+and threshold curve across Mesa versions cannot be proven from this host;
+only Mesa 25.2.8 and llvmpipe were available. The correction is therefore a
+narrow, documented driver/version/scene workaround, not a claim that all
+affected RADV versions or future drivers need it.
+
+\section{Targeted correction implemented}
+\subsection{Compact live-stadium shader variant}
+The production correction adds an explicit compile-time variant selected only
+for Football Stadium on RADV Mesa 25.2.8:
+\begin{itemize}
+\item \fpath{src/render/passes/octree/ProceduralShadeMode.hpp/.cpp} owns the
+selection policy: \code{ProceduralShadeMode::StadiumCompact} only when
+\code{stadiumScene} is true and \code{driverName == "radv"} with
+\code{"Mesa 25.2.8"} in \code{driverInfo}; every other scene/driver keeps
+\code{ProceduralShadeMode::Full}. The policy never returns the flat module
+path.
+\item The Makefile compiles the same
+\fpath{shaders/renderer/octree/OctreeRaymarchShade.frag} source into
+\fpath{bin/shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv} with
+\code{-DOCTREE_NO_LEGACY_PROCEDURAL=1 -DOCTREE_STADIUM_COMPACT_SHADE=1}.
+\item Under \code{OCTREE_STADIUM_COMPACT_SHADE}, the unused dynamic SDF
+module (\fpath{RaymarchDynamicSdf.glsl}), Surface Effects geometry field
+(\fpath{SurfaceEffectField.glsl}), Surface Effects shading
+(\fpath{SurfaceEffectShading.glsl}), Surface runtime/Graph interpreter
+(\fpath{SurfaceRuntime.glsl}) and generic procedural graph interpreter
+(\fpath{ProceduralSdfGraph.glsl}) are compiled out/stubbed while preserving
+the shared shading interfaces and the complete live stadium overlay. The
+stadium scene has no dynamic SDF bodies, no Surface Effects stacks and
+graph-less dedicated stadium profile slots (bases 199--252, profiles
+113--166), so no live stadium functionality is removed.
+\item \fpath{shaders/includes/solid/MaterialMixSample.glsl} defines
+\code{proc3ApplyStadiumLiveOverlay} for the compact variant. For every
+corner whose live profile record maps to a dedicated stadium slot, it reads
+the live 288-byte GPU record from the procedural table and applies
+\code{proc3StadiumMicroHeight}, \code{proc3StadiumApplyWeathering} (from the
+live \code{surfaceRuntime} weather controls), optical clamps
+(\code{proc3StadiumIsOptical}), metal/roughness/AO response and
+\code{proc3StadiumLedEmission} for LED/lamp profiles over the runtime
+generated procedural cache base. Microgeometry/weathering/optical/emissive
+behavior is therefore executed live per pixel, not baked into a flat path.
+\item \fpath{OctreeRaymarchRenderer} queries the driver strings and selects
+\code{ProceduralShadeMode::StadiumCompact} for the asynchronous procedural
+solid-shading job only when the scene-scoped request is set. Compile logs
+tag \code{(procedural, compact-stadium)}, adoption logs
+\code{procedural shading pipeline adopted (live mode=compact-stadium,
+module=shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv,
+handle=...)} and variant selection logs
+\code{shade=procedural live_mode=compact-stadium}. The full module remains
+\code{live mode=full} on unaffected drivers/scenes. On failure the existing
+flat module remains active and the log explicitly says \code{fallback=flat}.
+\item \fpath{src/app/MyApp.hpp} and \fpath{src/app/MyApp.cpp} set
+\code{setStadiumCompactShader(true)} only for the Football Stadium scene type
+(\code{scene::kFootballStadiumType}) on the main renderer and scene-view
+panes; \fpath{SceneViewRenderer.hpp} forwards it.
+\end{itemize}
+
+\subsection{Preserved stadium properties}
+All canonical profiles (113--166), dedicated bases (199--252), one-to-one
+mapping, 253-record table, 288-byte GPU record layout, aliases/HSV
+variations, all nine model assets, grass mask, family/category dispatch,
+profile 151 interior linoleum recipe, acrylic/LED semantics, coordinate/LOD
+architecture, geometry/seat counts and placement hash
+\code{a4ea70222ff621a9} are untouched. Flat solid-shade SPIR-V remains
+byte-identical to the prior RADV-safe baseline; the full procedural module
+and flat path code follow their existing branches.
+
+\section{Live runtime validation}
+\subsection{Harness and acceptance contract}
+The live validation harness is \fpath{scripts/render_stadium_live_validation.sh}.
+For each lighting mode it starts the debug Maximum headless agent server from
+\fpath{bin/} with \code{VULKAN_DISABLE_PROCEDURAL_SHADING} explicitly removed
+from the environment (\code{env -u}), quality \code{maximum}, 1280$\times$720,
+paused simulation, day look \code{VULKAN_TIME=Afternoon},
+\code{VULKAN_WEATHER=PartlyCloudy}, \code{VULKAN_CLOUDS=1}, night look
+\code{VULKAN_TIME=Night}, \code{VULKAN_WEATHER=Clear},
+\code{VULKAN_MOONLIGHT=1}, \code{VULKAN_MOONLIGHT_INTENSITY=1.5},
+\code{VULKAN_MOON=135,38}, \code{VULKAN_CLOUDS=1}, scene
+\code{assets/scenes/football-stadium.vkscene}. It first runs
+\fpath{scripts/probe_stadium_live_procedural.py}, which waits for
+\code{contentReady}, records every pipeline-lifecycle phase from the renderer
+log and requests a live render only after compile completion, adoption and
+selection of \code{shade=procedural live_mode=compact-stadium} are all present.
+It rejects any compile failure, flat fallback, validation/device error, crash
+or missing adoption; then \fpath{scripts/capture_stadium_materials_views.py}
+with \code{--require-live-procedural --renderer-log} re-verifies the live
+evidence before and after the 28-camera capture and writes per-view manifests.
+The wrapper rejects validation/device errors in the server log and verifies
+the probe and manifest JSON.
+
+\subsection{Day session live evidence}
+The day session loaded the Football Stadium in 1,028.599\,s, published
+revision~1 of the raymarch table (4,016,331 nodes across two terrain layers,
+build 10,678\,ms), then the renderer logged:
+\begin{lstlisting}
+[OctreeRaymarchRenderer] RADV Mesa 25.2.8 live-stadium workaround: using compact live procedural shading module shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv (full 1.85 MB module exceeds driver cold-compile limit)
+[OctreeRaymarchRenderer] procedural shading pipeline queued (asynchronous compile, High priority); flat shading active until ready
+[OctreeRaymarchRenderer] compiling split shading pipeline (procedural, compact-stadium)...
+[OctreeRaymarchRenderer] shading pipeline=0xf514000000f514 (procedural, compact-stadium, compiled in 105512 ms)
+[OctreeRaymarchRenderer] procedural shading pipeline adopted (live mode=compact-stadium, module=shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv, handle=0xf514000000f514)
+[OctreeRaymarchRenderer] shader variant trace=flat shade=procedural live_mode=compact-stadium selected (...)
+\end{lstlisting}
+The probe reported \code{scene_ready=true}, \code{procedural_shading_enabled=true},
+\code{pipeline_queued=true}, \code{compile_started=true},
+\code{compile_completed=true}, \code{compile_seconds=105.512},
+\code{adoption_logged=true}, \code{adoption_seconds=119.303},
+\code{pipeline_ready=true}, \code{pipeline_failed=false},
+\code{fallback_flat=false}, \code{compact_workaround_logged=true},
+\code{live_mode="compact-stadium"}, \code{render_requested=true},
+\code{render_ok=true}, \code{live_frame_produced=true},
+\code{live_shading=true}, \code{log_clean=true}, \code{flat_env_unset=true},
+\code{error=""}, with no validation errors. The probe's live render
+(\fpath{live/live_procedural.png}) completed in 9.484\,s, 1,789,891 bytes,
+1280$\times$720, SHA-256
+\code{10c75f6f1fe2407a448c44a4218a865c87aed1ec9289bba4fa02f896a697ea64};
+it was opened and shows the media entrance with ribbed concrete columns/roof,
+dark ENTRANCE sign, metal poles, glazing and paved ground, with no flat
+fallback. The complete day server log is
+\fpath{renders/day/server.log} (validation-clean, no VUID/device-lost/crash
+markers); the process was terminated by the wrapper with SIGTERM (status 143)
+only after capture completed.
+
+\subsection{Night session live evidence}
+The night session reused the same harness/environment with the documented
+night look (\code{VULKAN_TIME=Night}, \code{VULKAN_WEATHER=Clear},
+\code{VULKAN_MOONLIGHT=1}, \code{VULKAN_MOONLIGHT_INTENSITY=1.5},
+\code{VULKAN_MOON=135,38}, \code{VULKAN_CLOUDS=1},
+\code{VULKAN_SIM_PAUSED=1}). It loaded the scene in 1,036.284\,s and published
+the same 4,016,331-node raymarch table (build 10,501.7\,ms). Because the day
+session populated the shared device pipeline cache for the new module, the
+night procedural job still logged \code{compiling split shading pipeline
+(procedural, compact-stadium)...}, then \code{shading pipeline=0xfb98000000fb98
+(procedural, compact-stadium, compiled in 9 ms)}, adopted it with live mode
+\code{compact-stadium}, and selected \code{trace=flat shade=procedural
+live_mode=compact-stadium} (probe \code{compile_seconds=0.009},
+\code{adoption_seconds=18.256}). The probe again reported every lifecycle
+boolean true/clean (queued, compile started/completed, adoption logged,
+pipeline ready, not failed/fallback, compact workaround logged, live render
+requested/ok/frame produced, log clean, no validation errors,
+\code{flat_env_unset=true}). Its live render completed in 8.6\,s,
+1,748,793 bytes, 1280$\times$720, SHA-256
+\code{cd3c5b43e8ae60c87c9559678772c8c84a0ebb8f7f772be02451205addc7c385};
+the complete night server log is \fpath{renders/night/server.log}, clean of
+validation/VUID/device-lost/crash markers, and the server was terminated after
+capture with SIGTERM (status 143).
+
+\section{Day and night live captures}
+\subsection{Day session captures}
+The day session produced all 28 fixed-camera views (17 baseline
+stadium-complex cameras plus 11 material close-ups) at 1280$\times$720 with
+pipeline mode \code{live-procedural/compact-stadium}: 51,389,056 bytes total,
+1,089,841--2,334,472 bytes per view, 172.6\,s total render time
+(1.9--12.2\,s/view). Capture timestamps ran from 2026-12-31T06:01:43Z to
+06:04:36Z. Every view in \fpath{renders/day/manifest.json} records camera ID,
+position/target/FOV, resolution \code{1280x720}, lighting/weather config,
+active pipeline mode, timestamp, bytes, full SHA-256, renderer log reference
+and the session adoption/variant lines; \fpath{renders/day/session.json}
+records the probe/adoption proof. All 28 PNGs are 1280$\times$720 and were
+opened in contact sheets plus full-resolution inspection
+(Section~\ref{sec:visual}).
+
+\subsection{Night session captures}
+The night session produced all 28 fixed-camera views at 1280$\times$720 with
+pipeline mode \code{live-procedural/compact-stadium} and the documented night
+config: 42,312,088 bytes total, 767,731--1,996,164 bytes per view, 157.9\,s
+total render time (2.87--10.39\,s/view). Capture timestamps ran from
+2026-12-31T06:23:47Z to 06:26:24Z. Every view in
+\fpath{renders/night/manifest.json} records the required camera ID,
+resolution, lighting/weather config, active pipeline mode, timestamp, bytes,
+full SHA-256, renderer log reference and session adoption/variant evidence;
+\fpath{renders/night/session.json} records the probe/live proof. All 28 PNGs
+are 1280$\times$720 and were opened in contact sheets plus full-resolution
+inspection below.
+
+\section{Representative stadium materials verified live}
+The compact live-stadium shader executes \code{proc3ApplyStadiumLiveOverlay}
+for every contribution whose live GPU record maps to a dedicated stadium
+slot (\code{proc3StadiumMaterialSlot(p)}: base 199--252; \code{proc3StadiumId}
+maps base \code{b} to profile \code{113 + (b - 199)}). It reads the live
+288-byte \code{ProceduralTextureParamsGpu} record and runs the profile-driven
+stadium microgeometry, geometry-aware \code{proc3StadiumApplyWeathering} from
+the scene's \code{proceduralWeathering} \code{surfaceRuntime} controls, the
+optical clamps (\code{proc3StadiumIsOptical}), metal/roughness/AO response and
+the live \code{proc3StadiumLedEmission} for LED/lamp profiles; the generated
+procedural cache layer supplies the base albedo/roughness/normal pattern for
+the same slot. The compiled module's disassembly contains all of those live
+symbols (see the shader/SPIR-V validation section); the scene document configures
+\code{proceduralWeathering} (packed into the live \code{surfaceRuntime} UBO
+words read by \code{proc3StadiumDecodeWeather}), and the live server logs show
+the weather state and the 41 generated stadium cache bases (base~0 plus
+199--252). The
+previously compiled flat compatibility path is never selected during these
+captures (adoption/selection logs in the live validation and capture sections).
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\linewidth}{L{2.9cm}L{3.9cm}r r Y}
+\toprule
+Surface family & Scene material/alias & Base & Profile & Recipe / live shader path \\
+\midrule
+Pitch / landscape grass & football-stadium grass/grassAlt, stadium-landscaping grass & 229/230 & 143/144 & Ground\_Grass\_001 / Grass\_003; \code{proc3StadiumIsVegetation} micro + weathering; grass mask restricted to 229/230 \\
+Concrete stands / structures & concrete, roofConcrete, entrance/facility concrete & 199--203 & 113--117 & Rough\_Concrete / Cracked\_Concrete / Pavement\_006; \code{proc3StadiumIsConcrete} micro + weathering \\
+Asphalt / roads / paving & stadium-landscaping asphaltLot/asphaltRoad, paving & 204, 203 & 118, 117 & Asphalt\_001 / Pavement\_006; \code{proc3StadiumIsAsphalt} micro + dust/weathering \\
+Metal rails / supports & metal, darkSteel, stainless, goalFrame & 206/207/209/210/240 & 120/121/123/124/154 & Painted\_Metal / Worn\_Metal / Stadium\_Brushed\_Metal; \code{proc3StadiumIsMetal/PaintedMetal/BareMetal} \\
+Glass fa\c{c}ade & glass, glassClear & 211/212 & 125/126 & Stadium\_Smooth\_Coating; \code{proc3StadiumIsOptical} (metallic=0, roughness $\le$0.22) \\
+Acrylic roof & acrylic, roof acrylic panels & 213 & 127 & Metal\_Panels\_009; \code{proc3StadiumIsOptical} clamp and panel microheight \\
+Polymer seating & stadium-seats seat, football-stadium accessBlue & 214 & 128 & Stadium\_Smooth\_Coating; \code{proc3StadiumIsPolymer} micro/weathering \\
+Interior linoleum floor & stadium-facilities floorTile, cafeteria floor & 237 & 151 & subtype-4 Linoleum\_Floor\_001; \code{proc3StadiumIsInterior} micro + wear \\
+Painted markings / signage & white, yellowPaint, accessBlue, fireRed & 218 & 132 & Stadium\_Smooth\_Coating; \code{proc3StadiumIsPaint} micro + weathering \\
+LED / emissive advertising & led, textLED, ledBlue/Green/Cyan/Amber/Red, menuLED, lampWarm & 219/220/248--252 & 133/134/162--166 & Metal\_Panels\_009 / Stadium\_Smooth\_Coating; dark housing mix + live \code{proc3StadiumLedEmission} \\
+Landscaping / vegetation & foliage, coniferDeep, bark, barkDark, flower*, soil, rock & 224--228, 231--233 & 138--142, 145--147 & Bark/Grass/Soil/Rock recipes; \code{proc3StadiumIsVegetation/Bark} micro + weathering \\
+Goal frame / net & goalFrame, goalNet & 240/241 & 154/155 & Painted\_Metal / Stadium\_Smooth\_Coating; net/material branches in \code{Proc3Stadium} \\
+\bottomrule
+\end{tabularx}
+\caption{Representative Football Stadium material families and their
+canonical dedicated bases/profiles, preserved by the compact live-stadium
+correction. All values match the CPU contract suite (2,041 checks) and the
+288-byte GPU record / 253-record table layout.}
+\end{table}
+
+\subsection{Visual inspection and representative-material findings}
+\label{sec:visual}
+The 28 day PNGs were opened via contact sheets
+(\fpath{renders/day/_contact_all.png} and
+\fpath{renders/day/_contact_closeups.png}) and full-resolution inspection of
+the representative views. The live output differs measurably from the earlier
+flat-compatibility captures at the same cameras (mean absolute RGB difference
+1.70--17.30/255 across the 28 views, computed by
+\fpath{diagnostics/inspect_renders.py} into
+\fpath{diagnostics/live_vs_flat_diff.json}), consistent with live
+microgeometry/weathering/optical/emissive evaluation over the same generated
+cache layers. The largest day differences are the advertising/LED view
+(\code{21_close_advertising_led}, mean 17.30), pitch/goal views
+(\code{19_close_pitch_goal_side} 10.97, \code{18_close_pitch_goal_net} 10.00),
+forest landscaping (\code{12_forest_trail} 10.45), parking asphalt
+(\code{09_parking_east_empty} 9.46), and concrete/steel bowl
+(\code{25_close_concrete_steel_bowl} 8.73). Findings:
+\begin{itemize}
+\item \textbf{Pitch and landscaping (\code{01_aerial_southeast},
+  \code{12_forest_trail}, \code{18_close_pitch_goal_net},
+  \code{19_close_pitch_goal_side}, \code{28_pitch_floodlit_corner}).} The pitch
+  is green striped turf with white markings; goal frame/net are white
+  structure with a distinct net grid; trees show green foliage and brown
+  trunks; ground \code{12} shows grass/soil/rock variation. Grass blades and
+  green vegetation are confined to pitch/landscaped/forest surfaces; no grass
+  or soil mottling appears on concrete, roof panels, metal or glazing.
+\item \textbf{Concrete, asphalt and paving (\code{01_aerial_southeast},
+  \code{03_main_entrance_south}, \code{04_main_access_hall},
+  \code{06_concourse_south_ring}, \code{09_parking_east_empty},
+  \code{10_parking_road_junction}, \code{25_close_concrete_steel_bowl}).}
+  Concrete columns, fascia, roof concrete, steps, walls and ceilings read as
+  grey/white ribbed/tiled concrete with visible micro/weathering variation;
+  parking lots/roads are dark/grey asphalt/paving with readable white stall,
+  dash, zebra and road markings and no vehicles/people. Parking divider strips
+  show the authored landscaping grass strips; hard asphalt/road surfaces are
+  not covered by the grass material.
+\item \textbf{Glazing and acrylic roof (\code{22_close_vip_glass_facade},
+  \code{23_close_roof_acrylic_inside}, \code{24_close_roof_acrylic_rim},
+  \code{03_main_entrance_south}, \code{04_main_access_hall}).} VIP/entrance
+  glazing is translucent with reflections and visible interior/world content
+  through it; roof acrylic panels show translucent blue-grey panel bands and
+  surface microdetail; neither resolves to opaque concrete or grass.
+\item \textbf{Polymer seating and LOD (\code{13_bowl_rainbow_overview},
+  \code{14_bowl_rainbow_south}, \code{15_bowl_rainbow_corner_se},
+  \code{16_seat_lod_near_transition}, \code{17_seat_lod_far_transition}).}
+  Seating shows continuous rainbow colours (magenta/purple/blue/cyan/green/
+  yellow/orange/red) with concrete steps and metal rails; near/far seat LOD
+  views preserve placement, colour bands and material identity without a
+  material-scale discontinuity.
+\item \textbf{Interior linoleum and fittings (\code{07_cafeteria_interior},
+  \code{27_close_interior_floor_wall}).} The cafeteria floor shows the
+  tiled/paving subtype-4 \code{Linoleum_Floor_001} profile 151 pattern;
+  walls/ceilings read as concrete/plaster/panel profiles, tables are brown
+  wood and chairs are teal plastic with metal legs. \code{27} shows the
+  adjacent interior concrete/panel corridor and wall surfaces; the
+  blocky pattern repetition seen on some walls/ceilings is inherited from the
+  existing flat cache/projection path plus live micro/weathering modulation,
+  not a fallback to an unrelated material.
+\item \textbf{Paint, metal and LED/emissive surfaces
+  (\code{03_main_entrance_south}, \code{04_main_access_hall},
+  \code{20_close_scoreboard_led}, \code{21_close_advertising_led},
+  \code{26_close_rail_upper_walkway}).} Metal poles, rails, turnstiles and
+  roof supports render as distinct grey/dark steel; painted signs and
+  markings remain legible (ENTRANCE/EXIT/overhead sign, parking/road paint);
+  LED/lamp profiles use dark housing albedo and live emissive output. The
+  authored \code{20_close_scoreboard_led} camera frames the roof/upper stand
+  and polymer seats rather than a scoreboard face, while
+  \code{21_close_advertising_led} shows the blue LED display at the pitch edge;
+  emissive response is most clearly verified in the night session below.
+\item \textbf{Overall limitations.} The day captures retain the existing
+  high-exposure/bright white look and some strong repeated/aliased cache
+  patterns already present in the flat baseline; these were not introduced by
+  the compact live-stadium correction. No missing geometry, device loss,
+  validation artifact or category confusion was observed in the live day
+  frames.
+\end{itemize}
+\paragraph{Night inspection.}
+The 28 night PNGs were opened (\fpath{renders/night/_contact_all.png},
+\fpath{renders/night/_contact_closeups.png}) and compared at full resolution
+with the earlier flat-compatibility night captures. The night sky is dark navy
+with stars; the stadium shell, roof structure, concrete, metal and rainbow
+polymer seating remain clearly readable, with the bright floodlit/moonlit
+look inherited from the authored scene lighting/moon configuration. The pitch
+stays green striped turf with white markings and goal net; landscaping/trees
+remain green/brown; no grass/soil material appears on roof, concrete, metal or
+glazing. The entrance, concourse, cafeteria interior (profile 151 linoleum
+floor), VIP glass and roof acrylic panels preserve the same material identity
+as day. The LED advertising display at the pitch edge glows blue in
+\code{21_close_advertising_led}, signs remain legible and lamp/LED profiles do
+not vanish. Live-vs-flat night differences are larger than day (mean absolute
+RGB difference 8.26--75.34/255; largest \code{24_close_roof_acrylic_rim}
+75.34, \code{05_ticket_facade} 28.60, \code{21_close_advertising_led} 27.02,
+\code{26_close_rail_upper_walkway} 26.81, \code{20_close_scoreboard_led}
+23.87, while \code{28_pitch_floodlit_corner} is visually close to the flat
+baseline). The largest night shift is the acrylic roof rim close-up, where
+the live optical response (profile 127, \code{proc3StadiumIsOptical} clamps
+metallic to zero and roughness to $\le$0.22) produces a much brighter
+washed-out specular/reflective panel response than the flat cache under the
+night lighting; this is a live optical-response observation/limitation, not a
+missing/fallback path (the log proves \code{live mode=compact-stadium}).
+Overall the night frames show no device loss, validation artifact, missing
+geometry or category confusion; brightness/exposure and repeated cache/pattern
+aliasing seen in the flat baseline remain as known visual limitations.
+
+\section{Automated tests and regression validation}
+\subsection{Required CPU suites}
+All three required suites were run with their CPU test binaries and preserved
+under \fpath{logs/stadium-live-procedural-validation/tests/}:
+\begin{itemize}
+\item \fpath{scripts/test_stadium_procedural_materials.sh}:
+  \code{ok: stadium procedural materials test (2041 checks, 0 failures)}
+  (baseline 2,041 preserved; \fpath{tests/stadium_procedural_materials.log}).
+\item \fpath{scripts/test_football_stadium_scene.sh}:
+  \code{99 checks, 0 failures}, including the placement hash
+  \code{a4ea70222ff621a9}, opaque node count 6,176,577, seat nodes 370,641
+  and 6,000 seat instances (baseline 99 preserved;
+  \fpath{tests/football_stadium_scene.log}).
+\item \fpath{scripts/test_procedural_materials.sh} with
+  \code{PROCEDURAL_SKIP_GPU=1} (its documented CPU mode; the GPU picker cases
+  target the generic Test scene live procedural pipeline that is not the
+  Football Stadium scene-scoped workaround and cannot be cold-compiled on
+  RADV Mesa 25.2.8): procedural texture CPU \code{2534 checks, 0 failures},
+  activation test 40 checks, generator test 114 checks, displacement CPU
+  \code{2056 checks, 0 failures} (baselines 2,534 and 2,056 preserved;
+  \fpath{tests/procedural_materials_cpu.log}).
+\item New \fpath{scripts/test_stadium_live_procedural_pipeline.sh}: pure C++
+  \code{ProceduralShadeMode} selection matrix (RADV Mesa 25.2.8 + Football
+  Stadium selects compact; other drivers/versions/scenes select full; paths
+  never return flat), probe log parser tests (adoption is mandatory; a
+  \code{shade=procedural} line without adoption is rejected; flat/fallback is
+  never accepted live; compile failure/timeout phases distinguished;
+  validation error detection), compiled shader size/hash/symbol guards,
+  \code{spirv-val} for all affected variants, flat-baseline hash check and
+  source guard/wiring checks: \code{ALL PASS}
+  (\fpath{tests/stadium_live_procedural_pipeline.log}). The test caught and
+  corrected a split-string grep guard in its own source-wiring check; it was
+  re-run to ALL PASS.
+\end{itemize}
+\fpath{logs/stadium-live-procedural-validation/diagnostics/flat_fallback/result.json}
+confirms the compatibility fallback remains explicit and observable: a fast
+Test Objects Maximum headless smoke launched with
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} reached \code{scene_ready=true},
+\code{flat_variant_selected=true}, \code{live_procedural_requested=false},
+\code{render_ok=true} (65,414 B PNG, 1280$\times$720, SHA-256
+\code{7100ed99a980b665791a451f17cc3a34c743db4c3325348e1f30ef6cf86a9675}),
+no validation errors, \code{ok=true}; server log is
+\fpath{diagnostics/flat_fallback/server.log}. No live procedural pipeline was
+queued/adopted in that run, and the probe parser test explicitly rejects flat
+selection or fallback lines as live success. Genuine live-job failure logs
+\code{fallback=flat} and keeps the flat module bound (worker and queue paths),
+with no claim of live procedural success.
+
+\subsection{Shader / SPIR-V validation}
+All solid-shade variants compile with the normal unoptimized Makefile path
+and pass \code{spirv-val --target-env vulkan1.3}. Preserved hashes/sizes:
+\begin{itemize}
+\item Flat solid shade: 1,591,668 B, SHA-256
+  \code{1773ae3f8f7ca8857e69e3cb82c537c018edd0026d6ce33e68db0338d70b0a40}
+  (byte-identical to the previous RADV-safe baseline).
+\item Full procedural solid shade: 1,854,024 B, SHA-256
+  \code{d2e01ae049fca06e1ba130ff85103cf5b511d1e4e08b0e295fbb69fc6fdf58cd}
+  (unchanged).
+\item Compact live-stadium solid shade: 1,359,236 B, SHA-256
+  \code{82480102b13737fd4bbcbe1d92612d54b044152e55096d5293defa8e13902754};
+  567 \code{OpFunction} definitions / 82,893 disassembly lines; contains live
+  \code{proc3StadiumMicroHeight}, \code{proc3StadiumApplyWeathering},
+  \code{proc3StadiumLedEmission}, \code{proc3StadiumIsOptical} and
+  \code{proc3StadiumDecodeWeather} symbols; compiled from the same source with
+  \code{-DOCTREE_NO_LEGACY_PROCEDURAL=1 -DOCTREE_STADIUM_COMPACT_SHADE=1}.
+\item Vertex Fullscreen: 1,168 B, SHA-256
+  \code{728ae4dd770f4891fafc11197edfe984ac57129dd21768ddcaf96a7315744a0e}.
+\end{itemize}
+The full procedural module still contains the generic live Graph/dynamic
+symbols (\code{procGraphEvaluateValueLod}, \code{proc3StadiumApplyWeathering});
+the compact module only compiles out the unused runtime groups and adds the
+live stadium overlay. The Makefile compiles the new module as part of the
+normal shader set; \code{make shaders} and the debug build built it without
+warnings.
+
+\subsection{Debug build}
+\code{make -j8 debug} under the shared lock produced \fpath{bin/app}
+and remained warning-free in \fpath{logs/build.log} (copied to
+\fpath{logs/stadium-live-procedural-validation/build_debug.log}).
+The shared worktree contained an unrelated in-progress
+\texttt{ProgressiveResidencyCoordinator} integration from another agent that
+temporarily broke the common build; it was never modified or staged by this
+task. The task's changes were compiled with a temporary build-only
+namespace-alias include (\fpath{/tmp/opencode/app_progressive_compat.hpp},
+not part of the repository) and the subsequent standard
+\code{make -j8 debug} completed and linked \fpath{bin/app} with zero warnings.
+The final standard \code{make -j8 debug} run under the shared lock exited 0
+(\code{FINAL_BUILD_RC:0}) and \fpath{logs/build.log} (copied to
+\fpath{logs/stadium-live-procedural-validation/build_debug_final.log})
+contains zero \code{warning:} or \code{error:} lines; \fpath{bin/app} was
+relinked (SHA-256
+\code{04dbef8c8ae469654a5da3dfb937721542d801991f3c7ba1bb6fbaa595517565})
+and the shader artifacts were unchanged (flat 1,591,668 B
+\code{1773ae3f...}, full procedural 1,854,024 B
+\code{d2e01ae0...}, compact live-stadium 1,359,236 B
+\code{82480102...}). \code{make docs} also exited 0 and built
+\fpath{logs/handbook/main.pdf} (5,850,034 B) after the handbook chapter
+updates. No compiler warnings were introduced by this task's files.
+
+\section{Shader/SPIR-V validation and debug build}
+The final standard build verification is recorded above; binary and shader hashes were captured after the successful link.
+
+\section{Remaining limitations}
+\begin{itemize}
+\item The exact internal ACO fault and threshold across Mesa versions remain
+unidentified (stripped driver; only RADV Mesa 25.2.8 and llvmpipe on this
+host). The workaround is conditioned on the measured driver strings and
+Football Stadium scene.
+\item The compact module intentionally compiles out dynamic SDF bodies,
+Surface Effects stacks and the generic Graph interpreter because the Football
+Stadium scene uses none of them; other scenes and drivers retain the full
+procedural module. If the driver string/version changes, selection reverts to
+the full path automatically; the flat compatibility switch
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} remains explicit and observable.
+\item \code{glslc -O} crashes on the full procedural module in this
+environment; the normal unoptimized shader build is unchanged and verified
+by the Makefile/shaders tests.
+\end{itemize}
+
+\section{Reproducibility appendix}
+\subsection{Key commands}
+\begin{lstlisting}
+# Phase 1 diagnostic reproducer (built under logs/.../diagnostics)
+logs/stadium-live-procedural-validation/diagnostics/minimal_pipeline_repro \
+  logs/stadium-live-procedural-validation/diagnostics/variants/stadium_compact_prod1.spv \
+  bin/shaders/renderer/Fullscreen.vert.spv
+
+# Phase 1/2 variant evidence under diagnostics/variants/ and diagnostics/*.log
+# Live validation harness (run under the shared build/GPU lock):
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -lc \
+  'VULKAN_RENDER_MODES=day scripts/render_stadium_live_validation.sh'
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -lc \
+  'VULKAN_RENDER_MODES=night scripts/render_stadium_live_validation.sh'
+
+# Required CPU suites and new pipeline contract test:
+scripts/test_stadium_procedural_materials.sh
+scripts/test_football_stadium_scene.sh
+PROCEDURAL_SKIP_GPU=1 scripts/test_procedural_materials.sh
+scripts/test_stadium_live_procedural_pipeline.sh
+
+# Debug build and handbook docs verification:
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -lc 'make -j8 debug'
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -lc 'make docs'
+\end{lstlisting}
+
+\subsection{Evidence map}
+\begin{tabularx}{\linewidth}{L{5.8cm}Y}
+\toprule
+Path & Contents \\
+\midrule
+\fpath{logs/stadium-live-procedural-validation/diagnostics/} & Minimal reproducer source/binary, gdb backtrace, RADV/llvmpipe minimal logs, variant SPIR-Vs, isolated-render diff tool \\
+\fpath{logs/stadium-live-procedural-validation/live/} & Day-session live probe \code{probe.json}, \code{live_procedural.png}, probe log; server log at \fpath{renders/day/server.log} \\
+\fpath{logs/stadium-live-procedural-validation/renders/day/} & 28 day 1280x720 Maximum live-procedural PNGs, \code{manifest.json}, \code{session.json}, \code{server.log}, capture/probe logs \\
+\fpath{logs/stadium-live-procedural-validation/renders/night/} & 28 night 1280x720 Maximum live-procedural PNGs, \code{manifest.json}, \code{session.json}, \code{server.log}, capture/probe logs \\
+\fpath{logs/stadium-live-procedural-validation/tests/} & Required CPU suite logs, pipeline test logs, prior baseline backups \\
+\fpath{logs/reports/stadium-live-procedural-validation/} & Released PDFs of the Phase 1 audit and this final report \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Task-owned commits}
+Task-owned logical commits (all staged explicitly without unrelated
+working-tree files):
+\begin{itemize}
+\item \code{067516d4} --- \code{stadium: add compact live procedural shading
+  module for RADV Mesa 25.2.8}: shader compact guards/live overlay, Makefile
+  module target, \code{ProceduralShadeMode}, renderer/sceneview/MyApp wiring,
+  folder API/README updates, procedural-materials spec and handbook chapters.
+\item \code{01f4e579} --- \code{stadium: add live procedural validation harness
+  and pipeline tests}: live probe/capture/validation harness, selection/parser
+  contract test, \code{tests/stadium_live_procedural_pipeline_test.cpp} and
+  \code{scripts/README.md} entries.
+\item The Phase~1 audit and this final report are committed together as the
+  task's documentation commit; evidence logs, PNGs, manifests and PDFs live
+  under the ignored \fpath{logs/} paths listed above.
+\end{itemize}
+
+\end{document}
