@@ -864,7 +864,8 @@ def run_live_tests(out: Path, xdisplay: str, port: int, timeout: float,
                   flush=True)
     finally:
         server.stop()
-    (out / "manifest-live.json").write_text(json.dumps({
+    env_path = out / "environment" / "environment.json"
+    live_manifest = {
         "format": "civilization-labs-validation-manifest",
         "version": 1,
         "updatedUtc": utc_now(),
@@ -873,7 +874,11 @@ def run_live_tests(out: Path, xdisplay: str, port: int, timeout: float,
         "compatibility": ("VULKAN_DISABLE_PROCEDURAL_SHADING=1"
                           if flat_compat else None),
         "scenarios": results,
-    }, indent=2) + "\n")
+    }
+    if env_path.exists():
+        live_manifest["environment"] = json.loads(env_path.read_text())
+    (out / "manifest-live.json").write_text(json.dumps(live_manifest,
+                                                        indent=2) + "\n")
     return results
 
 
@@ -926,33 +931,35 @@ def main() -> int:
             print("[live] running live regeneration tests ...", flush=True)
             live_results = run_live_tests(out, xdisplay, 8131, args.timeout,
                                           args.flat_shading_compat)
-        if not args.skip_captures and not args.only and not args.lab:
+        if not args.skip_captures:
             manifest_path = out / "manifest.json"
-            manifest = json.loads(manifest_path.read_text())
-            manifest.update({
-                "app": str(APP),
-                "appSha256": sha256_file(APP),
-                "gitHead": subprocess.check_output(
-                    ["git", "rev-parse", "HEAD"], cwd=str(ROOT),
-                    text=True).strip(),
-                "createdUtc": manifest.get("createdUtc", utc_now()),
-                "environment": environment,
-                "compatibility": ("VULKAN_DISABLE_PROCEDURAL_SHADING=1"
-                                  if args.flat_shading_compat else None),
-            })
-            if live_results:
-                manifest["liveRegeneration"] = live_results
-            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-            for kind in LABS:
-                subset = [e for e in manifest["scenarios"] if e["kind"] == kind]
-                if subset:
-                    (out / f"manifest-{kind}.json").write_text(json.dumps({
-                        "format": "civilization-labs-validation-manifest",
-                        "version": 1, "kind": kind, "quality": "maximum",
-                        "resolution": "1280x720",
-                        "compatibility": manifest.get("compatibility"),
-                        "scenarios": subset,
-                    }, indent=2) + "\n")
+            if manifest_path.exists():
+                manifest = json.loads(manifest_path.read_text())
+                manifest.update({
+                    "app": str(APP),
+                    "appSha256": sha256_file(APP),
+                    "gitHead": subprocess.check_output(
+                        ["git", "rev-parse", "HEAD"], cwd=str(ROOT),
+                        text=True).strip(),
+                    "createdUtc": manifest.get("createdUtc", utc_now()),
+                    "environment": environment,
+                    "compatibility": ("VULKAN_DISABLE_PROCEDURAL_SHADING=1"
+                                      if args.flat_shading_compat else None),
+                })
+                if live_results:
+                    manifest["liveRegeneration"] = live_results
+                manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+                if not args.only and not args.lab:
+                    for kind in LABS:
+                        subset = [e for e in manifest["scenarios"] if e["kind"] == kind]
+                        if subset:
+                            (out / f"manifest-{kind}.json").write_text(json.dumps({
+                                "format": "civilization-labs-validation-manifest",
+                                "version": 1, "kind": kind, "quality": "maximum",
+                                "resolution": "1280x720",
+                                "compatibility": manifest.get("compatibility"),
+                                "scenarios": subset,
+                            }, indent=2) + "\n")
         all_results = results + live_results
         failed = [e for e in all_results if not e["passed"]]
         print(f"[capture] total={len(all_results)} "
