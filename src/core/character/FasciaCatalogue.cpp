@@ -13,6 +13,7 @@
 #include "src/core/character/CharacterThoracicCageLandmarks.hpp"
 #include "src/core/character/CharacterPelvicGirdleLandmarks.hpp"
 #include "src/core/character/CharacterShoulderGirdleLandmarks.hpp"
+#include "src/core/character/CharacterUpperLimbLandmarks.hpp"
 
 namespace {
 
@@ -48,6 +49,22 @@ CharacterBoneId mirrorBone(CharacterBoneId bone) {
         case CharacterBoneId::LeftMetacarpal3: return CharacterBoneId::RightMetacarpal3;
         case CharacterBoneId::LeftMetacarpal4: return CharacterBoneId::RightMetacarpal4;
         case CharacterBoneId::LeftMetacarpal5: return CharacterBoneId::RightMetacarpal5;
+        case CharacterBoneId::LeftScaphoid: return CharacterBoneId::RightScaphoid;
+        case CharacterBoneId::RightScaphoid: return CharacterBoneId::LeftScaphoid;
+        case CharacterBoneId::LeftLunate: return CharacterBoneId::RightLunate;
+        case CharacterBoneId::RightLunate: return CharacterBoneId::LeftLunate;
+        case CharacterBoneId::LeftTriquetrum: return CharacterBoneId::RightTriquetrum;
+        case CharacterBoneId::RightTriquetrum: return CharacterBoneId::LeftTriquetrum;
+        case CharacterBoneId::LeftPisiform: return CharacterBoneId::RightPisiform;
+        case CharacterBoneId::RightPisiform: return CharacterBoneId::LeftPisiform;
+        case CharacterBoneId::LeftTrapezium: return CharacterBoneId::RightTrapezium;
+        case CharacterBoneId::RightTrapezium: return CharacterBoneId::LeftTrapezium;
+        case CharacterBoneId::LeftTrapezoid: return CharacterBoneId::RightTrapezoid;
+        case CharacterBoneId::RightTrapezoid: return CharacterBoneId::LeftTrapezoid;
+        case CharacterBoneId::LeftCapitate: return CharacterBoneId::RightCapitate;
+        case CharacterBoneId::RightCapitate: return CharacterBoneId::LeftCapitate;
+        case CharacterBoneId::LeftHamate: return CharacterBoneId::RightHamate;
+        case CharacterBoneId::RightHamate: return CharacterBoneId::LeftHamate;
         case CharacterBoneId::LeftFemur: return CharacterBoneId::RightFemur;
         case CharacterBoneId::LeftPatella: return CharacterBoneId::RightPatella;
         case CharacterBoneId::LeftTibia: return CharacterBoneId::RightTibia;
@@ -710,6 +727,294 @@ void refineShoulderGirdleFascia(
         }
     }
 }
+void refineUpperLimbFascia(
+    std::vector<FasciaDefinition>& out,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    const CharacterUpperLimbLandmarks::Layout& layout) {
+    const auto sideFor = [&](const std::string& id)
+        -> const CharacterUpperLimbLandmarks::Side& {
+        const bool right = id.size() >= 7u &&
+            id.compare(id.size() - 6u, 6u, ".right") == 0;
+        return layout.sides[right ? 1u : 0u];
+    };
+    const auto setPath = [&](FasciaDefinition& d, const glm::vec3& A,
+                             const glm::vec3& B,
+                             const std::vector<glm::vec3>& guides) {
+        d.pointALocal = toBoneLocal(restWorld, d.boneA, A);
+        d.pointBLocal = toBoneLocal(restWorld, d.boneB, B);
+        d.restPath.clear();
+        d.restPath.push_back(A);
+        for (const glm::vec3& g : guides) d.restPath.push_back(g);
+        d.restPath.push_back(B);
+    };
+    const float b = layout.base;
+    for (FasciaDefinition& d : out) {
+        const std::string prefix = "fascia.";
+        if (d.id.rfind(prefix, 0) != 0) continue;
+        std::string baseId = d.id.substr(prefix.size());
+        if (baseId.size() > 5u &&
+            baseId.compare(baseId.size() - 5u, 5u, ".left") == 0)
+            baseId = baseId.substr(0, baseId.size() - 5u);
+        else if (baseId.size() > 6u &&
+                 baseId.compare(baseId.size() - 6u, 6u, ".right") == 0)
+            baseId = baseId.substr(0, baseId.size() - 6u);
+        const auto& s = sideFor(d.id);
+        const float sx = s.sx;
+        if (baseId == "palmar_aponeurosis") {
+            const glm::vec3 A = s.palmarAponeurosisProximal;
+            const glm::vec3 B = s.palmarAponeurosisDistal;
+            const glm::vec3 mid = glm::mix(A, B, 0.52f) +
+                glm::vec3(0.0f, 0.0f, 0.0035f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.28f), mid,
+                              glm::mix(A, B, 0.78f)});
+            d.width = 0.0320f; d.thickness = 0.0016f;
+            d.geometryKind = "aponeurosis";
+        } else if (baseId == "flexor_retinaculum") {
+            const glm::vec3 A = s.flexorRetinaculumRadial;
+            const glm::vec3 B = s.flexorRetinaculumUlnar;
+            const glm::vec3 arch = glm::mix(A, B, 0.5f) +
+                glm::vec3(0.0f, 0.0f, 0.0040f * b);
+            setPath(d, A, B, {glm::mix(A, arch, 0.5f),
+                              arch + glm::vec3(0.0f, 0.0f, 0.0030f * b),
+                              glm::mix(arch, B, 0.5f)});
+            d.width = 0.0140f; d.thickness = 0.0024f;
+            d.geometryKind = "retinaculum";
+            d.passage = "carpal tunnel";
+            d.wrapsJoint = false;
+        } else if (baseId == "extensor_retinaculum") {
+            const glm::vec3 A = s.extensorRetinaculumRadial;
+            const glm::vec3 B = s.extensorRetinaculumUlnar;
+            const glm::vec3 arch = glm::mix(A, B, 0.5f) +
+                glm::vec3(0.0f, 0.0f, -0.0045f * b);
+            setPath(d, A, B, {glm::mix(A, arch, 0.5f), arch,
+                              glm::mix(arch, B, 0.5f)});
+            d.width = 0.0140f; d.thickness = 0.0020f;
+            d.geometryKind = "retinaculum";
+            d.passage = "wrist extensor compartment";
+        } else if (baseId == "tendon_sheath_carpal") {
+            const glm::vec3 A = s.carpalTunnelCenter +
+                glm::vec3(0.0f, 0.0180f * b, 0.0020f * b);
+            const glm::vec3 B = s.carpalTunnelCenter +
+                glm::vec3(0.0060f * sx * b, -0.0180f * b, 0.0045f * b);
+            setPath(d, A, B, {s.carpalTunnelCenter +
+                              glm::vec3(0.0020f * sx * b, 0.0f, 0.0060f * b)});
+            d.width = 0.0180f; d.thickness = 0.0040f;
+            d.geometryKind = "sheath";
+        } else if (baseId == "bicipital_aponeurosis") {
+            const glm::vec3 A = s.radialTuberosity +
+                glm::vec3(0.0f, 0.010f * b, 0.004f * b);
+            const glm::vec3 B = s.ulnarShaft[2] +
+                glm::vec3(sx * 0.003f * b, -0.030f * b, 0.012f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(0.0f, 0.0f, 0.010f * b)});
+            d.width = 0.0180f; d.thickness = 0.0016f;
+            d.geometryKind = "aponeurosis";
+        } else if (baseId == "superficial_fascia_arm") {
+            const glm::vec3 A = s.humeralHeadCenter +
+                glm::vec3(sx * 0.010f * b, -0.025f * b, 0.004f * b);
+            const glm::vec3 B = s.elbowCenter +
+                glm::vec3(sx * 0.010f * b, 0.025f * b, 0.004f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(sx * 0.014f * b, 0.0f, 0.012f * b)});
+            d.width = 0.0400f; d.thickness = 0.0016f;
+        } else if (baseId == "superficial_fascia_forearm" ||
+                   baseId == "antebrachial_fascia") {
+            const glm::vec3 A = s.elbowCenter +
+                glm::vec3(sx * 0.004f * b, -0.030f * b, 0.0f);
+            const glm::vec3 B = s.wristCenter +
+                glm::vec3(sx * 0.002f * b, 0.020f * b, 0.0f);
+            setPath(d, A, B, {glm::mix(A, B, 0.35f) +
+                              glm::vec3(sx * 0.008f * b, 0.0f, 0.006f * b),
+                              glm::mix(A, B, 0.70f) +
+                              glm::vec3(sx * 0.004f * b, 0.0f, 0.004f * b)});
+            d.width = 0.0460f; d.thickness = 0.0014f;
+            d.geometryKind = baseId == "antebrachial_fascia"
+                ? "sheet" : "sheet";
+        } else if (baseId == "superficial_fascia_hand") {
+            const glm::vec3 A = s.palmCenter +
+                glm::vec3(0.0f, 0.022f * b, 0.006f * b);
+            const glm::vec3 B = s.digits[2].mcp +
+                glm::vec3(0.0f, -0.006f * b, 0.005f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(0.0f, 0.0f, 0.005f * b)});
+            d.width = 0.0380f; d.thickness = 0.0012f;
+        } else if (baseId == "dorsal_hand_fascia") {
+            const glm::vec3 A = s.dorsalHandCenter +
+                glm::vec3(0.0f, 0.020f * b, -0.006f * b);
+            const glm::vec3 B = s.digits[2].mcp +
+                glm::vec3(0.0f, -0.004f * b, -0.005f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(0.0f, 0.0f, -0.005f * b)});
+            d.width = 0.0400f; d.thickness = 0.0012f;
+        } else if (baseId == "elbow_capsule") {
+            const glm::vec3 A = glm::mix(s.medialEpicondyle, s.trochlea, 0.55f) +
+                glm::vec3(0.0f, -0.004f * b, 0.0f);
+            const glm::vec3 B = glm::mix(s.lateralEpicondyle, s.capitulum, 0.50f) +
+                glm::vec3(0.0f, -0.004f * b, 0.0f);
+            const glm::vec3 back = glm::mix(s.ulnarOlecranon, s.capitulum, 0.35f) +
+                glm::vec3(0.0f, 0.010f * b, -0.010f * b);
+            const glm::vec3 front = glm::mix(s.ulnarCoronoid, s.radialHead, 0.5f) +
+                glm::vec3(0.0f, 0.004f * b, 0.010f * b);
+            setPath(d, A, B, {front, back});
+            d.width = 0.0350f; d.thickness = 0.0024f;
+            d.geometryKind = "capsule";
+        } else if (baseId == "wrist_capsule") {
+            const glm::vec3 A = s.radiocarpalJointCenter +
+                glm::vec3(-sx * 0.012f * b, 0.004f * b, 0.008f * b);
+            const glm::vec3 B = s.radiocarpalJointCenter +
+                glm::vec3(sx * 0.012f * b, -0.004f * b, -0.006f * b);
+            setPath(d, A, B, {s.radiocarpalJointCenter +
+                              glm::vec3(0.0f, 0.0f, -0.010f * b),
+                              s.radiocarpalJointCenter +
+                              glm::vec3(0.0f, 0.0f, 0.012f * b)});
+            d.width = 0.0300f; d.thickness = 0.0022f;
+            d.geometryKind = "capsule";
+        } else if (baseId == "ulnar_collateral_anterior_ligament") {
+            const glm::vec3 A = s.medialEpicondyle +
+                glm::vec3(0.0f, -0.004f * b, 0.004f * b);
+            const glm::vec3 B = s.ulnarCoronoid +
+                glm::vec3(sx * 0.002f * b, -0.002f * b, 0.002f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(-sx * 0.004f * b, 0.0f, 0.006f * b)});
+            d.width = 0.0070f; d.thickness = 0.0018f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "ulnar_collateral_posterior_ligament") {
+            const glm::vec3 A = s.medialEpicondyle +
+                glm::vec3(0.0f, 0.002f * b, -0.002f * b);
+            const glm::vec3 B = s.ulnarOlecranon +
+                glm::vec3(sx * 0.004f * b, -0.004f * b, 0.004f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(-sx * 0.005f * b, 0.0f, -0.004f * b)});
+            d.width = 0.0075f; d.thickness = 0.0018f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "radial_collateral_ligament") {
+            const glm::vec3 A = s.lateralEpicondyle +
+                glm::vec3(0.0f, -0.004f * b, 0.002f * b);
+            const glm::vec3 B = s.radialHead +
+                glm::vec3(sx * 0.008f * b, 0.002f * b, 0.002f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(sx * 0.006f * b, 0.0f, 0.004f * b)});
+            d.width = 0.0070f; d.thickness = 0.0018f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "annular_radius_ligament") {
+            const glm::vec3 center = s.radialHead;
+            const glm::vec3 A = center +
+                glm::vec3(-sx * 0.005f * b, 0.0f, 0.0095f * b);
+            const glm::vec3 B = center +
+                glm::vec3(-sx * 0.005f * b, 0.0f, -0.0095f * b);
+            setPath(d, A, B, {center + glm::vec3(-sx * 0.011f * b, 0.0f, 0.0f),
+                              center + glm::vec3(-sx * 0.006f * b, 0.0f, 0.007f * b)});
+            d.width = 0.0080f; d.thickness = 0.0022f;
+            d.geometryKind = "ligament_bundle";
+            d.wrapsJoint = true;
+        } else if (baseId == "quadrate_ligament") {
+            const glm::vec3 A = s.radialDistalExpansion +
+                glm::vec3(-sx * 0.005f * b, 0.002f * b, 0.0f);
+            const glm::vec3 B = s.ulnarDistalHead +
+                glm::vec3(sx * 0.006f * b, 0.002f * b, 0.0f);
+            setPath(d, A, B, {s.distalRadioulnarCenter +
+                              glm::vec3(0.0f, 0.002f * b, 0.0f)});
+            d.width = 0.0080f; d.thickness = 0.0018f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "interosseous_membrane_forearm") {
+            const glm::vec3 A = s.radialShaft[1] +
+                glm::vec3(-sx * 0.005f * b, 0.0f, 0.0f);
+            const glm::vec3 B = s.ulnarShaft[4] +
+                glm::vec3(sx * 0.005f * b, 0.0f, 0.0f);
+            const glm::vec3 midA = s.radialInterosseousBorder;
+            const glm::vec3 midB = s.ulnarInterosseousBorder;
+            setPath(d, A, B, {glm::mix(A, midB, 0.35f),
+                              glm::mix(midA, B, 0.55f)});
+            d.width = 0.0280f; d.thickness = 0.0014f;
+            d.geometryKind = "membrane";
+            d.classification = ConnectiveTissueClass::Ligament;
+        } else if (baseId == "radiocarpal_palmar_ligament" ||
+                   baseId == "radiocarpal_dorsal_ligament") {
+            const bool palmar = baseId == "radiocarpal_palmar_ligament";
+            const float z = palmar ? 0.006f * b : -0.006f * b;
+            const glm::vec3 A = s.radiocarpalSurface +
+                glm::vec3(sx * 0.006f * b, 0.004f * b, z);
+            const glm::vec3 B = (palmar ? glm::mix(s.scaphoidTubercle,
+                s.carpalCenters[1], 0.55f)
+                : glm::mix(s.carpalCenters[0], s.carpalCenters[2], 0.55f)) +
+                glm::vec3(0.0f, 0.004f * b, z * 0.6f);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(sx * 0.004f * b, 0.0f, z)});
+            d.width = 0.0120f; d.thickness = 0.0019f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "intercarpal_dorsal_ligament" ||
+                   baseId == "intercarpal_palmar_ligament") {
+            const bool palmar = baseId == "intercarpal_palmar_ligament";
+            const float z = palmar ? 0.006f * b : -0.006f * b;
+            const glm::vec3 A = glm::mix(s.carpalCenters[0],
+                                         s.carpalCenters[2], 0.35f) +
+                glm::vec3(0.0f, 0.003f * b, z * 0.7f);
+            const glm::vec3 B = glm::mix(s.carpalCenters[4],
+                                         s.carpalCenters[7], 0.55f) +
+                glm::vec3(0.0f, -0.003f * b, z * 0.7f);
+            setPath(d, A, B, {s.midcarpalJointCenter +
+                              glm::vec3(0.0f, 0.0f, z)});
+            d.width = 0.0100f; d.thickness = 0.0017f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "radial_collateral_wrist_ligament") {
+            const glm::vec3 A = s.radialStyloid +
+                glm::vec3(0.0f, 0.004f * b, 0.0f);
+            const glm::vec3 B = s.scaphoidTubercle +
+                glm::vec3(sx * 0.002f * b, 0.0f, 0.002f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(sx * 0.004f * b, 0.0f, 0.002f * b)});
+            d.width = 0.0060f; d.thickness = 0.0016f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "ulnar_collateral_wrist_ligament") {
+            const glm::vec3 A = s.ulnarStyloid +
+                glm::vec3(0.0f, 0.003f * b, 0.0f);
+            const glm::vec3 B = glm::mix(s.carpalCenters[2],
+                                         s.pisiformCenter, 0.45f) +
+                glm::vec3(0.0f, 0.002f * b, 0.0f);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(-sx * 0.004f * b, 0.0f, 0.0f)});
+            d.width = 0.0060f; d.thickness = 0.0016f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "scapholunate_interosseous_ligament") {
+            const glm::vec3 A = s.carpalCenters[0] +
+                glm::vec3(-sx * 0.004f * b, 0.0f, 0.001f * b);
+            const glm::vec3 B = s.carpalCenters[1] +
+                glm::vec3(sx * 0.004f * b, 0.0f, 0.001f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(0.0f, 0.002f * b, 0.002f * b)});
+            d.width = 0.0070f; d.thickness = 0.0018f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "lunotriquetral_interosseous_ligament") {
+            const glm::vec3 A = s.carpalCenters[1] +
+                glm::vec3(-sx * 0.004f * b, 0.0f, 0.001f * b);
+            const glm::vec3 B = s.carpalCenters[2] +
+                glm::vec3(sx * 0.004f * b, 0.0f, 0.001f * b);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(0.0f, 0.0f, 0.002f * b)});
+            d.width = 0.0060f; d.thickness = 0.0016f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "tfcc_disc_ligament") {
+            const glm::vec3 A = s.radialUlnarNotch +
+                glm::vec3(sx * 0.002f * b, 0.002f * b, 0.0f);
+            const glm::vec3 B = s.ulnarStyloid +
+                glm::vec3(sx * 0.002f * b, 0.004f * b, -0.002f * b);
+            setPath(d, A, B, {s.distalRadioulnarCenter +
+                              glm::vec3(0.0f, 0.003f * b, 0.002f * b)});
+            d.width = 0.0110f; d.thickness = 0.0022f;
+            d.geometryKind = "ligament_bundle";
+        } else if (baseId == "carpometacarpal_ligament") {
+            const glm::vec3 A = s.carpalCenters[5] +
+                glm::vec3(sx * 0.003f * b, -0.003f * b, 0.0f);
+            const glm::vec3 B = s.digits[1].metacarpalBaseCenter +
+                glm::vec3(-sx * 0.003f * b, 0.002f * b, 0.0f);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) +
+                              glm::vec3(0.0f, 0.002f * b, 0.003f * b)});
+            d.width = 0.0110f; d.thickness = 0.0018f;
+            d.geometryKind = "ligament_bundle";
+        }
+    }
+}
+
 }  // namespace
 
 std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
@@ -2338,7 +2643,47 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
             0.0020f, 0.0060f, 1.35f, false, "Ligament", "ligament_bundle",
             "suprascapular notch", "supraspinatus;subscapularis", 0.10f);
     }
+        // ── Task 08 wrist/hand ligament additions (refined below) ──────────
+    addStructureBilateralExplicit(out, "radial_collateral_wrist_ligament", "Radial Collateral Wrist Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftRadius, {0.2180f, 0.9750f, 0.0f}, CharacterBoneId::LeftScaphoid, {0.2070f, 0.8150f, 0.0030f},
+        {{0.2120f, 0.8950f, 0.0020f}}, 0.0016f, 0.0070f, 1.45f,
+        true, "Ligament", "ligament_bundle", "radiocarpal joint",
+        "brachioradialis;forearm_extensor_carpi_radialis_longus", 0.10f);
+    addStructureBilateralExplicit(out, "ulnar_collateral_wrist_ligament", "Ulnar Collateral Wrist Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftForearm, restWorld,
+        CharacterBoneId::LeftUlna, {0.1900f, 0.9700f, -0.0040f}, CharacterBoneId::LeftTriquetrum, {0.1800f, 0.8060f, -0.0020f},
+        {{0.1850f, 0.8900f, -0.0030f}}, 0.0016f, 0.0070f, 1.40f,
+        true, "Ligament", "ligament_bundle", "radiocarpal joint",
+        "forearm_flexor_carpi_ulnaris;forearm_extensor_carpi_ulnaris", 0.10f);
+    addStructureBilateralExplicit(out, "scapholunate_interosseous_ligament", "Scapholunate Interosseous Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftHand, restWorld,
+        CharacterBoneId::LeftScaphoid, {0.2070f, 0.8100f, 0.0030f}, CharacterBoneId::LeftLunate, {0.1930f, 0.8070f, 0.0040f},
+        {{0.2000f, 0.8085f, 0.0035f}}, 0.0018f, 0.0070f, 1.50f,
+        true, "Ligament", "ligament_bundle", "midcarpal joint",
+        "forearm_flexor_carpi_radialis", 0.10f);
+    addStructureBilateralExplicit(out, "lunotriquetral_interosseous_ligament", "Lunotriquetral Interosseous Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftHand, restWorld,
+        CharacterBoneId::LeftLunate, {0.1930f, 0.8070f, 0.0040f}, CharacterBoneId::LeftTriquetrum, {0.1800f, 0.8060f, -0.0020f},
+        {{0.1865f, 0.8065f, 0.0010f}}, 0.0016f, 0.0060f, 1.45f,
+        true, "Ligament", "ligament_bundle", "midcarpal joint",
+        "forearm_extensor_carpi_ulnaris", 0.10f);
+    addStructureBilateralExplicit(out, "tfcc_disc_ligament", "Triangular Fibrocartilage Complex Disc Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftHand, restWorld,
+        CharacterBoneId::LeftRadius, {0.2050f, 0.8400f, 0.0000f}, CharacterBoneId::LeftUlna, {0.1850f, 0.8280f, -0.0030f},
+        {{0.1950f, 0.8320f, -0.0015f}}, 0.0020f, 0.0110f, 1.35f,
+        true, "Ligament", "ligament_bundle", "distal radioulnar joint",
+        "pronator_quadratus", 0.12f);
+    addStructureBilateralExplicit(out, "carpometacarpal_ligament", "Carpometacarpal Stabilizing Ligament",
+        AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftHand, restWorld,
+        CharacterBoneId::LeftTrapezoid, {0.2010f, 0.7880f, 0.0060f}, CharacterBoneId::LeftMetacarpal2, {0.2235f, 0.8020f, 0.0038f},
+        {{0.2120f, 0.7920f, 0.0045f}}, 0.0016f, 0.0100f, 1.35f,
+        true, "Ligament", "ligament_bundle", "carpometacarpal joint",
+        "forearm_extensor_carpi_radialis_longus", 0.12f);
     refineShoulderGirdleFascia(out, restWorld, shoulderLayout);
+    const auto upperLimbLayout = CharacterUpperLimbLandmarks::build(
+        skeleton, CharacterAnatomyProfile::defaultHuman());
+    refineUpperLimbFascia(out, restWorld, upperLimbLayout);
     return out;
 }
 

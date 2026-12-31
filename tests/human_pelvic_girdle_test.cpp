@@ -527,8 +527,8 @@ int main() {
     std::string fasciaError;
     check(FasciaCatalogue::validate(fascia, &fasciaError),
           "fascia/ligament catalogue validates: " + fasciaError);
-    check(fascia.size() == 451u,
-          "fascia/ligament catalogue grows to 451 structures with superior "
+    check(fascia.size() == 463u,
+          "fascia/ligament catalogue grows to 463 structures with superior "
           "pubic and arcuate pubic ligaments");
     const char* pelvicLigIds[] = {
         "fascia.sacroiliac_anterior_ligament.left",
@@ -725,8 +725,8 @@ int main() {
           "integumentary, cardiopulmonary, digestive, vertebral and thoracic "
           "primitives without duplication");
 
-    check(kCharacterVisualizationModeCount == 158u,
-          "visualization mode count grows from 123 to 158");
+    check(kCharacterVisualizationModeCount == 180u,
+          "visualization mode count grows from 123 to 180");
     const char* pelvicKeys[] = {
         "pelvic-girdle", "left-hip-bone", "right-hip-bone", "ilium",
         "ischium", "pubis", "acetabula", "obturator-foramina",

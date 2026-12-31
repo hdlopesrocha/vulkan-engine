@@ -9,6 +9,8 @@
 #include <glm/glm.hpp>
 
 #include "src/core/character/CharacterSkeleton.hpp"
+#include "src/core/character/CharacterAnatomyProfile.hpp"
+#include "src/core/character/CharacterUpperLimbLandmarks.hpp"
 
 namespace {
 
@@ -565,6 +567,231 @@ void addBilateralTendonExplicit(
     }
 }
 
+bool upperLimbTendonRegion(CharacterRegion region) {
+    switch (region) {
+        case CharacterRegion::LeftUpperArm:
+        case CharacterRegion::RightUpperArm:
+        case CharacterRegion::LeftForearm:
+        case CharacterRegion::RightForearm:
+        case CharacterRegion::LeftHand:
+        case CharacterRegion::RightHand:
+        case CharacterRegion::LeftThumb:
+        case CharacterRegion::RightThumb:
+        case CharacterRegion::LeftIndexFinger:
+        case CharacterRegion::RightIndexFinger:
+        case CharacterRegion::LeftMiddleFinger:
+        case CharacterRegion::RightMiddleFinger:
+        case CharacterRegion::LeftRingFinger:
+        case CharacterRegion::RightRingFinger:
+        case CharacterRegion::LeftLittleFinger:
+        case CharacterRegion::RightLittleFinger:
+            return true;
+        default:
+            return false;
+    }
+}
+
+void refineUpperLimbTendons(
+    std::vector<TendonDefinition>& out,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    const CharacterUpperLimbLandmarks::Layout& layout) {
+    const auto sideFor = [&](const std::string& id)
+        -> const CharacterUpperLimbLandmarks::Side& {
+        const bool right = id.size() >= 7u &&
+            id.compare(id.size() - 6u, 6u, ".right") == 0;
+        return layout.sides[right ? 1u : 0u];
+    };
+    const auto setPath = [&](TendonDefinition& d, const glm::vec3& A,
+                             const glm::vec3& B,
+                             const std::vector<glm::vec3>& guides) {
+        d.originLocal = glm::vec3(
+            glm::inverse(restWorld[static_cast<size_t>(d.originBone)]) *
+            glm::vec4(A, 1.0f));
+        d.insertionLocal = glm::vec3(
+            glm::inverse(restWorld[static_cast<size_t>(d.insertionBone)]) *
+            glm::vec4(B, 1.0f));
+        d.restPath.clear();
+        d.restPath.push_back(A);
+        for (const auto& g : guides) d.restPath.push_back(g);
+        d.restPath.push_back(B);
+    };
+    const float base = layout.base;
+    for (TendonDefinition& d : out) {
+        if (!upperLimbTendonRegion(d.region)) continue;
+        const std::string prefix = "tendon.";
+        if (d.id.rfind(prefix, 0) != 0) continue;
+        std::string baseId = d.id.substr(prefix.size());
+        if (baseId.size() > 5u &&
+            baseId.compare(baseId.size() - 5u, 5u, ".left") == 0)
+            baseId = baseId.substr(0, baseId.size() - 5u);
+        else if (baseId.size() > 6u &&
+                 baseId.compare(baseId.size() - 6u, 6u, ".right") == 0)
+            baseId = baseId.substr(0, baseId.size() - 6u);
+        const auto& s = sideFor(d.id);
+        const float sx = s.sx;
+        if (baseId == "biceps") {
+            const glm::vec3 A = glm::mix(s.shaftMid, s.elbowCenter, 0.30f) +
+                glm::vec3(0.0f, 0.0f, 0.010f * base);
+            const glm::vec3 B = s.bicepsRadialTuberosity;
+            setPath(d, A, B, {glm::mix(A, B, 0.55f) +
+                              glm::vec3(0.0f, 0.0f, 0.006f * base)});
+        } else if (baseId == "triceps") {
+            const glm::vec3 A = glm::mix(s.shaftMid, s.elbowCenter, 0.35f) +
+                glm::vec3(0.0f, 0.0f, -0.010f * base);
+            const glm::vec3 B = s.tricepsOlecranonInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.55f) +
+                              glm::vec3(0.0f, 0.0f, -0.006f * base)});
+        } else if (baseId == "wrist_flexor_bundle") {
+            const glm::vec3 A = s.carpalTunnelCenter +
+                glm::vec3(0.0f, 0.010f * base, 0.004f * base);
+            const glm::vec3 B = s.palmarAponeurosisDistal +
+                glm::vec3(0.0f, 0.0f, 0.002f * base);
+            setPath(d, A, B, {s.carpalTunnelCenter +
+                              glm::vec3(0.0f, 0.0f, 0.004f * base),
+                              glm::mix(s.carpalTunnelCenter,
+                                       s.palmarAponeurosisProximal, 0.4f)});
+        } else if (baseId == "wrist_extensor_bundle") {
+            const glm::vec3 A = s.extensorRetinaculumRadial * 0.55f +
+                s.extensorRetinaculumUlnar * 0.45f +
+                glm::vec3(0.0f, 0.018f * base, 0.0f);
+            const glm::vec3 B = s.dorsalHandCenter +
+                glm::vec3(0.0f, 0.010f * base, -0.004f * base);
+            setPath(d, A, B, {glm::mix(s.extensorRetinaculumRadial,
+                                       s.extensorRetinaculumUlnar, 0.45f),
+                              glm::mix(A, B, 0.6f) +
+                                  glm::vec3(0.0f, 0.0f, -0.004f * base)});
+        } else if (baseId == "common_flexor_tendon") {
+            const glm::vec3 A = s.commonFlexorOrigin;
+            const glm::vec3 B = glm::mix(s.commonFlexorOrigin,
+                                         s.radialShaft[1], 0.35f) +
+                glm::vec3(0.0f, 0.0f, 0.007f * base);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f)});
+        } else if (baseId == "common_extensor_tendon") {
+            const glm::vec3 A = s.commonExtensorOrigin;
+            const glm::vec3 B = glm::mix(s.commonExtensorOrigin,
+                                         s.ulnarShaft[1], 0.35f) +
+                glm::vec3(0.0f, 0.0f, -0.007f * base);
+            setPath(d, A, B, {glm::mix(A, B, 0.5f)});
+        } else if (baseId == "brachioradialis_tendon") {
+            const glm::vec3 A = s.brachioradialisOrigin;
+            const glm::vec3 B = s.brachioradialisInsertion;
+            setPath(d, A, B, {s.brachioradialisOrigin + glm::vec3(0.0f, -0.040f * base, 0.004f * base),
+                              glm::mix(A, B, 0.55f) + glm::vec3(0.0f, 0.0f, 0.003f * base)});
+        } else if (baseId == "flexor_carpi_radialis_tendon") {
+            const glm::vec3 A = s.commonFlexorOrigin +
+                glm::vec3(0.0f, -0.012f * base, 0.004f * base);
+            const glm::vec3 B = s.flexorCarpiRadialisInsertion;
+            setPath(d, A, B, {s.radialShaft[2] + glm::vec3(-sx * 0.004f * base, 0.0f, 0.008f * base),
+                              s.carpalTunnelCenter + glm::vec3(sx * 0.005f * base, 0.0f, 0.004f * base)});
+        } else if (baseId == "flexor_carpi_ulnaris_tendon") {
+            const glm::vec3 A = s.flexorCarpiUlnarisOrigin;
+            const glm::vec3 B = s.flexorCarpiUlnarisInsertion;
+            setPath(d, A, B, {s.ulnarShaft[3] + glm::vec3(0.0f, 0.0f, 0.004f * base)});
+        } else if (baseId == "palmaris_longus_tendon") {
+            const glm::vec3 A = s.palmarisLongusOrigin;
+            const glm::vec3 B = s.palmarisLongusInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.45f) + glm::vec3(0.0f, 0.0f, 0.006f * base),
+                              s.carpalTunnelCenter + glm::vec3(0.0f, 0.0f, 0.006f * base)});
+        } else if (baseId == "flexor_digitorum_superficialis_tendon") {
+            const glm::vec3 A = s.commonFlexorOrigin + glm::vec3(0.0f, -0.008f * base, 0.0f);
+            const glm::vec3 B = s.flexorDigitorumSuperficialisInsertion;
+            setPath(d, A, B, {s.carpalTunnelCenter + glm::vec3(0.0f, 0.0f, 0.004f * base),
+                              glm::mix(s.carpalTunnelCenter, B, 0.45f)});
+        } else if (baseId == "flexor_digitorum_profundus_tendon") {
+            const glm::vec3 A = s.flexorDigitorumProfundusOrigin;
+            const glm::vec3 B = s.flexorDigitorumProfundusInsertion;
+            setPath(d, A, B, {s.carpalTunnelCenter + glm::vec3(0.0f, 0.0f, 0.003f * base),
+                              glm::mix(s.carpalTunnelCenter, B, 0.42f)});
+        } else if (baseId == "flexor_pollicis_longus_tendon") {
+            const glm::vec3 A = s.flexorPollicisLongusOrigin;
+            const glm::vec3 B = s.flexorPollicisLongusInsertion;
+            setPath(d, A, B, {s.carpalTunnelCenter + glm::vec3(-sx * 0.003f * base, 0.0f, 0.004f * base),
+                              s.digits[0].proximalBaseCenter + glm::vec3(0.0f, 0.0f, 0.004f * base)});
+        } else if (baseId == "extensor_carpi_radialis_longus_tendon") {
+            const glm::vec3 A = s.extensorCarpiRadialisLongusOrigin;
+            const glm::vec3 B = s.extensorCarpiRadialisLongusInsertion;
+            setPath(d, A, B, {glm::mix(s.lateralEpicondyle, B, 0.45f) +
+                              glm::vec3(sx * 0.004f * base, 0.0f, -0.006f * base)});
+        } else if (baseId == "extensor_carpi_radialis_brevis_tendon") {
+            const glm::vec3 A = s.extensorCarpiRadialisBrevisOrigin;
+            const glm::vec3 B = s.extensorCarpiRadialisBrevisInsertion;
+            setPath(d, A, B, {s.radialShaft[3] + glm::vec3(sx * 0.004f * base, 0.0f, -0.006f * base),
+                              s.extensorRetinaculumRadial * 0.6f +
+                                  s.extensorRetinaculumUlnar * 0.4f +
+                                  glm::vec3(0.0f, 0.010f * base, 0.0f)});
+        } else if (baseId == "forearm_extensor_digitorum") {
+            const glm::vec3 A = s.extensorDigitorumOrigin;
+            const glm::vec3 B = s.dorsalHandCenter +
+                glm::vec3(0.0f, 0.006f * base, 0.0f);
+            setPath(d, A, B, {s.carpalTunnelCenter * 0.4f +
+                                  s.extensorRetinaculumRadial * 0.6f -
+                                  glm::vec3(0.0f, 0.0f, 0.004f * base)});
+        } else if (baseId == "extensor_carpi_ulnaris_tendon") {
+            const glm::vec3 A = s.extensorCarpiUlnarisOrigin;
+            const glm::vec3 B = s.extensorCarpiUlnarisInsertion;
+            setPath(d, A, B, {s.ulnarShaft[3] + glm::vec3(0.0f, 0.0f, -0.006f * base),
+                              s.extensorRetinaculumUlnar});
+        } else if (baseId == "extensor_digiti_minimi_tendon") {
+            const glm::vec3 A = s.extensorDigitiMinimiOrigin;
+            const glm::vec3 B = s.extensorDigitiMinimiInsertion;
+            setPath(d, A, B, {s.extensorRetinaculumUlnar + glm::vec3(0.0f, 0.0f, -0.002f * base)});
+        } else if (baseId == "extensor_pollicis_longus_tendon") {
+            const glm::vec3 A = s.extensorPollicisLongusOrigin;
+            const glm::vec3 B = s.extensorPollicisLongusInsertion;
+            setPath(d, A, B, {s.ulnarShaft[4] + glm::vec3(sx * 0.003f * base, 0.0f, -0.005f * base),
+                              s.digits[0].proximalBaseCenter + glm::vec3(0.0f, 0.0f, -0.003f * base)});
+        } else if (baseId == "extensor_pollicis_brevis_tendon") {
+            const glm::vec3 A = s.extensorPollicisBrevisOrigin;
+            const glm::vec3 B = s.extensorPollicisBrevisInsertion;
+            setPath(d, A, B, {s.extensorRetinaculumRadial + glm::vec3(0.0f, 0.0f, -0.002f * base),
+                              s.digits[0].metacarpalHeadCenter + glm::vec3(0.0f, 0.0f, -0.004f * base)});
+        } else if (baseId == "extensor_indicis_tendon") {
+            const glm::vec3 A = s.extensorIndicisOrigin;
+            const glm::vec3 B = s.extensorIndicisInsertion;
+            setPath(d, A, B, {s.dorsalHandCenter + glm::vec3(0.0f, 0.0f, -0.004f * base),
+                              s.digits[1].proximalBaseCenter + glm::vec3(0.0f, 0.0f, -0.003f * base)});
+        } else if (baseId == "abductor_pollicis_longus_tendon") {
+            const glm::vec3 A = s.abductorPollicisLongusOrigin;
+            const glm::vec3 B = s.abductorPollicisLongusInsertion;
+            setPath(d, A, B, {s.radialShaft[3] + glm::vec3(sx * 0.005f * base, 0.0f, -0.004f * base),
+                              s.extensorRetinaculumRadial + glm::vec3(0.0f, 0.0f, -0.002f * base)});
+        } else if (baseId.rfind("finger_flexor_", 0) == 0 ||
+                   baseId.rfind("finger_extensor_", 0) == 0) {
+            const bool flexor = baseId.rfind("finger_flexor_", 0) == 0;
+            const std::string digitName = baseId.substr(
+                flexor ? std::string("finger_flexor_").size()
+                       : std::string("finger_extensor_").size());
+            int dIdx = -1;
+            if (digitName == "thumb") dIdx = 0;
+            else if (digitName == "index") dIdx = 1;
+            else if (digitName == "middle") dIdx = 2;
+            else if (digitName == "ring") dIdx = 3;
+            else if (digitName == "little") dIdx = 4;
+            if (dIdx < 0) continue;
+            const auto& dig = s.digits[static_cast<size_t>(dIdx)];
+            const float sideZ = flexor ? 1.0f : -1.0f;
+            const glm::vec3 origin = s.carpalTunnelCenter +
+                glm::vec3(0.0f, 0.012f * base,
+                          (flexor ? 0.0045f : -0.0040f) * base);
+            const glm::vec3 insertion = dig.distalBaseCenter +
+                glm::vec3(0.0f, -0.004f * base,
+                          sideZ * 0.0030f * base);
+            std::vector<glm::vec3> guides;
+            guides.push_back(dig.proximalBaseCenter +
+                glm::vec3(0.0f, 0.005f * base,
+                          sideZ * 0.0035f * base));
+            if (!dig.thumb)
+                guides.push_back(dig.middleBaseCenter +
+                    glm::vec3(0.0f, 0.0f,
+                              sideZ * 0.0030f * base));
+            guides.push_back(dig.distalBaseCenter +
+                glm::vec3(0.0f, 0.002f * base,
+                          sideZ * 0.0025f * base));
+            setPath(d, origin, insertion, guides);
+        }
+    }
+}
+
 }  // namespace
 
 std::vector<TendonDefinition> TendonCatalogue::createDefaultHuman() {
@@ -958,7 +1185,9 @@ std::vector<TendonDefinition> TendonCatalogue::createDefaultHuman() {
 
     addFingerTendons(out, restWorld, true);
     addFingerTendons(out, restWorld, false);
-
+    refineUpperLimbTendons(out, restWorld,
+        CharacterUpperLimbLandmarks::build(
+            skeleton, CharacterAnatomyProfile::defaultHuman()));
     return out;
 }
 

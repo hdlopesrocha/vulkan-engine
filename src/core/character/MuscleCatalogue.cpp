@@ -14,6 +14,7 @@
 #include "src/core/character/CharacterAnatomyProfile.hpp"
 #include "src/core/character/CharacterPelvicGirdleLandmarks.hpp"
 #include "src/core/character/CharacterShoulderGirdleLandmarks.hpp"
+#include "src/core/character/CharacterUpperLimbLandmarks.hpp"
 
 namespace {
 
@@ -1221,6 +1222,245 @@ void refineShoulderGirdleAttachments(
         }
     }
 }
+int upperLimbDigitFromBone(CharacterBoneId bone) {
+    switch (bone) {
+        case CharacterBoneId::LeftMetacarpal1:
+        case CharacterBoneId::LeftThumbProximal:
+        case CharacterBoneId::LeftThumbDistal:
+        case CharacterBoneId::RightMetacarpal1:
+        case CharacterBoneId::RightThumbProximal:
+        case CharacterBoneId::RightThumbDistal:
+            return 0;
+        case CharacterBoneId::LeftMetacarpal2:
+        case CharacterBoneId::LeftIndexProximal:
+        case CharacterBoneId::LeftIndexMiddle:
+        case CharacterBoneId::LeftIndexDistal:
+        case CharacterBoneId::RightMetacarpal2:
+        case CharacterBoneId::RightIndexProximal:
+        case CharacterBoneId::RightIndexMiddle:
+        case CharacterBoneId::RightIndexDistal:
+            return 1;
+        case CharacterBoneId::LeftMetacarpal3:
+        case CharacterBoneId::LeftMiddleProximal:
+        case CharacterBoneId::LeftMiddleMiddle:
+        case CharacterBoneId::LeftMiddleDistal:
+        case CharacterBoneId::RightMetacarpal3:
+        case CharacterBoneId::RightMiddleProximal:
+        case CharacterBoneId::RightMiddleMiddle:
+        case CharacterBoneId::RightMiddleDistal:
+            return 2;
+        case CharacterBoneId::LeftMetacarpal4:
+        case CharacterBoneId::LeftRingProximal:
+        case CharacterBoneId::LeftRingMiddle:
+        case CharacterBoneId::LeftRingDistal:
+        case CharacterBoneId::RightMetacarpal4:
+        case CharacterBoneId::RightRingProximal:
+        case CharacterBoneId::RightRingMiddle:
+        case CharacterBoneId::RightRingDistal:
+            return 3;
+        case CharacterBoneId::LeftMetacarpal5:
+        case CharacterBoneId::LeftLittleProximal:
+        case CharacterBoneId::LeftLittleMiddle:
+        case CharacterBoneId::LeftLittleDistal:
+        case CharacterBoneId::RightMetacarpal5:
+        case CharacterBoneId::RightLittleProximal:
+        case CharacterBoneId::RightLittleMiddle:
+        case CharacterBoneId::RightLittleDistal:
+            return 4;
+        default:
+            return -1;
+    }
+}
+
+void refineUpperLimbAttachments(
+    std::vector<MuscleDefinition>& out,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    const CharacterUpperLimbLandmarks::Layout& layout) {
+    const auto sideFor = [&](const std::string& id)
+        -> const CharacterUpperLimbLandmarks::Side& {
+        const bool right = id.size() >= 7u &&
+            id.compare(id.size() - 6u, 6u, ".right") == 0;
+        return layout.sides[right ? 1u : 0u];
+    };
+    const auto snap = [&](MuscleDefinition& m, const glm::vec3* newOrigin,
+                          const glm::vec3* newInsertion) {
+        const glm::vec3 oldOrigin = glm::vec3(
+            restWorld[static_cast<size_t>(m.originBone)] *
+            glm::vec4(m.originLocal, 1.0f));
+        const glm::vec3 oldInsertion = glm::vec3(
+            restWorld[static_cast<size_t>(m.insertionBone)] *
+            glm::vec4(m.insertionLocal, 1.0f));
+        const glm::vec3 origin = newOrigin ? *newOrigin : oldOrigin;
+        const glm::vec3 insertion = newInsertion ? *newInsertion : oldInsertion;
+        if (newOrigin) {
+            m.originLocal = glm::vec3(
+                glm::inverse(restWorld[static_cast<size_t>(m.originBone)]) *
+                glm::vec4(origin, 1.0f));
+        }
+        if (newInsertion) {
+            m.insertionLocal = glm::vec3(
+                glm::inverse(restWorld[static_cast<size_t>(m.insertionBone)]) *
+                glm::vec4(insertion, 1.0f));
+        }
+        if (m.restPath.size() < 2u) return;
+        const size_t n = m.restPath.size();
+        for (size_t i = 0; i < n; ++i) {
+            const float t = static_cast<float>(i) /
+                            static_cast<float>(n - 1u);
+            m.restPath[i] += (1.0f - t) * (origin - oldOrigin) +
+                             t * (insertion - oldInsertion);
+        }
+        m.restPath.front() = origin;
+        m.restPath.back() = insertion;
+    };
+    const float base = layout.base;
+    for (MuscleDefinition& m : out) {
+        const std::string baseId = muscleBaseId(m.id);
+        const auto& s = sideFor(m.id);
+        const float sx = s.sx;
+        if (baseId == "biceps_long_head" || baseId == "biceps_short_head" ||
+            baseId == "biceps_brachii") {
+            snap(m, nullptr, &s.bicepsRadialTuberosity);
+        } else if (baseId == "brachialis") {
+            const glm::vec3 origin = glm::mix(
+                s.shaftMid, s.elbowCenter, 0.55f) +
+                glm::vec3(0.0f, 0.0f, 0.008f * base);
+            snap(m, &origin, &s.brachialisUlnarTuberosity);
+        } else if (baseId == "triceps_long_head") {
+            snap(m, nullptr, &s.tricepsOlecranonInsertion);
+        } else if (baseId == "triceps_lateral_head") {
+            const glm::vec3 origin = glm::mix(s.shaftTop, s.shaftMid, 0.55f) +
+                glm::vec3(sx * 0.006f * base, 0.020f * base,
+                          -0.008f * base);
+            snap(m, &origin, &s.tricepsOlecranonInsertion);
+        } else if (baseId == "triceps_medial_head") {
+            const glm::vec3 origin = glm::mix(s.shaftMid, s.elbowCenter,
+                                               0.55f) +
+                glm::vec3(-sx * 0.004f * base, 0.0f, -0.006f * base);
+            snap(m, &origin, &s.tricepsOlecranonInsertion);
+        } else if (baseId == "coracobrachialis") {
+            const glm::vec3 insertion = glm::mix(
+                s.shaftTop, s.shaftMid, 0.55f) +
+                glm::vec3(-sx * 0.008f * base, 0.0f, 0.004f * base);
+            snap(m, nullptr, &insertion);
+        } else if (baseId == "pronator_teres") {
+            snap(m, &s.pronatorTeresOrigin, &s.pronatorTeresInsertion);
+        } else if (baseId == "forearm_flexor_carpi_radialis") {
+            snap(m, &s.flexorCarpiRadialisOrigin,
+                 &s.flexorCarpiRadialisInsertion);
+        } else if (baseId == "palmaris_longus") {
+            snap(m, &s.palmarisLongusOrigin, &s.palmarisLongusInsertion);
+            if (m.restPath.size() >= 3u) {
+                for (size_t i = 1u; i + 1u < m.restPath.size(); ++i)
+                    m.restPath[i].z += 0.014f * base;
+            }
+        } else if (baseId == "forearm_flexor_carpi_ulnaris") {
+            snap(m, &s.flexorCarpiUlnarisOrigin,
+                 &s.flexorCarpiUlnarisInsertion);
+        } else if (baseId == "forearm_flexor_digitorum_superficialis") {
+            snap(m, &s.flexorDigitorumSuperficialisOrigin, nullptr);
+        } else if (baseId == "forearm_flexor_digitorum_profundus") {
+            snap(m, &s.flexorDigitorumProfundusOrigin, nullptr);
+        } else if (baseId == "forearm_flexor_pollicis_longus") {
+            snap(m, &s.flexorPollicisLongusOrigin,
+                 &s.flexorPollicisLongusInsertion);
+        } else if (baseId == "pronator_quadratus") {
+            snap(m, &s.pronatorQuadratusOrigin,
+                 &s.pronatorQuadratusInsertion);
+        } else if (baseId == "brachioradialis") {
+            snap(m, &s.brachioradialisOrigin,
+                 &s.brachioradialisInsertion);
+        } else if (baseId == "forearm_extensor_carpi_radialis_longus") {
+            snap(m, &s.extensorCarpiRadialisLongusOrigin,
+                 &s.extensorCarpiRadialisLongusInsertion);
+        } else if (baseId == "forearm_extensor_carpi_radialis_brevis") {
+            snap(m, &s.extensorCarpiRadialisBrevisOrigin,
+                 &s.extensorCarpiRadialisBrevisInsertion);
+            if (m.restPath.size() >= 3u) {
+                for (size_t i = 1u; i + 1u < m.restPath.size(); ++i)
+                    m.restPath[i].x += sx * 0.013f * base;
+            }
+        } else if (baseId == "forearm_extensor_digitorum") {
+            snap(m, &s.extensorDigitorumOrigin, nullptr);
+        } else if (baseId == "forearm_extensor_digiti_minimi") {
+            snap(m, &s.extensorDigitiMinimiOrigin, nullptr);
+        } else if (baseId == "forearm_extensor_carpi_ulnaris") {
+            snap(m, &s.extensorCarpiUlnarisOrigin,
+                 &s.extensorCarpiUlnarisInsertion);
+        } else if (baseId == "supinator") {
+            snap(m, &s.supinatorOrigin, &s.supinatorInsertion);
+        } else if (baseId == "abductor_pollicis_longus") {
+            snap(m, &s.abductorPollicisLongusOrigin,
+                 &s.abductorPollicisLongusInsertion);
+        } else if (baseId == "forearm_extensor_pollicis_brevis") {
+            snap(m, &s.extensorPollicisBrevisOrigin,
+                 &s.extensorPollicisBrevisInsertion);
+        } else if (baseId == "forearm_extensor_pollicis_longus") {
+            snap(m, &s.extensorPollicisLongusOrigin,
+                 &s.extensorPollicisLongusInsertion);
+        } else if (baseId == "extensor_indicis") {
+            snap(m, &s.extensorIndicisOrigin,
+                 &s.extensorIndicisInsertion);
+        } else if (baseId == "abductor_pollicis_brevis") {
+            snap(m, &s.thenarOrigin, &s.thenarInsertion);
+        } else if (baseId == "flexor_pollicis_brevis") {
+            const glm::vec3 origin = s.digits[0].metacarpalShaftCenter +
+                glm::vec3(0.0f, 0.0f, 0.003f * base);
+            snap(m, &origin, &s.thenarInsertion);
+        } else if (baseId == "opponens_pollicis") {
+            const glm::vec3 origin = s.digits[0].metacarpalBaseCenter;
+            const glm::vec3 insertion = s.digits[0].metacarpalShaftCenter +
+                glm::vec3(0.0f, 0.0f, 0.002f * base);
+            snap(m, &origin, &insertion);
+        } else if (baseId == "adductor_pollicis") {
+            snap(m, &s.adductorPollicisOrigin,
+                 &s.adductorPollicisInsertion);
+        } else if (baseId == "abductor_digiti_minimi" ||
+                   baseId == "flexor_digiti_minimi_brevis") {
+            const glm::vec3 origin = s.digits[4].metacarpalShaftCenter +
+                glm::vec3(-sx * 0.002f * base, 0.0f, -0.001f * base);
+            const glm::vec3 insertion = s.digits[4].proximalBaseCenter +
+                glm::vec3(-sx * 0.001f * base, 0.0f, 0.001f * base);
+            snap(m, &origin, &insertion);
+        } else if (baseId == "opponens_digiti_minimi") {
+            const glm::vec3 origin = s.digits[4].metacarpalBaseCenter;
+            const glm::vec3 insertion = s.digits[4].metacarpalShaftCenter +
+                glm::vec3(-sx * 0.001f * base, 0.0f, 0.002f * base);
+            snap(m, &origin, &insertion);
+        } else if (baseId.rfind("lumbrical_", 0) == 0 ||
+                   baseId.rfind("dorsal_interossei_", 0) == 0 ||
+                   baseId.rfind("palmar_interossei_", 0) == 0) {
+            const int originDigit = upperLimbDigitFromBone(m.originBone);
+            const int insertionDigit = upperLimbDigitFromBone(m.insertionBone);
+            const int od = originDigit >= 0 ? originDigit : 1;
+            const int id = insertionDigit >= 0 ? insertionDigit : 1;
+            const bool lumbrical = baseId.rfind("lumbrical_", 0) == 0;
+            const bool dorsal = baseId.rfind("dorsal_", 0) == 0;
+            const glm::vec3 origin = s.digits[static_cast<size_t>(od)]
+                .metacarpalShaftCenter +
+                glm::vec3(0.0f, 0.0f,
+                          (lumbrical || !dorsal ? 0.0015f : -0.0015f) * base);
+            const glm::vec3 insertion = s.digits[static_cast<size_t>(id)]
+                .proximalBaseCenter +
+                glm::vec3(0.0f, 0.0f,
+                          (lumbrical || !dorsal ? -0.0012f : -0.0015f) * base);
+            snap(m, &origin, &insertion);
+        }
+    }
+    // Slight lateral bow of forearm bellies keeps the resting forearm skin
+    // contour clear of the pelvis/hip skin while preserving exact origin and
+    // insertion landmarks.
+    for (MuscleDefinition& m : out) {
+        if (m.region != CharacterRegion::LeftForearm &&
+            m.region != CharacterRegion::RightForearm)
+            continue;
+        if (m.restPath.size() < 3u) continue;
+        const auto& side = sideFor(m.id);
+        for (size_t i = 1u; i + 1u < m.restPath.size(); ++i)
+            m.restPath[i].x -= side.sx * 0.0030f * base;
+    }
+}
+
 }  // namespace
 
 std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
@@ -2182,6 +2422,9 @@ std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
                  0.0060f, ProfileKind::Pennate, 1, {0.0f, 0.0f, 0.0f}, 0.14f, 12.0f);
     refineShoulderGirdleAttachments(out, restWorld,
         CharacterShoulderGirdleLandmarks::build(
+            skeleton, CharacterAnatomyProfile::defaultHuman()));
+    refineUpperLimbAttachments(out, restWorld,
+        CharacterUpperLimbLandmarks::build(
             skeleton, CharacterAnatomyProfile::defaultHuman()));
     return out;
 }

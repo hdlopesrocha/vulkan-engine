@@ -14,6 +14,7 @@
 #include "src/core/character/AnatomicalLandmark.hpp"
 #include "src/core/character/CharacterAnatomyProfile.hpp"
 #include "src/core/character/ShoulderGirdleMotion.hpp"
+#include "src/core/character/UpperLimbMotion.hpp"
 #include "src/core/character/CharacterDefinition.hpp"
 #include "src/core/character/CharacterRegion.hpp"
 #include "src/core/character/CharacterValidationCamera.hpp"
@@ -509,6 +510,15 @@ private:
     bool shoulderCrossSection_ = false;
     ShoulderGirdleMotion shoulderMotion_{};
     bool hasShoulderMotion_ = false;
+    int isolatedUpperLimbBone_ = -1;
+    int isolatedUpperLimbRegion_ = 0;
+    int isolatedUpperLimbSide_ = 0;
+    int isolatedUpperLimbDigit_ = -1;
+    bool upperLimbElbowCrossSection_ = false;
+    bool upperLimbWristCrossSection_ = false;
+    bool upperLimbCarpalTunnel_ = false;
+    UpperLimbMotion upperLimbMotion_{};
+    bool hasUpperLimbMotion_ = false;
     std::vector<DynamicSdfBodyGpu> bodies_;
     std::vector<glm::vec4> characterWords_;
     CharacterDiagnostics diagnostics_;

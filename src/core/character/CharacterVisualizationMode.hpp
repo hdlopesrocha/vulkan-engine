@@ -178,6 +178,29 @@ enum class CharacterVisualizationMode : uint32_t {
     Scapulothoracic,
     ShoulderLandmarks,
     ShoulderLodComparison,
+    // Task 08 upper limb and hand inspection modes.
+    UpperLimbsComplete,
+    UpperLimbLeft,
+    UpperLimbRight,
+    Humeri,
+    RadiusUlna,
+    ElbowJoints,
+    RadioulnarJoints,
+    Carpals,
+    WristJoints,
+    Metacarpals,
+    Phalanges,
+    Thumb,
+    FingerJoints,
+    ForearmFlexors,
+    ForearmExtensors,
+    IntrinsicHandMuscles,
+    HandTendonsRetinacula,
+    CarpalTunnel,
+    UpperLimbLigamentsFascia,
+    UpperLimbLandmarks,
+    UpperLimbArticulation,
+    UpperLimbLodComparison,
     Count
 };
 
@@ -200,6 +223,7 @@ bool characterVisualizationIsVertebralMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsThoracicMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsPelvicMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsShoulderMode(CharacterVisualizationMode mode);
+bool characterVisualizationIsUpperLimbMode(CharacterVisualizationMode mode);
 uint32_t characterVisualizationSkinInspectionMode(
     CharacterVisualizationMode mode);
 inline bool characterVisualizationShowsLayer(CharacterVisualizationMode mode,

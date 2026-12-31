@@ -485,6 +485,142 @@ bool characterBoneIsPelvicGirdleBone(CharacterBoneId bone) {
     return characterBoneIsHipBone(bone) || bone == CharacterBoneId::Pelvis;
 }
 
+
+bool characterBoneIsUpperLimbLongBone(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftHumerus ||
+           bone == CharacterBoneId::RightHumerus ||
+           bone == CharacterBoneId::LeftRadius ||
+           bone == CharacterBoneId::RightRadius ||
+           bone == CharacterBoneId::LeftUlna ||
+           bone == CharacterBoneId::RightUlna;
+}
+
+bool characterBoneIsCarpal(CharacterBoneId bone) {
+    return (bone >= CharacterBoneId::LeftScaphoid &&
+            bone <= CharacterBoneId::LeftHamate) ||
+           (bone >= CharacterBoneId::RightScaphoid &&
+            bone <= CharacterBoneId::RightHamate);
+}
+
+bool characterBoneIsMetacarpal(CharacterBoneId bone) {
+    return bone >= CharacterBoneId::LeftMetacarpal1 &&
+           bone <= CharacterBoneId::RightMetacarpal5;
+}
+
+bool characterBoneIsPhalanx(CharacterBoneId bone) {
+    return bone >= CharacterBoneId::LeftThumbProximal &&
+           bone <= CharacterBoneId::RightLittleDistal &&
+           characterBoneIsFinger(bone);
+}
+
+bool characterBoneIsThumbBone(CharacterBoneId bone) {
+    return bone == CharacterBoneId::LeftThumbProximal ||
+           bone == CharacterBoneId::LeftThumbDistal ||
+           bone == CharacterBoneId::RightThumbProximal ||
+           bone == CharacterBoneId::RightThumbDistal ||
+           bone == CharacterBoneId::LeftMetacarpal1 ||
+           bone == CharacterBoneId::RightMetacarpal1;
+}
+
+bool characterBoneIsUpperLimbBone(CharacterBoneId bone) {
+    return characterBoneIsUpperLimbLongBone(bone) ||
+           characterBoneIsCarpal(bone) || characterBoneIsMetacarpal(bone) ||
+           characterBoneIsPhalanx(bone) ||
+           bone == CharacterBoneId::LeftCarpals ||
+           bone == CharacterBoneId::RightCarpals;
+}
+
+
+int characterHandDigit(CharacterBoneId bone) {
+    switch (bone) {
+        case CharacterBoneId::LeftMetacarpal1:
+        case CharacterBoneId::LeftThumbProximal:
+        case CharacterBoneId::LeftThumbDistal:
+        case CharacterBoneId::RightMetacarpal1:
+        case CharacterBoneId::RightThumbProximal:
+        case CharacterBoneId::RightThumbDistal:
+            return 0;
+        case CharacterBoneId::LeftMetacarpal2:
+        case CharacterBoneId::LeftIndexProximal:
+        case CharacterBoneId::LeftIndexMiddle:
+        case CharacterBoneId::LeftIndexDistal:
+        case CharacterBoneId::RightMetacarpal2:
+        case CharacterBoneId::RightIndexProximal:
+        case CharacterBoneId::RightIndexMiddle:
+        case CharacterBoneId::RightIndexDistal:
+            return 1;
+        case CharacterBoneId::LeftMetacarpal3:
+        case CharacterBoneId::LeftMiddleProximal:
+        case CharacterBoneId::LeftMiddleMiddle:
+        case CharacterBoneId::LeftMiddleDistal:
+        case CharacterBoneId::RightMetacarpal3:
+        case CharacterBoneId::RightMiddleProximal:
+        case CharacterBoneId::RightMiddleMiddle:
+        case CharacterBoneId::RightMiddleDistal:
+            return 2;
+        case CharacterBoneId::LeftMetacarpal4:
+        case CharacterBoneId::LeftRingProximal:
+        case CharacterBoneId::LeftRingMiddle:
+        case CharacterBoneId::LeftRingDistal:
+        case CharacterBoneId::RightMetacarpal4:
+        case CharacterBoneId::RightRingProximal:
+        case CharacterBoneId::RightRingMiddle:
+        case CharacterBoneId::RightRingDistal:
+            return 3;
+        case CharacterBoneId::LeftMetacarpal5:
+        case CharacterBoneId::LeftLittleProximal:
+        case CharacterBoneId::LeftLittleMiddle:
+        case CharacterBoneId::LeftLittleDistal:
+        case CharacterBoneId::RightMetacarpal5:
+        case CharacterBoneId::RightLittleProximal:
+        case CharacterBoneId::RightLittleMiddle:
+        case CharacterBoneId::RightLittleDistal:
+            return 4;
+        default:
+            return -1;
+    }
+}
+
+int characterUpperLimbBoneSide(CharacterBoneId bone) {
+    if (!characterBoneIsUpperLimbBone(bone)) return 0;
+    switch (bone) {
+        case CharacterBoneId::LeftHumerus:
+        case CharacterBoneId::LeftRadius:
+        case CharacterBoneId::LeftUlna:
+        case CharacterBoneId::LeftCarpals:
+        case CharacterBoneId::LeftMetacarpal1:
+        case CharacterBoneId::LeftMetacarpal2:
+        case CharacterBoneId::LeftMetacarpal3:
+        case CharacterBoneId::LeftMetacarpal4:
+        case CharacterBoneId::LeftMetacarpal5:
+        case CharacterBoneId::LeftThumbProximal:
+        case CharacterBoneId::LeftThumbDistal:
+        case CharacterBoneId::LeftIndexProximal:
+        case CharacterBoneId::LeftIndexMiddle:
+        case CharacterBoneId::LeftIndexDistal:
+        case CharacterBoneId::LeftMiddleProximal:
+        case CharacterBoneId::LeftMiddleMiddle:
+        case CharacterBoneId::LeftMiddleDistal:
+        case CharacterBoneId::LeftRingProximal:
+        case CharacterBoneId::LeftRingMiddle:
+        case CharacterBoneId::LeftRingDistal:
+        case CharacterBoneId::LeftLittleProximal:
+        case CharacterBoneId::LeftLittleMiddle:
+        case CharacterBoneId::LeftLittleDistal:
+        case CharacterBoneId::LeftScaphoid:
+        case CharacterBoneId::LeftLunate:
+        case CharacterBoneId::LeftTriquetrum:
+        case CharacterBoneId::LeftPisiform:
+        case CharacterBoneId::LeftTrapezium:
+        case CharacterBoneId::LeftTrapezoid:
+        case CharacterBoneId::LeftCapitate:
+        case CharacterBoneId::LeftHamate:
+            return 1;
+        default:
+            return -1;
+    }
+}
+
 bool characterBoneIsClavicle(CharacterBoneId bone) {
     return bone == CharacterBoneId::LeftClavicle ||
            bone == CharacterBoneId::RightClavicle;

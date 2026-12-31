@@ -3624,6 +3624,261 @@
           "fovDeg": 30.0,
           "focusRegion": "thorax",
           "closeUp": true
+        },
+        {
+          "key": "upper-limbs-anterior",
+          "displayName": "Complete Upper Limbs Anterior",
+          "position": [
+            0.0,
+            1.12,
+            1.02
+          ],
+          "target": [
+            0.0,
+            1.11,
+            0.0
+          ],
+          "fovDeg": 40.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limbs-posterior",
+          "displayName": "Complete Upper Limbs Posterior",
+          "position": [
+            0.0,
+            1.12,
+            -1.02
+          ],
+          "target": [
+            0.0,
+            1.11,
+            0.0
+          ],
+          "fovDeg": 40.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limbs-left-lateral",
+          "displayName": "Upper Limbs Left Lateral",
+          "position": [
+            0.95,
+            1.12,
+            0.02
+          ],
+          "target": [
+            0.06,
+            1.11,
+            0.0
+          ],
+          "fovDeg": 38.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limbs-medial",
+          "displayName": "Upper Limb Medial View",
+          "position": [
+            0.015,
+            1.12,
+            0.18
+          ],
+          "target": [
+            0.195,
+            1.1,
+            0.0
+          ],
+          "fovDeg": 38.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limbs-superior",
+          "displayName": "Upper Limbs Superior",
+          "position": [
+            0.0,
+            1.95,
+            0.0
+          ],
+          "target": [
+            0.0,
+            1.12,
+            0.0
+          ],
+          "fovDeg": 42.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limbs-inferior",
+          "displayName": "Upper Limbs Inferior",
+          "position": [
+            0.0,
+            0.3,
+            0.0
+          ],
+          "target": [
+            0.0,
+            1.12,
+            0.0
+          ],
+          "fovDeg": 42.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limbs-oblique",
+          "displayName": "Upper Limbs Oblique",
+          "position": [
+            0.52,
+            1.36,
+            0.62
+          ],
+          "target": [
+            0.08,
+            1.1,
+            0.0
+          ],
+          "fovDeg": 34.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limb-elbow-closeup",
+          "displayName": "Elbow Joint Close-Up",
+          "position": [
+            0.4,
+            1.17,
+            0.28
+          ],
+          "target": [
+            0.195,
+            1.092,
+            0.0
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-forearm",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limb-wrist-closeup",
+          "displayName": "Wrist Joint Close-Up",
+          "position": [
+            0.34,
+            0.92,
+            0.25
+          ],
+          "target": [
+            0.195,
+            0.825,
+            0.002
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-forearm",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limb-carpal-tunnel",
+          "displayName": "Carpal Tunnel Inspection",
+          "position": [
+            0.38,
+            0.86,
+            0.3
+          ],
+          "target": [
+            0.195,
+            0.804,
+            0.006
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limb-palm",
+          "displayName": "Palm View",
+          "position": [
+            0.22,
+            0.77,
+            0.27
+          ],
+          "target": [
+            0.198,
+            0.765,
+            0.004
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limb-dorsal-hand",
+          "displayName": "Dorsal Hand View",
+          "position": [
+            0.2,
+            0.77,
+            -0.29
+          ],
+          "target": [
+            0.198,
+            0.765,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limb-thumb",
+          "displayName": "Thumb Close-Up",
+          "position": [
+            0.35,
+            0.8,
+            0.22
+          ],
+          "target": [
+            0.245,
+            0.756,
+            0.02
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "left-thumb",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limb-finger-joints",
+          "displayName": "Finger Joints Close-Up",
+          "position": [
+            0.31,
+            0.73,
+            0.22
+          ],
+          "target": [
+            0.202,
+            0.708,
+            0.01
+          ],
+          "fovDeg": 22.0,
+          "focusRegion": "left-hand",
+          "closeUp": true
+        },
+        {
+          "key": "upper-limb-context",
+          "displayName": "Upper Limbs with Torso and Shoulder Context",
+          "position": [
+            0.55,
+            1.35,
+            0.85
+          ],
+          "target": [
+            0.0,
+            1.12,
+            0.0
+          ],
+          "fovDeg": 36.0,
+          "focusRegion": "left-upper-arm",
+          "closeUp": true
         }
       ]
     }

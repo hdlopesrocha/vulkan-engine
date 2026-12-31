@@ -8,10 +8,13 @@
 #include "src/geometry/character/CharacterThoracicInspectionFilter.hpp"
 #include "src/geometry/character/CharacterPelvicInspectionFilter.hpp"
 #include "src/geometry/character/CharacterShoulderInspectionFilter.hpp"
+#include "src/geometry/character/CharacterUpperLimbInspectionFilter.hpp"
+#include "src/geometry/character/CharacterUpperLimbGeometry.hpp"
 #include "src/geometry/character/CharacterShoulderGirdleGeometry.hpp"
 #include "src/geometry/character/CharacterIntersectionDetector.hpp"
 #include "src/core/character/BiomechanicalPoseSolver.hpp"
 #include "src/core/character/CharacterShoulderGirdleArticulation.hpp"
+#include "src/core/character/CharacterUpperLimbArticulation.hpp"
 #include "src/geometry/character/CharacterSkinGpuSidecar.hpp"
 #include "src/geometry/character/CharacterSdfPackedField.hpp"
 #include "src/geometry/character/CharacterSdfQueryStats.hpp"
@@ -426,7 +429,14 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               int isolatedShoulderBone = -1,
                               int isolatedShoulderRegion = 0,
                               int isolatedShoulderSide = 0,
-                              bool shoulderCrossSection = false) {
+                              bool shoulderCrossSection = false,
+                              int isolatedUpperLimbBone = -1,
+                              int isolatedUpperLimbRegion = 0,
+                              int isolatedUpperLimbSide = 0,
+                              int isolatedUpperLimbDigit = -1,
+                              bool upperLimbElbowCrossSection = false,
+                              bool upperLimbWristCrossSection = false,
+                              bool upperLimbCarpalTunnel = false) {
     if (!instance.initialized()) return false;
     const uint64_t layerMask =
         (profile.effectiveLayerMask() | extraLayerMask) &
@@ -553,6 +563,79 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
             if (isolatedShoulderSide != 0 &&
                 characterShoulderBoneSide(prim.bone) != isolatedShoulderSide)
                 continue;
+        }
+        const bool upperLimbMode = characterVisualizationIsUpperLimbMode(mode);
+        if (upperLimbMode &&
+            !characterUpperLimbPrimitiveAllowed(mode, prim))
+            continue;
+        if (upperLimbCarpalTunnel &&
+            !characterUpperLimbPrimitiveAllowed(
+                CharacterVisualizationMode::CarpalTunnel, prim))
+            continue;
+        if (upperLimbMode &&
+            (isolatedUpperLimbBone >= 0 || isolatedUpperLimbRegion != 0 ||
+             isolatedUpperLimbSide != 0 || isolatedUpperLimbDigit >= 0)) {
+            if (prim.layer != AnatomicalLayer::Bone) continue;
+            if (isolatedUpperLimbBone >= 0 &&
+                static_cast<int>(prim.bone) != isolatedUpperLimbBone)
+                continue;
+            if (isolatedUpperLimbSide != 0 &&
+                characterUpperLimbBoneSide(prim.bone) !=
+                    isolatedUpperLimbSide)
+                continue;
+            if (isolatedUpperLimbDigit >= 0 &&
+                characterHandDigit(prim.bone) != isolatedUpperLimbDigit)
+                continue;
+            if (isolatedUpperLimbRegion != 0) {
+                bool match = false;
+                switch (isolatedUpperLimbRegion) {
+                    case 1:
+                        match = CharacterUpperLimbGeometry::isHumerusPrimitive(
+                            prim);
+                        break;
+                    case 2:
+                        match = CharacterUpperLimbGeometry::isRadiusPrimitive(
+                            prim);
+                        break;
+                    case 3:
+                        match = CharacterUpperLimbGeometry::isUlnaPrimitive(
+                            prim);
+                        break;
+                    case 4:
+                        match = CharacterUpperLimbGeometry::isCarpalPrimitive(
+                            prim);
+                        break;
+                    case 5:
+                        match = CharacterUpperLimbGeometry::
+                            isMetacarpalPrimitive(prim);
+                        break;
+                    case 6:
+                        match = CharacterUpperLimbGeometry::isPhalanxPrimitive(
+                            prim);
+                        break;
+                    case 7:
+                        match = CharacterUpperLimbGeometry::isRadiusPrimitive(
+                                    prim) ||
+                                CharacterUpperLimbGeometry::isUlnaPrimitive(
+                                    prim);
+                        break;
+                    case 8:
+                        match = CharacterUpperLimbGeometry::isCarpalPrimitive(
+                                    prim) ||
+                                CharacterUpperLimbGeometry::isRadiusPrimitive(
+                                    prim) ||
+                                CharacterUpperLimbGeometry::isUlnaPrimitive(
+                                    prim);
+                        break;
+                    case 9:
+                        match = CharacterUpperLimbGeometry::isElbowJointPart(
+                            prim);
+                        break;
+                    default:
+                        break;
+                }
+                if (!match) continue;
+            }
         }
         if (!instance.isRegionVisible(prim.region)) continue;
         if (!regionAllowedByVisualization(mode, prim.region)) continue;
@@ -1121,6 +1204,100 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                 static_cast<uint32_t>(bone));
             cutaway.subtractive = true;
             visible.push_back(cutaway);
+        }
+    } else if (mode == CharacterVisualizationMode::ElbowJoints &&
+               upperLimbElbowCrossSection) {
+        // Capture-only sagittal elbow cutaway removing the lateral half of
+        // humerus/radius/ulna so the articular surfaces are exposed.
+        const auto restWorld = instance.skeleton().restWorld();
+        const std::array<CharacterBoneId, 6> bones = {
+            CharacterBoneId::LeftHumerus, CharacterBoneId::LeftRadius,
+            CharacterBoneId::LeftUlna, CharacterBoneId::RightHumerus,
+            CharacterBoneId::RightRadius, CharacterBoneId::RightUlna};
+        for (CharacterBoneId bone : bones) {
+            const bool left = characterUpperLimbBoneSide(bone) > 0;
+            const float sx = left ? 1.0f : -1.0f;
+            const CharacterBoneId elbowBone =
+                left ? CharacterBoneId::LeftElbow
+                     : CharacterBoneId::RightElbow;
+            const glm::vec3 elbowPos = glm::vec3(
+                restWorld[static_cast<size_t>(elbowBone)][3]);
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+            cutaway.center = elbowPos +
+                glm::vec3(sx * 0.030f * statureScale, 0.006f * statureScale,
+                          0.0f);
+            cutaway.radii = {0.032f * statureScale, 0.075f * statureScale,
+                             0.080f * statureScale};
+            cutaway.bevel = 0.0015f;
+            cutaway.style = CharacterMaterialStyle::Bone;
+            cutaway.layer = AnatomicalLayer::Bone;
+            cutaway.bone = bone;
+            cutaway.region = characterRegionForBone(bone);
+            cutaway.blendRadius = 0.0012f;
+            cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                static_cast<uint32_t>(bone));
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
+    } else if (mode == CharacterVisualizationMode::WristJoints &&
+               upperLimbWristCrossSection) {
+        // Capture-only sagittal wrist cutaway removing the lateral half of
+        // distal radius/ulna and all eight carpals for radiocarpal/midcarpal
+        // and carpal-tunnel surface inspection.
+        const auto restWorld = instance.skeleton().restWorld();
+        std::array<CharacterBoneId, 10> bones = {
+            CharacterBoneId::LeftRadius, CharacterBoneId::LeftUlna,
+            CharacterBoneId::LeftScaphoid, CharacterBoneId::LeftLunate,
+            CharacterBoneId::LeftTriquetrum, CharacterBoneId::LeftPisiform,
+            CharacterBoneId::LeftTrapezium, CharacterBoneId::LeftTrapezoid,
+            CharacterBoneId::LeftCapitate, CharacterBoneId::LeftHamate};
+        for (int side = 0; side < 2; ++side) {
+            const bool left = side == 0;
+            const float sx = left ? 1.0f : -1.0f;
+            std::array<CharacterBoneId, 10> sideBones = bones;
+            if (!left) {
+                for (CharacterBoneId& b : sideBones) {
+                    switch (b) {
+                        case CharacterBoneId::LeftRadius: b = CharacterBoneId::RightRadius; break;
+                        case CharacterBoneId::LeftUlna: b = CharacterBoneId::RightUlna; break;
+                        case CharacterBoneId::LeftScaphoid: b = CharacterBoneId::RightScaphoid; break;
+                        case CharacterBoneId::LeftLunate: b = CharacterBoneId::RightLunate; break;
+                        case CharacterBoneId::LeftTriquetrum: b = CharacterBoneId::RightTriquetrum; break;
+                        case CharacterBoneId::LeftPisiform: b = CharacterBoneId::RightPisiform; break;
+                        case CharacterBoneId::LeftTrapezium: b = CharacterBoneId::RightTrapezium; break;
+                        case CharacterBoneId::LeftTrapezoid: b = CharacterBoneId::RightTrapezoid; break;
+                        case CharacterBoneId::LeftCapitate: b = CharacterBoneId::RightCapitate; break;
+                        case CharacterBoneId::LeftHamate: b = CharacterBoneId::RightHamate; break;
+                        default: break;
+                    }
+                }
+            }
+            const CharacterBoneId wristBone =
+                left ? CharacterBoneId::LeftWrist
+                     : CharacterBoneId::RightWrist;
+            const glm::vec3 wristPos = glm::vec3(
+                restWorld[static_cast<size_t>(wristBone)][3]);
+            for (CharacterBoneId bone : sideBones) {
+                CharacterPrimitive cutaway;
+                cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+                cutaway.center = wristPos +
+                    glm::vec3(sx * 0.034f * statureScale,
+                              -0.010f * statureScale, 0.0f);
+                cutaway.radii = {0.030f * statureScale,
+                                 0.065f * statureScale,
+                                 0.075f * statureScale};
+                cutaway.bevel = 0.0015f;
+                cutaway.style = CharacterMaterialStyle::Bone;
+                cutaway.layer = AnatomicalLayer::Bone;
+                cutaway.bone = bone;
+                cutaway.region = characterRegionForBone(bone);
+                cutaway.blendRadius = 0.0012f;
+                cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                    static_cast<uint32_t>(bone));
+                cutaway.subtractive = true;
+                visible.push_back(cutaway);
+            }
         }
     }
     CharacterSdfModel model;
@@ -1875,6 +2052,293 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
             std::cout << "[HumanCharacter] shoulder motion applied: "
                       << motionEnv << std::endl;
         }
+    }
+    // ── Task 08 capture-only upper-limb isolation/cross-section/LOD/motion ─
+    isolatedUpperLimbBone_ = -1;
+    isolatedUpperLimbRegion_ = 0;
+    isolatedUpperLimbSide_ = 0;
+    isolatedUpperLimbDigit_ = -1;
+    upperLimbElbowCrossSection_ = false;
+    upperLimbWristCrossSection_ = false;
+    upperLimbCarpalTunnel_ = false;
+    hasUpperLimbMotion_ = false;
+    const auto parseUpperSideToken = [](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token == "left" || token == ".left" || token == "_left" ||
+            token == "-left" || token == "l")
+            return 1;
+        if (token == "right" || token == ".right" || token == "_right" ||
+            token == "-right" || token == "r")
+            return -1;
+        return 0;
+    };
+    const auto parseUpperDigitToken = [](const std::string& token) {
+        if (token == "thumb" || token == "thumb-finger" ||
+            token == "digit1" || token == "digit-1" || token == "1" ||
+            token == "1st")
+            return 0;
+        if (token == "index" || token == "index-finger" ||
+            token == "digit2" || token == "digit-2" || token == "2" ||
+            token == "2nd")
+            return 1;
+        if (token == "middle" || token == "middle-finger" ||
+            token == "digit3" || token == "digit-3" || token == "3" ||
+            token == "3rd")
+            return 2;
+        if (token == "ring" || token == "ring-finger" ||
+            token == "digit4" || token == "digit-4" || token == "4" ||
+            token == "4th")
+            return 3;
+        if (token == "little" || token == "little-finger" ||
+            token == "pinky" || token == "digit5" || token == "digit-5" ||
+            token == "5" || token == "5th")
+            return 4;
+        return -1;
+    };
+    const auto applyUpperLimbIsolateToken = [&](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token.empty()) return;
+        const int sideOnly = parseUpperSideToken(token);
+        if (sideOnly != 0) {
+            isolatedUpperLimbSide_ = sideOnly;
+            return;
+        }
+        int side = 0;
+        std::string baseToken = token;
+        for (const char* prefix : {"left-", "left_"}) {
+            if (baseToken.rfind(prefix, 0) == 0) {
+                side = 1;
+                baseToken = baseToken.substr(std::string(prefix).size());
+                break;
+            }
+        }
+        if (side == 0) {
+            for (const char* prefix : {"right-", "right_"}) {
+                if (baseToken.rfind(prefix, 0) == 0) {
+                    side = -1;
+                    baseToken = baseToken.substr(std::string(prefix).size());
+                    break;
+                }
+            }
+        }
+        const size_t dot = baseToken.rfind('.');
+        if (dot != std::string::npos && dot + 1 < baseToken.size()) {
+            const int s = parseUpperSideToken(baseToken.substr(dot));
+            if (s != 0) {
+                side = s;
+                baseToken = baseToken.substr(0, dot);
+            }
+        }
+        const int digit = parseUpperDigitToken(baseToken);
+        if (digit >= 0) {
+            isolatedUpperLimbDigit_ = digit;
+            if (side != 0) isolatedUpperLimbSide_ = side;
+            return;
+        }
+        int region = 0;
+        if (baseToken == "humerus") region = 1;
+        else if (baseToken == "radius") region = 2;
+        else if (baseToken == "ulna") region = 3;
+        else if (baseToken == "carpal" || baseToken == "carpals" ||
+                 baseToken == "carpus") region = 4;
+        else if (baseToken == "metacarpal" || baseToken == "metacarpals")
+            region = 5;
+        else if (baseToken == "phalanx" || baseToken == "phalanges")
+            region = 6;
+        else if (baseToken == "forearm" || baseToken == "radius-ulna" ||
+                 baseToken == "radius_ulna")
+            region = 7;
+        else if (baseToken == "wrist") region = 8;
+        else if (baseToken == "elbow") region = 9;
+        if (region != 0) {
+            isolatedUpperLimbRegion_ = region;
+            if (side != 0) isolatedUpperLimbSide_ = side;
+            return;
+        }
+        CharacterBoneId bone = CharacterBoneId::Root;
+        bool found = characterBoneFromKey(token.c_str(), bone);
+        if (!found) {
+            found = characterBoneFromKey(baseToken.c_str(), bone);
+        }
+        if (!found) {
+            for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+                const auto candidate = static_cast<CharacterBoneId>(i);
+                if (!characterBoneIsUpperLimbBone(candidate)) continue;
+                std::string display = characterBoneDisplayName(candidate);
+                std::transform(display.begin(), display.end(), display.begin(),
+                               [](unsigned char c) {
+                                   return static_cast<char>(std::tolower(c));
+                               });
+                if (display == baseToken) {
+                    bone = candidate;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found && characterBoneIsUpperLimbBone(bone)) {
+            isolatedUpperLimbBone_ = static_cast<int>(bone);
+            if (side != 0) isolatedUpperLimbSide_ = side;
+        }
+    };
+    if (const char* upperEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE");
+        upperEnv && *upperEnv) {
+        std::string value(upperEnv);
+        size_t startPos = 0;
+        while (startPos <= value.size()) {
+            const size_t comma = value.find(',', startPos);
+            const std::string token = value.substr(
+                startPos, comma == std::string::npos
+                               ? std::string::npos
+                               : comma - startPos);
+            applyUpperLimbIsolateToken(token);
+            if (comma == std::string::npos) break;
+            startPos = comma + 1;
+        }
+    }
+    if (const char* upperSideEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_UPPER_LIMB_SIDE");
+        upperSideEnv && *upperSideEnv) {
+        applyUpperLimbIsolateToken(upperSideEnv);
+    }
+    if (const char* upperDigitEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_UPPER_LIMB_DIGIT");
+        upperDigitEnv && *upperDigitEnv) {
+        applyUpperLimbIsolateToken(upperDigitEnv);
+    }
+    if (const char* env = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ELBOW_CROSS_SECTION");
+        env && *env && std::atoi(env) != 0) {
+        upperLimbElbowCrossSection_ = true;
+    }
+    if (const char* env = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_UPPER_LIMB_WRIST_CROSS_SECTION");
+        env && *env && std::atoi(env) != 0) {
+        upperLimbWristCrossSection_ = true;
+    }
+    if (const char* env = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_UPPER_LIMB_CARPAL_TUNNEL");
+        env && *env && std::atoi(env) != 0) {
+        upperLimbCarpalTunnel_ = true;
+    }
+    if (const char* upperDetailEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_UPPER_LIMB_DETAIL");
+        upperDetailEnv && *upperDetailEnv) {
+        const float detail = std::clamp(
+            static_cast<float>(std::atof(upperDetailEnv)), 0.25f, 1.0f);
+        if (std::abs(detail - editProfile_.anatomyDetail) > 1.0e-4f) {
+            editProfile_.anatomyDetail = detail;
+            std::string profileError;
+            if (!character_.setAnatomyProfile(editProfile_, &profileError,
+                                              kAllCharacterRegionsMask)) {
+                std::cerr << "[HumanCharacter] upper-limb detail override "
+                             "failed: " << profileError << std::endl;
+            }
+        }
+    }
+    if (const char* env = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_UPPER_LIMB_MOTION");
+        env && *env) {
+        UpperLimbMotion motion;
+        std::string tokens(env);
+        size_t start = 0;
+        bool any = false;
+        while (start <= tokens.size()) {
+            const size_t end = tokens.find_first_of(",+", start);
+            std::string token = tokens.substr(
+                start, end == std::string::npos ? std::string::npos
+                                                : end - start);
+            std::transform(token.begin(), token.end(), token.begin(),
+                           [](unsigned char c) {
+                               return static_cast<char>(std::tolower(c));
+                           });
+            if (token == "elbow-flexion" || token == "elbow_flexion") {
+                motion.elbowFlexionDeg = 60.0f; any = true;
+            } else if (token == "elbow-extension" || token == "elbow_extension") {
+                motion.elbowFlexionDeg = -10.0f; any = true;
+            } else if (token == "pronation") {
+                motion.forearmPronationDeg = 70.0f; any = true;
+            } else if (token == "supination") {
+                motion.forearmPronationDeg = -60.0f; any = true;
+            } else if (token == "wrist-flexion" || token == "wrist_flexion") {
+                motion.wristFlexionDeg = 50.0f; any = true;
+            } else if (token == "wrist-extension" || token == "wrist_extension") {
+                motion.wristFlexionDeg = -40.0f; any = true;
+            } else if (token == "radial-deviation" ||
+                       token == "radial_deviation") {
+                motion.wristRadialDeviationDeg = 25.0f; any = true;
+            } else if (token == "ulnar-deviation" ||
+                       token == "ulnar_deviation") {
+                motion.wristRadialDeviationDeg = -25.0f; any = true;
+            } else if (token == "finger-flexion" ||
+                       token == "finger_flexion") {
+                motion.fingerFlexionDeg = {55.0f, 55.0f, 55.0f, 55.0f, 55.0f};
+                any = true;
+            } else if (token == "finger-extension" ||
+                       token == "finger_extension") {
+                motion.fingerFlexionDeg = {-20.0f, -20.0f, -20.0f, -20.0f,
+                                           -20.0f};
+                any = true;
+            } else if (token == "finger-abduction" ||
+                       token == "finger_abduction") {
+                motion.fingerAbductionDeg = {0.0f, 15.0f, 0.0f, 15.0f, 15.0f};
+                any = true;
+            } else if (token == "finger-adduction" ||
+                       token == "finger_adduction") {
+                motion.fingerAbductionDeg = {0.0f, -12.0f, 0.0f, -12.0f,
+                                             -12.0f};
+                any = true;
+            } else if (token == "thumb-opposition" ||
+                       token == "thumb_opposition") {
+                motion.thumbOppositionDeg = 55.0f; any = true;
+            } else if (token == "thumb-reposition" ||
+                       token == "thumb_reposition") {
+                motion.thumbRepositionDeg = 35.0f; any = true;
+            } else if (token == "grasp" || token == "grasp-like") {
+                motion = UpperLimbMotion::grasp(1.0f); any = true;
+            } else if (token == "combined") {
+                motion.elbowFlexionDeg = 45.0f;
+                motion.forearmPronationDeg = 35.0f;
+                motion.wristFlexionDeg = 25.0f;
+                motion.wristRadialDeviationDeg = 10.0f;
+                motion.fingerFlexionDeg = {30.0f, 42.0f, 42.0f, 42.0f,
+                                           42.0f};
+                motion.fingerAbductionDeg = {0.0f, 6.0f, 0.0f, 6.0f, 6.0f};
+                motion.thumbOppositionDeg = 30.0f;
+                any = true;
+            }
+            if (end == std::string::npos) break;
+            start = end + 1;
+        }
+        if (any) {
+            upperLimbMotion_ = motion;
+            hasUpperLimbMotion_ = true;
+            character_.pose() = CharacterUpperLimbArticulation::apply(
+                character_.skeleton(), character_.anatomyProfile(),
+                character_.pose(), motion, true, true);
+            std::cout << "[HumanCharacter] upper-limb motion applied: "
+                      << env << std::endl;
+        }
+    }
+    if (isolatedUpperLimbBone_ >= 0 || isolatedUpperLimbRegion_ != 0 ||
+        isolatedUpperLimbSide_ != 0 || isolatedUpperLimbDigit_ >= 0 ||
+        upperLimbElbowCrossSection_ || upperLimbWristCrossSection_ ||
+        upperLimbCarpalTunnel_) {
+        std::cout << "[HumanCharacter] isolated upper limb bone="
+                  << isolatedUpperLimbBone_ << " region="
+                  << isolatedUpperLimbRegion_ << " side="
+                  << isolatedUpperLimbSide_ << " digit="
+                  << isolatedUpperLimbDigit_ << " elbowCross="
+                  << upperLimbElbowCrossSection_ << " wristCross="
+                  << upperLimbWristCrossSection_ << " carpalTunnel="
+                  << upperLimbCarpalTunnel_ << std::endl;
     }
     bool cardioEnvApplied = false;
     if (const char* phaseEnv = std::getenv(
@@ -5145,6 +5609,11 @@ bool HumanCharacterStudioController::applyPosePreset(PosePreset preset) {
             character_.skeleton(), character_.anatomyProfile(),
             character_.pose(), shoulderMotion_, true, true);
     }
+    if (hasUpperLimbMotion_) {
+        character_.pose() = CharacterUpperLimbArticulation::apply(
+            character_.skeleton(), character_.anatomyProfile(),
+            character_.pose(), upperLimbMotion_, true, true);
+    }
     jawOpen_ = editProfile_.face.jawOpen;
     leftEyeBlink_ = editProfile_.face.blinkLeft;
     rightEyeBlink_ = editProfile_.face.blinkRight;
@@ -5264,7 +5733,12 @@ void HumanCharacterStudioController::rebuildBodies() {
                              isolatedThoraxSide_, isolatedPelvisBone_,
                              isolatedPelvisRegion_, isolatedPelvisSide_,
                              isolatedShoulderBone_, isolatedShoulderRegion_,
-                             isolatedShoulderSide_, shoulderCrossSection_);
+                             isolatedShoulderSide_, shoulderCrossSection_,
+                             isolatedUpperLimbBone_, isolatedUpperLimbRegion_,
+                             isolatedUpperLimbSide_, isolatedUpperLimbDigit_,
+                             upperLimbElbowCrossSection_,
+                             upperLimbWristCrossSection_,
+                             upperLimbCarpalTunnel_);
     const CharacterSdfModel& model = primaryInfo.model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;

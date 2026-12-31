@@ -709,7 +709,7 @@ The Human Character Studio has evolved from the initial 17-region/18-bone slice
 into the multilayer anatomy system documented in
 \fpath{docs/human_anatomy_multilayer.tex}: \fpath{src/core/character/} now
 defines 237 stable bones, 36 granular regions, 21 tissue layers, 75 landmarks,
-366 individual muscles (including six added facial muscle types / 11 entries and Task 07 pelvic-floor muscles), 150 tendons and 451 fascia/aponeurosis/septa/retinacula/
+366 individual muscles (including six added facial muscle types / 11 entries and Task 07 pelvic-floor muscles), 150 tendons and 463 fascia/aponeurosis/septa/retinacula/
 sheath/capsule/ligament entries, plus regional/visceral/facial fat, skin
 modifiers/wrinkle masks, face/expressions/eyes/eyelids/gaze/jaw, hands/digits/
 nails/tendons/gestures/thumb, feet/arches/toes, posture, proportions,
@@ -738,17 +738,17 @@ skin primitives, 230 muscle-specific anatomical routes with architecture/attachm
 controls (\code{torsoVolume}/\code{shoulderMorphology}/\code{limbVolume}/
 \code{jointDefinition}/\code{facialSoftness}/\code{handVolume}/\code{footVolume}/
 \code{surfaceBlendScale}/\code{surfaceContinuity}), an \code{anatomyDetail}
-LOD/detail control, 158 visualization modes (including seven skin inspection
+LOD/detail control, 180 visualization modes (including seven skin inspection
 modes \code{skin-albedo}, \code{skin-pores}, \code{skin-normals},
 \code{skin-roughness}, \code{skin-pigmentation}, \code{skin-sss} and
 \code{skin-regions}, masked to epidermis and dermis and carrying shader
 inspection ids 1--7, plus the appended skeletal/dental/brain/muscular/
-Task 05 vertebral, Task 06 thoracic, Task 07 pelvic and Task 04 shoulder-mode sets), 46 continuous left/right
+Task 05 vertebral, Task 06 thoracic, Task 07 pelvic, Task 04 shoulder and Task 08 upper-limb-mode sets), 46 continuous left/right
 facial action controls with 18 action-composed expression presets, coherent
-47-anchor facial landmarks and 194 validation cameras (87 previous + 34
+47-anchor facial landmarks and 209 validation cameras (87 previous + 34
 skeletal/dental/brain views including head/spine/ribs/shoulder/pelvis/hands/
 feet, dentition external/internal layers and brain views + 7 integration
-views + 21 Task 05 vertebral views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic-girdle views + 15 Task 04 shoulder-girdle views). The complete anatomy upgrade adds centralized male/female/custom \code{SkeletalMorphology} presets/warp, 237 stable bone identifiers, complete skull/vertebral column with 23 discs/24 ribs/20 costal cartilages/sternum/shoulder girdle/dimorphic pelvis/limbs/hands/feet, 32-tooth permanent dentition (enamel/dentin/pulp/cementum/ligament/alveolar layers, optional primary/third-molar/visibility masks), brain inside the cranial cavity, 6 layers (21) and styles 27--34, and the Studio \emph{Skeletal Profile, Dentition \& Brain} section (24 sections total). The
+views + 21 Task 05 vertebral views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic-girdle views + 15 Task 04 shoulder-girdle views + 15 Task 08 upper-limb views). The complete anatomy upgrade adds centralized male/female/custom \code{SkeletalMorphology} presets/warp, 237 stable bone identifiers, complete skull/vertebral column with 23 discs/24 ribs/20 costal cartilages/sternum/shoulder girdle/dimorphic pelvis/limbs/hands/feet, 32-tooth permanent dentition (enamel/dentin/pulp/cementum/ligament/alveolar layers, optional primary/third-molar/visibility masks), brain inside the cranial cavity, 6 layers (21) and styles 27--34, and the Studio \emph{Skeletal Profile, Dentition \& Brain} section (24 sections total). The
 calibrated 1.75\,m default profile now builds \textbf{1,460 layered primitives}
 across all layers and \textbf{581 Complete-mask primitives} in a seven-run
 median of \textasciitilde2.31\,ms CPU build (Face-region build
@@ -919,7 +919,7 @@ two lighting frames (\code{keydir_grazing_cheek} at \code{closeup-skin-cheek},
 0.95,-0.12,-0.02; \code{keydir_backlight_eyelid} at \code{closeup-skin-eyelid},
 0.10,-0.25,0.92) and 16 eye/nail state frames (squint, wide-open/frontalis,
 fold/margin/tearline low/high pairs, four gaze directions, three eye
-expressions and nail grazing), 14 musculature frames and five articulated muscle poses, and 36 facial frames (18 expression presets, asymmetric/combined actions, structural asymmetry, jaw/lip/nostril actions and six facial key-light views) through an optional per-frame view sequence and per-frame profile commits; the catalogue now has 194 views (87 previous + 34 skeletal/dental/brain views + 7 integration views + 21 Task 05 vertebral column views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic-girdle views + 15 Task 04 shoulder-girdle views). Interactive hooks are \code{VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom}, \code{VULKAN_HUMAN_ANATOMY_SCENE=1} (or
+expressions and nail grazing), 14 musculature frames and five articulated muscle poses, and 36 facial frames (18 expression presets, asymmetric/combined actions, structural asymmetry, jaw/lip/nostril actions and six facial key-light views) through an optional per-frame view sequence and per-frame profile commits; the catalogue now has 209 views (87 previous + 34 skeletal/dental/brain views + 7 integration views + 21 Task 05 vertebral column views + 15 Task 06 thoracic cage views + 15 Task 07 pelvic-girdle views + 15 Task 04 shoulder-girdle views). Interactive hooks are \code{VULKAN_HUMAN_ANATOMY_PROFILE=male|female|custom}, \code{VULKAN_HUMAN_ANATOMY_SCENE=1} (or
 \code{VULKAN_HUMAN_ANATOMY_VALIDATION_SCENE=1}),
 \code{VULKAN_HUMAN_ANATOMY_VIEW}, \code{VULKAN_HUMAN_ANATOMY_POSE},
 \code{VULKAN_HUMAN_ANATOMY_MODE}, skin/eyelash/blink config overrides
@@ -965,7 +965,7 @@ skin-contour changes and 68-view/107-frame Maximum-mode before/after captures)
 is reported in \fpath{docs/human_muscle_anatomy_upgrade.tex} with evidence
 under \fpath{logs/human-muscle-anatomy-upgrade/}; the facial anatomy and
 expression upgrade (47 landmarks, 46 actions/18 presets, CSG cavities,
-366-muscle catalogue, 194-view catalogue/185-frame sweep) is reported in
+366-muscle catalogue, 209-view catalogue/185-frame sweep) is reported in
 \fpath{docs/human_facial_anatomy_upgrade.tex} with evidence under
 \fpath{logs/human-facial-anatomy-upgrade/}; the complete skeletal, dentition,
 cranial and profile upgrade is reported in
@@ -1021,7 +1021,7 @@ ilium within the 8-cut domain budget), two genuinely open obturator foramina,
 a central fibrocartilaginous pubic symphysis disc, bilateral sacroiliac
 cartilage discs and measurable inlet/outlet planes. Task 05 sacrum and coccyx
 remain authoritative and are not duplicated. The connective catalogue grows
-to 451 entries (447 after Task 07 plus Task 04 shoulder bands) with calibrated sacroiliac/sacrotuberous/sacrospinous/
+to 451 entries after Task 07 (463 after Task 08) with calibrated sacroiliac/sacrotuberous/sacrospinous/
 iliolumbar/inguinal/superior pubic/arcuate pubic and hip-capsule ligament
 attachments, and the muscle catalogue grows to 366 (182 bilateral pairs + 2
 midline) with puborectalis, pubococcygeus, iliococcygeus and coccygeus in the
@@ -1030,6 +1030,35 @@ total), 15 dedicated validation views (179 total), capture-only
 \code{VULKAN_HUMAN_ANATOMY_PELVIS_ISOLATE}/
 \code{VULKAN_HUMAN_ANATOMY_PELVIC_SIDE} controls and a sagittal
 \code{pelvic-cross-section} cutaway extend the existing runtime.
+
+\paragraph{Task 08 upper limb and hand reconstruction.}
+The Task 08 upgrade (\fpath{docs/human_upper_limbs_hands_anatomical_reconstruction.tex})
+introduces \code{CharacterUpperLimbGeometry} and preserves the Task 04 humeral
+head as authoritative. Each side has a differentiated humerus (anatomical and
+surgical neck, greater/lesser tubercles, intertubercular and radial grooves,
+deltoid tuberosity, supracondylar ridges, epicondyles, capitulum, trochlea,
+fossae; 21 primitives/side), radius (head/fovea/circumference/neck/tuberosity,
+varying shaft, interosseous border, distal expansion, ulnar notch, styloid,
+radiocarpal cartilage; 14/side) and ulna (olecranon, trochlear notch,
+coronoid, radial notch, tuberosity, shaft, distal head/styloid/TFCC;
+14/side), all eight individual carpals with scaphoid tubercle/waist, pisiform,
+trapezium saddle/ridge, trapezoid, capitate head/body and hamate hook, five
+metacarpals with first-CMC saddle and fourteen phalanges per hand with
+digit-specific proportions and articular pads (282 high-detail upper-limb
+primitives, 268/272/282 across low/medium/high LOD, 20 subtractive cuts). A
+new \code{CharacterUpperLimbLandmarks} exposes 330 named bilateral rest-space
+keys (metres, +X left, +Y superior, +Z anterior/palmar) and
+\code{CharacterUpperLimbArticulation} provides elbow, forearm
+pronation/supination (rigid axial approximation), wrist, finger, thumb and
+coordinated grasp motion composed with Task 04 shoulder motion. The
+connective catalogue grows to 463 entries with bilateral radial/ulnar wrist
+collateral, scapholunate, lunotriquetral, TFCC and carpometacarpal ligaments
+and recalibrated elbow/radioulnar/wrist/hand retinacula, aponeuroses,
+interosseous membrane, sheaths and capsules; muscle (366) and tendon (150)
+counts stay unchanged with upper-limb routes and attachments refined to the
+new landmarks. Twenty-two upper-limb inspection modes (180 total), 15
+dedicated validation views (209 total), capture-only isolation/side/digit/
+cross-section/carpal-tunnel/articulation/detail controls extend the runtime.
 
 \paragraph{Task 04 shoulder girdle reconstruction.}
 The Task 04 upgrade (\fpath{docs/human_shoulder_girdle_anatomical_reconstruction.tex})
@@ -1040,12 +1069,10 @@ three-dimensional scapulae with swept body/borders/angles, supraspinous and
 infraspinous fossae, scapular spine, acromion, curved coracoid, concave glenoid
 with rim/tubercles/cartilage/labrum and SC/AC/GH articular discs within the
 8-cut domain budget. Task 06 manubrium/first-rib landmarks and the unchanged
-humeral head are authoritative. The connective catalogue grows to 451 entries
+humeral head are authoritative. The connective catalogue grew to 451 entries in Task 04 (463 after Task 08)
 with recalibrated thin-cord shoulder ligaments including acromioclavicular
 inferior and superior transverse scapular bands, and the muscle catalogue's
-shoulder-girdle attachments are refined against the new landmarks. Twenty
-shoulder inspection modes (158 total), 15 dedicated validation views (194
-total), capture-only isolation/cross-section/articulation/detail controls and
+shoulder-girdle attachments are refined against the new landmarks. Twenty shoulder inspection modes (158 total before Task 08; 180 total), 15 dedicated validation views (194 total before Task 08; 209 total), capture-only isolation/cross-section/articulation/detail controls and
 a small \code{CharacterShoulderGirdleArticulation} helper extend the runtime.
 
 \paragraph{Cardiopulmonary and major vascular reconstruction.}
@@ -1090,7 +1117,7 @@ adds the complete digestive tract and accessory organs as analytic SDF
 geometry. It appends thirteen anatomical layers (62 total: oral, salivary
 glands, pharynx/oesophagus, stomach, small intestine, large intestine, liver,
 biliary tree, pancreas, peritoneum/mesentery, digestive mucosa, flow and parietal/visceral peritoneum) and
-eighteen visualization modes (100 total), plus twelve Task 05 vertebral modes, eleven Task 06 thoracic modes and fifteen Task 07 pelvic modes and twenty Task 04 shoulder modes (158 total), plus ten material styles (64 total)
+eighteen visualization modes (100 total), plus twelve Task 05 vertebral modes, eleven Task 06 thoracic modes and fifteen Task 07 pelvic modes, twenty Task 04 shoulder modes and twenty-two Task 08 upper-limb modes (180 total), plus ten material styles (64 total)
 aliased through \code{characterMaterialShaderStyle()} onto the existing 0--34
 GPU palette families so the flat solid-shade SPIR-V stays byte-identical.
 \code{DigestiveCatalogue} defines 171 connected structures: oral

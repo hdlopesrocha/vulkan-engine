@@ -247,6 +247,28 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::Scapulothoracic: return "scapulothoracic";
         case CharacterVisualizationMode::ShoulderLandmarks: return "shoulder-landmarks";
         case CharacterVisualizationMode::ShoulderLodComparison: return "shoulder-lod-comparison";
+        case CharacterVisualizationMode::UpperLimbsComplete: return "upper-limbs-complete";
+        case CharacterVisualizationMode::UpperLimbLeft: return "left-upper-limb";
+        case CharacterVisualizationMode::UpperLimbRight: return "right-upper-limb";
+        case CharacterVisualizationMode::Humeri: return "humeri";
+        case CharacterVisualizationMode::RadiusUlna: return "radius-ulna";
+        case CharacterVisualizationMode::ElbowJoints: return "elbow-joints";
+        case CharacterVisualizationMode::RadioulnarJoints: return "radioulnar-joints";
+        case CharacterVisualizationMode::Carpals: return "carpals";
+        case CharacterVisualizationMode::WristJoints: return "wrist-joints";
+        case CharacterVisualizationMode::Metacarpals: return "metacarpals";
+        case CharacterVisualizationMode::Phalanges: return "phalanges";
+        case CharacterVisualizationMode::Thumb: return "thumb";
+        case CharacterVisualizationMode::FingerJoints: return "finger-joints";
+        case CharacterVisualizationMode::ForearmFlexors: return "forearm-flexors";
+        case CharacterVisualizationMode::ForearmExtensors: return "forearm-extensors";
+        case CharacterVisualizationMode::IntrinsicHandMuscles: return "intrinsic-hand-muscles";
+        case CharacterVisualizationMode::HandTendonsRetinacula: return "hand-tendons-retinacula";
+        case CharacterVisualizationMode::CarpalTunnel: return "carpal-tunnel";
+        case CharacterVisualizationMode::UpperLimbLigamentsFascia: return "upper-limb-ligaments-fascia";
+        case CharacterVisualizationMode::UpperLimbLandmarks: return "upper-limb-landmarks";
+        case CharacterVisualizationMode::UpperLimbArticulation: return "upper-limb-articulation";
+        case CharacterVisualizationMode::UpperLimbLodComparison: return "upper-limb-lod-comparison";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -534,6 +556,42 @@ const char* characterVisualizationModeDisplayName(
             return "Shoulder Girdle Landmarks";
         case CharacterVisualizationMode::ShoulderLodComparison:
             return "Shoulder Girdle LOD Comparison";
+        case CharacterVisualizationMode::UpperLimbsComplete:
+            return "Complete Upper Limbs";
+        case CharacterVisualizationMode::UpperLimbLeft:
+            return "Left Upper Limb";
+        case CharacterVisualizationMode::UpperLimbRight:
+            return "Right Upper Limb";
+        case CharacterVisualizationMode::Humeri: return "Humeri";
+        case CharacterVisualizationMode::RadiusUlna:
+            return "Radius and Ulna";
+        case CharacterVisualizationMode::ElbowJoints: return "Elbow Joints";
+        case CharacterVisualizationMode::RadioulnarJoints:
+            return "Radioulnar Joints";
+        case CharacterVisualizationMode::Carpals: return "Carpal Bones";
+        case CharacterVisualizationMode::WristJoints: return "Wrist Joints";
+        case CharacterVisualizationMode::Metacarpals: return "Metacarpals";
+        case CharacterVisualizationMode::Phalanges: return "Phalanges";
+        case CharacterVisualizationMode::Thumb: return "Thumb";
+        case CharacterVisualizationMode::FingerJoints: return "Finger Joints";
+        case CharacterVisualizationMode::ForearmFlexors:
+            return "Forearm Flexors and Pronators";
+        case CharacterVisualizationMode::ForearmExtensors:
+            return "Forearm Extensors and Supinators";
+        case CharacterVisualizationMode::IntrinsicHandMuscles:
+            return "Intrinsic Hand Muscles";
+        case CharacterVisualizationMode::HandTendonsRetinacula:
+            return "Hand Tendons and Retinacula";
+        case CharacterVisualizationMode::CarpalTunnel:
+            return "Carpal Tunnel";
+        case CharacterVisualizationMode::UpperLimbLigamentsFascia:
+            return "Upper Limb Ligaments and Fascia";
+        case CharacterVisualizationMode::UpperLimbLandmarks:
+            return "Upper Limb Landmarks";
+        case CharacterVisualizationMode::UpperLimbArticulation:
+            return "Upper Limb Articulation";
+        case CharacterVisualizationMode::UpperLimbLodComparison:
+            return "Upper Limb LOD Comparison";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -1012,6 +1070,40 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::ShoulderRotatorCuff:
             return anatomicalLayerBit(AnatomicalLayer::Bone) |
                    anatomicalLayerBit(AnatomicalLayer::Muscle);
+        case CharacterVisualizationMode::UpperLimbsComplete:
+        case CharacterVisualizationMode::UpperLimbLeft:
+        case CharacterVisualizationMode::UpperLimbRight:
+        case CharacterVisualizationMode::Humeri:
+        case CharacterVisualizationMode::RadiusUlna:
+        case CharacterVisualizationMode::ElbowJoints:
+        case CharacterVisualizationMode::RadioulnarJoints:
+        case CharacterVisualizationMode::Carpals:
+        case CharacterVisualizationMode::WristJoints:
+        case CharacterVisualizationMode::Metacarpals:
+        case CharacterVisualizationMode::Phalanges:
+        case CharacterVisualizationMode::Thumb:
+        case CharacterVisualizationMode::FingerJoints:
+        case CharacterVisualizationMode::UpperLimbLandmarks:
+        case CharacterVisualizationMode::UpperLimbArticulation:
+        case CharacterVisualizationMode::UpperLimbLodComparison:
+            return anatomicalLayerBit(AnatomicalLayer::Bone);
+        case CharacterVisualizationMode::ForearmFlexors:
+        case CharacterVisualizationMode::ForearmExtensors:
+        case CharacterVisualizationMode::IntrinsicHandMuscles:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::Muscle) |
+                   anatomicalLayerBit(AnatomicalLayer::Tendon);
+        case CharacterVisualizationMode::HandTendonsRetinacula:
+        case CharacterVisualizationMode::UpperLimbLigamentsFascia:
+            return anatomicalLayerBit(AnatomicalLayer::Tendon) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaDeep) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaSuperficial);
+        case CharacterVisualizationMode::CarpalTunnel:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::Tendon) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaDeep);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;
@@ -1020,6 +1112,7 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
 bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
                                        uint32_t boneId) {
     if (characterVisualizationIsShoulderMode(mode)) return true;
+    if (characterVisualizationIsUpperLimbMode(mode)) return true;
     const auto bone = static_cast<CharacterBoneId>(boneId);
     switch (mode) {
         case CharacterVisualizationMode::Skull:
@@ -1289,6 +1382,36 @@ bool characterVisualizationIsPelvicMode(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::PelvicInlet:
         case CharacterVisualizationMode::PelvicOutlet:
         case CharacterVisualizationMode::PelvicCrossSection:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool characterVisualizationIsUpperLimbMode(CharacterVisualizationMode mode) {
+    switch (mode) {
+        case CharacterVisualizationMode::UpperLimbsComplete:
+        case CharacterVisualizationMode::UpperLimbLeft:
+        case CharacterVisualizationMode::UpperLimbRight:
+        case CharacterVisualizationMode::Humeri:
+        case CharacterVisualizationMode::RadiusUlna:
+        case CharacterVisualizationMode::ElbowJoints:
+        case CharacterVisualizationMode::RadioulnarJoints:
+        case CharacterVisualizationMode::Carpals:
+        case CharacterVisualizationMode::WristJoints:
+        case CharacterVisualizationMode::Metacarpals:
+        case CharacterVisualizationMode::Phalanges:
+        case CharacterVisualizationMode::Thumb:
+        case CharacterVisualizationMode::FingerJoints:
+        case CharacterVisualizationMode::ForearmFlexors:
+        case CharacterVisualizationMode::ForearmExtensors:
+        case CharacterVisualizationMode::IntrinsicHandMuscles:
+        case CharacterVisualizationMode::HandTendonsRetinacula:
+        case CharacterVisualizationMode::CarpalTunnel:
+        case CharacterVisualizationMode::UpperLimbLigamentsFascia:
+        case CharacterVisualizationMode::UpperLimbLandmarks:
+        case CharacterVisualizationMode::UpperLimbArticulation:
+        case CharacterVisualizationMode::UpperLimbLodComparison:
             return true;
         default:
             return false;
