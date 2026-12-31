@@ -3,6 +3,7 @@
 #include <limits>
 
 #include "src/geometry/character/CharacterSdfModel.hpp"
+#include "src/geometry/character/CharacterDigestiveMucosaFilter.hpp"
 #include "src/geometry/character/CharacterIntersectionDetector.hpp"
 #include "src/core/character/BiomechanicalPoseSolver.hpp"
 #include "src/geometry/character/CharacterSkinGpuSidecar.hpp"
@@ -17,6 +18,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <iomanip>
 #include <iostream>
 #include <set>
 #include <string>
@@ -406,9 +408,12 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               std::vector<glm::vec4>& words,
                               std::vector<DynamicSdfBodyGpu>& bodies,
                               PackedCharacterBodyInfo* outInfo,
-                              int inspectedBone = -1) {
+                              int inspectedBone = -1,
+                              uint64_t extraLayerMask = 0u) {
     if (!instance.initialized()) return false;
-    const uint64_t layerMask = profile.effectiveLayerMask();
+    const uint64_t layerMask =
+        (profile.effectiveLayerMask() | extraLayerMask) &
+        kAllAnatomicalLayersMask;
     const CharacterVisualizationMode mode = profile.visualizationMode;
     const CharacterAnatomyDeformer& deformer =
         instance.anatomyDeformer();
@@ -425,6 +430,10 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
         const size_t layerIndex = static_cast<size_t>(prim.layer);
         if (layerIndex >= kAnatomicalLayerCount) continue;
         if ((layerMask & anatomicalLayerBit(prim.layer)) == 0u) continue;
+        if (prim.layer == AnatomicalLayer::DigestiveMucosa &&
+            !characterVisualizationDigestiveMucosaAllowed(
+                mode, prim.surfaceGroup))
+            continue;
         if (!instance.isRegionVisible(prim.region)) continue;
         if (!regionAllowedByVisualization(mode, prim.region)) continue;
         if (!characterVisualizationBoneAllowed(
@@ -1118,6 +1127,60 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
                           << profileError << std::endl;
             }
         }
+    }
+    captureExtraLayerMask_ = 0u;
+    if (const char* extraEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_EXTRA_LAYERS"); extraEnv && *extraEnv) {
+        const auto addLayer = [&](AnatomicalLayer l) {
+            captureExtraLayerMask_ |= anatomicalLayerBit(l);
+        };
+        const auto addRange = [&](AnatomicalLayer first, AnatomicalLayer last) {
+            for (uint32_t l = static_cast<uint32_t>(first);
+                 l <= static_cast<uint32_t>(last); ++l)
+                addLayer(static_cast<AnatomicalLayer>(l));
+        };
+        std::string tokens(extraEnv);
+        size_t start = 0;
+        while (start <= tokens.size()) {
+            const size_t end = tokens.find_first_of(",+", start);
+            std::string token = tokens.substr(
+                start, end == std::string::npos ? std::string::npos
+                                                : end - start);
+            while (!token.empty() &&
+                   std::isspace(static_cast<unsigned char>(token.front())))
+                token.erase(token.begin());
+            while (!token.empty() &&
+                   std::isspace(static_cast<unsigned char>(token.back())))
+                token.pop_back();
+            if (token == "body-context" || token == "body") {
+                addLayer(AnatomicalLayer::Bone);
+                addLayer(AnatomicalLayer::Muscle);
+                addLayer(AnatomicalLayer::Tendon);
+                addLayer(AnatomicalLayer::FasciaSuperficial);
+                addLayer(AnatomicalLayer::FasciaDeep);
+                addLayer(AnatomicalLayer::LigamentCapsule);
+                addLayer(AnatomicalLayer::SubcutaneousFat);
+                addLayer(AnatomicalLayer::DeepSubcutaneousFat);
+                addLayer(AnatomicalLayer::SkinEpidermis);
+                addLayer(AnatomicalLayer::SkinDermis);
+            } else if (token == "digestive-all" || token == "digestive") {
+                addRange(AnatomicalLayer::OralDigestive,
+                         AnatomicalLayer::PeritoneumParietal);
+            } else if (token == "cardiopulmonary-all" ||
+                       token == "cardiopulmonary") {
+                addRange(AnatomicalLayer::TracheaBronchi,
+                         AnatomicalLayer::CirculationFlow);
+            } else {
+                AnatomicalLayer layer;
+                if (!token.empty() && anatomicalLayerFromKey(token.c_str(), layer))
+                    addLayer(layer);
+            }
+            if (end == std::string::npos) break;
+            start = end + 1u;
+        }
+        captureExtraLayerMask_ &= kAllAnatomicalLayersMask;
+        std::cout << "[HumanCharacter] capture extra layers mask="
+                  << captureExtraLayerMask_ << " env=" << extraEnv << std::endl;
     }
     if (const char* bodyTypeEnv = std::getenv(
             "VULKAN_HUMAN_ANATOMY_BODY_TYPE")) {
@@ -4276,6 +4339,13 @@ bool HumanCharacterStudioController::setVisualizationMode(
     editProfile_.visibleLayerMask =
         (editProfile_.visibleLayerMask |
          characterVisualizationLayerMask(mode)) & kAllAnatomicalLayersMask;
+    std::cout << "[HumanCharacter] anatomy mode=\""
+              << characterVisualizationModeKey(mode) << "\" profileLayers=0x"
+              << std::hex << editProfile_.effectiveLayerMask()
+              << " captureExtraLayers=0x" << captureExtraLayerMask_
+              << " effectiveLayers=0x"
+              << (editProfile_.effectiveLayerMask() | captureExtraLayerMask_)
+              << std::dec << std::endl;
     return commitAnatomyEdit(0);
 }
 
@@ -4290,6 +4360,14 @@ bool HumanCharacterStudioController::setVisualizationLayers(
         ? modeMask
         : (modeMask & additionalLayerMask)) & kAllAnatomicalLayersMask;
     return commitAnatomyEdit(0);
+}
+
+void HumanCharacterStudioController::setCaptureExtraLayerMask(uint64_t mask) {
+    mask &= kAllAnatomicalLayersMask;
+    if (mask == captureExtraLayerMask_) return;
+    captureExtraLayerMask_ = mask;
+    bodiesDirty_ = true;
+    refreshAfterEdit();
 }
 
 bool HumanCharacterStudioController::clearMuscleActivationOverrides() {
@@ -4494,7 +4572,8 @@ void HumanCharacterStudioController::rebuildBodies() {
     PackedCharacterBodyInfo primaryInfo;
     appendCharacterFieldBody(character_, profile, character_.pose(),
                              sceneTimeSeconds_, characterWords_, bodies_,
-                             &primaryInfo, inspectedBone_);
+                             &primaryInfo, inspectedBone_,
+                             captureExtraLayerMask_);
     const CharacterSdfModel& model = primaryInfo.model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;

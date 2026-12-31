@@ -4,9 +4,12 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <initializer_list>
 #include <iostream>
+#include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -20,6 +23,7 @@
 #include "src/core/character/DigestiveCatalogue.hpp"
 #include "src/core/character/DigestiveProfile.hpp"
 #include "src/geometry/character/CharacterAnatomyBuilder.hpp"
+#include "src/geometry/character/CharacterDigestiveMucosaFilter.hpp"
 #include "src/geometry/character/CharacterAnatomyDeformer.hpp"
 #include "src/geometry/character/CharacterMaterialStyle.hpp"
 #include "src/geometry/character/CharacterMaterialStyle.hpp"
@@ -264,6 +268,125 @@ static int countLayer(const std::vector<CharacterPrimitive>& all, AnatomicalLaye
         if (p.layer == l) ++c;
     return c;
 }
+
+static std::vector<glm::vec3> digestPrimitiveSamples(
+    const CharacterPrimitive& p) {
+    std::vector<glm::vec3> out;
+    if (!p.sweep.empty()) {
+        for (const CharacterSweepSample& sm : p.sweep) {
+            const glm::vec3 wp = p.center + sm.position;
+            out.push_back(wp);
+            out.push_back(wp + sm.normal * sm.radii.y);
+            out.push_back(wp - sm.normal * sm.radii.y);
+        }
+    } else if (p.kind == CharacterPrimitiveKind::TaperedCapsule) {
+        const glm::quat q = glm::normalize(p.rotation);
+        const glm::vec3 axis = q * glm::vec3(0.0f, 1.0f, 0.0f);
+        const glm::vec3 sideX = q * glm::vec3(1.0f, 0.0f, 0.0f);
+        const glm::vec3 sideZ = q * glm::vec3(0.0f, 0.0f, 1.0f);
+        const float half = p.radii.z;
+        for (const float sign : {-1.0f, 1.0f}) {
+            const glm::vec3 c = p.center + axis * (sign * half);
+            const float r = sign < 0.0f ? p.radii.x : p.radii.y;
+            out.push_back(c);
+            out.push_back(c + sideX * r);
+            out.push_back(c - sideX * r);
+            out.push_back(c + sideZ * r);
+            out.push_back(c - sideZ * r);
+        }
+        out.push_back(p.center);
+    } else {
+        out.push_back(p.center);
+        // Axis, face-diagonal and edge-diagonal directions give a dense
+        // surface sample set for contact/overlap tests between ellipsoids.
+        const float d = 0.57735027f;
+        const float e = 0.70710678f;
+        const std::array<glm::vec3, 26> dirs = {{
+            {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1},
+            {d,d,d},{d,d,-d},{d,-d,d},{d,-d,-d},
+            {-d,d,d},{-d,d,-d},{-d,-d,d},{-d,-d,-d},
+            {e,e,0},{e,-e,0},{-e,e,0},{-e,-e,0},
+            {e,0,e},{e,0,-e},{-e,0,e},{-e,0,-e},
+            {0,e,e},{0,e,-e},{0,-e,e},{0,-e,-e}}};
+        for (const glm::vec3& dir : dirs)
+            out.push_back(p.center + p.rotation * (dir * p.radii));
+    }
+    return out;
+}
+
+struct DigestiveGroupGeometry {
+    std::map<std::string, std::vector<CharacterPrimitive>> prims;
+    mutable std::map<std::string, CharacterSdfModel> models;
+    mutable std::set<std::string> built;
+    mutable std::map<std::string, CharacterSdfModel> solidModels;
+    mutable std::set<std::string> solidBuilt;
+    uint64_t mask = kAllAnatomicalLayersMask;
+
+    DigestiveGroupGeometry(const std::vector<CharacterPrimitive>& dig,
+                           const std::vector<DigestiveStructure>& structures) {
+        for (const CharacterPrimitive& p : dig) {
+            if (p.surfaceGroup < CharacterSurfaceGroupId::kDigestiveBase) continue;
+            const size_t idx =
+                static_cast<size_t>(p.surfaceGroup -
+                                    CharacterSurfaceGroupId::kDigestiveBase);
+            if (idx >= structures.size()) continue;
+            prims[structures[idx].id].push_back(p);
+        }
+    }
+    bool has(const char* id) const {
+        auto it = prims.find(id);
+        return it != prims.end() && !it->second.empty();
+    }
+    float sdf(const char* id, const glm::vec3& p) const {
+        auto it = prims.find(id);
+        if (it == prims.end()) return 1.0e9f;
+        if (built.insert(id).second)
+            models[id].build(it->second, 1.0f);
+        return models.at(id).evaluate(p, mask);
+    }
+    // Solid (additive-only) SDF: ignores lumen subtraction so wall/shell
+    // contact and organ-clearance checks test the outer anatomical surfaces.
+    float solidSdf(const char* id, const glm::vec3& p) const {
+        auto it = prims.find(id);
+        if (it == prims.end()) return 1.0e9f;
+        if (solidBuilt.insert(id).second) {
+            std::vector<CharacterPrimitive> solid;
+            for (const CharacterPrimitive& p0 : it->second)
+                if (!p0.subtractive) solid.push_back(p0);
+            solidModels[id].build(solid, 1.0f);
+        }
+        return solidModels.at(id).evaluate(p, mask);
+    }
+    glm::vec3 center(const char* id) const {
+        auto it = prims.find(id);
+        if (it == prims.end()) return glm::vec3(0.0f);
+        glm::vec3 sum(0.0f);
+        for (const CharacterPrimitive& p : it->second) sum += p.center;
+        return sum / static_cast<float>(it->second.size());
+    }
+    std::vector<glm::vec3> samples(const char* id) const {
+        std::vector<glm::vec3> out;
+        auto it = prims.find(id);
+        if (it == prims.end()) return out;
+        for (const CharacterPrimitive& p : it->second) {
+            const auto s = digestPrimitiveSamples(p);
+            out.insert(out.end(), s.begin(), s.end());
+        }
+        return out;
+    }
+    float minSdfOfOtherAt(const char* other, const char* source) const {
+        float m = 1.0e9f;
+        for (const glm::vec3& p : samples(source))
+            m = std::min(m, sdf(other, p));
+        return m;
+    }
+    float minSolidSdfOfOtherAt(const char* other, const char* source) const {
+        float m = 1.0e9f;
+        for (const glm::vec3& p : samples(source))
+            m = std::min(m, solidSdf(other, p));
+        return m;
+    }
+};
 
 static void testGeometrySpatialAnimationAndPerformance() {
     CharacterSkeleton skeleton;
@@ -561,6 +684,333 @@ static void testGeometrySpatialAnimationAndPerformance() {
     }
     const double evalUs = ms(tQ0) * 1000.0 / 256.0;
     check(std::isfinite(acc) && evalUs > 0.0, "digestive SDF query timing measured");
+
+    // ── AIB-02 anatomical validation checks ────────────────────────────
+    const DigestiveGroupGeometry geom(dig, structures);
+
+    // Diaphragmatic hiatus metadata/geometry must match the thoracic
+    // oesophagus layer and visibly intersect the oesophagus crossing.
+    const DigestiveStructure* hiatus = findStruct(structures, "hiatus.diaphragmatic");
+    check(hiatus && hiatus->region == CharacterRegion::Thorax &&
+              hiatus->bone == CharacterBoneId::Chest &&
+              hiatus->layer == AnatomicalLayer::PharynxEsophagus,
+          "diaphragmatic hiatus metadata places the T10 passage in the thoracic/chest oesophageal system");
+    bool hiatusLayerOk = geom.has("hiatus.diaphragmatic");
+    bool hiatusGeomMetaOk = hiatusLayerOk;
+    if (hiatusLayerOk) {
+        for (const CharacterPrimitive& p : geom.prims.at("hiatus.diaphragmatic"))
+            if (p.layer != AnatomicalLayer::PharynxEsophagus ||
+                p.region != CharacterRegion::Thorax ||
+                p.bone != CharacterBoneId::Chest)
+                hiatusGeomMetaOk = false;
+    }
+    check(hiatusGeomMetaOk &&
+              std::min(geom.minSolidSdfOfOtherAt("esophagus.thoracic",
+                                                 "hiatus.diaphragmatic"),
+                       geom.minSolidSdfOfOtherAt("hiatus.diaphragmatic",
+                                                 "esophagus.thoracic")) < 0.002f,
+          "diaphragmatic hiatus shares the oesophagus layer/region and geometrically intersects the thoracic oesophagus");
+
+    // Oesophageal physiological narrowings must indent the wall without
+    // transecting the outer PharynxEsophagus tube.
+    {
+        auto dgGrp = [&](const char* id) {
+            const int idx = DigestiveCatalogue::indexOf(structures, id);
+            return idx >= 0 ? CharacterSurfaceGroupId::kDigestiveBase +
+                                  static_cast<uint32_t>(idx) : 0u;
+        };
+        CharacterSdfModel cervModel, thorModel;
+        std::vector<CharacterPrimitive> v;
+        for (const CharacterPrimitive& p : dig)
+            if (p.surfaceGroup == dgGrp("esophagus.cervical") &&
+                p.layer == AnatomicalLayer::PharynxEsophagus)
+                v.push_back(p);
+        cervModel.build(v, 1.0f);
+        v.clear();
+        for (const CharacterPrimitive& p : dig)
+            if (p.surfaceGroup == dgGrp("esophagus.thoracic") &&
+                p.layer == AnatomicalLayer::PharynxEsophagus)
+                v.push_back(p);
+        thorModel.build(v, 1.0f);
+        const uint64_t mask = anatomicalLayerBit(AnatomicalLayer::PharynxEsophagus);
+        struct NotchCheck { const CharacterSdfModel* model; glm::vec3 axis; glm::vec3 dir; };
+        const NotchCheck notches[] = {
+            {&cervModel, {0.003f, 1.455f, 0.001f}, {1, 0, 0}},
+            {&thorModel, {-0.004f, 1.385f, -0.015f}, {0, 0, 1}},
+            {&thorModel, {-0.006f, 1.315f, -0.020f}, {-1, 0, 0}},
+            {&thorModel, {-0.004f, 1.245f, -0.015f}, {0, 0, 1}}};
+        bool notchOk = true;
+        for (const NotchCheck& n : notches) {
+            if (!(n.model->evaluate(n.axis, mask) < 0.0f)) notchOk = false;
+            if (!(n.model->evaluate(n.axis + n.dir * 0.006f, mask) > 0.0f))
+                notchOk = false;
+            if (!(n.model->evaluate(n.axis - n.dir * 0.006f, mask) < 0.0f))
+                notchOk = false;
+        }
+        check(notchOk,
+              "oesophageal physiological narrowings indent the outer wall as eccentric subtractive notches without transecting the tube");
+    }
+
+    // Accessory pancreatic duct must end at the minor duodenal papilla
+    // (superior to the ampulla), not at the major ampulla.
+    bool accessoryOk = geom.has("duct.pancreatic_accessory");
+    glm::vec3 accessoryEnd(0.0f), accessoryStart(0.0f);
+    if (accessoryOk) {
+        const auto& ap = geom.prims.at("duct.pancreatic_accessory").front();
+        accessoryOk = !ap.sweep.empty();
+        if (accessoryOk) {
+            accessoryStart = ap.center + ap.sweep.front().position;
+            accessoryEnd = ap.center + ap.sweep.back().position;
+        }
+    }
+    const glm::vec3 ampulla = geom.center("ampulla.hepatopancreatic");
+    check(accessoryOk &&
+              std::abs(geom.sdf("duodenum.descending", accessoryEnd)) < 0.012f &&
+              geom.sdf("duodenum.descending", accessoryEnd) < 0.0f &&
+              accessoryEnd.y > ampulla.y + 0.015f &&
+              glm::length(accessoryEnd - ampulla) > 0.015f &&
+              geom.sdf("duct.pancreatic_main", accessoryStart) < 0.006f,
+          "accessory pancreatic duct connects to the main duct and opens at the minor papilla superior to the ampulla/duodenal descending part");
+
+    // Duodenal C-loop wraps the pancreatic head anatomically.
+    const glm::vec3 phead = geom.center("pancreas.head");
+    const glm::vec3 dDesc = geom.center("duodenum.descending");
+    const glm::vec3 dHoriz = geom.center("duodenum.horizontal");
+    const glm::vec3 dAsc = geom.center("duodenum.ascending");
+    const glm::vec3 dSup = geom.center("duodenum.superior");
+    check(dDesc.x < phead.x - 0.008f && dAsc.x > phead.x + 0.030f &&
+              dHoriz.y < phead.y - 0.010f && dSup.y > phead.y + 0.010f,
+          "four duodenal parts form a C-loop around the pancreatic head (descending right/lateral, horizontal inferior, ascending left, superior superior)");
+
+    // Colon laterality/flexure heights/overlap with liver, stomach and pancreas.
+    const glm::vec3 hepaticF = geom.center("flexure.hepatic");
+    const glm::vec3 splenicF = geom.center("flexure.splenic");
+    check(hepaticF.x < -0.060f && splenicF.x > 0.090f &&
+              splenicF.y > hepaticF.y + 0.010f && splenicF.z < hepaticF.z,
+          "hepatic flexure is right-sided/lower/anterior and splenic flexure is left-sided/higher/more posterior");
+    float minTransStomach = 1.0e9f, minTransLiver = 1.0e9f, minTransPancreas = 1.0e9f;
+    for (const glm::vec3& p : geom.samples("colon.transverse")) {
+        minTransStomach = std::min(minTransStomach,
+            std::min(geom.solidSdf("stomach.body", p), geom.solidSdf("stomach.fundus", p)));
+        minTransLiver = std::min(minTransLiver,
+            std::min(geom.solidSdf("liver.left_lobe", p), geom.solidSdf("liver.right_lobe", p)));
+        minTransPancreas = std::min(minTransPancreas,
+            std::min(geom.solidSdf("pancreas.body", p), geom.solidSdf("pancreas.tail", p)));
+    }
+    check(minTransStomach > -0.006f && minTransLiver > -0.006f &&
+              minTransPancreas > -0.006f,
+          "transverse colon does not interpenetrate the stomach, liver or pancreas (min SDFs " +
+              std::to_string(minTransStomach) + "/" + std::to_string(minTransLiver) +
+              "/" + std::to_string(minTransPancreas) + ")");
+    check(geom.solidSdf("liver.right_lobe", hepaticF) > -0.004f &&
+              geom.solidSdf("stomach.body", splenicF) > -0.004f &&
+              geom.solidSdf("stomach.fundus", splenicF) > -0.004f,
+          "hepatic flexure clears the right liver lobe and splenic flexure clears the stomach body/fundus");
+    float minMesocolonStomach = 1.0e9f, minMesocolonLiver = 1.0e9f;
+    for (const glm::vec3& p : geom.samples("mesocolon.transverse")) {
+        minMesocolonStomach = std::min(minMesocolonStomach,
+            std::min(geom.solidSdf("stomach.body", p), geom.solidSdf("stomach.fundus", p)));
+        minMesocolonLiver = std::min(minMesocolonLiver,
+            std::min(geom.solidSdf("liver.left_lobe", p), geom.solidSdf("liver.right_lobe", p)));
+    }
+    check(minMesocolonStomach > -0.006f && minMesocolonLiver > -0.006f,
+          "transverse mesocolon clears the stomach and liver");
+
+    // Consecutive tract and duct geometry must touch (no hidden gaps).
+    const std::vector<std::pair<const char*, const char*>> geomLinks = {
+        {"oral.vestibule","oral.cavity"},{"oral.cavity","oropharynx.transition"},
+        {"oropharynx.transition","pharynx.oropharynx"},
+        {"pharynx.oropharynx","pharynx.laryngopharynx"},
+        {"pharynx.laryngopharynx","esophagus.cervical"},
+        {"esophagus.cervical","esophagus.thoracic"},
+        {"esophagus.thoracic","esophagus.abdominal"},
+        {"esophagus.abdominal","ge.junction"},{"ge.junction","stomach.cardia"},
+        {"stomach.cardia","stomach.fundus"},{"stomach.fundus","stomach.body"},
+        {"stomach.body","stomach.antrum"},{"stomach.antrum","stomach.pyloric_canal"},
+        {"stomach.pyloric_canal","stomach.pylorus"},
+        {"stomach.pylorus","duodenum.superior"},
+        {"duodenum.superior","duodenum.descending"},
+        {"duodenum.descending","duodenum.horizontal"},
+        {"duodenum.horizontal","duodenum.ascending"},
+        {"duodenum.ascending","flexure.duodenojejunal"},
+        {"flexure.duodenojejunal","jejunum.loops"},
+        {"jejunum.loops","ileum.loops"},{"ileum.loops","junction.ileocecal"},
+        {"junction.ileocecal","colon.cecum"},{"colon.cecum","colon.ascending"},
+        {"colon.ascending","flexure.hepatic"},{"flexure.hepatic","colon.transverse"},
+        {"colon.transverse","flexure.splenic"},{"flexure.splenic","colon.descending"},
+        {"colon.descending","colon.sigmoid"},{"colon.sigmoid","rectum"},
+        {"rectum","anal.canal"},
+        {"duct.hepatic_right","duct.common_hepatic"},
+        {"duct.hepatic_left","duct.common_hepatic"},
+        {"duct.common_hepatic","duct.common_bile"},
+        {"duct.cystic","duct.common_bile"},
+        {"duct.common_bile","ampulla.hepatopancreatic"},
+        {"ampulla.hepatopancreatic","duodenum.descending"},
+        {"duct.pancreatic_main","ampulla.hepatopancreatic"},
+        {"duct.pancreatic_accessory","duodenum.descending"},
+        {"appendix","colon.cecum"},
+        {"colon.transverse","mesocolon.transverse"},
+        {"colon.sigmoid","mesocolon.sigmoid"},
+        {"mesentery.root","mesentery.proper"}};
+    bool geomContinuous = true;
+    std::string firstGap;
+    for (const auto& [a, b] : geomLinks) {
+        if (!geom.has(a) || !geom.has(b)) {
+            geomContinuous = false;
+            if (firstGap.empty()) firstGap = std::string("missing ") + a + "/" + b;
+            continue;
+        }
+        const float ab = geom.minSolidSdfOfOtherAt(b, a);
+        const float ba = geom.minSolidSdfOfOtherAt(a, b);
+        if (std::min(ab, ba) > 0.0015f) {
+            geomContinuous = false;
+            if (firstGap.empty())
+                firstGap = std::string(a) + "->" + b + " gap=" +
+                           std::to_string(std::min(ab, ba));
+        }
+    }
+    check(geomContinuous,
+          "consecutive digestive tract/duct structures geometrically touch/overlap (no unintended gaps)" +
+              (firstGap.empty() ? std::string() : " [" + firstGap + "]"));
+
+    // Hollow organ lumens are genuine subtractive cavities with intact walls.
+    check(geom.sdf("stomach.fundus", {0.072f, 1.155f, 0.020f}) > 0.0f &&
+              geom.sdf("stomach.body", {0.053f, 1.112f, 0.028f}) > 0.0f &&
+              geom.sdf("stomach.antrum", {0.018f, 1.080f, 0.032f}) > 0.0f &&
+              geom.sdf("stomach.fundus", {0.107f, 1.155f, 0.020f}) < 0.0f &&
+              geom.sdf("stomach.body", {0.085f, 1.112f, 0.028f}) < 0.0f &&
+              geom.sdf("stomach.antrum", {0.041f, 1.080f, 0.032f}) < 0.0f &&
+              geom.sdf("oral.cavity", {0.0f, 1.552f, 0.048f}) > 0.0f &&
+              geom.sdf("oral.cavity", {0.0f, 1.552f, 0.067f}) < 0.0f &&
+              geom.sdf("gallbladder.fundus", {-0.041f, 1.091f, 0.056f}) > 0.0f &&
+              geom.sdf("gallbladder.fundus", {-0.029f, 1.091f, 0.056f}) < 0.0f,
+          "stomach, oral cavity and gallbladder preserve hollow lumens and closed walls (subtractive cavities)");
+
+    // Mesenteric root/sheet organization: root must contact mesentery proper.
+    check(geom.has("mesentery.root") && geom.has("mesentery.proper") &&
+              std::min(geom.minSolidSdfOfOtherAt("mesentery.proper",
+                                                 "mesentery.root"),
+                       geom.minSolidSdfOfOtherAt("mesentery.root",
+                                                 "mesentery.proper")) < 0.002f,
+          "mesenteric root is geometrically continuous with the mesentery proper fan");
+
+    // Distension keeps curvatures/rugae attached across low/default/high states.
+    CharacterAnatomyProfile lowDist = profile;
+    lowDist.digestive.distensionScale = 0.5f;
+    const auto lowDistAll = CharacterAnatomyBuilder::buildAll(
+        skeleton, lowDist, SkeletonPose{}, nullptr, 0.0f, 0.0f);
+    CharacterAnatomyProfile highDist = profile;
+    highDist.digestive.distensionScale = 1.5f;
+    const auto highDistAll = CharacterAnatomyBuilder::buildAll(
+        skeleton, highDist, SkeletonPose{}, nullptr, 0.0f, 0.0f);
+    const DigestiveGroupGeometry lowDistGeom(lowDistAll, structures);
+    const DigestiveGroupGeometry highDistGeom(highDistAll, structures);
+    bool distOk = true;
+    for (const auto* g : {&geom, &lowDistGeom, &highDistGeom}) {
+        if (!g->has("curvature.lesser") || !g->has("curvature.greater") ||
+            !g->has("rugae.gastric")) {
+            distOk = false;
+            continue;
+        }
+        for (const auto& [a, b] : std::vector<std::pair<const char*, const char*>>{
+                 {"curvature.lesser", "stomach.cardia"},
+                 {"curvature.greater", "stomach.pylorus"},
+                 {"curvature.lesser", "stomach.pylorus"}}) {
+            if (g->minSolidSdfOfOtherAt(b, a) > 0.008f) distOk = false;
+        }
+        for (const glm::vec3& p : g->samples("rugae.gastric")) {
+            const float d = std::min({g->solidSdf("stomach.body", p),
+                                      g->solidSdf("stomach.antrum", p),
+                                      g->solidSdf("stomach.fundus", p)});
+            if (d > 0.002f) distOk = false;
+        }
+    }
+    check(distOk &&
+              std::abs(lowDistGeom.center("curvature.greater").x -
+                       highDistGeom.center("curvature.greater").x) > 0.02f,
+          "gastric curvatures/rugae remain attached to cardia/pylorus across distension 0.5--1.5 and scale with gastric volume");
+
+    // LOD only changes internal mucosal detail; non-mucosa geometry and repeated
+    // deterministic builds are unchanged.
+    bool nonMucosaStable = true;
+    for (size_t i = 0; i < kAnatomicalLayerCount; ++i) {
+        const auto l = static_cast<AnatomicalLayer>(i);
+        if (l == AnatomicalLayer::DigestiveMucosa) continue;
+        int cLow = 0, cMid = 0, cHigh = 0;
+        for (const auto& p : lowAll) if (p.layer == l) ++cLow;
+        for (const auto& p : midAll) if (p.layer == l) ++cMid;
+        for (const auto& p : all) if (p.layer == l) ++cHigh;
+        if (cLow != cHigh || cMid != cHigh) nonMucosaStable = false;
+    }
+    const auto repeatAll = CharacterAnatomyBuilder::buildAll(
+        skeleton, profile, SkeletonPose{}, nullptr, 0.0f, 0.0f);
+    bool deterministic = repeatAll.size() == all.size();
+    if (deterministic) {
+        for (size_t i = 0; i < all.size(); ++i) {
+            if (glm::length(repeatAll[i].center - all[i].center) > 1.0e-6f ||
+                glm::length(repeatAll[i].radii - all[i].radii) > 1.0e-6f ||
+                repeatAll[i].layer != all[i].layer ||
+                repeatAll[i].surfaceGroup != all[i].surfaceGroup) {
+                deterministic = false;
+                break;
+            }
+        }
+    }
+    check(nonMucosaStable && deterministic,
+          "digestive LOD changes only DigestiveMucosa detail and repeated builds are deterministic");
+
+    // Organ-focused modes must filter shared DigestiveMucosa groups.
+    auto dgGroup = [&](const char* id) {
+        const int idx = DigestiveCatalogue::indexOf(structures, id);
+        return idx >= 0 ? CharacterSurfaceGroupId::kDigestiveBase +
+                              static_cast<uint32_t>(idx) : 0u;
+    };
+    check(characterVisualizationDigestiveMucosaAllowed(
+              CharacterVisualizationMode::DigestiveStomach, dgGroup("stomach.cavity")) &&
+              !characterVisualizationDigestiveMucosaAllowed(
+                  CharacterVisualizationMode::DigestiveStomach, dgGroup("colon.ascending")) &&
+              characterVisualizationDigestiveMucosaAllowed(
+                  CharacterVisualizationMode::DigestiveBiliary, dgGroup("duct.common_bile")) &&
+              !characterVisualizationDigestiveMucosaAllowed(
+                  CharacterVisualizationMode::DigestiveBiliary, dgGroup("stomach.cavity")) &&
+              characterVisualizationDigestiveMucosaAllowed(
+                  CharacterVisualizationMode::DigestivePancreas, dgGroup("duct.pancreatic_main")) &&
+              !characterVisualizationDigestiveMucosaAllowed(
+                  CharacterVisualizationMode::DigestivePancreas, dgGroup("lobule.hepatic")) &&
+              characterVisualizationDigestiveMucosaAllowed(
+                  CharacterVisualizationMode::DigestiveLargeIntestine, dgGroup("colon.transverse")) &&
+              !characterVisualizationDigestiveMucosaAllowed(
+                  CharacterVisualizationMode::DigestiveLargeIntestine, dgGroup("duodenum.descending")) &&
+              characterVisualizationDigestiveMucosaAllowed(
+                  CharacterVisualizationMode::DigestiveInternalLumens, dgGroup("stomach.cavity")),
+          "organ-focused digestive modes show only their own mucosal/internal groups (biliary/pancreas/stomach/colon isolated from unrelated mucosal shells)");
+
+    // Cross-section cutaway region intersects the target organ groups.
+    const glm::vec3 cutCenter(-0.010f, 1.075f, 0.070f);
+    const glm::vec3 cutRadii(0.088f, 0.078f, 0.050f);
+    int cutHits = 0;
+    for (const char* id : {"stomach.body", "liver.right_lobe", "pancreas.body",
+                           "jejunum.loops", "colon.transverse", "omentum.greater"}) {
+        glm::vec3 mn(1.0e9f), mx(-1.0e9f);
+        for (const glm::vec3& p : geom.samples(id)) {
+            mn = glm::min(mn, p); mx = glm::max(mx, p);
+        }
+        glm::vec3 q = glm::clamp(cutCenter, mn, mx);
+        const glm::vec3 d = (q - cutCenter) / cutRadii;
+        if (glm::dot(d, d) <= 1.0f) ++cutHits;
+    }
+    check(cutHits >= 5,
+          "digestive cross-section cutaway ellipsoid intersects stomach, liver, pancreas, small bowel, transverse colon and omentum (" +
+              std::to_string(cutHits) + "/6)");
+
+    // Digestive integration preserves cardiopulmonary/musculoskeletal layers.
+    check(countLayer(all, AnatomicalLayer::TracheaBronchi) > 0 &&
+              countLayer(all, AnatomicalLayer::LungParenchyma) > 0 &&
+              countLayer(all, AnatomicalLayer::HeartMyocardium) > 0 &&
+              countLayer(all, AnatomicalLayer::Muscle) > 0 &&
+              countLayer(all, AnatomicalLayer::SkinEpidermis) > 0 &&
+              countLayer(all, AnatomicalLayer::Bone) > 0,
+          "full digestive build coexists with cardiopulmonary, muscular, skin and skeletal layers");
 
     std::cout << "[DigestiveBenchmark] totalPrimitives=" << all.size()
               << " digestivePrimitives=" << dig.size()

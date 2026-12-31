@@ -773,10 +773,37 @@ modes to reach 100 modes (`digestive`, `digestive-oral-cavity`,
 `digestive-process` and `digestive-cross-section`), thirteen layers (62 total)
 and ten material styles (64 total). Headless overrides are
 `VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE`, `_LOD`, `_SPEED`, `_DISTENSION`,
-`_STAGE` and `_ISOLATE`. The regression suite
+`_STAGE` and `_ISOLATE`; `VULKAN_HUMAN_ANATOMY_EXTRA_LAYERS` is a capture-only
+union (`body`, `digestive-all`, `cardiopulmonary-all` or layer keys) for
+combined-context evidence and is not serialized. The regression suite
 `scripts/test_human_digestive_system.sh` runs
-`tests/human_digestive_system_test.cpp` (37 checks) covering the 171-structure
+`tests/human_digestive_system_test.cpp` (54 checks) covering the 171-structure
 digestive catalogue, tract/duct connectivity, spatial placement, mucosal LOD,
 deterministic process stages, SDF/Lipschitz/normals and CPU/GPU packed parity;
 captures are stored under `logs/human-digestive-system/`.
+
+### AIB-02 digestive anatomical validation and corrections
+AIB-02 audited the committed Task 15 implementation (baseline commit
+`54b67ebb`, Task 15 `79f7b53d`) against anatomical and geometric expectations
+and applied narrow corrections with regression coverage: the T10 diaphragmatic
+hiatus is thoracic/chest and emitted in `PharynxEsophagus` (visible in
+oesophageal mode and intersecting the thoracic oesophagus); the four
+physiological oesophageal narrowing cuts are eccentric side notches rather
+than through-wall ellipsoids so the thoracic tube remains continuous; the accessory
+pancreatic duct branches from the main duct to the minor papilla on the
+descending duodenum superior to the ampulla; hepatic/splenic flexure ordering
+and transverse colon/mesocolon routing clear the liver, stomach and pancreas;
+the gastric cardia bridges GE junction to fundus/body and distension scales
+curvatures/incisure/rugae around the gastric body while anchoring curvature
+ends; the mesenteric root joins the mesentery proper and sigmoid mesocolon
+supports the sigmoid colon. The geometry-layer helper
+`characterVisualizationDigestiveMucosaAllowed(mode, surfaceGroup)`
+(`src/geometry/character/CharacterDigestiveMucosaFilter.hpp/.cpp`) restricts
+the shared `DigestiveMucosa` layer to the selected organ/system in organ-focused
+modes. `HumanCharacterStudioController` adds `setCaptureExtraLayerMask()` for
+`VULKAN_HUMAN_ANATOMY_EXTRA_LAYERS`. New Maximum evidence, before/after
+captures, baseline geometry probe, test logs and the compiled report live
+under `logs/human-digestive-validation/` and
+`logs/reports/human-digestive-validation/`; original Task 15 evidence is
+preserved under `logs/human-digestive-system/`.
 

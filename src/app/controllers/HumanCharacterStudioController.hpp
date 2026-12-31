@@ -325,6 +325,12 @@ public:
     bool setVisualizationMode(CharacterVisualizationMode mode);
     bool setVisualizationLayers(CharacterVisualizationMode mode,
                                 uint64_t additionalLayerMask);
+    // Capture-only layer union used by headless validation evidence (normally
+    // zero; not serialized and not exposed in the Studio UI).
+    void setCaptureExtraLayerMask(uint64_t mask);
+    uint64_t captureExtraLayerMask() const {
+        return captureExtraLayerMask_;
+    }
     bool resetBiomechanicsControls();
     bool clearMuscleActivationOverrides();
     void analyzeSelfIntersections();
@@ -413,6 +419,7 @@ private:
     CharacterGeometryLibrary library_;
     CharacterInstance character_;
     CharacterAnatomyProfile editProfile_;
+    uint64_t captureExtraLayerMask_ = 0u;
     std::vector<DynamicSdfBodyGpu> bodies_;
     std::vector<glm::vec4> characterWords_;
     CharacterDiagnostics diagnostics_;

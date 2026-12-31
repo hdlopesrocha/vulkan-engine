@@ -1,0 +1,316 @@
+{
+  "schema": "aib02-digestive-audit-manifest-v1",
+  "task": "AIB-02",
+  "auditedBaselineCommit": "54b67ebb0a3375ac3200084369a1f52eb2ecb431",
+  "task15Commit": "79f7b53d",
+  "aib01ReportCommit": "de04a507",
+  "geometryProbe": {
+    "baselineSource": "logs/human-digestive-validation/tools/aib02_probe.cpp",
+    "baselineData": "logs/human-digestive-validation/geometry_probe.json",
+    "summary": {
+      "totalDigestivePrimitives": 241,
+      "digestiveGroupsWithGeometry": 127,
+      "catalogueStructures": 171
+    }
+  },
+  "corrections": [
+    "hiatus.diaphragmatic: thorax/chest metadata and PharynxEsophagus layer/geometry overlapping thoracic oesophagus",
+    "oesophageal physiological narrowing cuts are eccentric side notches preserving a continuous outer wall",
+    "accessory pancreatic duct branches from main duct and opens at minor papilla superior to major ampulla",
+    "hepatic flexure inferior right, splenic flexure superior/posterior left; transverse colon and mesocolon clear liver/stomach/pancreas; appendage/mucosal/flow paths updated",
+    "organ-focused DigestiveMucosa filtering via geometry-layer characterVisualizationDigestiveMucosaAllowed",
+    "cardia bridged into fundus/body; distension scales curvatures/incisure/rugae around gastric body with anchored curvature ends",
+    "mesenteric root connected to mesentery proper; sigmoid mesocolon supports sigmoid colon; transverse mesocolon re-tilted",
+    "capture-only VULKAN_HUMAN_ANATOMY_EXTRA_LAYERS layer union for combined-context Maximum evidence"
+  ],
+  "captures": {
+    "after": {
+      "groups": 36,
+      "screenshots": 144,
+      "validationErrors": 0,
+      "metadata": "logs/human-digestive-validation/capture_metadata.json",
+      "metrics": {
+        "groups": 36,
+        "screenshots": 144,
+        "validationErrors": 0,
+        "renderMsAllFrames": {
+          "samples": 144,
+          "min": 2.259785,
+          "p50": 3.914637,
+          "p95": 6.278437,
+          "p99": 8.505612,
+          "max": 9.382764
+        },
+        "lastRenderMsLogged": {
+          "samples": 97,
+          "min": 2.25978,
+          "p50": 3.80521,
+          "p95": 6.824138,
+          "p99": 9.333378,
+          "max": 9.38276
+        },
+        "wallSeconds": {
+          "median": 30.0,
+          "max": 74
+        },
+        "processMaxRssKb": {
+          "median": 579320.0,
+          "max": 588632
+        },
+        "textureArrayMainMb": {
+          "used": [
+            3067
+          ],
+          "allocated": [
+            4160
+          ]
+        },
+        "primarySteps": [
+          1024
+        ],
+        "exactOptimizationFlags": [
+          483
+        ],
+        "shaderVariants": [
+          "shader variant trace=flat shade=flat"
+        ]
+      }
+    },
+    "before": {
+      "groups": 11,
+      "screenshots": 43,
+      "validationErrors": 0,
+      "metadata": "logs/human-digestive-validation/before_capture_metadata.json",
+      "metrics": {
+        "groups": 11,
+        "screenshots": 43,
+        "validationErrors": 0,
+        "renderMsAllFrames": {
+          "samples": 43,
+          "min": 2.096326,
+          "p50": 2.913392,
+          "p95": 4.052641,
+          "p99": 4.606787,
+          "max": 4.91177
+        },
+        "lastRenderMsLogged": {
+          "samples": 23,
+          "min": 2.09633,
+          "p50": 2.87546,
+          "p95": 3.461647,
+          "p99": 3.646768,
+          "max": 3.69743
+        },
+        "wallSeconds": {
+          "median": 28,
+          "max": 30
+        },
+        "processMaxRssKb": {
+          "median": 578608,
+          "max": 588240
+        },
+        "textureArrayMainMb": {
+          "used": [
+            3067
+          ],
+          "allocated": [
+            4160
+          ]
+        },
+        "primarySteps": [
+          1024
+        ],
+        "exactOptimizationFlags": [
+          483
+        ],
+        "shaderVariants": [
+          "shader variant trace=flat shade=flat"
+        ]
+      },
+      "binarySourceCommit": "54b67ebb0a3375ac3200084369a1f52eb2ecb431"
+    }
+  },
+  "performanceComparison": {
+    "file": "logs/human-digestive-validation/performance_comparison.json",
+    "matchedSameModeSameViewFrames": 34,
+    "digestiveModes": [
+      {
+        "modeKey": "digestive",
+        "aib01FramesMatchedAge": 8,
+        "aib01MedianMs": 4.4696,
+        "aib02Frames": 8,
+        "aib02MedianMs": 2.802
+      },
+      {
+        "modeKey": "digestive-accessory-organs",
+        "aib01FramesMatchedAge": 3,
+        "aib01MedianMs": 4.6273,
+        "aib02Frames": 5,
+        "aib02MedianMs": 2.9883
+      },
+      {
+        "modeKey": "digestive-biliary",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 5,
+        "aib02MedianMs": 4.4295
+      },
+      {
+        "modeKey": "digestive-cross-section",
+        "aib01FramesMatchedAge": 5,
+        "aib01MedianMs": 4.7044,
+        "aib02Frames": 7,
+        "aib02MedianMs": 3.0434
+      },
+      {
+        "modeKey": "digestive-internal-lumens",
+        "aib01FramesMatchedAge": 4,
+        "aib01MedianMs": 4.5402,
+        "aib02Frames": 4,
+        "aib02MedianMs": 4.9451
+      },
+      {
+        "modeKey": "digestive-large-intestine",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 6,
+        "aib02MedianMs": 4.703
+      },
+      {
+        "modeKey": "digestive-liver",
+        "aib01FramesMatchedAge": 2,
+        "aib01MedianMs": 3.2629,
+        "aib02Frames": 5,
+        "aib02MedianMs": 2.9314
+      },
+      {
+        "modeKey": "digestive-oral-cavity",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 5,
+        "aib02MedianMs": 3.9813
+      },
+      {
+        "modeKey": "digestive-pancreas",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 6,
+        "aib02MedianMs": 4.9501
+      },
+      {
+        "modeKey": "digestive-peritoneum-mesentery",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 6,
+        "aib02MedianMs": 5.1524
+      },
+      {
+        "modeKey": "digestive-pharynx-esophagus",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 5,
+        "aib02MedianMs": 2.8752
+      },
+      {
+        "modeKey": "digestive-process",
+        "aib01FramesMatchedAge": 2,
+        "aib01MedianMs": 6.3596,
+        "aib02Frames": 4,
+        "aib02MedianMs": 6.4149
+      },
+      {
+        "modeKey": "digestive-salivary-glands",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 4,
+        "aib02MedianMs": 5.2667
+      },
+      {
+        "modeKey": "digestive-small-intestine",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 6,
+        "aib02MedianMs": 2.7345
+      },
+      {
+        "modeKey": "digestive-stomach",
+        "aib01FramesMatchedAge": 2,
+        "aib01MedianMs": 3.0423,
+        "aib02Frames": 6,
+        "aib02MedianMs": 4.1376
+      },
+      {
+        "modeKey": "digestive-teeth",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 4,
+        "aib02MedianMs": 4.9587
+      },
+      {
+        "modeKey": "digestive-tongue",
+        "aib01FramesMatchedAge": 0,
+        "aib01MedianMs": null,
+        "aib02Frames": 3,
+        "aib02MedianMs": 4.8431
+      },
+      {
+        "modeKey": "digestive-tract-only",
+        "aib01FramesMatchedAge": 4,
+        "aib01MedianMs": 4.6473,
+        "aib02Frames": 5,
+        "aib02MedianMs": 3.0101
+      }
+    ]
+  },
+  "tests": {
+    "human_digestive_system": {
+      "checks": 54,
+      "failures": 0,
+      "log": "logs/human-digestive-validation/tests/human_digestive_system_test.log"
+    },
+    "human_anatomy_validation": {
+      "checks": 1147,
+      "failures": 0,
+      "log": "logs/human-digestive-validation/tests/human_anatomy_validation_test.log"
+    },
+    "human_anatomy": {
+      "checks": 2745,
+      "failures": 0,
+      "log": "logs/human-digestive-validation/tests/human_anatomy_test.log"
+    },
+    "human_cardiopulmonary_system": {
+      "checks": 39,
+      "failures": 0,
+      "log": "logs/human-digestive-validation/tests/human_cardiopulmonary_system_test.log"
+    },
+    "human_integumentary_system": {
+      "checks": 33,
+      "failures": 0,
+      "log": "logs/human-digestive-validation/tests/human_integumentary_system_test.log"
+    },
+    "human_muscular_system": {
+      "checks": 36,
+      "failures": 0,
+      "log": "logs/human-digestive-validation/tests/human_muscular_system_test.log"
+    },
+    "human_connective_tissue": {
+      "checks": 26,
+      "failures": 0,
+      "log": "logs/human-digestive-validation/tests/human_connective_tissue_test.log"
+    },
+    "human_character": {
+      "checks": 2050,
+      "failures": 0,
+      "log": "logs/human-digestive-validation/tests/human_character_test.log"
+    },
+    "human_skeleton_cranial_anatomy": {
+      "checks": 628,
+      "failures": 0,
+      "log": "logs/human-digestive-validation/tests/human_skeleton_cranial_anatomy_test.log"
+    }
+  },
+  "evidenceDirectory": "logs/human-digestive-validation/",
+  "reportSource": "docs/reports/human_digestive_system_anatomical_validation_audit.tex",
+  "reportPdf": "logs/reports/human-digestive-validation/human_digestive_system_anatomical_validation_audit.pdf",
+  "readiness": "ready as stable Task 15 reference during skeletal reconstruction, subject to documented limitations in report"
+}

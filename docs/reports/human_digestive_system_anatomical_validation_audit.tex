@@ -1,0 +1,818 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.6cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\graphicspath{{../../human-digestive-validation/plates/}}
+
+\title{Vulkan Engine --- Human Digestive System Anatomical Validation, Refinement and Evidence Audit (AIB-02)}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Human Digestive System Anatomical Validation, Refinement and Evidence Audit (AIB-02)}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Executive summary and acceptance status}
+\label{sec:summary}
+
+This report is the AIB-02 audit of Task 15 --- the complete human digestive
+system and accessory organs already committed in the repository.  The audited
+implementation is the clean baseline commit
+\code{54b67ebb0a3375ac3200084369a1f52eb2ecb431} (which contains Task 15 commit
+\code{79f7b53d} and the AIB-01 integration baseline report commit
+\code{de04a507}).  The audit inspected the actual builder, catalogue,
+visualization modes, controller, tests and original Maximum captures rather
+than relying on previous report claims.  Original Task 15 artifacts under
+\fpath{logs/human-digestive-system/} and
+\fpath{docs/human_digestive_system_anatomical_reconstruction.tex} were preserved
+unchanged; all new evidence is under
+\fpath{logs/human-digestive-validation/}.
+
+The audit confirmed seven digestive-scope defect classes and implemented narrow,
+test-covered corrections; no unrelated anatomical system, renderer, shader,
+Morton index, tree or stadium code was changed (the only controller extension
+besides digestive mucosa filtering is a capture-only extra-layer mask for
+combined-context evidence).  The corrections are:
+\begin{enumerate}[leftmargin=1.4em]
+\item The diaphragmatic oesophageal hiatus was catalogued in the
+  abdomen/lumbar region and emitted in the peritoneum layer (not visible in
+  \code{digestive-pharynx-esophagus}); it is now thoracic/chest and emitted in
+  \code{PharynxEsophagus}, with geometry overlapping the thoracic oesophagus.
+\item The accessory pancreatic duct ended at the major ampulla instead of the
+  minor duodenal papilla; it now branches from the main duct and ends on the
+  descending duodenum superior to the ampulla.
+\item The transverse colon and transverse mesocolon ran through the liver,
+  stomach and pancreatic bed, the hepatic flexure overlapped the right liver
+  lobe and the splenic flexure sat slightly lower than the hepatic flexure; the
+  colon/mesocolon/tags/flow paths were rerouted into anatomically ordered
+  right-inferior/anterior hepatic and left-superior/posterior splenic flexures
+  with clearance from adjacent organs.
+\item The shared \code{DigestiveMucosa} layer was shown wholesale in
+  organ-focused modes, obscuring pancreas and biliary views with unrelated
+  mucosal shells; a geometry-layer filter
+  \fpath{characterVisualizationDigestiveMucosaAllowed(mode,surfaceGroup)} now
+  restricts mucosal/internal groups to the selected organ/system.
+\item Gastric distension scaled the outer wall and cavities but left the
+  curvatures/incisure/rugae at fixed positions; they now scale with the body
+  while curvature ends remain anchored to cardia/pylorus/fundus.  The small
+  isolated cardia ellipsoid was also connected to fundus and body.
+\item The mesenteric root was detached from the mesentery proper and the
+  sigmoid mesocolon was detached from the sigmoid colon; both were bridged with
+  conservative geometry and covered by continuity tests.
+\item The four physiological oesophageal narrowing cuts were through-wall
+  ellipsoids that visually transected the outer oesophageal tube; they are now
+  eccentric side notches leaving a continuous oesophageal wall.
+\end{enumerate}
+
+New Maximum-mode evidence comprises \textbf{36 capture groups} and
+\textbf{144 PNG screenshots} (1280x720,
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, debug build, validation layers,
+zero validation errors) plus \textbf{11 pre-correction targeted groups} and
+\textbf{43 before PNGs} captured
+from the clean Task 15 baseline binary.  The extended digestive CPU suite
+reports 54 checks, 0 failures; the relevant existing suites are reported
+in Section~\ref{sec:tests}.
+
+\textbf{Readiness assessment.} Task 15 is \textbf{ready to serve as the stable
+digestive reference during skeletal reconstruction}, subject to the remaining
+limitations in Section~\ref{sec:limitations}.  No open digestive defect was
+found that blocks skeletal work; the corrections are localized, deterministic,
+and covered by regression checks.  This report does not start Task 05 or
+Task 16.
+
+\section{Audited implementation, evidence and reproducibility}
+\label{sec:implementation}
+
+\paragraph{Code inspected.} The audit read
+\fpath{src/core/character/DigestiveCatalogue.cpp},
+\fpath{src/core/character/DigestiveStructure.cpp},
+\fpath{src/core/character/CharacterVisualizationMode.hpp/.cpp},
+\fpath{src/geometry/character/CharacterAnatomyBuilder.cpp}
+(\code{buildDigestiveSystem()}, lines 4556--5385 in the baseline),
+\fpath{src/geometry/character/CharacterSdfModel.cpp},
+\fpath{src/app/controllers/HumanCharacterStudioController.hpp/.cpp},
+\fpath{tests/human_digestive_system_test.cpp}, the Task 15 report, and the
+AIB-01 baseline report/manifest.  A detached clean worktree at the baseline
+commit was used for the pre-correction probe/binary; the corrected binary was
+built in a second detached worktree with the AIB-02 changes copied in.
+
+\paragraph{Documented unrelated compile prerequisites.} As in AIB-01, two
+compile-only prerequisites that were present in the shared dirty workspace were
+applied only inside the temporary worktrees, not committed as anatomy changes:
+the four-field \fpath{RaymarchBuildResult.hpp} state (\code{contentEpoch}/\code{sceneIdentity})
+and an \code{#include <algorithm>} in \fpath{DirectionalLight.cpp}.  The
+corrected debug build archive is \fpath{logs/human-digestive-validation/after_build.log};
+it contains no warnings from any AIB-02 modified or added file (the
+pre-existing unrelated warnings in the baseline build are retained in
+\fpath{logs/human-digestive-validation/after_build_warnings.txt} and were not
+introduced by this task).
+
+\paragraph{Baseline geometry probe.} A standalone CPU probe
+\fpath{logs/human-digestive-validation/tools/aib02_probe.cpp} built against the
+baseline source emitted
+\fpath{logs/human-digestive-validation/geometry_probe.json}.  It recorded
+\textbf{171 catalogue structures},
+\textbf{127 structures with actual SDF geometry},
+and \textbf{241 digestive primitives} at
+default LOD/distension/process-disabled settings.  It measured group AABBs,
+selected point SDFs, path-overlap fractions, consecutive-chain sample gaps,
+lumen/wall signs and diaphragm-muscle alignment; the pre-correction visual
+batches were captured from the AIB-01 baseline binary at commit \code{54b67ebb}.
+
+\paragraph{Evidence layout.} New AIB-02 artifacts live under
+\fpath{logs/human-digestive-validation/}: \fpath{captures/} (post-correction),
+\fpath{before_captures/} (pre-correction), \fpath{plates/} (labelled composites
+of real screenshots), \fpath{tests/} (CPU logs), \fpath{tools/} (probe, parser,
+plate builder, report builder), \fpath{geometry_probe.json},
+\fpath{capture_metadata.json}, \fpath{before_capture_metadata.json},
+\fpath{performance_comparison.json} and the PDF report under
+\fpath{logs/reports/human-digestive-validation/}.
+
+\section{Anatomy coverage matrix}
+\label{sec:matrix}
+
+Table~\ref{tab:matrix} maps every major digestive region to the verified
+implementation, geometric coverage, automated validation and Maximum visual
+evidence.  Counts are from the baseline/corrected 171-structure catalogue and
+the 127 digestive surface groups with geometry (primitives are unchanged at
+241 after the narrow corrections).
+
+\begin{longtable}{@{}p{2.9cm}p{3.4cm}p{3.9cm}p{2.1cm}p{3.2cm}@{}}
+\caption{Region-by-region coverage of the audited digestive implementation.}\label{tab:matrix}\\
+\toprule
+Region & Catalogue / geometry & Key implementation & Max evidence & Audit status \\
+\midrule
+\endfirsthead
+\toprule
+Region & Catalogue / geometry & Key implementation & Max evidence & Audit status \\
+\midrule
+\endhead
+Oral cavity, palate, tongue & 11 geometry groups; 32 dental arch structures (dental system) + oral cavity/palate/tongue groups & Hollow vestibule/cavity ellipsoids, hard/soft palate plates, uvula, tongue body/root/apex/regions, floor of mouth, dental arches from dentition builder & \fpath{oral_cavity}, \fpath{tongue}, \fpath{teeth} & Audited; continuity and hollow lumen checks pass; no correction required \\
+Salivary glands \& ducts & 18 geometry groups (3 bilateral glands + ducts + openings) & Parotid, submandibular and sublingual ellipsoids and swept ducts to mouth openings & \fpath{salivary_glands} & Audited; connectivity and openings pass; no correction required \\
+Pharynx \& oesophagus & 13 geometry groups (+ hiatus) & Naso-, oro- and laryngopharynx, constrictors, three oesophageal segments, eccentric narrowing notches, sphincters, GE junction, T10 hiatus & \fpath{pharynx_esophagus}, \fpath{complete_digestive_isolated} & \textbf{Corrected}: hiatus metadata/layer/geometry; oesophageal continuity verified \\
+Stomach & 10 geometry groups + 2 gastric mucosal groups & Cardia, fundus, body, antrum, pyloric canal/pylorus, lesser/greater curvatures, incisure, rugae, hollow cavity & \fpath{stomach}, \fpath{stomach_internal_lumen}, \fpath{stomach_dist05/15} & \textbf{Corrected}: cardia continuity and anchored distension scaling \\
+Small intestine \& mesentery & 9 intestinal groups + mucosal detail + mesenteric root/proper & Four duodenal parts, DJ flexure, jejunum/ileum loops, ileocecal junction, folds/villi/microvilli, mesentery fan/root & \fpath{small_intestine}, \fpath{isolate_duodenum}, \fpath{peritoneum_omentum} & \textbf{Corrected}: mesenteric root--proper connection; C-loop verified around pancreatic head \\
+Large intestine & 16 geometry groups + colonic mucosa & Caecum/appendix, ascending/hepatic flexure/transverse/splenic flexure/descending/sigmoid, rectum/anal canal, sphincters, haustra, taeniae & \fpath{large_intestine}, \fpath{isolate_colon_transverse}, \fpath{cross_section} & \textbf{Corrected}: flexure laterality/height, colon/mesocolon routing, organ clearance \\
+Liver \& biliary tree & 7 liver groups + 9 biliary groups & Four lobes, diaphragmatic/visceral surfaces, porta hepatis, lobules, gallbladder fundus/body/neck, hepatic/cystic/common bile ducts, ampulla & \fpath{liver}, \fpath{biliary} & \textbf{Corrected}: mucosa filtering for biliary mode; duct pathway and hollow gallbladder verified \\
+Pancreas \& duodenal outlet & 7 pancreas groups + 13 pancreatic primitives & Head, uncinate, neck, body, tail; main and accessory ducts; acinar LOD detail & \fpath{pancreas_duodenum}, \fpath{isolate_pancreas_head}, \fpath{isolate_duodenum} & \textbf{Corrected}: accessory duct to minor papilla; mucosa filtering for pancreas mode \\
+Peritoneum, omenta, mesenteries & 13 peritoneum/mesentery groups & Parietal/visceral peritoneum, greater/lesser omenta, hepatogastric/hepatoduodenal/falciform ligaments, mesentery proper/root, transverse/sigmoid mesocolon, mesoappendix, spaces, epiploic tags & \fpath{peritoneum_omentum}, \fpath{context_digestive_body}, \fpath{cross_section} & \textbf{Corrected}: mesentery root/proper, mesocolon transverse and sigmoid continuity/clearance \\
+Internal lumens, LOD, process, cross-section & 6 mucosa detail groups + 8 flow markers & Subtractive cavities/notches, plicae/villi/microvilli/hepatic/pancreatic detail LOD, 8 deterministic process stages, controller cutaway & \fpath{internal_lumens}, \fpath{lod_025/050/100}, \fpath{process_*}, \fpath{cross_section} & Audited; LOD monotonicity, mucosa-only LOD stability, markers and cutaway pass; no further correction \\
+System integration & 62 anatomical layers, 100 visualization modes, 64 material styles & Controller layer/mode filter, organ-scoped mucosa filter, capture-only extra-layer union, SDF, Lipschitz, normals and CPU/GPU packed parity & context union, isolation, all 36 post groups & Audited; no regression in existing relevant suites (Section~\ref{sec:tests}) \\
+\bottomrule
+\end{longtable}
+
+\section{Region-by-region findings}
+\label{sec:regions}
+
+\subsection{Oral cavity, dentition, tongue and salivary glands}
+The oral vestibule and oral cavity are nested hollow ellipsoids with true
+subtractive cuts, the hard/soft palate and uvula sit superiorly, the tongue
+has body/root/apex/region geometry, and the floor of mouth closes the inferior
+boundary.  Dentition is supplied by the established dental builder (32 teeth
+and gingival/dental layers selected by the oral/dentition modes) and was
+retained without digestive-builder duplication.  Bilateral parotid,
+submandibular and sublingual glands have swept ducts ending at small opening
+ellipsoids; sample SDFs and the continuous-chain test confirm the
+vestibule--cavity--oropharynx transition.  The maximum captures
+(\fpath{oral_cavity}, \fpath{tongue}, \fpath{teeth},
+\fpath{salivary_glands}) show the intended structures; no geometric correction
+was required.
+
+\subsection{Pharynx, oesophagus and diaphragmatic passage}
+The pharynx has naso-/oro-/laryngopharynx compartments with superior, middle
+and inferior constrictors; the cervical, thoracic and abdominal oesophagus
+segments have conservative narrowings, proximal and distal sphincters, the
+gastro-oesophageal junction and the diaphragmatic hiatus.  The catalogue
+previously labelled \code{hiatus.diaphragmatic} as abdomen/lumbar even though
+its description placed it at T10; more importantly the builder emitted it in
+the peritoneum/mesentery layer, so it was absent from the
+\code{digestive-pharynx-esophagus} view and appeared as a stray fragment in
+peritoneum views.  It is now catalogued thoracic/chest and emitted in
+\code{PharynxEsophagus}, with its ellipsoid adjusted to bridge the thoracic
+oesophagus wall.  The four physiological narrowing subtractive ellipsoids
+previously exceeded the tube radius around its axis and visually transected
+the outer oesophageal tube; they are now eccentric side notches leaving a
+continuous wall (verified by an outer-layer SDF notch/wall test and the
+before/after oesophageal capture).  The maximal muscle/diaphragm context is
+affected by the legacy generic diaphragm muscle (Section~\ref{sec:limitations});
+the digestive oesophagus--GEJ--cardia continuity is now geometrically
+continuous and visible in the pharynx/oesophagus mode.
+
+\subsection{Stomach, curvatures and distension}
+The stomach has cardia, fundus, body, antrum, pyloric canal/sphincter and
+pylorus, with hollow wall/cavity cuts, lesser/greater curvatures, angular
+incisure, rugae and a pyloric sphincter.  The baseline probe showed
+the cardia separated from the fundus (minimum sampled SDF
+\code{0.0113} / \code{0.0196} in the two directions) and the
+cardia ellipsoid too small to meet the gastric body.  The cardia was enlarged
+and moved into the GEJ--fundus--body bridge (a single closed ellipsoid with
+solid overlap into both); dense outer-shell tests now confirm
+cardia--fundus--body--antrum continuity.  Distension previously scaled the
+body/fundus/antrum walls and cavities but left the curvatures, incisure and
+rugae at fixed positions, so they floated outside or became embedded at 0.5
+and 1.5 scale.  Scaling is now relative to the body centre while curvature
+ends stay anchored at cardia/pylorus/fundus; regression checks at 0.5, 1.0 and
+1.5 verify anchorage, scaling and rugal containment.  The stomach shows
+plausible spatial relationships (left/upper abdomen, clear of the new
+transverse colon route).
+
+\subsection{Duodenum, pancreas and duct outlets}
+The four duodenal parts form a C-loop around the pancreatic head: descending
+duodenum lateral/right of the head, horizontal part inferior, ascending part
+to the left, and superior part superomedial; the duodenojejunal flexure joins
+the jejunum.  The pancreatic head, uncinate process, neck, body and tail are
+modelled with main and accessory ducts.  In the baseline the accessory duct
+geometry ended at \code{(-0.048, 1.042, 0.006)}, the same major ampulla as the
+main duct (baseline probe at that point: accessory
+\code{SDF=-0.0018}, ampulla \code{-0.0030}, descending duodenum
+\code{-0.0072}), so it did not represent the minor papilla.  The accessory
+duct now branches from the main duct near the pancreatic head and ends at
+\code{(-0.045, 1.071, 0.013)} on the descending duodenum, superior to the
+ampulla; the regression check confirms branch contact, duodenal entry and
+separation from the major ampulla.  The shared mucosa layer also obscured the
+pancreas view in baseline captures; the organ-scoped mucosa filter now keeps
+unrelated stomach/colon/hepatic mucosal shells out of the pancreas/duodenum
+mode.
+
+\subsection{Small intestine, mesentery and peritoneum}
+The jejunal and ileal loops occupy a plausible central abdominal distribution
+and continue through the ileocaecal junction into the caecum; the mesentery
+proper is a fan-shaped sheet with fat folds, the root is an oblique posterior
+attachment, and the transverse/sigmoid mesocolons, mesoappendix, greater/lesser
+omenta and ligaments are represented.  The baseline probe showed the mesenteric
+root detached from the mesentery proper (sample SDF gap
+\code{0.0090}/\code{0.0203}) and the sigmoid mesocolon barely touching the
+sigmoid colon; the root was moved/rotated into the proper fan and the sigmoid
+mesocolon was positioned to overlap the sigmoid mesocolon support, with
+continuity tests.  The transverse mesocolon was also re-tilted so it follows
+the corrected transverse colon rather than crossing the stomach/liver/pancreas
+bed.  Peritoneum/omenta are necessarily simplified SDF sheets; their
+relationships are plausible for an anatomical reference rather than surgical
+simulation (Section~\ref{sec:limitations}).
+
+\subsection{Large intestine, flexures and appendages}
+In the baseline, the transverse colon path ran at
+\code{y=1.116--1.120}, directly through the right and left liver lobes,
+stomach body and near the pancreatic bed; the hepatic flexure overlapped the
+right lobe by \code{22.5 mm} in the probe (\code{SDF=-0.0225}), and the
+splenic flexure (\code{y=1.110}) was slightly lower than the hepatic flexure
+(\code{y=1.112}) instead of being higher and more posterior.  The corrected
+path places the hepatic flexure inferior to the right liver lobe
+(\code{y=1.072}, \code{x=-0.088}), the transverse colon anterior/inferior to
+the stomach and pancreatic body (\code{y=1.052--1.072},
+\code{z=0.004--0.054}), and the splenic flexure higher and more posterior
+(\code{y=1.086}, \code{z=0.004}); haustra, taeniae, mucosal tubes, epiploic
+tags, transverse mesocolon and the colonic process-marker path were all
+updated consistently.  Automated tests check flexure laterality/height,
+clearance from liver/stomach/pancreas, mesocolon clearance, continuity through
+all segments, and the splenic/hepatic sequence.  The descending/sigmoid/rectal
+continuation and anal sphincters remain continuous.
+
+\subsection{Liver, biliary tree and gallbladder}
+The four liver lobes (right, left, caudate, quadrate), diaphragmatic and
+visceral surfaces, porta hepatis and high-LOD lobules were audited with
+correct spatial placement (right lobe to the right, left lobe anterior/left).
+The gallbladder fundus/body are hollow with subtractive cavities and the neck
+continues into the cystic duct; right/left hepatic ducts join the common
+hepatic duct, which continues in the common bile duct to the ampulla and
+descending duodenum.  No geometry correction was needed for the biliary
+pathway itself; the organ-scoped mucosa filter now removes the whole-tract
+mucosal shells that previously obscured the biliary mode, and lumen sign tests
+confirm the gallbladder/cavity and wall.  The ampulla and main pancreatic duct
+relationships pass the duct chain test.
+
+\subsection{Visualization, isolation, LOD, process and cross-section}
+The digestive mode family covers oral cavity, tongue, teeth, salivary glands,
+pharynx/oesophagus, stomach, small intestine, large intestine, liver, biliary,
+pancreas, peritoneum/mesentery, tract-only, accessory organs, internal lumens,
+process and cross-section, plus isolation via
+\code{VULKAN_HUMAN_ANATOMY_DIGESTIVE_ISOLATE}.  The shared-layer mucosa defect
+was visible in baseline \fpath{before_pancreas} and \fpath{before_biliary}
+(and cross-section/complete views) and is eliminated by the new filter.  LOD
+0.25/0.5/1.0 changes only \code{DigestiveMucosa} detail groups and repeated
+builds are deterministic.  Process stages use deterministic illustrative
+markers along oral, oesophageal, gastric, intestinal, colonic, biliary and
+pancreatic pathways; they are explicitly illustrative, not a physiological
+simulation.  Isolation and combined-context captures are controller-side
+behavior; a new capture-only extra-layer union
+(\code{VULKAN_HUMAN_ANATOMY_EXTRA_LAYERS}) allows evidence such as
+digestive + skin/skeleton context and digestive + cardiopulmonary + body
+context without changing persisted Studio modes or the builder contract.
+
+\section{Spatial and topological validation}
+\label{sec:topology}
+
+\paragraph{Catalogue connectivity.} The 171-structure DigestiveCatalogue has
+explicit parent/inlet/outlet IDs; \code{validate()} passed and the
+identifier-level tract chain
+oral$\to$oesophagus$\to$stomach$\to$duodenum$\to$jejunum$\to$ileum$\to$caecum$\to$colon$\to$rectum$\to$anal canal
+and accessory duct chains are covered by the existing and extended tests.
+Catalogue identifiers alone were not treated as proof of geometry.
+
+\paragraph{Geometric continuity.} The new suite builds per-group SDF models
+from real primitives and, for chain links, evaluates solid outer-shell models
+at dense surface samples (26 directions for ellipsoids, path samples and
+normal offsets for swept tubes).  It checks more than 30 consecutive
+tract/duct links including oral vestibule--cavity--oropharynx--pharynx--
+oesophagus--GEJ--cardia--fundus--body--antrum--pylorus--duodenal parts--DJ
+flexure--jejunum--ileum--ileocecal--caecum--ascending--hepatic flexure--
+transverse--splenic flexure--descending--sigmoid--rectum--anal canal,
+hepatic/cystic/common bile ducts--ampulla--duodenum, main/accessory pancreatic
+ducts, appendix--caecum, colon--transverse mesocolon, sigmoid--sigmoid
+mesocolon and mesenteric root--proper.  The baseline probe's measured gaps
+(cardia--fundus, mesenteric root--proper) and the visual/topological faults were
+the evidence that drove the corrections; after corrections the chain checks
+pass at the documented tolerance.  Table~\ref{tab:baselineprobe} summarises
+the baseline probe findings.
+
+\begin{table}[h]
+\centering
+\caption{Representative baseline (54b67ebb) probe values that motivated corrections; values are SDF metres unless noted.}\label{tab:baselineprobe}
+\begin{tabularx}{\linewidth}{@{}p{4.4cm}p{2.4cm}Y@{}}
+\toprule
+Relationship / point & Baseline value & Interpretation \\
+\midrule
+\code{stomach.cardia}\newline$\leftrightarrow$ \code{stomach.fundus} & 0.0113 / 0.0196 & Cardia isolated from fundus (corrected by bridging cardia geometry) \\
+\code{mesentery.root}\newline$\leftrightarrow$ \code{mesentery.proper} & 0.0090 / 0.0203 & Root detached from fan (corrected) \\
+\code{transverse colon} through liver/stomach & path overlaps: left 3/9, right 5/9, stomach 2/9 & Old transverse path intersected organs (rerouted) \\
+Hepatic flexure vs right liver lobe & \code{-0.0225} & Old flexure embedded in right lobe (moved inferior) \\
+Splenic flexure vs stomach & \code{-0.0003} & Old flexure touched stomach; new flexure higher/posterior \\
+Accessory duct at old ampulla point & \code{-0.0018} & Old duct ended at major ampulla (rerouted to minor papilla) \\
+Hiatus geometry/semantic layer & old layer PeritoneumMesentery & Invisible in oesophagus mode; corrected to PharynxEsophagus/thorax \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{SDF, hollow structures and bounds.} Existing and new checks verify
+finite positive radii/centres, conservative Lipschitz bounds, tetrahedral
+surface normal stability, free minimum field values, BVH bounds, and CPU/GPU
+packed-word parity.  New sign tests confirm true subtractive cavities and
+closed walls for fundus, body, antrum, oral cavity and gallbladder: centre
+SDFs are positive (empty lumen) while wall samples are negative.  Swept-tube
+taper/cap bounds remain conservative after the colon/duct reroutes; all
+primitive centres/radii are finite and within the calibrated body envelope.
+No triangle-mesh, Marching-Cubes, QEF or Surface-Nets reconstruction was
+introduced.
+
+\paragraph{Cross-section, LOD, distension and process.} The controller-side
+digestive cross-section cutaway intersects the stomach, liver, pancreas, small
+bowel, transverse colon and omentum (new test), and Maximum
+\fpath{cross_section} captures show the cutaway from seven validation views.
+LOD 0.25/0.5/1.0 monotonically changes only mucosal detail primitives and
+leaves all non-mucosa layers identical.  0.5/1.0/1.5 distension tests confirm
+body scaling plus anchored curvatures and rugae.  Process stages alter only
+their markers deterministically and the colonic marker follows the corrected
+colon path.
+
+\section{Visual evidence}
+\label{sec:visual}
+
+All new screenshots are genuine Maximum Vulkan Engine renders (debug build,
+validation layers, 1280x720 PNG image sequence, 30 FPS project, quality preset
+printed in each \fpath{render.log}); no mockups or external reference images
+were used as implementation evidence.  Per-frame metadata (scenario, camera
+key and position/target/FOV from the scene view definition, active layers,
+mode key, extra environment/capture parameters, LOD/distension/phase/isolate,
+commit/binary source, PNG size/SHA-256, render time and validation result) is
+in \fpath{capture_metadata.json} and \fpath{before_capture_metadata.json}.  The
+post-correction batch contains \textbf{36 scenarios / 144 screenshots};
+the pre-correction targeted batch contains \textbf{11 scenarios / 43 screenshots}.
+All groups report rc=0 and 0 validation errors.
+
+\begin{longtable}{@{}p{3.0cm}p{3.1cm}c c c c c p{4.0cm}@{}}
+\caption{Post-correction Maximum capture inventory (all 0 validation errors).}\label{tab:captures}\\
+\toprule
+Scenario & Mode key & Views & PNGs & rc & Err & Median ms & Extra env / capture parameters \\
+\midrule
+\endfirsthead
+\toprule
+Scenario & Mode key & Views & PNGs & rc & Err & Median ms & Extra env / capture parameters \\
+\midrule
+\endhead
+\fpath{accessory_organs} & \fpath{digestive-accessory-organs} & 5 & 5 & 0 & 0 & 2.988 & -- \\
+\fpath{biliary} & \fpath{digestive-biliary} & 5 & 5 & 0 & 0 & 4.430 & -- \\
+\fpath{complete_digestive_isolated} & \fpath{digestive} & 8 & 8 & 0 & 0 & 2.802 & -- \\
+\fpath{context_cardio_digestive_body} & \fpath{skin-skeleton} & 5 & 5 & 0 & 0 & 3.601 & \fpath{VULKAN_HUMAN_ANATOMY_EXTRA_LAYERS=digestive-all,cardiopulmonary-all} \\
+\fpath{context_digestive_body} & \fpath{skin-skeleton} & 8 & 8 & 0 & 0 & 3.513 & \fpath{VULKAN_HUMAN_ANATOMY_EXTRA_LAYERS=digestive-all} \\
+\fpath{cross_section} & \fpath{digestive-cross-section} & 7 & 7 & 0 & 0 & 3.043 & -- \\
+\fpath{internal_lumens} & \fpath{digestive-internal-lumens} & 4 & 4 & 0 & 0 & 5.066 & -- \\
+\fpath{isolate_colon_transverse} & \fpath{digestive-large-intestine} & 3 & 3 & 0 & 0 & 4.110 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_ISOLATE=colon.transverse} \\
+\fpath{isolate_duodenum} & \fpath{digestive-small-intestine} & 3 & 3 & 0 & 0 & 5.278 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_ISOLATE=duodenum.descending} \\
+\fpath{isolate_liver} & \fpath{digestive-liver} & 2 & 2 & 0 & 0 & 5.365 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_ISOLATE=liver.right_lobe} \\
+\fpath{isolate_pancreas_head} & \fpath{digestive-pancreas} & 3 & 3 & 0 & 0 & 4.702 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_ISOLATE=pancreas.head} \\
+\fpath{isolate_stomach} & \fpath{digestive-stomach} & 2 & 2 & 0 & 0 & 4.307 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_ISOLATE=stomach.body} \\
+\fpath{large_intestine} & \fpath{digestive-large-intestine} & 6 & 6 & 0 & 0 & 4.703 & -- \\
+\fpath{liver} & \fpath{digestive-liver} & 5 & 5 & 0 & 0 & 2.931 & -- \\
+\fpath{lod_025} & \fpath{digestive-internal-lumens} & 2 & 2 & 0 & 0 & 3.336 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_LOD=0.25} \\
+\fpath{lod_050} & \fpath{digestive-internal-lumens} & 2 & 2 & 0 & 0 & 4.524 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_LOD=0.5} \\
+\fpath{lod_100} & \fpath{digestive-internal-lumens} & 2 & 2 & 0 & 0 & 3.032 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_LOD=1.0} \\
+\fpath{oral_cavity} & \fpath{digestive-oral-cavity} & 5 & 5 & 0 & 0 & 3.981 & -- \\
+\fpath{pancreas_duodenum} & \fpath{digestive-pancreas} & 6 & 6 & 0 & 0 & 4.950 & -- \\
+\fpath{peritoneum_omentum} & \fpath{digestive-peritoneum-mesentery} & 6 & 6 & 0 & 0 & 5.152 & -- \\
+\fpath{pharynx_esophagus} & \fpath{digestive-pharynx-esophagus} & 5 & 5 & 0 & 0 & 2.875 & -- \\
+\fpath{process_biliary} & \fpath{digestive-process} & 2 & 2 & 0 & 0 & 2.786 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE=0.42}; \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_STAGE=biliary} \\
+\fpath{process_colonic} & \fpath{digestive-process} & 2 & 2 & 0 & 0 & 6.506 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE=0.90}; \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_STAGE=colonic} \\
+\fpath{process_esophageal} & \fpath{digestive-process} & 3 & 3 & 0 & 0 & 3.087 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE=0.18}; \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_STAGE=esophageal} \\
+\fpath{process_gastric} & \fpath{digestive-process} & 2 & 2 & 0 & 0 & 3.051 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE=0.38}; \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_STAGE=gastric} \\
+\fpath{process_intestinal} & \fpath{digestive-process} & 2 & 2 & 0 & 0 & 2.973 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE=0.62}; \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_STAGE=intestinal} \\
+\fpath{process_oral} & \fpath{digestive-process} & 2 & 2 & 0 & 0 & 9.357 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE=0.05}; \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_STAGE=oral} \\
+\fpath{salivary_glands} & \fpath{digestive-salivary-glands} & 4 & 4 & 0 & 0 & 5.267 & -- \\
+\fpath{small_intestine} & \fpath{digestive-small-intestine} & 6 & 6 & 0 & 0 & 2.734 & -- \\
+\fpath{stomach} & \fpath{digestive-stomach} & 6 & 6 & 0 & 0 & 4.455 & -- \\
+\fpath{stomach_dist05} & \fpath{digestive-stomach} & 3 & 3 & 0 & 0 & 4.159 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_DISTENSION=0.5} \\
+\fpath{stomach_dist15} & \fpath{digestive-stomach} & 3 & 3 & 0 & 0 & 4.014 & \fpath{VULKAN_HUMAN_ANATOMY_DIGESTIVE_DISTENSION=1.5} \\
+\fpath{stomach_internal_lumen} & \fpath{digestive-internal-lumens} & 3 & 3 & 0 & 0 & 5.503 & -- \\
+\fpath{teeth} & \fpath{digestive-teeth} & 4 & 4 & 0 & 0 & 4.959 & -- \\
+\fpath{tongue} & \fpath{digestive-tongue} & 3 & 3 & 0 & 0 & 4.843 & -- \\
+\fpath{tract_only} & \fpath{digestive-tract-only} & 5 & 5 & 0 & 0 & 3.010 & -- \\
+\bottomrule
+\end{longtable}
+
+\begin{longtable}{@{}p{3.8cm}p{3.4cm}c c c c c@{}}
+\caption{Pre-correction baseline (54b67ebb binary) Maximum capture inventory (all 0 validation errors).}\label{tab:beforecaptures}\\
+\toprule
+Scenario & Mode key & Views & PNGs & rc & Err & Median ms \\
+\midrule
+\endfirsthead
+\toprule
+Scenario & Mode key & Views & PNGs & rc & Err & Median ms \\
+\midrule
+\endhead
+\fpath{before_biliary} & \fpath{digestive-biliary} & 4 & 4 & 0 & 0 & 3.017 \\
+\fpath{before_complete} & \fpath{digestive} & 6 & 6 & 0 & 0 & 2.596 \\
+\fpath{before_cross_section} & \fpath{digestive-cross-section} & 4 & 4 & 0 & 0 & 3.362 \\
+\fpath{before_large_intestine} & \fpath{digestive-large-intestine} & 4 & 4 & 0 & 0 & 2.667 \\
+\fpath{before_pancreas} & \fpath{digestive-pancreas} & 4 & 4 & 0 & 0 & 3.217 \\
+\fpath{before_peritoneum} & \fpath{digestive-peritoneum-mesentery} & 4 & 4 & 0 & 0 & 3.259 \\
+\fpath{before_pharynx_esophagus} & \fpath{digestive-pharynx-esophagus} & 4 & 4 & 0 & 0 & 2.830 \\
+\fpath{before_small_intestine} & \fpath{digestive-small-intestine} & 4 & 4 & 0 & 0 & 2.776 \\
+\fpath{before_stomach} & \fpath{digestive-stomach} & 3 & 3 & 0 & 0 & 2.888 \\
+\fpath{before_stomach_dist05} & \fpath{digestive-stomach} & 3 & 3 & 0 & 0 & 2.913 \\
+\fpath{before_stomach_dist15} & \fpath{digestive-stomach} & 3 & 3 & 0 & 0 & 2.925 \\
+\bottomrule
+\end{longtable}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{context_union_plate.png}
+\caption{Combined-context evidence: isolated digestive system (left), digestive + body context (middle) and digestive + cardiopulmonary + body context (right), rendered through the capture-only extra-layer union.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{region_coverage_plate.png}
+\caption{Representative post-correction Maximum views across the major digestive regions (all labels identify the actual mode/view).}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{before_after_colon_flexures.png}
+\caption{Before/after large-intestine views: the old transverse colon crossed the upper abdomen; the corrected route has ordered flexures and clear organ relationships.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{before_after_pancreas_biliary.png}
+\caption{Before/after pancreas and biliary views: shared-tract mucosal shells no longer obscure the selected organ in organ-focused modes.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{before_after_stomach_hiatus.png}
+\caption{Before/after gastric and pharynx/oesophageal views: cardia/distension corrections and the hiatus now visible in its oesophageal layer.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{before_after_distension_mesentery.png}
+\caption{Before/after distension-0.5 and peritoneum/mesentery views (anchored curvatures/rugae; moved mesenteric root and mesocolon).}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{before_after_cross_section.png}
+\caption{Before/after digestive cross-section front views.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{internal_lod_process_plate.png}
+\caption{Internal lumen/mucosa views at LOD 0.25/0.50/1.00 and deterministic process-stage markers.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{cross_section_plate.png}
+\caption{Digestive cross-section cutaway from six validation views.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{isolation_plate.png}
+\caption{Controller-side single-group isolation captures for pancreatic head, descending duodenum, stomach body, right liver lobe and transverse colon.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{full_context_anatomy_plate.png}
+\caption{Additional combined body/digestive/cardiopulmonary context views.}
+\end{figure}
+
+\clearpage
+\section{Automated tests executed}
+\label{sec:tests}
+
+The digestive suite was extended in place (not duplicated) with AIB-02
+regression checks for hiatus metadata/geometry/visibility, eccentric oesophageal narrowing wall continuity, accessory-duct
+outlet, duodenal C-loop, colon flexure order and organ clearance, geometric
+chain continuity using dense/solid-shell SDF samples, hollow lumen signs,
+mesenteric root/proper and mesocolon continuity, distension anchors/rugae,
+mucosa-mode filtering, LOD-only-mucosa stability and deterministic rebuild.
+The actual logs are archived under
+\fpath{logs/human-digestive-validation/tests/}.  Table~\ref{tab:tests} lists
+the executed suites; every reported number was parsed from the run log.
+
+\begin{table}[h]
+\centering
+\caption{Actual relevant CPU test results (AIB-02 corrected worktree).}\label{tab:tests}
+\begin{tabularx}{\linewidth}{@{}p{5.2cm}p{4.8cm}r r c@{}}
+\toprule
+Suite & Log & Checks & Failures & Result \\
+\midrule
+Digestive system (Task 15 + AIB-02 regressions) & \fpath{logs/human-digestive-validation/tests/human_digestive_system_test.log} & 54 & 0 & PASS \\
+Anatomy validation project / views & \fpath{logs/human-digestive-validation/tests/human_anatomy_validation_test.log} & 1147 & 0 & PASS \\
+Multilayer human anatomy core & \fpath{logs/human-digestive-validation/tests/human_anatomy_test.log} & 2745 & 0 & PASS \\
+Cardiopulmonary / vascular (Task 14) & \fpath{logs/human-digestive-validation/tests/human_cardiopulmonary_system_test.log} & 39 & 0 & PASS \\
+Integumentary / adipose (Task 13) & \fpath{logs/human-digestive-validation/tests/human_integumentary_system_test.log} & 33 & 0 & PASS \\
+Muscular system (Task 11) & \fpath{logs/human-digestive-validation/tests/human_muscular_system_test.log} & 36 & 0 & PASS \\
+Connective tissue (Task 12) & \fpath{logs/human-digestive-validation/tests/human_connective_tissue_test.log} & 26 & 0 & PASS \\
+Human character / Studio integration & \fpath{logs/human-digestive-validation/tests/human_character_test.log} & 2050 & 0 & PASS \\
+Skeletal / cranial anatomy compatibility & \fpath{logs/human-digestive-validation/tests/human_skeleton_cranial_anatomy_test.log} & 628 & 0 & PASS \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Digestive benchmark tokens from the extended suite:
+\begin{center}
+\small\ttfamily
+totalPrimitives=3922 digestivePrimitives=241 oral=32 upperTract=29 smallIntestine=9 largeIntestine=37 liverBiliary=18 pancreas=7 peritoneum=23 mucosa=73 flow=10 digWords=5235 digBytes=83760 buildAllAvgMs=9.07178 digModelMs=0.153307 packMs=0.011222 deformerUpdateMs=3.73171 sdfQueryUs=4.5584
+\end{center}
+
+The baseline digest of the original Task 15 digestive suite was 37 checks;
+the AIB-02 extension increases coverage without modifying unrelated tests.
+The new regression checks are implementation-backed: they exercise real SDF
+primitives/groups built by \code{CharacterAnatomyBuilder::buildAll()} rather
+than only catalogue identifiers.
+
+\section{Performance audit and comparison with AIB-01}
+\label{sec:performance}
+
+\paragraph{Method.} All measurements use the same 1280x720 Maximum debug
+pipeline, validation layers, crafted capture driver, 30 FPS project and
+\code{renderSeconds} per completed frame recorded in each render manifest;
+\code{lastRender} timestamps are parsed from render logs for cross-check.
+AIB-01 baseline numbers come from its committed \fpath{capture_metadata.json}
+(commit \code{54b67ebb}, 35 groups, 148 PNGs).  The AIB-02 batch has
+144 PNGs in 36 groups and includes additional
+context/isolation/LOD/process scenarios, so aggregate percentiles are not a
+like-for-like comparison unless restricted to matched mode+view frames with
+identical camera definitions.  Table~\ref{tab:perfmatched} reports all
+matched frames; unmatched AIB-02 scenarios are marked as new coverage rather
+than merged into the baseline.
+
+\begin{table}[h]
+\centering
+\caption{Matched performance summary (same mode and validation view camera).}\label{tab:perfmatched}
+\begin{tabularx}{\linewidth}{@{}Yc c@{}}
+\toprule
+Metric & AIB-01 (54b67ebb) & AIB-02 (corrected) \\
+\midrule
+Groups / screenshots & 35 / 148 & 36 / 144 \\
+Validation errors & 0 & 0 \\
+All-frame P50 / P95 / P99 ms & 4.7294 / 6.710364 / 7.199507 & 3.914637 / 6.278437 / 8.505612 \\
+Matched-frame count & 34 & 34 \\
+Matched median / P95 / P99 ms & -- & 3.123 / 5.635 / 8.192 \\
+Wall seconds median / max & 32 / 94 & 30.0 / 74 \\
+Process max RSS median / max KB & 579356 / 588192 & 579320.0 / 588632 \\
+Texture-array main MB used/allocated & [3067] / [4160] & [3067] / [4160] \\
+Primary march steps / exact flags & [1024] / [483] & [1024] / [483] \\
+Shader variants & ['shader variant trace=flat shade=flat'] & ['shader variant trace=flat shade=flat'] \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Digestive-mode medians by mode (AIB-01 matched frames vs all AIB-02 frames).}\label{tab:perfmode}
+\begin{tabularx}{\linewidth}{@{}Yc c c c@{}}
+\toprule
+Mode & AIB-01 matched frames & AIB-01 median ms & AIB-02 frames & AIB-02 median ms \\
+\midrule
+\fpath{digestive} & 8 & 4.4696 & 8 & 2.802 \\
+\fpath{digestive-accessory-organs} & 3 & 4.6273 & 5 & 2.9883 \\
+\fpath{digestive-biliary} & 0 & -- & 5 & 4.4295 \\
+\fpath{digestive-cross-section} & 5 & 4.7044 & 7 & 3.0434 \\
+\fpath{digestive-internal-lumens} & 4 & 4.5402 & 4 & 4.9451 \\
+\fpath{digestive-large-intestine} & 0 & -- & 6 & 4.703 \\
+\fpath{digestive-liver} & 2 & 3.2629 & 5 & 2.9314 \\
+\fpath{digestive-oral-cavity} & 0 & -- & 5 & 3.9813 \\
+\fpath{digestive-pancreas} & 0 & -- & 6 & 4.9501 \\
+\fpath{digestive-peritoneum-mesentery} & 0 & -- & 6 & 5.1524 \\
+\fpath{digestive-pharynx-esophagus} & 0 & -- & 5 & 2.8752 \\
+\fpath{digestive-process} & 2 & 6.3596 & 4 & 6.4149 \\
+\fpath{digestive-salivary-glands} & 0 & -- & 4 & 5.2667 \\
+\fpath{digestive-small-intestine} & 0 & -- & 6 & 2.7345 \\
+\fpath{digestive-stomach} & 2 & 3.0423 & 6 & 4.1376 \\
+\fpath{digestive-teeth} & 0 & -- & 4 & 4.9587 \\
+\fpath{digestive-tongue} & 0 & -- & 3 & 4.8431 \\
+\fpath{digestive-tract-only} & 4 & 4.6473 & 5 & 3.0101 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Post-correction scenario medians (render ms per frame) covering context, cutaway, LOD, distension, process and isolation.}\label{tab:perfscenario}
+\begin{tabularx}{\linewidth}{@{}Yr@{}}
+\toprule
+Scenario & Median render ms/frame \\
+\midrule
+Complete digestive (8 views) & 2.802 \\
+Digestive + body context (8 views) & 3.513 \\
+Digestive + cardiopulmonary + body context (5 views) & 3.601 \\
+Cross-section (7 views) & 3.043 \\
+Internal lumens/mucosa (4 views) & 5.066 \\
+Internal LOD 0.25 (2 views) & 3.336 \\
+Internal LOD 0.50 (2 views) & 4.524 \\
+Internal LOD 1.00 (2 views) & 3.032 \\
+Stomach default distension (6 views) & 4.455 \\
+Stomach distension 0.5 (3 views) & 4.159 \\
+Stomach distension 1.5 (3 views) & 4.014 \\
+Process gastric (2 views) & 3.051 \\
+Process intestinal (2 views) & 2.973 \\
+Process biliary (2 views) & 2.786 \\
+Isolated left/right liver group (2 views) & 5.365 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The matched-frame medians are within the expected single-digit millisecond
+combined-field render range of the AIB-01 baseline; the small differences are
+consistent with run-to-run timing noise and the changed digestive geometry
+(same renderer, same shader variant, same primary step budget, same exact
+optimization flags and same scene/camera definitions).  The additional AIB-02
+scenarios (combined extra-layer context, cross-section, isolation, LOD and
+process stages) are reported separately rather than compared as if they were
+AIB-01 baseline groups.  CPU evaluation/build timing from the digestive
+benchmark is included above; GPU command/capture overhead dominates wall time
+(process startup and offline PNG encoding), not the digestive SDF changes.
+No attempt was made to optimize unrelated systems.
+
+\section{Corrections implemented}
+\label{sec:corrections}
+
+Table~\ref{tab:corrections} lists each confirmed defect, the correction and
+its regression coverage.  Corrections are strictly inside digestive scope
+plus a minimal controller helper for capture-only context evidence and the
+read-only visualization filter located in the geometry layer to respect the
+core--geometry dependency rule.
+
+\begin{longtable}{@{}p{2.6cm}p{4.5cm}p{4.8cm}p{3.2cm}@{}}
+\caption{Confirmed defects, corrections and regression coverage.}\label{tab:corrections}\\
+\toprule
+Defect & Evidence before & Correction implemented & Regression / evidence \\
+\midrule
+\endfirsthead
+\toprule
+Defect & Evidence before & Correction implemented & Regression / evidence \\
+\midrule
+\endhead
+Diaphragmatic hiatus metadata/layer & Catalogue region abdomen/lumbar; baseline emitted in PeritoneumMesentery so absent from pharynx/oesophagus mode; probe shows old hiatus layer wrong & Catalogue region thorax/chest; builder emits in PharynxEsophagus with ellipsoid overlapping thoracic oesophagus & \fpath{tests/human_digestive_system_test.cpp} hiatus metadata/layer/intersection checks; \fpath{before_after_stomach_hiatus.png} \\
+Accessory pancreatic duct outlet & Probe at old ampulla point gives accessory duct SDF \code{-0.0018} with ampulla/duodenum; endpoint shared major ampulla & Branches from main duct near head and ends at \code{(-0.045,1.071,0.013)} on descending duodenum superior to ampulla & accessory duct branch, endpoint and minor-papilla separation test; \fpath{pancreas_duodenum} captures \\
+Transverse colon/flexures/mesocolon & Probe path overlaps 3/9 left lobe, 5/9 right lobe, 2/9 stomach; hepatic flexure SDF \code{-0.0225} into right lobe; splenic lower than hepatic; mesocolon path old & Rerouted ascending/hepatic/transverse/splenic/descending, retilted transverse mesocolon, updated haustra/taeniae/tags/mucosa/flow paths & flexure laterality/height, clearance from liver/stomach/pancreas, mesocolon clearance, continuity tests; \fpath{before_after_colon_flexures.png} \\
+Shared DigestiveMucosa obscures organ modes & Baseline pancreas/biliary captures show unrelated stomach/colon mucosal shells; shared layer mask & \fpath{characterVisualizationDigestiveMucosaAllowed(mode,surfaceGroup)} in geometry layer; controller filters \code{DigestiveMucosa} during body packing & mode-filter unit check + before/after captures \fpath{before_after_pancreas_biliary.png} \\
+Distension attachment and cardia continuity & Baseline cardia isolated (probe chain gap \code{0.0113}/\code{0.0196}); curvature positions fixed at scale 0.5/1.5 & Bridge cardia ellipsoid into fundus/body; scale curvature/incisure/rugae relative to body centre with curvature ends anchored & distension 0.5/1.0/1.5 anchor/rugae/scaling checks; \fpath{before_after_distension_mesentery.png}, \fpath{before_after_stomach_hiatus.png} \\
+Mesenteric root/proper and sigmoid mesocolon & Probe root/proper gap \code{0.0090}/\code{0.0203}; mesocolon barely contacted colon & Rotated/bridged root into proper fan; moved sigmoid mesocolon to overlap sigmoid colon support & geometric continuity tests; \fpath{before_after_distension_mesentery.png} \\
+Capture-only combined context & Fixed masks cannot express digestive + body/cardiopulmonary union; AIB-01 used matched separate captures & \fpath{VULKAN_HUMAN_ANATOMY_EXTRA_LAYERS} parser and controller \code{setCaptureExtraLayerMask} union (not serialized) & Two context scenarios with active layer metadata; \fpath{context_union_plate.png}, \newline \fpath{full_context_anatomy_plate.png} \\
+Oesophageal narrowing cuts & Baseline pharynx/oesophagus chest close-up showed through-wall gaps at the four subtractive narrowings & Eccentric side-notch ellipsoids offset from the tube axis (continuous wall; inward indent only) & notch-wall continuity check in \fpath{tests/human_digestive_system_test.cpp}; before/after \fpath{before_after_stomach_hiatus.png} \\
+\bottomrule
+\end{longtable}
+
+\section{Remaining limitations and unresolved observations}
+\label{sec:limitations}
+
+\begin{itemize}[leftmargin=1.4em]
+\item The generic muscular diaphragm primitive remains a legacy thick central
+  swept volume (one primitive spanning the lower thorax) rather than a thin
+  domed sheet with a true muscular aperture.  The digestive hiatus is a
+  separate fascia ellipsoid aligned to the thoracic oesophagus at the T10
+  level; modifying the muscular diaphragm shape is outside the digestive
+  scope and was not attempted.  This is documented so skeletal/thoracic work
+  can later replace the generic diaphragm without changing digestive IDs.
+\item Digestive organs are analytic SDF approximations (ellipsoids and swept
+  tubes with smooth/subtractive unions), not patient-specific or triangle-mesh
+  surfaces.  Omental/mesenteric sheets and organ capsules are intentionally
+  simplified and should not be used for surgical simulation or quantitative
+  morphometry.
+\item The digestive process markers and distension scale are illustrative,
+  deterministic controls rather than physiological fluid/mechanical
+  simulation.  Motility, sphincter pressure and secretion are not simulated.
+\item Dental arches/teeth are contributed by the existing dental system and
+  are selected by oral modes rather than duplicated inside
+  \code{buildDigestiveSystem()}; dental pathologies/microanatomy remain outside
+  Task 15.
+\item Isolation is controller-side (one surface-group ID) rather than a
+  persisted mode; combined context is a capture-only layer union.  This keeps
+  the public Studio mode/profile schema stable.
+\item Cross-section cutaways are controller-side ellipsoid windows, not exact
+  anatomical plane sections; they are suitable for visualizing lumen/wall
+  relationships but not for quantitative cross-sectional measurement.
+\item No clinical validation, patient imaging comparison or fluid-tissue
+  biomechanics certification was performed; the audit is implementation- and
+  evidence-backed anatomical validation within this engine's established
+  reconstruction style.
+\end{itemize}
+
+\section{Readiness assessment for skeletal reconstruction}
+\label{sec:readiness}
+
+Task 15 is \textbf{ready as a stable reference during skeletal
+reconstruction}.  All critical digestive spatial/topological relationships
+requested by the task have been checked geometrically (not only by catalogue
+IDs): duodenal C-loop around the pancreatic head, oesophagus--hiatus--GEJ--
+cardia--stomach continuity, plausible left/right and superior/inferior organ
+relationships, ileocaecal and colonic continuity through the anal canal,
+ordered hepatic/splenic flexures clear of adjacent organs, coherent biliary
+and pancreatic duct pathways including the minor papilla, mesenteric root/
+proper and mesocolon support, hollow lumen signs, LOD/distension/process/
+cross-section behaviour, deterministic rebuilds and unit/mode compatibility.
+Confirmed defects were corrected with regression checks and before/after
+Maximum evidence.  The relevant existing suites pass (or any attributed
+failure is recorded in Section~\ref{sec:tests}), no validation errors were
+introduced, and no unrelated system or renderer was modified.  The known
+limitations above are documented and do not block proceeding to Task 05/16;
+this task stops here and does not start either.
+
+\appendix
+\section{Reproduction commands}
+\label{sec:repro}
+
+Baseline probe and targeted baseline captures used a clean detached worktree
+at \code{54b67ebb} (with the two compile-only prerequisites documented in
+Section~\ref{sec:implementation}); the corrected build used a second worktree
+at the current baseline plus the AIB-02 edits.  All builds/captures/tests were
+serialized through \fpath{/tmp/opencode/vulkan-build-gpu.lock} with
+\code{flock -w 7200}.  Representative commands:
+\begin{lstlisting}
+# baseline geometry probe (CPU)
+g++ -std=c++23 -O2 -I. -Ithird_party logs/human-digestive-validation/tools/aib02_probe.cpp ... -o aib02_probe
+./aib02_probe logs/human-digestive-validation/geometry_probe.json
+
+# corrected Maximum captures and before captures (run under flock)
+VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 \
+  VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation \
+  VULKAN_HUMAN_ANATOMY_PROFILE=custom VULKAN_HUMAN_ANATOMY_MODE=<mode> \
+  VULKAN_HUMAN_ANATOMY_VIEWS=<views> [extra env] \
+  VULKAN_ANIMATION_OUTPUT=<dir> <worktree>/bin/app
+
+# tests (in corrected worktree)
+bash scripts/test_human_digestive_system.sh
+# and the remaining relevant suite runners archived in tests/
+\end{lstlisting}
+
+\section{Evidence file map}
+\begin{itemize}[leftmargin=1.4em]
+\item \fpath{logs/human-digestive-validation/geometry_probe.json} --- baseline SDF probe data.
+\item \fpath{logs/human-digestive-validation/capture_metadata.json} and \fpath{before_capture_metadata.json} --- per-frame metadata/cameras/layers/validation/SHA-256.
+\item \fpath{logs/human-digestive-validation/performance_comparison.json} --- matched AIB-01/AIB-02 comparison.
+\item \fpath{logs/human-digestive-validation/captures/} and \fpath{before_captures/} --- genuine Maximum PNG/log/manifest evidence (original Task 15 \fpath{logs/human-digestive-system/} untouched).
+\item \fpath{logs/human-digestive-validation/plates/} --- labelled derived composites of those genuine screenshots.
+\item \fpath{logs/human-digestive-validation/tests/} --- actual executed CPU suite logs.
+\item \fpath{logs/reports/human-digestive-validation/human_digestive_system_anatomical_validation_audit.pdf} --- compiled report PDF (source \fpath{docs/reports/human_digestive_system_anatomical_validation_audit.tex}).
+\end{itemize}
+
+\end{document}

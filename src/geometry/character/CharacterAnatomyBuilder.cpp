@@ -4789,14 +4789,16 @@ private:
                           {0.020f, 1.183f, 0.030f}},
                          0.010f, 0.008f, st, ly, abdomen, lumbar, 0.0018f, 5),
                    "esophagus.abdominal");
-            // Physiological narrowings as conservative subtractive notches.
-            addCut(ell({0, 1.455f, 0.002f}, {0.014f, 0.007f, 0.014f}, st, ly,
-                       neck, hyoid), "esophagus.cervical");
-            addCut(ell({-0.004f, 1.385f, -0.014f}, {0.014f, 0.007f, 0.014f},
+            // Physiological narrowings as eccentric subtractive notches.
+            // The cut ellipsoids are offset to one side so they indent the
+            // wall without transecting the oesophageal tube.
+            addCut(ell({0.014f, 1.455f, 0.002f}, {0.0074f, 0.0040f, 0.0074f},
+                       st, ly, neck, hyoid), "esophagus.cervical");
+            addCut(ell({-0.004f, 1.385f, -0.003f}, {0.0074f, 0.0040f, 0.0074f},
                        st, ly, thorax, chest), "esophagus.thoracic");
-            addCut(ell({-0.006f, 1.315f, -0.020f}, {0.014f, 0.007f, 0.014f},
+            addCut(ell({-0.018f, 1.315f, -0.020f}, {0.0074f, 0.0040f, 0.0074f},
                        st, ly, thorax, chest), "esophagus.thoracic");
-            addCut(ell({-0.003f, 1.245f, -0.014f}, {0.014f, 0.007f, 0.014f},
+            addCut(ell({-0.003f, 1.245f, -0.003f}, {0.0074f, 0.0040f, 0.0074f},
                        st, ly, thorax, chest), "esophagus.thoracic");
             addDig(ell({0, 1.507f, 0.011f}, {0.014f, 0.008f, 0.011f}, st, ly,
                        neck, hyoid), "sphincter.upper_esophagus");
@@ -4805,9 +4807,8 @@ private:
             addDig(cap({0.012f, 1.193f, 0.016f}, {0.023f, 1.181f, 0.032f},
                        0.009f, 0.008f, st, ly, abdomen, lumbar),
                    "ge.junction");
-            addDig(ell({-0.002f, 1.242f, -0.012f}, {0.017f, 0.005f, 0.017f},
-                       CharacterMaterialStyle::Fascia,
-                       AnatomicalLayer::PeritoneumMesentery, thorax, chest),
+            addDig(ell({-0.003f, 1.244f, -0.013f}, {0.018f, 0.007f, 0.018f},
+                       CharacterMaterialStyle::Fascia, ly, thorax, chest),
                    "hiatus.diaphragmatic");
             // Internal oesophageal mucosa/lumen contour in DigestiveMucosa.
             addDig(sweep({{0, 1.470f, 0.006f}, {0, 1.380f, -0.010f},
@@ -4826,7 +4827,9 @@ private:
             const auto muc = CharacterMaterialStyle::StomachMucosa;
             const L mly = AnatomicalLayer::DigestiveMucosa;
             const float f = dist;
-            addDig(ell({0.020f, 1.183f, 0.030f}, {0.016f, 0.012f, 0.016f}, st,
+            // The cardia bridges the GE junction to both the fundus and
+            // gastric body; it was previously a small isolated ellipsoid.
+            addDig(ell({0.028f, 1.173f, 0.026f}, {0.023f, 0.022f, 0.020f}, st,
                        ly, abdomen, lumbar), "stomach.cardia");
             addDig(ell({0.072f * f, 1.155f, 0.020f},
                        {0.038f * f, 0.032f * f, 0.033f * f}, st, ly, abdomen,
@@ -4851,16 +4854,22 @@ private:
                    "stomach.pyloric_canal");
             addDig(ell({-0.020f, 1.083f, 0.041f}, {0.011f, 0.011f, 0.011f},
                        st, ly, abdomen, lumbar), "stomach.pylorus");
+            const glm::vec3 stomachBodyCenter(0.053f, 1.112f, 0.028f);
+            const auto scaleGastric = [&](const glm::vec3& p) {
+                return stomachBodyCenter + (p - stomachBodyCenter) * f;
+            };
+            // Curvatures stay anchored to the fixed cardia/pylorus while their
+            // body-relative arcs follow gastric distension.
             addDig(sweep({{0.020f, 1.176f, 0.040f},
-                          {0.028f, 1.130f, 0.052f},
-                          {0.012f, 1.086f, 0.055f}},
+                          scaleGastric({0.028f, 1.130f, 0.052f}),
+                          {-0.014f, 1.083f, 0.042f}},
                          0.0060f, 0.0050f, st, ly, abdomen, lumbar, 0.0018f, 5),
                    "curvature.lesser");
-            addDig(sweep({{0.068f, 1.188f, 0.012f},
-                          {0.108f, 1.140f, 0.015f},
-                          {0.098f, 1.086f, 0.020f},
-                          {0.045f, 1.060f, 0.028f},
-                          {0.004f, 1.070f, 0.036f}},
+            addDig(sweep({{0.068f * f, 1.155f + 0.033f * f, 0.020f - 0.008f * f},
+                          scaleGastric({0.108f, 1.140f, 0.015f}),
+                          scaleGastric({0.098f, 1.086f, 0.020f}),
+                          scaleGastric({0.045f, 1.060f, 0.028f}),
+                          {-0.014f, 1.078f, 0.040f}},
                          0.0070f, 0.0060f, st, ly, abdomen, lumbar, 0.0020f, 7),
                    "curvature.greater");
             addDig(cap({-0.012f, 1.080f, 0.041f}, {-0.022f, 1.083f, 0.043f},
@@ -4883,16 +4892,19 @@ private:
             for (int i = 0; i < rugaeCount; ++i) {
                 const float t = (static_cast<float>(i) + 0.5f) /
                                 static_cast<float>(rugaeCount);
-                const float x = 0.028f + 0.045f * t * f;
-                const float yTop = 1.150f - 0.006f * t;
-                const float yBot = 1.072f + 0.012f * t;
-                addDig(cap({x, yTop, 0.045f - 0.008f * t},
-                           {x + 0.006f, yBot, 0.043f - 0.006f * t},
-                           0.0030f, 0.0022f, muc, mly, abdomen, lumbar,
-                           0.0010f), "rugae.gastric");
+                // Rugae stay within the outer gastric wall at all scales.
+                const glm::vec3 top = scaleGastric(
+                    {0.035f + 0.040f * t, 1.143f - 0.006f * t,
+                     0.041f - 0.006f * t});
+                const glm::vec3 bot = scaleGastric(
+                    {0.040f + 0.040f * t, 1.078f + 0.010f * t,
+                     0.040f - 0.004f * t});
+                addDig(cap(top, bot, 0.0030f, 0.0022f, muc, mly, abdomen,
+                           lumbar, 0.0010f), "rugae.gastric");
             }
-            addDig(ell({0.028f, 1.095f, 0.050f}, {0.008f, 0.005f, 0.007f},
-                       muc, mly, abdomen, lumbar), "incisure.angular");
+            addDig(ell(scaleGastric({0.028f, 1.095f, 0.050f}),
+                       {0.008f, 0.005f, 0.007f}, muc, mly, abdomen, lumbar),
+                   "incisure.angular");
         }
 
         // ── Small intestine (duodenum, jejunum, ileum) ─────────────
@@ -5008,24 +5020,28 @@ private:
                           {-0.048f, 0.945f, 0.012f}, {-0.044f, 0.947f, 0.006f}},
                          0.0045f, 0.0035f, st, ly, abdomen, lumbar, 0.0012f, 5),
                    "appendix");
+            // Ascending/hepatic flexure remain inferior to the right liver
+            // lobe; transverse colon runs below the greater curvature and
+            // pancreatic body; the splenic flexure is higher and more
+            // posterior than the hepatic flexure.
             const std::vector<glm::vec3> ascPath = {
-                {-0.078f, 0.992f, 0.030f}, {-0.088f, 1.035f, 0.022f},
-                {-0.090f, 1.075f, 0.016f}, {-0.086f, 1.110f, 0.020f}};
+                {-0.078f, 0.992f, 0.030f}, {-0.088f, 1.032f, 0.024f},
+                {-0.090f, 1.058f, 0.020f}, {-0.088f, 1.072f, 0.022f}};
             addDig(sweep(ascPath, 0.0165f, 0.0145f, st, ly, abdomen, lumbar,
                          0.0018f, 7), "colon.ascending");
-            addDig(ell({-0.086f, 1.112f, 0.020f}, {0.018f, 0.015f, 0.016f}, st,
+            addDig(ell({-0.088f, 1.072f, 0.022f}, {0.018f, 0.015f, 0.016f}, st,
                        ly, abdomen, lumbar), "flexure.hepatic");
             const std::vector<glm::vec3> transPath = {
-                {-0.086f, 1.112f, 0.020f}, {-0.050f, 1.120f, 0.042f},
-                {0.000f, 1.118f, 0.048f}, {0.050f, 1.116f, 0.038f},
-                {0.082f, 1.108f, 0.026f}};
+                {-0.088f, 1.072f, 0.022f}, {-0.050f, 1.060f, 0.046f},
+                {0.000f, 1.052f, 0.054f}, {0.050f, 1.056f, 0.048f},
+                {0.090f, 1.068f, 0.032f}, {0.118f, 1.086f, 0.004f}};
             addDig(sweep(transPath, 0.0160f, 0.0140f, st, ly, abdomen, lumbar,
-                         0.0018f, 9), "colon.transverse");
-            addDig(ell({0.086f, 1.110f, 0.022f}, {0.017f, 0.014f, 0.015f}, st,
+                         0.0018f, 11), "colon.transverse");
+            addDig(ell({0.118f, 1.086f, 0.004f}, {0.017f, 0.014f, 0.015f}, st,
                        ly, abdomen, lumbar), "flexure.splenic");
             const std::vector<glm::vec3> descPath = {
-                {0.084f, 1.105f, 0.024f}, {0.088f, 1.070f, 0.016f},
-                {0.086f, 1.020f, 0.016f}, {0.078f, 0.990f, 0.022f}};
+                {0.115f, 1.080f, 0.006f}, {0.100f, 1.045f, 0.012f},
+                {0.090f, 1.012f, 0.018f}, {0.078f, 0.990f, 0.022f}};
             addDig(sweep(descPath, 0.0155f, 0.0135f, st, ly, abdomen, lumbar,
                          0.0018f, 7), "colon.descending");
             const std::vector<glm::vec3> sigPath = {
@@ -5192,8 +5208,10 @@ private:
                           {-0.048f, 1.042f, 0.006f}},
                          0.0028f, 0.0022f, st, ly, abdomen, lumbar, 0.0010f, 7),
                    "duct.pancreatic_main");
-            addDig(sweep({{-0.030f, 1.060f, 0.002f}, {-0.040f, 1.052f, 0.004f},
-                          {-0.048f, 1.042f, 0.006f}},
+            // Accessory duct (Santorini) branches from the head/neck and
+            // opens at the minor duodenal papilla, superior to the ampulla.
+            addDig(sweep({{-0.026f, 1.062f, 0.002f}, {-0.036f, 1.066f, 0.006f},
+                          {-0.045f, 1.071f, 0.013f}},
                          0.0022f, 0.0018f, st, ly, abdomen, lumbar, 0.0010f, 4),
                    "duct.pancreatic_accessory");
             // Internal pancreatic duct lumen and optional acinar detail.
@@ -5203,8 +5221,8 @@ private:
                           {-0.048f, 1.042f, 0.006f}},
                          0.0016f, 0.0012f, st, mly, abdomen, lumbar, 0.0008f, 7),
                    "duct.pancreatic_main");
-            addDig(sweep({{-0.030f, 1.060f, 0.002f}, {-0.040f, 1.052f, 0.004f},
-                          {-0.048f, 1.042f, 0.006f}},
+            addDig(sweep({{-0.026f, 1.062f, 0.002f}, {-0.036f, 1.066f, 0.006f},
+                          {-0.045f, 1.071f, 0.013f}},
                          0.0013f, 0.0010f, st, mly, abdomen, lumbar, 0.0006f, 4),
                    "duct.pancreatic_accessory");
             if (lod >= 0.75f) {
@@ -5261,9 +5279,16 @@ private:
                 addDig(ell({-0.040f + 0.040f * i, 1.030f, 0.014f},
                            {0.020f, 0.030f, 0.0035f}, fat, ly, abdomen, lumbar),
                        "mesentery.proper");
-            addDig(ell({0.0f, 1.108f, 0.006f}, {0.088f, 0.022f, 0.0055f}, pm, ly,
-                       abdomen, lumbar), "mesocolon.transverse");
-            addDig(ell({0.045f, 0.975f, 0.010f}, {0.036f, 0.024f, 0.0045f}, pm,
+            // Use an exact rounded-slab SDF (conservative 1-Lipschitz)
+            // rather than a thin flat ellipsoid, whose first-order
+            // approximation has steep far-field gradients.
+            addDig(boxPrimitive({0.010f, 1.060f, 0.024f},
+                                {0.105f, 0.028f, 0.0045f}, 0.0042f, pm, ly,
+                                abdomen, lumbar,
+                                glm::angleAxis(glm::radians(-58.0f),
+                                               glm::vec3(1, 0, 0))),
+                   "mesocolon.transverse");
+            addDig(ell({0.040f, 0.972f, 0.021f}, {0.048f, 0.026f, 0.0050f}, pm,
                        ly, pelvisR, pelvis), "mesocolon.sigmoid");
             addDig(ell({-0.060f, 0.955f, 0.020f}, {0.012f, 0.016f, 0.0050f}, pm,
                        ly, abdomen, lumbar), "mesoappendix");
@@ -5271,13 +5296,15 @@ private:
                           {0.0f, 1.184f, 0.032f}},
                          0.012f, 0.0020f, pm, ly, abdomen, lumbar, 0.0012f, 5),
                    "ligament.falciform");
-            addDig(ell({0.0f, 1.074f, -0.012f}, {0.025f, 0.012f, 0.008f}, pm, ly,
-                       abdomen, lumbar), "mesentery.root");
+            addDig(ell({0.0f, 1.056f, -0.002f}, {0.030f, 0.030f, 0.0065f}, pm,
+                       ly, abdomen, lumbar,
+                       glm::angleAxis(glm::radians(28.0f), glm::vec3(1, 0, 0))),
+                   "mesentery.root");
             // Appendices epiploicae fat tags along colon.
             const glm::vec3 tags[] = {
-                {-0.094f, 1.030f, 0.038f}, {-0.098f, 1.075f, 0.032f},
-                {-0.040f, 1.128f, 0.060f}, {0.028f, 1.126f, 0.062f},
-                {0.094f, 1.060f, 0.032f}, {0.088f, 1.012f, 0.032f}};
+                {-0.108f, 1.030f, 0.028f}, {-0.106f, 1.062f, 0.024f},
+                {-0.050f, 1.070f, 0.058f}, {0.050f, 1.066f, 0.058f},
+                {0.112f, 1.060f, 0.026f}, {0.098f, 1.014f, 0.030f}};
             for (const glm::vec3& p : tags)
                 addDig(ell(p, {0.008f, 0.006f, 0.006f}, fat, ly, abdomen,
                            lumbar), "epiploic.appendages");
@@ -5329,17 +5356,19 @@ private:
             }
             if (colT >= 0.0f) {
                 const glm::vec3 p = colT < 0.25f
-                    ? atPath({{-0.078f, 0.992f, 0.030f}, {-0.088f, 1.035f, 0.022f},
-                              {-0.086f, 1.110f, 0.020f}}, colT * 4.0f)
+                    ? atPath({{-0.078f, 0.992f, 0.030f}, {-0.088f, 1.032f, 0.024f},
+                              {-0.088f, 1.072f, 0.022f}}, colT * 4.0f)
                     : (colT < 0.55f
-                           ? atPath({{-0.086f, 1.112f, 0.020f},
-                                     {-0.050f, 1.120f, 0.042f},
-                                     {0.000f, 1.118f, 0.048f},
-                                     {0.082f, 1.108f, 0.026f}},
+                           ? atPath({{-0.088f, 1.072f, 0.022f},
+                                     {-0.050f, 1.060f, 0.046f},
+                                     {0.000f, 1.052f, 0.054f},
+                                     {0.050f, 1.056f, 0.048f},
+                                     {0.090f, 1.068f, 0.032f},
+                                     {0.118f, 1.086f, 0.004f}},
                                     (colT - 0.25f) / 0.30f)
                            : (colT < 0.80f
-                                  ? atPath({{0.082f, 1.108f, 0.026f},
-                                            {0.088f, 1.040f, 0.016f},
+                                  ? atPath({{0.118f, 1.086f, 0.004f},
+                                            {0.100f, 1.045f, 0.012f},
                                             {0.078f, 0.990f, 0.022f}},
                                            (colT - 0.55f) / 0.25f)
                                   : atPath({{0.078f, 0.990f, 0.022f},

@@ -1031,11 +1031,24 @@ and pancreatic pathways). \code{DigestiveProfile} serializes process speed/
 phase/stage enables, LOD/distension and isolation; the Studio adds a 26th
 section and headless overrides
 \code{VULKAN_HUMAN_ANATOMY_DIGESTIVE_PHASE/LOD/SPEED/DISTENSION/STAGE/ISOLATE}.
-CPU coverage in \fpath{tests/human_digestive_system_test.cpp} (37 checks)
+CPU coverage in \fpath{tests/human_digestive_system_test.cpp} (54 checks)
 verifies catalogue/connectivity, schema counts, placement/relations, LOD,
 animation determinism, SDF/Lipschitz/normals and CPU/GPU packed parity;
 Maximum-mode captures and timings live under
-\fpath{logs/human-digestive-system/}.
+\fpath{logs/human-digestive-system/}. The AIB-02 audit of Task 15 added
+geometry-layer organic-mucosa filtering
+(\code{characterVisualizationDigestiveMucosaAllowed}), a capture-only
+\code{VULKAN_HUMAN_ANATOMY_EXTRA_LAYERS} context union, and narrow
+regression-covered corrections for the thoracic/chest T10 hiatus in the
+oesophageal layer, eccentric oesophageal-narrowing notches that preserve
+tube continuity, the accessory pancreatic duct terminating at the minor
+papilla, hepatic/splenic flexure ordering and transverse colon/mesocolon organ
+clearance, anchored gastric distension with connected cardia, and connected
+mesenteric root/proper and sigmoid mesocolon; new Maximum evidence, the
+baseline geometry probe, before/after captures and the compiled audit report
+live under \fpath{logs/human-digestive-validation/} and
+\fpath{logs/reports/human-digestive-validation/} while the original Task 15
+evidence remains untouched.
 
 \paragraph{Procedural locomotion, balance, gait and full-body animation.}
 The opt-in locomotion upgrade (report

@@ -223,7 +223,7 @@ std::vector<DigestiveStructure> DigestiveCatalogue::createDefaultHuman() {
           "esophagus.abdominal", "esophagus.abdominal", "stomach.cardia", 4.0f);
     addTo(v, "hiatus.diaphragmatic", "Diaphragmatic Oesophageal Hiatus",
           "Passage of oesophagus through the diaphragm at T10 level",
-          K::GastroesophagealJunction, phar, abdomen, lumbar, 0u, true,
+          K::GastroesophagealJunction, phar, thorax, chest, 0u, true,
           "esophagus.thoracic", "esophagus.thoracic", "esophagus.abdominal", 0.0f);
 
     // ── Stomach ────────────────────────────────────────────────────────
