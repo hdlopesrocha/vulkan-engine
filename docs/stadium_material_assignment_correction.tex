@@ -1,0 +1,870 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\title{Football Stadium Procedural Material Assignment and Rendering Correction --- Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\sloppy
+\maketitle
+\tableofcontents
+
+\section{Executive summary}
+This report documents the root-cause audit, implementation, automated
+validation and Maximum-quality runtime verification of the Football Stadium
+procedural material assignment and rendering correction. The Phase~1 audit is
+preserved separately in \fpath{docs/stadium_material_assignment_correction_audit.tex}
+and was written before implementation changes.
+
+The regression was a material/brush index namespace collision, not a grass
+shader defect. All nine stadium \code{.vkmodel} programs used material bases
+113--166. In the engine material table, bases 113--145 are terrain-mix material
+slots, 146--151 are paint/video/extra slots, 152--183 are texture-mixer
+brushes, 184--198 are secondary-SDF pattern records and 253--286 are the
+Procedural Texture Lab range. The stamping and shading path resolved bases
+113--145 through \code{MaterialMixCore::mixEvaluateBrush()} as terrain mixes
+(expanding grass/rock/sand/soil contributions), overwrote mixer entries in
+\code{SceneMaterialTable}, and overwrote low \code{brushMap} entries 113--166
+during procedural mapping. Concrete, roof concrete, kerb, paving, asphalt and
+other surfaces therefore sampled grass or unrelated terrain mixes instead of
+their authored stadium profiles.
+
+The correction keeps the 54 existing canonical stadium profiles in profile
+slots 113--166 of \fpath{assets/materials/stadium.vkprocedural} and maps them
+one-to-one to the dedicated free material/brush bases 199--252
+(\code{profileSlot = 113 + (materialBase - 199)}). No new stadium profiles were
+introduced. The nine models, CPU settings/packer, scene material table,
+generator table/brush map, grass mask, document validator and shaders now agree
+on this mapping. Two new stadium recipe files were added to the categorized
+material library (163 material files / 191 GLSL files) to give the existing
+smooth glass/polymer/paint/fabric/net/lamp and brushed polished/chrome/mirror
+profiles physically appropriate recipes; three mislabelled metal profiles
+(123/124/156) were corrected from family 11 to family 10. Graph-table bounds
+checks and a baked-layer fallback for graph-less live profiles were added.
+
+All CPU suites passed: stadium material contract **2,041 checks, 0 failures**;
+football-stadium scene integration **99 checks, 0 failures** (unchanged
+6,176,577 opaque nodes, 370,641 seat nodes, 6,000 real + 6,000 impostor seats
+and placement hash \code{a4ea70222ff621a9}); procedural material CPU tests
+**2,534 + 2,056 checks, 0 failures**. The debug build completed with zero
+warnings and the flat solid-shade SPIR-V remained byte-identical
+(SHA-256 \code{1773ae3f8f7ca8857e69e3cb82c537c018edd0026d6ce33e68db0338d70b0a40},
+1,591,668 bytes). Maximum-quality day and night fixed-camera captures were
+produced and inspected. The live procedural-shading path without
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING} was attempted on the Maximum
+Football Stadium headless server. The driver crashed with SIGSEGV while
+cold-compiling the live procedural shading pipeline (Section~\ref{sec:live});
+therefore live procedural validation is \emph{not} claimed. The Maximum
+day/night captures use the documented RADV compatibility flat path and sample
+the generated procedural cache layers produced from the corrected profile
+records rather than executing the live 3D Proc3 shading evaluator.
+
+\section{Root cause}
+\label{sec:root-cause}
+\subsection{Engine material namespace}
+\fpath{src/core/types/BrushIndex.hpp} and \fpath{src/geometry/materials/}
+define the scene-wide material/brush table used by stamping, mixing, texture
+lookup and shading:
+\begin{itemize}
+\item \textbf{0--112}: loaded source texture packs and their procedural
+profiles (\fpath{assets/materials/scene.vkprocedural}, 113 entries).
+\item \textbf{113--145}: 33 terrain-mixer brush slots
+(\code{firstMixerLayer = 113}; \fpath{assets/materials/scene.vkmixers}).
+\code{materialMixRefs[113..145]} resolve with \code{MaterialMixMode::TerrainMix}
+and expand into the authored grass/rock/sand/soil mix contributions.
+\item \textbf{146--151}: paint, video and extra material slots.
+\item \textbf{152--183}: texture-mixer brushes.
+\item \textbf{184--198}: secondary-SDF pattern records.
+\item \textbf{199--252}: unused placeholder slots between the video-cube slot
+198 and the reserved Lab slot 253.
+\item \textbf{253--286}: Procedural Texture Lab brush/slot range.
+\end{itemize}
+The football stadium previously placed its 54 profiles at material bases
+113--166. That range overlaps every terrain mixer (113--145), paint/video/extra
+(146--151), texture mixers (152--183) and patterns (184--198). The consequences
+were layered:
+\begin{enumerate}
+\item \code{MaterialMixCore::mixEvaluateBrush()} treated a stadium brush whose
+base was 113--145 as a terrain mix. The stadium stamps carried the procedural
+MSB flag, which was propagated into the mix evaluation; concrete 113, roof
+concrete 115, kerb 116, paving 117 and asphalt 118 were therefore evaluated as
+grass/soil/rock terrain mixes. This is the direct grass-only regression.
+\item \code{SceneMaterialTable.cpp} applied stadium optical/material overrides
+to \code{materials[113..166]}, overwriting terrain-mixer, video, paint and
+texture-mixer material properties for every scene.
+\item \code{ProceduralMaterialGenerator::publishMapping()} mirrored generated
+stadium layers into low \code{brushMap[113..166]}, overwriting the brush-map
+entries used by terrain mixers, paint/video/extra materials and texture-mixer
+brushes.
+\item The CPU packer stored \code{header.x = base} (113--166), while the
+shader's stadium helper also interpreted \code{header.x} as the canonical
+profile slot. Any attempt to move the material index without updating both
+sides would break CPU/GPU agreement.
+\item In the live procedural shader path, \code{ProcGraphCommon} lookups of
+\code{proceduralLab.definitionGraphs[base]} were unbounded for bases above
+112 (the table has 113 definition graphs and 8 live entry graphs). For the
+stadium bases this could read past the definition table. Under
+\code{OCTREE_NO_LEGACY_PROCEDURAL} graph-less profiles also returned a neutral
+sample instead of the generated cache layer.
+\item Category dispatch defects were also identified in the Phase~1 audit:
+profile 117 (concrete paving) had subtype 14, so masonry dispatch selected
+\code{Worn_Brick} instead of \code{Pavement_006}; coating dispatch selected
+plaster/asphalt recipes for smooth glass, polymer, paint, fabric, net and lamp
+profiles; metal profiles 123/124/156 (polished, chrome, mirror) were authored
+with family 11 (coating) instead of family 10 (metal).
+\end{enumerate}
+
+\section{Implemented correction}
+\subsection{Canonical profile slots and dedicated material bases}
+The 54 canonical profiles in \fpath{assets/materials/stadium.vkprocedural}
+are preserved without adding or duplicating profiles. Profile slots 113--166
+remain the authoring identity, and the dedicated material bases 199--252 map
+one-to-one onto them:
+\[
+\text{profileSlot} = 113 + (\text{materialBase} - 199),\qquad
+\text{materialBase} = 199 + (\text{profileSlot} - 113).
+\]
+\code{StadiumMaterialProfiles} lives in \fpath{src/geometry/procedural/}
+(\code{StadiumMaterialProfiles.hpp/.cpp}). It defines \code{kBaseSlot = 113}, \code{kProfileCount = 54},
+\code{kSlotCount = 167}, \code{kMaterialBase = 199},
+\code{kMaterialSlotCount = 54}, \code{kMaterialSlotLimit = 253},
+\code{kSourceCount = 113}, and the helpers \code{validMaterialBase()},
+\code{isSupportedMaterialBase()}, \code{profileSlotForMaterialBase()},
+\code{materialBaseForProfileSlot()}, \code{entryForMaterialBase()},
+\code{findMaterialBase()} and \code{profileNameForMaterialBase()}.
+\code{isSupportedMaterialBase()} accepts only 0--112 or 199--252 and
+explicitly rejects 113--198.
+
+Table~\ref{tab:models} summarizes the nine corrected model dictionaries;
+Table~\ref{tab:profiles} lists all 54 profiles, bases, families, subtypes and
+selected recipes; Table~\ref{tab:aliases} lists all 129 aliases with their
+corrected base, profile slot and HSV values.
+
+\begin{table}[htbp]
+\centering
+\caption{Corrected stadium model material dictionaries.}
+\label{tab:models}
+\begin{tabularx}{\linewidth}{L{4.2cm}r r r r}
+\toprule
+Model & Aliases & Distinct bases & Min base & Max base \\
+\midrule
+football-stadium & 14 & 11 & 199 & 243 \\
+stadium-advertising & 6 & 5 & 219 & 252 \\
+stadium-entrances & 13 & 12 & 199 & 249 \\
+stadium-facilities & 42 & 24 & 199 & 251 \\
+stadium-floodlights & 2 & 2 & 206 & 207 \\
+stadium-goals & 2 & 2 & 240 & 241 \\
+stadium-landscaping & 42 & 25 & 199 & 252 \\
+stadium-scoreboards & 3 & 2 & 206 & 219 \\
+stadium-seats & 5 & 1 & 214 & 214 \\
+\midrule
+Total & 129 & 41 & 199 & 252 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\footnotesize
+\begin{longtable}{r r L{4.8cm}r r r L{4.2cm}}
+\caption{Canonical stadium profiles, dedicated material bases, active aliases and corrected category dispatch.}\label{tab:profiles}\\
+\toprule
+Slot & Base & Profile name & Fam & Sub & Aliases & Selected recipe \\
+\midrule
+\endfirsthead
+\toprule
+Slot & Base & Profile name & Fam & Sub & Aliases & Selected recipe \\
+\midrule
+\endhead
+113 & 199 & Stadium\_Concrete\_Cast & 6 & 11 & 5 & Rough\_Concrete \\
+114 & 200 & Stadium\_Concrete\_Exposed & 6 & 12 & 0 & Cracked\_Concrete \\
+115 & 201 & Stadium\_Concrete\_Roof & 6 & 11 & 3 & Rough\_Concrete \\
+116 & 202 & Stadium\_Concrete\_Kerb & 6 & 11 & 3 & Rough\_Concrete \\
+117 & 203 & Stadium\_Concrete\_Paving & 6 & 14 & 5 & Pavement\_006 \\
+118 & 204 & Stadium\_Asphalt & 11 & 3 & 2 & Asphalt\_001 \\
+119 & 205 & Stadium\_Metal\_Painted & 10 & 11 & 0 & Painted\_Metal \\
+120 & 206 & Stadium\_Metal\_DarkPainted & 10 & 11 & 10 & Painted\_Metal \\
+121 & 207 & Stadium\_Metal\_Galvanised & 10 & 13 & 6 & Worn\_Metal \\
+122 & 208 & Stadium\_Metal\_Weathered & 10 & 12 & 0 & Corroded\_Metal \\
+123 & 209 & Stadium\_Metal\_Polished & 10 & 0 & 1 & Stadium\_Brushed\_Metal \\
+124 & 210 & Stadium\_Metal\_Chrome & 10 & 0 & 0 & Stadium\_Brushed\_Metal \\
+125 & 211 & Stadium\_Glass\_Architectural & 11 & 0 & 3 & Stadium\_Smooth\_Coating \\
+126 & 212 & Stadium\_Glass\_Clear & 11 & 0 & 2 & Stadium\_Smooth\_Coating \\
+127 & 213 & Stadium\_Acrylic\_Roof & 10 & 0 & 1 & Metal\_Panels\_009 \\
+128 & 214 & Stadium\_Polymer\_Seat & 11 & 0 & 5 & Stadium\_Smooth\_Coating \\
+129 & 215 & Stadium\_Paint\_White & 11 & 0 & 0 & Stadium\_Smooth\_Coating \\
+130 & 216 & Stadium\_Paint\_Yellow & 11 & 0 & 0 & Stadium\_Smooth\_Coating \\
+131 & 217 & Stadium\_Paint\_Blue & 11 & 0 & 0 & Stadium\_Smooth\_Coating \\
+132 & 218 & Stadium\_Paint\_Red & 11 & 0 & 13 & Stadium\_Smooth\_Coating \\
+133 & 219 & Stadium\_LED\_Display & 10 & 0 & 8 & Metal\_Panels\_009 \\
+134 & 220 & Stadium\_LED\_Lamp & 11 & 0 & 4 & Stadium\_Smooth\_Coating \\
+135 & 221 & Stadium\_Wood\_Finish & 8 & 9 & 4 & Smooth\_Wood \\
+136 & 222 & Stadium\_Wood\_Dark & 8 & 9 & 0 & Smooth\_Wood \\
+137 & 223 & Stadium\_Wood\_Weathered & 8 & 12 & 1 & Weathered\_Roots \\
+138 & 224 & Stadium\_Bark\_Broadleaf & 9 & 0 & 1 & Bark\_006 \\
+139 & 225 & Stadium\_Bark\_Conifer & 9 & 2 & 1 & Bark\_Pine\_001 \\
+140 & 226 & Stadium\_Foliage\_Broadleaf & 1 & 2 & 1 & Grass\_004 \\
+141 & 227 & Stadium\_Foliage\_Conifer & 1 & 1 & 2 & Grass\_003 \\
+142 & 228 & Stadium\_Foliage\_Shrub & 1 & 0 & 4 & Grass\_001 \\
+143 & 229 & Stadium\_Grass\_Ground & 1 & 4 & 3 & Ground\_Grass\_001 \\
+144 & 230 & Stadium\_Grass\_Dry & 1 & 1 & 1 & Grass\_003 \\
+145 & 231 & Stadium\_Flower\_Petals & 11 & 0 & 4 & Stadium\_Smooth\_Coating \\
+146 & 232 & Stadium\_Soil & 0 & 8 & 1 & Compacted\_Soil \\
+147 & 233 & Stadium\_Rock & 2 & 12 & 2 & Eroded\_Rock \\
+148 & 234 & Stadium\_Fabric & 11 & 0 & 0 & Stadium\_Smooth\_Coating \\
+149 & 235 & Stadium\_Ceramic\_Glazed & 7 & 13 & 1 & Glazed\_Ceramic \\
+150 & 236 & Stadium\_Ceramic\_Floor & 7 & 14 & 0 & Worn\_Ceramic \\
+151 & 237 & Stadium\_Interior\_Floor & 11 & 4 & 1 & Linoleum\_Floor\_001 \\
+152 & 238 & Stadium\_Interior\_Wall & 11 & 1 & 1 & Wall\_Plaster\_001 \\
+153 & 239 & Stadium\_Interior\_Ceiling & 11 & 1 & 1 & Wall\_Plaster\_001 \\
+154 & 240 & Stadium\_Goal\_Frame & 10 & 11 & 1 & Painted\_Metal \\
+155 & 241 & Stadium\_Goal\_Net & 11 & 0 & 1 & Stadium\_Smooth\_Coating \\
+156 & 242 & Stadium\_Mirror & 10 & 0 & 2 & Stadium\_Brushed\_Metal \\
+157 & 243 & Stadium\_Lamp\_Housing & 10 & 13 & 4 & Worn\_Metal \\
+158 & 244 & Stadium\_Fabric\_Blue & 11 & 0 & 0 & Stadium\_Smooth\_Coating \\
+159 & 245 & Stadium\_Fabric\_Teal & 11 & 0 & 0 & Stadium\_Smooth\_Coating \\
+160 & 246 & Stadium\_Fabric\_Red & 11 & 0 & 4 & Stadium\_Smooth\_Coating \\
+161 & 247 & Stadium\_Fabric\_Grey & 11 & 0 & 0 & Stadium\_Smooth\_Coating \\
+162 & 248 & Stadium\_LED\_Green & 10 & 0 & 5 & Metal\_Panels\_009 \\
+163 & 249 & Stadium\_LED\_Blue & 10 & 0 & 7 & Metal\_Panels\_009 \\
+164 & 250 & Stadium\_LED\_Cyan & 10 & 0 & 1 & Metal\_Panels\_009 \\
+165 & 251 & Stadium\_LED\_Amber & 10 & 0 & 2 & Metal\_Panels\_009 \\
+166 & 252 & Stadium\_LED\_Red & 10 & 0 & 2 & Metal\_Panels\_009 \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\footnotesize
+\begin{longtable}{L{4.0cm}L{4.6cm}r r L{1.8cm}}
+\caption{Complete corrected material-alias table for all nine stadium models.}\label{tab:aliases}\\
+\toprule
+Model & Alias & Material base & Profile slot & HSV (h,s,v) \\
+\midrule
+\endfirsthead
+\toprule
+Model & Alias & Material base & Profile slot & HSV (h,s,v) \\
+\midrule
+\endhead
+football-stadium & accessBlue & 218 & 132 & 220,0.48,0.45 \\
+football-stadium & acrylic & 213 & 127 & 0,0.5,0.5 \\
+football-stadium & concrete & 199 & 113 & 0,0.5,0.5 \\
+football-stadium & darkSteel & 206 & 120 & 0,0.5,0.5 \\
+football-stadium & glass & 211 & 125 & 0,0.5,0.5 \\
+football-stadium & grass & 229 & 143 & 0,0.5,0.5 \\
+football-stadium & grassAlt & 229 & 143 & 0,0.5,0.5 \\
+football-stadium & lampHousing & 243 & 157 & 0,0.5,0.5 \\
+football-stadium & lampWarm & 220 & 134 & 0,0.5,0.5 \\
+football-stadium & metal & 207 & 121 & 0,0.5,0.5 \\
+football-stadium & paving & 203 & 117 & 0,0.5,0.5 \\
+football-stadium & roofConcrete & 201 & 115 & 0,0.5,0.5 \\
+football-stadium & white & 218 & 132 & 0,0.01,0.78 \\
+football-stadium & yellowPaint & 218 & 132 & 48,0.5,0.72 \\
+stadium-advertising & ledBlue & 249 & 163 & 0,0.5,0.5 \\
+stadium-advertising & ledCyan & 250 & 164 & 0,0.5,0.5 \\
+stadium-advertising & ledGreen & 248 & 162 & 0,0.5,0.5 \\
+stadium-advertising & ledPale & 219 & 133 & 0,0.5,0.5 \\
+stadium-advertising & ledRibbon0 & 252 & 166 & 0,0.5,0.5 \\
+stadium-advertising & ledRibbon1 & 249 & 163 & 0,0.5,0.5 \\
+stadium-entrances & concrete & 199 & 113 & 0,0.5,0.5 \\
+stadium-entrances & darkSteel & 206 & 120 & 0,0.5,0.5 \\
+stadium-entrances & glass & 211 & 125 & 0,0.5,0.5 \\
+stadium-entrances & lampHousing & 243 & 157 & 0,0.5,0.5 \\
+stadium-entrances & lampWarm & 220 & 134 & 0,0.5,0.5 \\
+stadium-entrances & led & 219 & 133 & 0,0.5,0.5 \\
+stadium-entrances & ledBlue & 249 & 163 & 0,0.5,0.5 \\
+stadium-entrances & ledGreen & 248 & 162 & 0,0.5,0.5 \\
+stadium-entrances & metal & 207 & 121 & 0,0.5,0.5 \\
+stadium-entrances & paving & 203 & 117 & 0,0.5,0.5 \\
+stadium-entrances & roofConcrete & 201 & 115 & 0,0.5,0.5 \\
+stadium-entrances & textLED & 219 & 133 & 0,0.5,0.5 \\
+stadium-entrances & yellowPaint & 218 & 132 & 48,0.5,0.72 \\
+stadium-facilities & accessBlue & 218 & 132 & 220,0.48,0.45 \\
+stadium-facilities & ceilingPanel & 239 & 153 & 0,0.5,0.5 \\
+stadium-facilities & ceramic & 235 & 149 & 0,0.5,0.5 \\
+stadium-facilities & chrome & 242 & 156 & 0,0.5,0.5 \\
+stadium-facilities & concrete & 199 & 113 & 0,0.5,0.5 \\
+stadium-facilities & darkSteel & 206 & 120 & 0,0.5,0.5 \\
+stadium-facilities & darkSteelTint & 206 & 120 & 0,0.5,0.5 \\
+stadium-facilities & doorSteel & 206 & 120 & 0,0.5,0.5 \\
+stadium-facilities & doorWood & 221 & 135 & 0,0.5,0.32 \\
+stadium-facilities & fabricBlue & 246 & 160 & 220,0.55,0.62 \\
+stadium-facilities & fabricGrey & 246 & 160 & 0,0.02,0.72 \\
+stadium-facilities & fabricRed & 246 & 160 & 0,0.5,0.5 \\
+stadium-facilities & fabricTeal & 246 & 160 & 180,0.55,0.6 \\
+stadium-facilities & featureWall & 199 & 113 & 0,0.5,0.5 \\
+stadium-facilities & fireRed & 218 & 132 & 0,0.5,0.5 \\
+stadium-facilities & floorTile & 237 & 151 & 0,0.5,0.5 \\
+stadium-facilities & glass & 211 & 125 & 0,0.5,0.5 \\
+stadium-facilities & glassClear & 212 & 126 & 0,0.5,0.5 \\
+stadium-facilities & hazardYellow & 218 & 132 & 48,0.5,0.72 \\
+stadium-facilities & interiorWall & 238 & 152 & 0,0.5,0.5 \\
+stadium-facilities & kerbConcrete & 202 & 116 & 0,0.5,0.5 \\
+stadium-facilities & lampHousing & 243 & 157 & 0,0.5,0.5 \\
+stadium-facilities & lampWarm & 220 & 134 & 0,0.5,0.5 \\
+stadium-facilities & led & 219 & 133 & 0,0.5,0.5 \\
+stadium-facilities & ledBlue & 249 & 163 & 0,0.5,0.5 \\
+stadium-facilities & ledGreen & 248 & 162 & 0,0.5,0.5 \\
+stadium-facilities & menuLED & 251 & 165 & 0,0.5,0.5 \\
+stadium-facilities & metal & 207 & 121 & 0,0.5,0.5 \\
+stadium-facilities & mirror & 242 & 156 & 0,0.5,0.5 \\
+stadium-facilities & paving & 203 & 117 & 0,0.5,0.5 \\
+stadium-facilities & plantGreen & 228 & 142 & 0,0.5,0.5 \\
+stadium-facilities & potStone & 202 & 116 & 0,0.5,0.5 \\
+stadium-facilities & roofConcrete & 201 & 115 & 0,0.5,0.5 \\
+stadium-facilities & screenAmber & 251 & 165 & 0,0.5,0.5 \\
+stadium-facilities & screenBlue & 249 & 163 & 0,0.5,0.5 \\
+stadium-facilities & signGreen & 248 & 162 & 0,0.5,0.5 \\
+stadium-facilities & signWhite & 219 & 133 & 0,0.5,0.5 \\
+stadium-facilities & stainless & 209 & 123 & 0,0.5,0.5 \\
+stadium-facilities & textLED & 219 & 133 & 0,0.5,0.5 \\
+stadium-facilities & white & 218 & 132 & 0,0.01,0.78 \\
+stadium-facilities & woodDark & 221 & 135 & 0,0.5,0.3 \\
+stadium-facilities & woodFinish & 221 & 135 & 0,0.5,0.5 \\
+stadium-floodlights & darkSteel & 206 & 120 & 0,0.5,0.5 \\
+stadium-floodlights & metal & 207 & 121 & 0,0.5,0.5 \\
+stadium-goals & goalFrame & 240 & 154 & 0,0.5,0.5 \\
+stadium-goals & goalNet & 241 & 155 & 0,0.5,0.5 \\
+stadium-landscaping & asphaltLot & 204 & 118 & 0,0.5,0.5 \\
+stadium-landscaping & asphaltRoad & 204 & 118 & 0,0.5,0.5 \\
+stadium-landscaping & bark & 224 & 138 & 0,0.5,0.5 \\
+stadium-landscaping & barkDark & 225 & 139 & 0,0.5,0.5 \\
+stadium-landscaping & concrete & 199 & 113 & 0,0.5,0.5 \\
+stadium-landscaping & coniferDeep & 227 & 141 & 0,0.5,0.5 \\
+stadium-landscaping & darkSteel & 206 & 120 & 0,0.5,0.5 \\
+stadium-landscaping & doorSteel & 206 & 120 & 0,0.5,0.5 \\
+stadium-landscaping & fernBright & 228 & 142 & 0,0.5,0.5 \\
+stadium-landscaping & flowerBlue & 231 & 145 & 220,0.55,0.55 \\
+stadium-landscaping & flowerGreen & 231 & 145 & 120,0.75,0.55 \\
+stadium-landscaping & flowerRed & 231 & 145 & 0,0.5,0.5 \\
+stadium-landscaping & flowerWhite & 231 & 145 & 0,0.01,0.95 \\
+stadium-landscaping & foliage & 226 & 140 & 0,0.5,0.5 \\
+stadium-landscaping & foliageAlt & 228 & 142 & 0,0.5,0.5 \\
+stadium-landscaping & foliageDeep & 227 & 141 & 0,0.5,0.5 \\
+stadium-landscaping & foliageWarm & 228 & 142 & 0,0.5,0.5 \\
+stadium-landscaping & glassClear & 212 & 126 & 0,0.5,0.5 \\
+stadium-landscaping & grassDeep & 229 & 143 & 0,0.5,0.5 \\
+stadium-landscaping & grassDry & 230 & 144 & 0,0.5,0.5 \\
+stadium-landscaping & hazardYellow & 218 & 132 & 48,0.5,0.72 \\
+stadium-landscaping & kerbConcrete & 202 & 116 & 0,0.5,0.5 \\
+stadium-landscaping & lampHousing & 243 & 157 & 0,0.5,0.5 \\
+stadium-landscaping & lampWarm & 220 & 134 & 0,0.5,0.5 \\
+stadium-landscaping & metal & 207 & 121 & 0,0.5,0.5 \\
+stadium-landscaping & roadBlue & 218 & 132 & 220,0.48,0.45 \\
+stadium-landscaping & roadWhite & 218 & 132 & 0,0.01,0.78 \\
+stadium-landscaping & roadYellow & 218 & 132 & 48,0.5,0.72 \\
+stadium-landscaping & rockDark & 233 & 147 & 0,0.5,0.5 \\
+stadium-landscaping & rockGrey & 233 & 147 & 0,0.5,0.5 \\
+stadium-landscaping & screenBlue & 249 & 163 & 0,0.5,0.5 \\
+stadium-landscaping & sidewalkConcrete & 203 & 117 & 0,0.5,0.5 \\
+stadium-landscaping & signBg & 206 & 120 & 0,0.5,0.5 \\
+stadium-landscaping & signBlue & 249 & 163 & 0,0.5,0.5 \\
+stadium-landscaping & signGreen & 248 & 162 & 0,0.5,0.5 \\
+stadium-landscaping & signPole & 207 & 121 & 0,0.5,0.5 \\
+stadium-landscaping & signRed & 252 & 166 & 0,0.5,0.5 \\
+stadium-landscaping & signWhite & 218 & 132 & 0,0.01,0.78 \\
+stadium-landscaping & soilDark & 232 & 146 & 0,0.5,0.5 \\
+stadium-landscaping & trailPaving & 203 & 117 & 0,0.5,0.5 \\
+stadium-landscaping & trailWood & 223 & 137 & 0,0.5,0.5 \\
+stadium-landscaping & woodFinish & 221 & 135 & 0,0.5,0.5 \\
+stadium-scoreboards & darkSteel & 206 & 120 & 0,0.5,0.5 \\
+stadium-scoreboards & led & 219 & 133 & 0,0.5,0.5 \\
+stadium-scoreboards & textLED & 219 & 133 & 0,0.5,0.5 \\
+stadium-seats & seatBlue & 214 & 128 & 0,0.5,0.5 \\
+stadium-seats & seatGold & 214 & 128 & 0,0.5,0.5 \\
+stadium-seats & seatRainbow & 214 & 128 & 0,0.5,0.5 \\
+stadium-seats & seatRed & 214 & 128 & 0,0.5,0.5 \\
+stadium-seats & seatWhite & 214 & 128 & 0,0.5,0.5 \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+The nine \code{.vkmodel} files in \fpath{assets/models/stadium/} had every
+\code{materials} and \code{program.materials} base remapped by
+\code{base += 86} (113--166 $\rightarrow$ 199--252), and their
+\code{proceduralMaterialBases} lists remapped identically. Geometry, placement,
+operations, 6,000 seats, 6,000 impostors, the 3072$\times$1024 + 1536$\times$512
+atlas (19,922,944 bytes), pitch dimensions, lighting, roof acrylic and weather
+controls were not changed. Intentional shared aliases remain shared: for
+example \code{stadium-seats} keeps its five aliases on base 214
+(\code{Stadium_Polymer_Seat}, profile slot 128), and HSV variants such as
+\code{white}, \code{yellowPaint}, \code{accessBlue}, \code{fabricBlue} and
+\code{fabricTeal} remain separate aliases with distinct HSV values on their
+intended profiles.
+
+\subsection{CPU, registry and GPU table changes}
+\begin{itemize}
+\item \textbf{Settings and packing} (\fpath{src/geometry/procedural/ProceduralTextureSettings.cpp}):
+\code{resetProceduralTextureSettings()} and
+\code{packProceduralTextureParameters()} resolve material bases 199--252
+through \code{entryForMaterialBase()}. The packed 288-byte
+\code{ProceduralTextureParamsGpu} record keeps \code{header.x = material base}
+(199--252), \code{header.y = family}, \code{header.z = subtype},
+\code{header.w = seed}. Source bases 0--112 retain their exact catalogue
+behaviour; slots 113--198 are not stadium profiles.
+\item \textbf{Scene material table} (\fpath{src/geometry/materials/SceneMaterialTable.cpp}):
+the stadium optical/material property overrides (glass, acrylic, metal,
+reflection/roughness/opacity settings) are applied only to
+\code{materials[199..252]}, using the mapped canonical profile slot for the
+switch. Terrain mixers 113--145, video/paint/extra 146--151, texture mixers
+152--183, patterns 184--198 and Lab 253--286 are untouched.
+\item \textbf{Generator and brush map}
+(\fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.hpp/.cpp}):
+\code{kBaseMaterialCount = StadiumMaterialProfiles::kMaterialSlotLimit = 253}
+so the scene-wide table at set~0 binding~45 has 253 records. Slots 113--198
+have \code{sdfEnabled = false}, are skipped by initialization, never receive a
+procedural mapping and keep zero/default settings. \code{publishMapping()}
+mirrors a generated layer into low \code{brushMap[base]} only for dedicated
+stadium bases 199--252, never for 113--198. Eviction of a stadium base falls
+back to layer 0 (source bases keep their loaded source layer). Generation and
+state logs report the mapped stadium profile name and family; the runtime log
+confirmed bases 199--252 and correct families (for example
+\code{base=199 ... family=6}, \code{base=203 ... family=6 subtype=14},
+\code{base=209 ... family=10}, \code{base=214 ... family=11}).
+\item \textbf{Application brush map and grass mask} (\fpath{src/app/MyApp.hpp},
+\fpath{src/app/MyApp.cpp}, \fpath{src/app/controllers/PendingRaymarchSamples.hpp},
+\fpath{src/app/controllers/VegetationSampler.cpp}): the fallback
+\code{brushMap} is sized \code{kProceduralBrushMapOffset + kMaterialSlotLimit}
+and only source bases below 113 are mapped in the low fallback range (others
+map to layer 0). The Football Stadium grass-mask override resolves
+\code{Stadium_Grass_Ground} and \code{Stadium_Grass_Dry} through
+\code{findMaterialBase()} to bases 229 and 230; \code{VegetationSampler}
+strips the procedural MSB before comparing extra grass material bases. Only
+the pitch/landscaping grass bases receive grass tufts.
+\item \textbf{Document validation} (\fpath{src/world/landmarks/document/ModelDocument.cpp}):
+\code{.vkmodel} validation now accepts source bases 0--112 or dedicated
+stadium bases 199--252 and rejects 113--198 with an explicit error message.
+\item \textbf{Profile family corrections}
+(\fpath{assets/materials/stadium.vkprocedural}): profiles 123
+(\code{Stadium_Metal_Polished}), 124 (\code{Stadium_Metal_Chrome}) and 156
+(\code{Stadium_Mirror}) changed from family 11/familyId 11 to family 10/familyId
+10 so metal dispatch and metallic shading apply. No other profile field or
+profile count changed.
+\end{itemize}
+
+\subsection{Shader changes}
+\begin{itemize}
+\item \textbf{Material-base mapping} (\fpath{shaders/includes/procedural/common/Proc3Math.glsl}):
+added \code{PROC3_STADIUM_MATERIAL_BASE = 199},
+\code{PROC3_STADIUM_MATERIAL_LAST = 252},
+\code{PROC3_STADIUM_PROFILE_BASE = 113},
+\code{PROC3_STADIUM_PROFILE_LAST = 166},
+\code{proc3StadiumMaterialSlot()} and \code{proc3StadiumProfileId()}. The
+helper lives in the always-included math header so generator bake, geometry
+trace and shading category dispatch use the same mapping.
+\item \textbf{Stadium helpers} (\fpath{shaders/includes/procedural/common/Proc3Stadium.glsl}):
+\code{proc3StadiumSlot()} and \code{proc3StadiumId()} now use the shared
+mapping, so the existing per-profile concrete/asphalt/metal/glass/seat/paint/
+roof/landscaping/emissive microgeometry, weathering and optical logic keeps its
+canonical profile IDs 113--166 while reading records whose \code{header.x} is
+a material base 199--252.
+\item \textbf{Graph bounds and live fallback}
+(\fpath{shaders/includes/procedural/graph/ProcGraphCommon.glsl},
+\fpath{shaders/includes/procedural/ProceduralMaterialScene.glsl},
+\fpath{shaders/includes/solid/MaterialMixSample.glsl}): added
+\code{PROC_GRAPH_DEFINITION_COUNT = 113},
+\code{PROC_GRAPH_ENTRY_COUNT = 8} and \code{procGraphIndexValid()}. Every
+\code{definitionGraphs[]}/\code{entryGraphs[]} access in
+\code{ProceduralMaterialScene.glsl} is guarded (shift, LOD sample, raw sample,
+geometry SDF, Lipschitz/displacement bounds and surface-shift checks). Under
+\code{OCTREE_NO_LEGACY_PROCEDURAL}, \code{proc3BrushHasGraph()} and
+\code{proc3BrushLiveSampleEnabled()} disable live 3D sampling for graph-less
+profiles (including stadium bases 199--252) so \code{MaterialMixSample.glsl}
+samples the generated procedural cache layer instead of returning a neutral
+sample; graph-backed profiles and the Lab remain live.
+\item \textbf{Category dispatch and recipes}:
+\fpath{shaders/includes/procedural/materials/masonry/Category.glsl} selects
+\code{Pavement_006.glsl} for profile 117 (instead of the subtype-14 brick
+fallback); \fpath{shaders/includes/procedural/materials/metal/Category.glsl}
+selects the new \code{Stadium_Brushed_Metal.glsl} for profiles 123/124/156;
+\fpath{shaders/includes/procedural/materials/coating/Category.glsl} selects
+the new \code{Stadium_Smooth_Coating.glsl} for profiles
+125/126/128/129--132/134/145/148/155/158--161; profile 151 keeps the
+subtype-4 \code{Linoleum_Floor_001.glsl} floor recipe and the source-profile
+dispatch (including \code{p.header.x == 92u} for \code{Plaster_002.glsl}) is
+preserved unchanged. The two new files
+(\fpath{shaders/includes/procedural/materials/coating/Stadium_Smooth_Coating.glsl}
+and \fpath{shaders/includes/procedural/materials/metal/Stadium_Brushed_Metal.glsl})
+are low-amplitude, continuous recipes without plaster cracks, aggregate or
+metal panel seams/rivets; material-specific microgeometry and optical clamps
+remain in \code{Proc3Stadium.glsl}. Profiles 127 (acrylic roof), 133 (LED
+display) and 162--166 (LED colours) retain the existing
+\code{Metal_Panels_009.glsl} panel recipe by subtype 0, as the Phase~1 audit
+identified panel semantics as intentional for the roof/LED housing; their
+optical responses (opacity/roughness/reflection/emission) remain the dedicated
+stadium overrides. The material library now contains 163
+material files + 14 \code{Category.glsl} + 14 \code{Recipe.glsl} = 191 GLSL
+files; the 112-recipe catalogue is unchanged.
+\end{itemize}
+
+\subsection{Texture coordinates, scale transitions and LOD}
+The correction deliberately preserves the existing coordinate and LOD
+architecture rather than introducing a new mapping path. World-space
+coordinates remain continuous 3D
+\code{q = worldPos * worldScale * frequency} (or the existing local rigid
+frame with origin/yaw); \code{worldScale} remains area-preserving and
+mirrors negative UV scales continuously; LOD uses the existing \code{qPixel}
+Nyquist budgets in \code{Proc3Appearance}/\code{Proc3Composition} and the
+band-limited stadium microgeometry in \code{Proc3Stadium.glsl}. No texture
+density, tile frequency or LOD hand-off value was changed. The new recipes
+add only low-frequency/low-amplitude continuous detail so they do not create
+new scale discontinuities. CPU tests cover isotropic/anisotropic and negative
+scale preservation, chunk-origin invariance, local-frame continuity,
+world-space coordinate difference at distance, and the shared Nyquist
+microgeometry budget.
+
+\section{Validation}
+\label{sec:validation}
+\subsection{Automated CPU and contract tests}
+\begin{itemize}
+\item \fpath{scripts/test_stadium_procedural_materials.sh}:
+\textbf{2,041 checks, 0 failures}
+(\fpath{logs/stadium-material-correction/cpu_test2.log}). Coverage includes:
+canonical profile slots 113--166, dedicated material bases 199--252 and
+1:1 mapping; profile uniqueness, family/subtype validity, bounded relief,
+288-byte packing with \code{header.x == material base}; deterministic packing;
+source catalogue index 57 preservation; rejection of bases 113--198; all nine
+\code{.vkmodel} alias dictionaries (129 aliases, 41 active bases) and model
+geometry/seat/roof preservation; direct \code{MaterialMixLibrary} resolution
+for 199--252 versus terrain mixers 113--145; generator/brush-map source
+contracts; shader mapping, graph bounds, live fallback and category dispatch
+contracts; new recipe files; profile 151/source coating dispatch preservation;
+weather controls; spot light encoding; Fresnel/reflection formulas;
+coordinate/scale invariance; LOD microgeometry source contracts; and
+glass/acrylic/metal/LED scene material expectations.
+\item \fpath{scripts/test_football_stadium_scene.sh}: \textbf{99 checks,
+0 failures} (\fpath{logs/stadium-material-correction/scene_test2.log}).
+Preserves \code{opaqueNodes=6176577}, \code{seatNodes=370641},
+\code{instances=6000}, \code{placementHash=a4ea70222ff621a9}, two non-empty
+roots, atlas bytes and deterministic regeneration; adds dedicated stadium
+material-base validation.
+\item \code{PROCEDURAL_SKIP_GPU=1 scripts/test_procedural_materials.sh}:
+\fpath{procedural_material_test.cpp} \textbf{2,534 checks, 0 failures} and
+\fpath{procedural_displacement_test.cpp} \textbf{2,056 checks, 0 failures}
+(\fpath{logs/stadium-material-correction/proc_tests2.log}), covering the
+288-byte layout, 113 catalogue entries, 163 categorized material files / 191
+GLSL files, 112 recipes, coordinates, displacement, Lipschitz bounds, normals
+and CPU benchmarks.
+\end{itemize}
+
+\subsection{Build}
+Final debug build command (under the shared build/GPU lock, using the
+prescribed agent target with output teed by the Makefile to \code{logs/build.log}):
+\begin{lstlisting}
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -lc 'make -j8 debug'
+\end{lstlisting}
+The build recompiled the shaders and linked \code{bin/app} successfully with
+\textbf{0 compiler warnings} (\fpath{logs/stadium-material-correction/build3.log},
+copy of \code{logs/build.log}). The flat solid-shade SPIR-V remained
+byte-identical before and after the correction:
+\code{OctreeRaymarchShadeFlat.frag.spv} = 1,591,668 bytes, SHA-256
+\code{1773ae3f8f7ca8857e69e3cb82c537c018edd0026d6ce33e68db0338d70b0a40};
+the flat traversal module also kept SHA-256
+\code{6770a0d68208e40f25a1a6f95beaefb3d98860382ac072157eea99f25abf0b1c}.
+The live procedural shade module was rebuilt with the new mappings/bounds
+(\code{OctreeRaymarchShade.frag.spv} 1,854,024 bytes, SHA-256
+\code{d2e01ae049fca06e1ba130ff85103cf5b511d1e4e08b0e295fbb69fc6fdf58cd}).
+
+\subsection{Maximum-quality runtime captures}
+The Maximum-quality capture harness
+\fpath{scripts/render_stadium_material_correction.sh} ran headlessly under the
+shared build/GPU lock with \code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{VULKAN_TIME=Afternoon}, \code{VULKAN_WEATHER=PartlyCloudy},
+\code{VULKAN_CLOUDS=1}, \code{VULKAN_SIM_PAUSED=1}, a 1280$\times$720 render
+target and the documented RADV compatibility flat-shading path
+(\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1}). The day session produced all 28
+fixed-camera views (17 baseline stadium-complex cameras plus 11 material
+close-ups) under \fpath{logs/stadium-material-correction/renders/day/}, with
+\code{manifest.json} recording SHA-256, byte size and per-view timing;
+total capture time was 201.7\,s for 50,902,370 bytes (per view 2.1--13.0\,s,
+995,565--2,334,838 bytes). The server log contains no validation warnings or
+errors, no \code{VUID-} messages and no device-loss/termination markers; all 28
+PNGs are 1280$\times$720. The runtime generator log
+(\fpath{logs/stadium-material-correction/renders/day/server.log}) confirms
+\code{generator ready: 253 base textures, 41 cache layers} and generated
+records with the corrected bases and families, including
+\code{base=199 Stadium_Concrete_Cast family=6 subtype=11},
+\code{base=203 Stadium_Concrete_Paving family=6 subtype=14},
+\code{base=204 Stadium_Asphalt family=11 subtype=3},
+\code{base=209 Stadium_Metal_Polished family=10 subtype=0},
+\code{base=211 Stadium_Glass_Architectural family=11 subtype=0},
+\code{base=213 Stadium_Acrylic_Roof family=10 subtype=0},
+\code{base=214 Stadium_Polymer_Seat family=11 subtype=0},
+\code{base=229 Stadium_Grass_Ground family=1 subtype=4},
+\code{base=230 Stadium_Grass_Dry family=1 subtype=1} and the LED profiles
+248--252; the only cache eviction evicted the initial source placeholder
+(base~0) to make room for the 41st active stadium base (the 41 active stadium
+bases fill the 41-layer cache).
+
+\paragraph{Night session.}
+The final capture batch ran the corrected build (after the interior-floor
+dispatch correction) for both modes in one locked session, writing
+\fpath{logs/stadium-material-correction/render_final.log}. The night session
+used the same 28 cameras at 1280$\times$720 with \code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{VULKAN_TIME=Night}, \code{VULKAN_WEATHER=Clear}, moonlight enabled
+(\code{VULKAN_MOONLIGHT=1}, intensity 1.5, az/el 135/38), clouds on, paused
+simulation and the flat compatibility path. It produced all 28 views under
+\fpath{logs/stadium-material-correction/renders/night/} with
+\code{manifest.json}: 49,699,187 bytes in 164.8\,s (per view 2.1--9.2\,s,
+940,104--2,274,326 bytes). The night server log also has no validation
+warnings/errors, \code{VUID-} messages or device-loss/termination markers, and
+all 28 PNGs are 1280$\times$720. Both sessions exited with status~0.
+
+\subsection{Live procedural-shading attempt}
+\label{sec:live}
+\paragraph{Command and environment.}
+The diagnostic probe was run under the shared build/GPU lock, without
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING} (the compatibility environment was
+explicitly unset), on the Maximum headless agent server
+(\code{VULKAN_GRAPHICS_QUALITY=maximum}, 1280$\times$720, Afternoon/Partly
+Cloudy/clouds on/paused simulation, \code{--serve=8102 --headless --local
+--scene assets/scenes/football-stadium.vkscene}):
+\begin{lstlisting}
+flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -lc \
+  'scripts/run_stadium_live_procedural_probe.sh'
+\end{lstlisting}
+The probe waits for \code{contentReady}, polls the server log and process
+state while the renderer's asynchronous procedural-shading pipeline compiles,
+and only requests a render after a live procedural variant is adopted. The
+scene loaded in 1,053\,s and reported \code{contentReady=true}; the raymarch
+table published revision~1 (4,016,331 nodes), then the renderer logged:
+\begin{lstlisting}
+[OctreeRaymarchRenderer] procedural shading pipeline queued
+  (asynchronous compile, High priority); flat shading active until ready
+[OctreeRaymarchRenderer] compiling split shading pipeline (procedural)...
+\end{lstlisting}
+
+\paragraph{Observed result: RADV cold-compile crash.}
+After 184.605\,s of waiting for the live procedural shading pipeline, the
+server process exited with \textbf{SIGSEGV (exit status 139, ``Segmentation
+fault (core dumped)'')} while compiling the live procedural solid-shade
+module. No validation error or device-lost message preceded the crash; the
+process was terminated by the driver compile path before the pipeline was
+adopted. The probe recorded \code{pipeline_ready=false},
+\code{pipeline_failed=false}, \code{compile_wait_seconds=184.605},
+\code{render_requested=false}, \code{live_shading=false} and
+\code{server_status=139}; no live procedural PNG was produced. Evidence is
+archived under \fpath{logs/stadium-material-correction/live/}
+(\code{server.log}, \code{probe.json}, \code{result.txt},
+\code{probe.log}, \code{attempt2_live_attempt.log}). An initial early-stop
+attempt (\fpath{logs/stadium-material-correction/live/attempt1_early_stop/})
+confirmed that the live mode starts on the flat fallback while the
+asynchronous procedural pipeline is queued/compiling; it was archived rather
+than used as validation because the process was stopped before the compile
+outcome. The final probe waited through the full compile outcome.
+
+\paragraph{Validation consequence and fallback.}
+Live procedural shading validation therefore remains \textbf{blocked by the
+RADV Mesa driver cold-compile crash} on this host, consistent with the
+previous stadium task's recorded limitation. The correction does not claim
+live 3D procedural rendering from the compatibility PNGs; the verified
+procedural execution is: model alias $\rightarrow$ dedicated material base
+199--252 $\rightarrow$ 288-byte record (\code{header.x = base}) $\rightarrow$
+GPU profile table slot $\rightarrow$ mapped profile ID 113--166 in the
+generator compute shader $\rightarrow$ category/recipe evaluation into the
+generated cache layer $\rightarrow$ flat compatibility shading. Shader
+compilation through \code{glslc} succeeds for all procedural modules, and the
+CPU/shader-source contracts verify the mapping, bounds guards, recipe dispatch
+and generated-record agreement. The live shader path was additionally made
+bounds-safe and graph-less profiles fall back to the generated cache layer
+under \code{OCTREE_NO_LEGACY_PROCEDURAL}, but that path could not be executed
+on this driver.
+
+
+\section{Visual evidence and remaining limitations}
+\subsection{Day visual inspection}
+The 28 day views were opened and inspected. Representative evidence:
+\begin{itemize}
+\item \fpath{01_aerial_southeast.png} and \fpath{02_aerial_site_overview.png}:
+  the stadium shell reads as grey architectural concrete, roof panels and
+  glazing around the rainbow seat bowl and green marked pitch; parking lots
+  and roads are dark asphalt/paving with white stall/road markings, landscaped
+  ground and forest are green with brown trunks, and no concrete, roof, steel
+  or glazing surface is covered by grass/terrain-mix mottling.
+\item \fpath{03_main_entrance_south.png}, \fpath{04_main_access_hall.png},
+  \fpath{05_ticket_facade.png} and \fpath{06_concourse_south_ring.png}: the
+  entrance columns, fascia, canopy and concourse walls are light concrete
+  with physical tiling/ribbing; the ENTRANCE sign and steel supports read as
+  dark metal; glazing is translucent rather than opaque concrete/grass.
+  Compared with the pre-correction \fpath{logs/stadium-procedural-materials/renders/day/03_main_entrance_south.png},
+  the green/yellow soil/grass mottling that previously covered concrete,
+  columns and glazing is gone.
+\item \fpath{07_cafeteria_interior.png} and
+  \fpath{27_close_interior_floor_wall.png}: interior walls/ceilings are
+  white/grey concrete and panel profiles, the cafeteria floor shows the
+  subtype-4 \code{Linoleum_Floor_001} tiled/paving recipe (profile slot 151), the
+  concrete corridor floor remains concrete/plaster, tables are brown wood,
+  chairs are teal plastic and dark metal frames; the materials are visibly
+  distinct within one frame.
+\item \fpath{13_bowl_rainbow_overview.png}, \fpath{14_bowl_rainbow_south.png},
+  \fpath{15_bowl_rainbow_corner_se.png}, \fpath{16_seat_lod_near_transition.png}
+  and \fpath{17_seat_lod_far_transition.png}: the pitch is green striped natural
+  turf with white football markings and a goal net; the stands show continuous
+  rainbow polymer seating (magenta/purple/blue/cyan/green through yellow/orange/red)
+  with concrete steps, metal rails and roof structure; near and far seat LOD
+  views preserve seat placement, colour bands and material identity without a
+  material-scale discontinuity.
+\item \fpath{18_close_pitch_goal_net.png}, \fpath{19_close_pitch_goal_side.png}
+  and \fpath{28_pitch_floodlit_corner.png}: grass blades/tufts are confined to
+  the pitch/landscaped ground; goal frame and net are distinct white structural
+  elements; advertising boards display dark emissive/LED panels.
+\item \fpath{22_close_vip_glass_facade.png}, \fpath{23_close_roof_acrylic_inside.png},
+  \fpath{24_close_roof_acrylic_rim.png} and \fpath{25_close_concrete_steel_bowl.png}:
+  VIP glazing is translucent with reflections; roof acrylic has its
+  low-amplitude translucent panel profile; concrete ribs and steel members are
+  grey/white metal/concrete rather than grass; the bowl bowl/seating geometry
+  and roof remains intact.
+\item \fpath{09_parking_east_empty.png}, \fpath{10_parking_road_junction.png},
+  \fpath{11_forest_edge_parking_roads.png} and \fpath{12_forest_trail.png}: the
+  parking lots remain empty (no vehicles or people), roads and bays are dark
+  asphalt/paving with readable markings, and grass tufts occur only on
+  landscaping/grass material strips and forest ground; trees have green
+  foliage, brown trunks and distinct soil/rock/path surfaces.
+\end{itemize}
+The captures use the documented flat compatibility shading path, so they show
+the generated procedural cache layers (the same layers produced by the
+corrected profile records and category recipes), not live 3D Proc3 shading.
+The visible strong baked-pattern repetition/aliasing and the high brightness
+seen in some close-ups are inherited from the existing flat/baked path and
+lighting/exposure setup; they are not claimed as live procedural results.
+
+\paragraph{Night visual inspection.}
+The 28 night views were opened and inspected. \fpath{28_pitch_floodlit_corner.png}
+and \fpath{13_bowl_rainbow_overview.png} show a starry sky over the roof,
+floodlit/moonlit concrete and roof structure, rainbow polymer seats and the
+green marked pitch, with no grass or terrain-mix mottling on roof, concrete,
+metal or glazing. \fpath{03_main_entrance_south.png} shows the concrete/glass
+entrance with the same material identity as day. \fpath{07_cafeteria_interior.png}
+shows the interior floor tile/paving recipe, white concrete/plaster walls and
+ceiling, brown wood tables and teal chairs. \fpath{25_close_concrete_steel_bowl.png}
+and \fpath{26_close_rail_upper_walkway.png} show concrete ribs, metal rails and
+translucent panels distinct from grass/soil. The night captures have the same
+flat-compatibility caveat as day: they show generated procedural cache layers,
+not live 3D Proc3 shading, and the live procedural compile blocker is recorded
+in Section~\ref{sec:live}.
+
+\subsection{Remaining limitations}
+\begin{itemize}
+\item \textbf{Live procedural validation.} The two Maximum capture sessions use
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1}; they prove the corrected material
+assignment, generator bake, brush-map and flat shading integration, not live
+3D Proc3 shading. The live-procedural attempt is reported in
+Section~\ref{sec:live}.
+\item \textbf{Graph-less live profiles.} Under the engine's current base
+procedural shading macro (\code{OCTREE_NO_LEGACY_PROCEDURAL}), legacy Proc3
+recipes are compiled out; graph-less profiles such as the 54 stadium profiles
+do not have definition graphs. The correction adds a bounds-safe baked-layer
+fallback for that variant, but live 3D evaluation of the stadium-specific
+\code{Proc3Stadium} microgeometry/weathering can only be claimed for a build
+variant that includes the legacy/Proc3 evaluator or after stadium profiles
+receive authored GPU SDF graphs. This is an engine architecture limitation
+independent of the index correction.
+\item \textbf{RADV cold-compile limitation.} The live procedural-shading
+attempt reproducibly crashes with SIGSEGV during RADV cold compilation
+(Section~\ref{sec:live}); no live procedural render or validation is claimed.
+The day/night captures are explicitly the flat compatibility path.
+\item \textbf{Baked pattern scale/aliasing.} Flat captures sample the
+1024$\times$1024 generated cache layers with the existing triplanar/mapping
+code; dense ribbing/dot patterns and high exposure are visible in some views
+and were not altered by this assignment/index correction.
+\item \textbf{No new profiles.} The 54 authored profiles were reused; profile
+metadata changed only for the audited metal family errors and recipe dispatch
+moved to existing/new recipe GLSL files. The 112-recipe catalogue is unchanged.
+\end{itemize}
+
+\section{Files changed}
+The correction is confined to the following task-owned files (plus their
+folder \code{README.md}/\code{API.md}, specifications, handbook chapters and
+report index entries):
+\begin{itemize}
+\item Assets: \fpath{assets/materials/stadium.vkprocedural};
+\fpath{assets/materials/README.md}; all nine
+\fpath{assets/models/stadium/*.vkmodel}.
+\item Geometry/procedural: \fpath{src/geometry/procedural/StadiumMaterialProfiles.hpp/.cpp},
+\fpath{src/geometry/procedural/ProceduralTextureSettings.cpp},
+\fpath{src/geometry/procedural/README.md/API.md}.
+\item Geometry/materials: \fpath{src/geometry/materials/SceneMaterialTable.cpp}.
+\item Renderer/generator: \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.hpp/.cpp}
+and folder docs; \fpath{src/render/gpu/ssbo/README.md/API.md};
+\fpath{src/render/scene/API.md}.
+\item Application/controllers: \fpath{src/app/MyApp.hpp},
+\fpath{src/app/MyApp.cpp} (grass mask),
+\fpath{src/app/controllers/PendingRaymarchSamples.hpp},
+\fpath{src/app/controllers/VegetationSampler.cpp}.
+\item World/document: \fpath{src/world/landmarks/document/ModelDocument.cpp}
+and folder \code{API.md}.
+\item Shaders: \fpath{shaders/includes/procedural/ProceduralMaterialScene.glsl},
+\fpath{shaders/includes/procedural/common/Proc3Math.glsl},
+\fpath{shaders/includes/procedural/common/Proc3Stadium.glsl},
+\fpath{shaders/includes/procedural/graph/ProcGraphCommon.glsl},
+\fpath{shaders/includes/procedural/materials/coating/Stadium_Smooth_Coating.glsl},
+\fpath{shaders/includes/procedural/materials/metal/Stadium_Brushed_Metal.glsl},
+the masonry/metal/coating \code{Category.glsl} headers,
+\fpath{shaders/includes/solid/MaterialMixSample.glsl}, and their folder docs.
+\item Tests/tooling: \fpath{tests/stadium_procedural_materials_test.cpp},
+\fpath{tests/football_stadium_scene_test.cpp},
+\fpath{scripts/test_stadium_procedural_materials.sh},
+\fpath{scripts/render_stadium_material_correction.sh},
+\fpath{scripts/run_stadium_live_procedural_probe.sh},
+\fpath{scripts/probe_stadium_live_procedural.py}.
+\item Documentation/reports: \fpath{docs/stadium_material_assignment_correction_audit.tex},
+\fpath{docs/stadium_material_assignment_correction.tex},
+\fpath{docs/README.md}, \fpath{docs/reports/README.md},
+\fpath{docs/specs/procedural_materials.md},
+\fpath{docs/specs/model-document.md},
+\fpath{docs/specs/raymarch-displacement.md},
+handbook chapters 01, 11, 13, 23, 24 and 26, and the affected
+\code{README.md}/\code{API.md} files.
+\end{itemize}
+
+\section{Commits and completion state}
+Task commits created for this correction (all through
+\code{MSG="..." ALERT_MODE=off make commit}):
+\begin{itemize}
+\item \code{e2fffaba} --- remap nine models and stadium profiles to dedicated
+material bases 199--252, update C++ registry/packer/table/generator/application
+mapping and validation.
+\item \code{670b090e} --- shader material-base mapping, graph bounds/live
+fallback, new stadium recipes and category dispatch.
+\item \code{670d9b1e} --- 2,040-check (later extended) stadium material test,
+scene validation, capture and live-probe tooling.
+\item \code{f0f6fef0} --- folder README/API, specifications, handbook chapter
+updates and Phase~1 audit report.
+\item \code{908f4414} --- keep profile 151/source coating dispatch
+(\code{Linoleum_Floor_001} and source \code{p.header.x == 92u}); test guard.
+\item \code{a623ca24} --- document corrections (floor dispatch, 2,041 checks,
+253-record table/thumbnail sizes, 99-check scene test).
+\item \code{6e369bec} --- live-procedural probe waits for the asynchronous
+pipeline compile outcome before rendering.
+\item Final task commit: adds this implementation report and the
+  \fpath{docs/README.md} / \fpath{docs/reports/README.md} index entries,
+  following \code{6e369bec} and unrelated concurrent repository commits.
+\end{itemize}
+The \code{MyApp.cpp} grass-mask hunk
+(\code{findMaterialBase} for \code{Stadium_Grass_Ground}/\code{Stadium_Grass_Dry})
+was already committed in \code{9c11c059} by concurrent Task~05B work while
+sharing the worktree; it is present in the repository base used by this
+report. Other agents' dirty files in the shared worktree (residency, Morton,
+tree materials, anatomy) were never staged as part of this task.
+
+\end{document}
