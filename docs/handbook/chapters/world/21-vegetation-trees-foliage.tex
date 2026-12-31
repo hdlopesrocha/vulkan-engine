@@ -618,6 +618,40 @@ when geometry handlers are shared across material-only views. \code{PlantCache},
 \code{DesertBiome} plant layers and Test Object catalogues remain outside the
 botanical semantic binding system.
 
+\paragraph{Authored snapshot cache (Task 32D).}
+\code{BiomeTreeCache::getOrBuild()} retains an immutable cache-owned
+\code{TreeDocumentLibrary} snapshot in a \code{shared_ptr<const ...>}, so warm
+calls no longer deserialize the 159 production \code{.vktree} documents.
+Freshness uses an exact metadata signature over the canonical resolved library
+directory (following \code{VULKAN_TREE_LIBRARY} / built-in resolution), the
+sorted recursive relative \code{.vktree} path list with size and nanosecond
+mtime (additions, removals and renames included), and every resolved
+\code{.vkfoliage} sidecar path with the same metadata, including external
+relative dependencies outside the library root. The warm scan enumerates and
+stats files only; it never opens or parses documents. A stale signature enters
+a dedicated single-flight refresh that does not hold
+\code{BiomeTreeCache::mutex_}; the loader recomputes the signature after
+loading, discards inconsistent candidates and retries bounded races, then
+publishes atomically while failures/cancellation retain the previously published
+snapshot and preserve generator fallback diagnostics. The one snapshot acquired
+by a call is used for authored lookup, every canonical unit's view-key
+composition and the model build, so key composition and geometry/material
+views cannot mix snapshots from different refreshes. In-process Tree Lab writes
+call \code{invalidateAuthoredLibrarySnapshot()} through the \code{TreeWidget}
+write callback wired in \code{MyApp}; invalidation forces the next lookup to
+reload even when size/mtime metadata is unchanged, is thread-safe, leaves
+active builders and generated species-profile model sets intact, and does not
+alter filesystem freshness. Snapshot bytes are charged once through
+\code{memoryCacheBytes()}/entries and \code{MemoryBudgetController} accounting;
+active \code{shared_ptr} users pin it, unreferenced snapshots are
+LRU-reclaimable, reclaiming a snapshot leaves held model sets and
+geometry/atlas artifacts valid, and the next request reloads it. On the 159
+asset production library the warm \code{getOrBuild()} median dropped from
+Task~31's 92.55\,ms (reloading the library each call) to 1.21\,ms
+(p95 1.34\,ms; metadata scan 1.17\,ms median, key composition 0.042\,ms),
+with cold load 94.69\,ms and material/geometry/sidecar refresh retaining full
+parse correctness.
+
 Procedural material activation is explicit and render-thread affine.
 \code{ProceduralMaterialActivation} provides a mutex-backed generation-token
 queue, pin ownership and LRU slot policy. Workers only enqueue plain raw brush

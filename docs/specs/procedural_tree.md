@@ -230,6 +230,22 @@ presentation and effective `foliageWindResponse`). Material-only changes reuse
 geometry/atlas pointers while returning fresh views; authored model-set
 freshness includes each unit's current view key. Preferring authored `.vktree`
 assets and generator fallback for missing assets/species overrides is unchanged.
+`BiomeTreeCache::getOrBuild()` caches the parsed `TreeDocumentLibrary` in an
+immutable shared snapshot; warm calls verify an exact metadata signature over
+the canonical library directory, sorted recursive `.vktree` relative paths,
+sizes and high-precision mtimes, and every resolved `.vkfoliage` sidecar
+(including external relative dependencies) without deserializing documents.
+Refreshes are single-flight outside the artifact/model-set mutex, recompute the
+signature after loading, retry bounded changes, and publish atomically; failure
+or cancellation retains the previous snapshot while preserving generator
+fallback diagnostics. The same snapshot feeds authored lookup, model-set key
+composition and `build()`. `TreeWidget` in-process authored writes notify
+`MyApp`, which calls `invalidateAuthoredLibrarySnapshot()`; this supplements
+automatic metadata validation when file metadata is unchanged and does not
+invalidate generated species-profile sets or active snapshots. Snapshot bytes
+are included in cache memory accounting/reclaim as one LRU-reclaimable entry
+pinned by active `shared_ptr` users; reclaiming it leaves held snapshots,
+model sets and geometry/atlas artifacts valid and the next request reloads it.
 `TreeParameters::sameGeometry` still excludes light-only fields. The runtime
 semantic path uses reusable `tree::TreeMaterialStampPlan` validation and
 `TreeHandler::applyToOctree(..., plan, ...)`; non-empty unavailable bindings

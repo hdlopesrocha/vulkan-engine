@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -90,6 +91,14 @@ public:
 
     bool ready() const;
 
+    // Explicitly invalidates the cached authored TreeDocumentLibrary
+    // freshness state (for known in-process authored-library writes where
+    // filesystem metadata may be unreliable). Snapshots still held by active
+    // getOrBuild() callers remain valid; the next authored lookup re-evaluates
+    // the library and refreshes atomically. Generated species-profile model
+    // sets are not invalidated by this call.
+    void invalidateAuthoredLibrarySnapshot();
+
     // App-owned activation transport. Workers call requestMaterialActivation()
     // with an immutable validated plan; the sink (set on the main thread by
     // MyApp) forwards only deduplicated procedural raw brushes to the
@@ -98,7 +107,44 @@ public:
     void setMaterialActivationCallback(std::function<void(int)> callback);
     void requestMaterialActivation(const tree::TreeMaterialStampPlan& plan);
 
+#ifdef BIOME_TREE_CACHE_TEST_SEAM
+    // Narrow CPU-only deterministic instrumentation seam for authored snapshot
+    // lifecycle, concurrency barriers, cancellation, race and reclaim tests.
+    using AuthoredSnapshotTestHook =
+        std::function<void(const char* phase, const std::string& directory,
+                           int attempt)>;
+    void setAuthoredSnapshotTestHook(AuthoredSnapshotTestHook hook);
+    void resetAuthoredSnapshotTestState();
+    [[nodiscard]] std::uint64_t authoredSnapshotLoadAttemptsForTest() const;
+    [[nodiscard]] std::uint64_t authoredSnapshotMetadataScansForTest() const;
+    [[nodiscard]] std::uint64_t authoredSnapshotPublishCountForTest() const;
+    [[nodiscard]] std::shared_ptr<const void>
+    authoredSnapshotHandleForTest() const;
+    // CPU benchmark helpers that expose the exact warm path stages without
+    // changing production API or cache semantics.
+    [[nodiscard]] std::string authoredSnapshotMetadataSignatureForTest(
+        std::string* error = nullptr) const;
+    [[nodiscard]] std::shared_ptr<const void>
+    acquireAuthoredSnapshotForTest(std::atomic<bool>* cancel,
+                                   std::string* error = nullptr);
+    [[nodiscard]] std::uint64_t composeModelSetKeyForTest(
+        const BuildSettings& settings,
+        const std::shared_ptr<const void>& snapshotHandle,
+        std::string* error = nullptr) const;
+#endif
+
 private:
+    struct AuthoredLibrarySnapshot;
+
+    void acquireAuthoredLibrarySnapshot(
+        std::atomic<bool>* cancel,
+        std::shared_ptr<const AuthoredLibrarySnapshot>& outSnapshot,
+        std::string& outError);
+    void noteAuthoredMetadataScan() const;
+    void notifyAuthoredTestHook(const char* phase,
+                                const std::string& directory,
+                                int attempt) const;
+
     std::shared_ptr<const ModelSet> build(
         const BuildSettings& settings,
         const TreeDocumentLibrary* authoredLibrary,
@@ -130,7 +176,9 @@ private:
     std::condition_variable cv_;
     std::shared_ptr<const ModelSet> models_;
     std::uint64_t modelsKey_ = 0;
+    std::uint64_t modelsSnapshotRevision_ = 0;
     bool hasModelsKey_ = false;
+    bool hasModelsSnapshotRevision_ = false;
     bool building_ = false;
 
     std::unordered_map<std::uint64_t,
@@ -153,12 +201,36 @@ private:
     mutable std::mutex activationMutex_;
     std::function<void(int)> materialActivationCallback_;
 
+    // Authored-library snapshot state is synchronized independently from
+    // mutex_ so filesystem metadata scans and document parsing never hold the
+    // artifact/model-set lock. Lock order when both are needed is mutex_ then
+    // authoredMutex_ (getOrBuild acquires/releases authoredMutex_ before
+    // entering the model-set loop).
+    mutable std::mutex authoredMutex_;
+    std::condition_variable authoredCv_;
+    std::shared_ptr<const AuthoredLibrarySnapshot> authoredSnapshot_;
+    std::uint64_t authoredInvalidationSerial_ = 0u;
+    std::uint64_t authoredRevisionCounter_ = 0u;
+    bool authoredRefreshing_ = false;
+    std::uint64_t authoredLastUse_ = 0u;
+    // Inert unless compiled with BIOME_TREE_CACHE_TEST_SEAM. Declared
+    // unconditionally so test and production translation units share the same
+    // class layout when the runtime object cache is reused across suites.
+    using AuthoredSnapshotTestHookFn =
+        std::function<void(const char*, const std::string&, int)>;
+    AuthoredSnapshotTestHookFn authoredTestHook_;
+    mutable std::uint64_t authoredLoadAttempts_ = 0u;
+    mutable std::uint64_t authoredMetadataScans_ = 0u;
+    mutable std::uint64_t authoredPublishCount_ = 0u;
+
     std::shared_ptr<const BiomeTreeGeometryArtifact> trackGeometry(
         std::shared_ptr<BiomeTreeGeometryArtifact> artifact);
     std::shared_ptr<const BiomeTreeAtlasArtifact> trackAtlas(
         std::shared_ptr<BiomeTreeAtlasArtifact> artifact);
     std::shared_ptr<const BiomeTreeModel> trackModel(
         std::shared_ptr<BiomeTreeModel> model);
+    std::shared_ptr<const AuthoredLibrarySnapshot> trackSnapshot(
+        std::shared_ptr<AuthoredLibrarySnapshot> snapshot);
     static std::uint64_t estimateGeometryBytes(
         const BiomeTreeGeometryArtifact& geometry);
     static std::uint64_t estimateAtlasBytes(

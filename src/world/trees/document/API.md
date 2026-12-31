@@ -36,7 +36,7 @@
   `std::vector<tree::FoliageCluster> clusters`, `std::vector<tree::RootNode> roots`,
   `std::vector<tree::BotanicalFeature> features`,
   `std::vector<tree::TreeCavity> cavities`,
-  `std::vector<tree::TreeSegment> detailSegments`, `sourcePath`.
+  `std::vector<tree::TreeSegment> detailSegments`, `sourcePath`, plus non-serialized runtime provenance captured by `loadFromFile()`: `resolvedFoliagePath`, `resolvedFoliageSize`, `resolvedFoliageWriteTimeTicks` and `hasResolvedFoliageMetadata` (canonical resolved sidecar path and nanosecond metadata used by `BiomeTreeCache` snapshot freshness, never written by `serialize()` or affecting validation/identity).
 - v3 adds `parameters.materials`, an object containing exactly six required
   string properties in writer order: `trunkBark`, `branchBark`, `rootBark`,
   `exposedRoot`, `deadwood`, `detailWood`. All six empty strings are a valid
@@ -65,8 +65,11 @@
   versions are rejected with max 3 reported; a failed parse leaves the target
   document unchanged.
 - `bool loadFromFile(path,error)` — resolves/loads the referenced v2
-  `.vkfoliage`, copies only `parameters.foliage`, validates the full document
-  including semantic binding, and assigns atomically.
+  `.vkfoliage` (absolute, CWD-relative, tree-directory-relative or
+  parent-directory-relative), records the canonical resolved sidecar path and
+  high-precision metadata in the non-serialized provenance fields, copies only
+  `parameters.foliage`, validates the full document including semantic binding,
+  and assigns atomically.
 - `tree::TreeHandler buildHandler() const`; `void applyToHandler(tree::TreeHandler&) const`
   — restore skeleton/roots/features/cavities/details, stats, foliage and exact
   `parameters.materials` directly without running the generator.

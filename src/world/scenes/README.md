@@ -39,7 +39,7 @@ live in `src/app/scenes/`.
 | `TestObjectCatalog.hpp`, `TestShapeMaterials.hpp/.cpp`, `TestScene.hpp` | Shared test-shape geometry catalogue, per-role material catalogue and camera helper used by the generic `test-shape` view. Catalogue stamps use `painterScale` (default `1.0`, real-world 1 m triplanar cycle); Main's `HeightmapIslandTerrain` overrides it to `0.01` (historical 100 m cycle) and the generic Test/Lab views read `sceneConfiguration.painterScale`. |
 | `MusicScene.hpp/.cpp` | Music-scene descriptor/camera fallback; capsule instances are `.vkscene` objects. |
 | `ProceduralBiomeTextLayout.hpp` | Shared layout constants for the biome-text cinematic runtime. |
-| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp`, `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp`, `BiomeTreeGeometryArtifact.hpp`, `BiomeTreeAtlasArtifact.hpp`, `PlantCache.hpp/.cpp`, `GlobalTrees.hpp/.cpp` | Shared scene-local/global forest and plant builders, caches and late-binding assets. `BiomeTreeCache` separates immutable geometry, impostor-atlas and semantic-material view artifacts with domain-separated keys; authored `.vktree` assets (`TreeDocumentLibrary`) are fully fingerprinted and material-only changes reuse geometry/atlas while returning a fresh view. `BiomeForestBuilder` validates one reusable `TreeMaterialStampPlan` per unit before any stamping, reports unavailable bindings fail-closed with slot/species diagnostics, preserves empty-binding legacy raw policy, and forwards procedural-brush activation requests through the cache transport. |
+| `BiomeForestBuilder.hpp/.cpp`, `BiomeForestBuildSettings.hpp`, `BiomeForestAssets.hpp`, `BiomeTreeCache.hpp/.cpp`, `BiomeTreeModel.hpp`, `BiomeTreeGeometryArtifact.hpp`, `BiomeTreeAtlasArtifact.hpp`, `PlantCache.hpp/.cpp`, `GlobalTrees.hpp/.cpp` | Shared scene-local/global forest and plant builders, caches and late-binding assets. `BiomeTreeCache` separates immutable geometry, impostor-atlas and semantic-material view artifacts with domain-separated keys; authored `.vktree` assets (`TreeDocumentLibrary`) are fully fingerprinted and material-only changes reuse geometry/atlas while returning a fresh view. Authored libraries are parsed once into an immutable snapshot guarded by a cheap canonical-directory + recursive `.vktree`/resolved-sidecar metadata signature, single-flight atomic refresh with post-load race retry and explicit `invalidateAuthoredLibrarySnapshot()` for in-process edits; snapshot memory is accounted and reclaimable without invalidating held snapshots/models/artifacts. `BiomeForestBuilder` validates one reusable `TreeMaterialStampPlan` per unit before any stamping, reports unavailable bindings fail-closed with slot/species diagnostics, preserves empty-binding legacy raw policy, and forwards procedural-brush activation requests through the cache transport. |
 | `SceneStatistics.hpp/.cpp`, `SceneLayerStatistics.hpp` | Per-scene resource snapshot for MP4 export stats JSON: layer list, per-layer octree node count/memory estimate, impostor atlas/instance memory, foliage card/transform memory, process RSS and optional GPU heap usage/budget. |
 | `InfiniteTerrainListener.hpp/.cpp` | Camera-following terrain listener used by `HeightmapIslandTerrain`. |
 | `OpenWorldTerrainConfig.hpp/.cpp`, `OpenWorldTerrainSettings.hpp/.cpp` | Open-world scale constants and `.vkscene` terrain configuration codec, including optional `ecosystem` (`EcosystemConfig`), `worldGenesis` (`WorldGenesisConfig`) and `surfaceFormation` (`SurfaceFormationConfig`) blocks alongside environment/vegetation/linear/hydrology/climate/erosion blocks. |
@@ -163,6 +163,23 @@ artifact, and memory accounting counts geometry/atlas/view bytes once while
 retaining any artifact still referenced by a live view or model set.
 `setMaterialActivationCallback`/`requestMaterialActivation` provide the
 worker-to-main-thread activation transport (plain raw procedural brushes only).
+
+`getOrBuild()` additionally caches an immutable authored-library snapshot
+(`shared_ptr<const ...>`): warm calls perform only sorted recursive `.vktree`
+and resolved `.vkfoliage` metadata scans (canonical directory, relative path,
+size, nanosecond mtime, including external relative sidecars), comparing an
+exact signature before reusing parsed documents. Refreshes are single-flight on
+a dedicated mutex/condition variable without holding `mutex_` during
+filesystem/parse work, recompute the signature after loading, discard/retry
+inconsistent candidates (bounded), publish atomically, and retain the previous
+snapshot on failure/cancellation. The same snapshot drives authored lookup,
+composed model-set key calculation and `build()`. In-process Tree Lab asset
+writes call `invalidateAuthoredLibrarySnapshot()` through `MyApp`; explicit
+invalidation forces the next lookup to reload even when size/mtime are
+unchanged, without disturbing generated species-profile sets or active
+builders. Snapshot bytes join `memoryCacheBytes`/entries/accounting; active
+references pin it, LRU reclaim may drop an unreferenced snapshot without
+invalidating models/artifacts, and the next call reloads it.
 
 `BiomeForestBuilder` preflights a unit's semantic binding into one shared
 `TreeMaterialStampPlan` before creating assets or mutating the target octree;

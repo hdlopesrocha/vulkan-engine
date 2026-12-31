@@ -1,0 +1,595 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.72cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.6em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=flexible,frame=single}
+
+\title{Authored Model-Set Snapshot Cache Optimization\\
+Immutable Tree Document Library Snapshot Implementation Report (Task 32D)}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Authored Model-Set Snapshot Cache Optimization Immutable Tree Document Library Snapshot Implementation Report Task 32D}
+}
+
+\begin{document}
+\maketitle
+
+\section{Executive summary}
+\label{sec:summary}
+
+Task~32D removes authoritative library re-parsing from the warm
+\code{BiomeTreeCache::getOrBuild()} path without weakening freshness checks.
+Every warm call now verifies an exact metadata signature over the canonical
+authored library directory, its recursively discovered \code{.vktree} files
+(normalized relative path, file size and nanosecond modification time) and
+every resolved \code{.vkfoliage} sidecar (including references resolved outside
+the library root). If unchanged, the call reuses one immutable
+\code{shared_ptr<const AuthoredLibrarySnapshot>} containing the already parsed
+\code{TreeDocumentLibrary}; no document is opened or deserialized. If stale,
+a dedicated single-flight refresh loads a private candidate, recomputes the
+metadata signature after loading, discards inconsistent candidates and retries
+bounded races before atomically publishing a new snapshot. Failed or cancelled
+refreshes retain the previously published snapshot and preserve existing
+generator fallback diagnostics. The same acquired snapshot is used for authored
+unit lookup, model-set key composition and the actual model build, so a refresh
+cannot mix library views during one call.
+
+On the 159-asset production library, measured with the Task~31 workload on the
+same host, warm \code{getOrBuild()} returning the cached model set improved
+from a Task~31 median of \textbf{92.55\,ms} to \textbf{1.21\,ms} (p95
+\textbf{1.34\,ms}; range 1.19--1.51\,ms). The warm metadata signature scan alone
+is 1.17\,ms median, model-set key composition is 0.042\,ms median, and eight
+concurrent callers averaged 1.26\,ms per call (p95 1.68\,ms, 200 calls in
+38.6\,ms wall). Cold library loading remains functionally complete and measured
+94.69\,ms median on this host (Task~31 baseline 91.96\,ms); material-only and
+geometry/sidecar refreshes retain full parse-and-rebuild correctness.
+
+The focused cache contract now passes \textbf{151 checks, 0 failures} (previous
+50 checks preserved verbatim plus 101 deterministic snapshot tests). All
+required tree/forest/validation/document/persistence/migration regressions pass.
+Strict \code{-Wall -Wextra -Wshadow -Werror} compilation passes for the changed
+cache/document/widget/test translation units; \code{MyApp.cpp} passes with only
+unrelated pre-existing header/aggregate-initializer warnings suppressed and
+\code{make -j8 debug} plus \code{make docs} results are recorded in
+Section~\ref{sec:build}. No GPU validation is claimed for this CPU-only cache
+optimization.
+
+\section{Baseline and shared working-tree condition}
+\label{sec:baseline}
+
+\begin{itemize}
+\item Required baseline: Task~32C commit
+\code{1a61e5d76f246c7745910c722d43b513811b47ed} was present on master and
+verified at task start. During the task, unrelated concurrent agents advanced
+the shared master with Task~G commits \code{04505cb0} and \code{8e546ae8};
+Task~32D was committed selectively on top of the then-current shared master
+without staging, reverting or modifying unrelated changes.
+\item The shared worktree also contained unrelated dirty Task~G, Vehicle Lab,
+Civilization Labs, Speech and Task~04 files. Task~32D touched only its own
+files/hunks; the selective commit used a temporary index built from current
+\code{HEAD} and filtered Task~32D hunks, then restored the shared index so
+unrelated staged/unstaged work remained untouched. One coordination anomaly is
+recorded honestly: the small callback-wiring hunk in
+\fpath{src/app/MyApp.hpp} was already present in the working tree and was swept
+into the concurrent unrelated Task~G commit \code{04505cb0} by that agent's
+broad staging before Task~32D committed; the wiring is present on shared master
+and Task~32D's own selective commit excludes the now-unrelated dirty
+\code{MyApp.hpp} changes.
+\item Source files changed by Task~32D:
+  \fpath{src/world/scenes/BiomeTreeCache.hpp/.cpp},
+  \fpath{src/world/trees/document/TreeDocument.hpp/.cpp},
+  \fpath{src/ui/widgets/TreeWidget.hpp/.cpp},
+  \fpath{src/app/MyApp.hpp} callback wiring (pre-landed on master in the
+  concurrent Task~G commit noted above),
+  \fpath{tests/biome_tree_cache_test.cpp},
+  \fpath{scripts/runtime_tree_test_common.sh},
+  \fpath{scripts/test_biome_tree_cache.sh},
+  affected folder \code{README.md}/\code{API.md} files,
+  \fpath{docs/specs/procedural_tree.md},
+  \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex},
+  \fpath{docs/handbook/chapters/quality/24-validation-and-testing.tex},
+  \fpath{docs/handbook/chapters/quality/25-performance-method-and-measurements.tex},
+  \fpath{tests/README.md}, \fpath{scripts/README.md}, and this report.
+\item Task~32D logs are under
+  \fpath{logs/botanical-authored-model-set-snapshot-cache/}; report
+  intermediates/PDF are outside the repository under
+  \fpath{/tmp/opencode/botanical-authored-model-set-snapshot-cache/}.
+\item Environment: AMD Ryzen~9 6900HX (16 logical CPUs), Linux~6.8.0 x86\_64,
+  g++~13.3.0, 31 December 2026. No production assets, shaders, renderer sources
+  or tree schemas were modified.
+\end{itemize}
+
+\section{Task 31 baseline and root cause}
+\label{sec:root_cause}
+
+Task~31 measured that \code{BiomeTreeCache::getOrBuild()} called
+\code{TreeDocumentLibrary::loadBuiltins()} on every invocation. That operation
+recursively enumerated the library, sorted 159 \code{.vktree} paths, parsed
+every JSON document, resolved and parsed its \code{.vkfoliage} sidecar, ran
+validation and duplicate-type checks, and only then computed each canonical
+unit's authored view key. Authored library load median was 91.96\,ms (30
+samples, p95 96.37\,ms, 90.49--98.12\,ms) and warm model-set lookup including
+that reload was 92.55\,ms (100 samples, p95 95.64\,ms,
+90.62--100.54\,ms). Single-model hot lookup was only 0.0048\,ms because it
+bypassed library parsing; the warm model-set path was dominated almost entirely
+by redundant document deserialization. Caching the library indefinitely was
+unacceptable: additions/removals/renames, edits, \code{.vkfoliage} changes and
+\code{VULKAN_TREE_LIBRARY}/directory changes must all remain visible, and
+failed/partial loads must never become visible. Task~32D therefore separates
+cheap metadata freshness validation from expensive document parsing and makes
+the parsed representation an immutable shared snapshot.
+
+\section{Immutable authored snapshot ownership}
+\label{sec:snapshot}
+
+\code{BiomeTreeCache} privately defines
+\code{struct BiomeTreeCache::AuthoredLibrarySnapshot} containing:
+
+\begin{lstlisting}
+struct BiomeTreeCache::AuthoredLibrarySnapshot {
+    std::string directory;             // canonical resolved library directory
+    std::string metadataSignature;     // exact metadata freshness signature
+    std::vector<std::string> sidecarPaths; // resolved .vkfoliage dependencies
+    TreeDocumentLibrary library;       // parsed immutable document set
+    std::uint64_t revision = 0u;       // monotonic publication revision
+    std::uint64_t invalidationSerial = 0u; // explicit-write epoch at load
+    std::uint64_t estimatedBytes = 0u; // documented document storage estimate
+};
+\end{lstlisting}
+
+The cache stores \code{std::shared_ptr<const AuthoredLibrarySnapshot>
+authoredSnapshot_}. A successful refresh builds a private candidate, only
+publishes it after complete loading/validation and post-load signature
+verification, and wraps publication atomically under the dedicated
+\code{authoredMutex_}. Once published the snapshot fields are not mutated
+(only the monotonic revision is assigned immediately before publication).
+\code{getOrBuild()} acquires a local \code{shared_ptr<const ...>} and keeps it
+alive across authored unit lookup for every canonical unit, composed key mixing
+and the complete \code{build()} call, including all per-unit worker threads.
+Concurrent refresh/invalidation cannot invalidate that held object; a later
+snapshot may replace the cache-owned pointer while active builders continue on
+their own stable snapshot.
+
+\section{Library directory resolution and metadata signature}
+\label{sec:signature}
+
+The scan uses the existing \code{TreeDocumentLibrary::findBuiltinDirectory()}
+rules unchanged: a non-empty \code{VULKAN_TREE_LIBRARY} wins; otherwise
+\code{assets/trees}, \code{bin/assets/trees}, \code{../assets/trees} and
+\code{../../assets/trees} are tested for a recursive \code{.vktree} and the
+fallback is \code{assets/trees}. The resulting configured path is normalized
+through \code{std::filesystem::weakly_canonical()} with an
+absolute/lexical fallback, so symlinked or relative spellings of the same
+directory map to one canonical identity while a different resolved directory
+cannot reuse another snapshot.
+
+The exact freshness signature is a length-prefixed sequence (not a lossy hash):
+
+\begin{enumerate}
+\item version tag \code{biome-tree-library-snapshot-v1};
+\item canonical resolved library directory string;
+\item sorted count of recursively discovered \code{.vktree} regular files;
+\item for each file, sorted by normalized relative path:
+  versioned relative path, byte size and nanosecond modification time;
+\item sorted count of resolved sidecar dependencies;
+\item for each sidecar: canonical resolved path, existence flag, and when
+  present byte size and nanosecond modification time.
+\end{enumerate}
+
+On Linux/macOS the scan uses POSIX \code{readdir} with \code{d\_type} recursion
+and one \code{stat()} per \code{.vktree} and sidecar file to obtain regular-file
+type, size and nanosecond \code{st_mtim}/\code{st_mtimespec} metadata; a guarded
+\code{std::filesystem} fallback preserves portability. This optimization was
+driven by profiling the first implementation: a generic recursive filesystem
+iterator plus multiple \code{is\_regular\_file}/\code{file\_size}/
+\code{last\_write_time} probes cost 2.48--5.32\,ms median for 318 files on the
+reference host, whereas direct directory entry traversal and single-stat
+metadata brought the metadata scan to 1.17\,ms median without omitting any file
+or metadata field. The scan enumerates directories and stats files only; it
+never opens or deserializes \code{.vktree} or \code{.vkfoliage} content on the
+warm path. Nested additions/removals/renames change the sorted relative path
+set; size or timestamp changes alter per-file fields; directory/env changes
+alter the canonical directory field.
+
+\section{\texorpdfstring{\code{.vktree}}{.vktree} and \texorpdfstring{\code{.vkfoliage}}{.vkfoliage} dependency freshness}
+\label{sec:dependencies}
+
+\code{TreeDocument::loadFromFile()} resolves its referenced \code{.vkfoliage}
+using the pre-existing rules (absolute; existing CWD-relative; tree-directory
+relative; parent-directory relative) and now records non-serialized runtime
+provenance on the loaded document: canonical \code{resolvedFoliagePath},
+\code{resolvedFoliageSize}, \code{resolvedFoliageWriteTimeTicks}
+(nanosecond ticks) and \code{hasResolvedFoliageMetadata}. Serialization,
+validation, document identity and key generation do not include or change these
+fields. A refresh records every distinct resolved sidecar path from the loaded
+documents, verifies each loaded document's captured sidecar metadata against a
+fresh stat, and builds the final signature with the same sorted sidecar set.
+This includes external relative paths outside the authored root, for example a
+document in \code{assets/trees/} referencing
+\code{external/cache-external.vkfoliage} resolved under its parent asset
+directory. Sidecar additions/removals/modifications in size or timestamp are
+therefore detected on subsequent calls without parsing all documents.
+
+The metadata signature controls only whether the parsed snapshot refreshes.
+Existing content semantics remain authoritative for model-set reuse: the
+composed model-set key still mixes settings plus every canonical unit's full
+authored view key (complete geometry fingerprint over nodes, clusters, roots,
+features, cavities, detail segments, schema parameters and geometry config;
+material config/binding; atlas family/seed/tint inputs and presentation fields).
+A metadata-only touch (same bytes, new timestamp; same semantics, changed size
+via description) reloads the snapshot but returns the existing model set when
+the composed semantic key is unchanged. A material-only edit refreshes material
+views while reusing geometry/atlas pointers; a node-content edit with unchanged
+node count, geometry-parameter edit or sidecar geometry-size edit produces a
+new geometry key/artifact and refreshes the affected unit's atlas while
+unchanged units keep their artifacts.
+
+\section{Snapshot refresh, race detection and publication rules}
+\label{sec:refresh}
+
+\code{acquireAuthoredLibrarySnapshot(cancel, outSnapshot, outError)} performs:
+
+\begin{enumerate}
+\item resolve the effective library directory and scan the current metadata
+  signature (using cached sidecar paths only when the canonical directory still
+  matches the cached snapshot; otherwise sidecars are discovered after loading);
+\item under \code{authoredMutex_}, return the cached snapshot immediately when
+  the scanned signature, canonical directory and explicit invalidation serial
+  all match and no refresh is in flight;
+\item otherwise single-flight a refresh. Each bounded attempt (four maximum)
+  rescans the canonical directory and core tree metadata before loading, invokes
+  test instrumentation points, calls \code{TreeDocumentLibrary::loadDirectory()}
+  into private temporary storage, checks cancellation, rescans post-load core
+  metadata and verifies all loaded sidecars' captured metadata against current
+  stats, then rescans the final signature including the discovered sidecar set;
+\item discard and retry when the directory or tree/sidecar metadata changed
+  during load, when a loaded document has no sidecar metadata, when any sidecar
+  no longer matches its capture, when explicit invalidation advanced during the
+  attempt, or when publication observes a newer invalidation serial. Missing,
+  invalid, malformed or duplicate tree documents fail loading; if the input was
+  stable the useful parser/duplicate diagnostic is returned and no partial
+  candidate is published;
+\item on a stable, complete candidate create the immutable snapshot with
+  estimated bytes and atomically publish it, bumping the monotonic revision and
+  counted test publication counter.
+\end{enumerate}
+
+Renaming/removing/adding files during a load is caught by the before/post/final
+metadata comparisons. Modifying a sidecar between document load and final scan
+is caught by captured-metadata comparison. A change after publication is caught
+by the next call's warm metadata scan; the published snapshot remains
+internally consistent with the exact signature recorded when it was produced.
+On failure or cancellation \code{authoredSnapshot_} is left unchanged, so the
+previous valid snapshot remains retained for invalid/corrupt/failed refreshes;
+the caller receives the existing generator fallback path and diagnostic rather
+than observing a partially initialized library. The four-attempt bound prevents
+unbounded live-lock under continuous mutation; exhaustion reports a clear
+``changed while loading'' failure without publishing.
+
+\section{Single-flight synchronization and cancellation}
+\label{sec:concurrency}
+
+Snapshot state uses dedicated \code{authoredMutex_}, \code{authoredCv_},
+\code{authoredSnapshot_}, \code{authoredRefreshing_},
+\code{authoredRevisionCounter_} and \code{authoredInvalidationSerial_}.
+No recursive directory enumeration, file stat, JSON parsing, foliage loading or
+validation runs while holding \code{BiomeTreeCache::mutex_} (the artifact/model
+lock). The only nested lock order is existing \code{mutex_} then
+\code{authoredMutex_} in memory accounting/reclaim; snapshot acquisition
+releases \code{authoredMutex_} before scan/load and before returning to
+\code{getOrBuild()}, so no inverse acquisition exists and model/artifact builds
+are not serialized by snapshot parsing. Waiters observing an in-progress refresh
+wait on \code{authoredCv_}, then loop to rescan freshness rather than trusting
+pre-wait metadata; the test seam records a deterministic ``before\_refresh\_wait''
+phase without holding the lock across callbacks. Multiple unchanged concurrent
+callers therefore perform one load and one publication, share the published
+immutable snapshot and receive one model-set pointer after model single-flight.
+Cancellation is checked before each attempt, after the before-load hook, after
+load, after final metadata verification and before publication; a cancelled
+refresher clears the refreshing flag/notifies waiters without replacing a
+previously published snapshot. Model-set building keeps existing cancellation
+and single-flight behavior; cancellation returns null without caching a partial
+model set while a valid published snapshot remains reusable.
+
+\section{Stable snapshot use through key composition and build}
+\label{sec:stable}
+
+\code{getOrBuild()} calls \code{acquireAuthoredLibrarySnapshot()} once when
+\code{settings.useSpeciesProfiles} is false (species-profile builds continue to
+bypass authored loading entirely). It checks cancellation, keeps the local
+\code{shared_ptr<const AuthoredLibrarySnapshot>} alive and derives a const
+\code{TreeDocumentLibrary*} from it. That exact library is used in the
+canonical family/generation loop for authored lookup and
+\code{authoredViewKeyForUnit()} key composition and is passed unchanged to
+\code{build()}, whose worker threads use the same library for
+\code{findByType()} and \code{getOrBuildAuthoredModel()}. Existing semantics are
+preserved: \code{useAuthored} still requires a loaded library and no explicit
+tree overrides (\code{treeLeafSize}, \code{treeNodeCap},
+\code{treeClusterCap}, \code{treeFoliageSize}), explicit overrides continue
+generated fallback, failed authored loads log the same available diagnostics and
+use generator fallback, and model-set acceptance rejects stale revisions only
+if a concurrent build revision is older. Key definitions and full document
+fingerprinting were not weakened or changed.
+
+\section{Explicit invalidation contract and call sites}
+\label{sec:invalidation}
+
+\code{BiomeTreeCache::invalidateAuthoredLibrarySnapshot()} is thread-safe and
+increments \code{authoredInvalidationSerial_} under \code{authoredMutex_}, then
+notifies waiters. It does not reset or destroy \code{authoredSnapshot_}: active
+builders/callers keep their immutable snapshot alive, and the next authored
+lookup compares the stale serial and performs a full refresh even if file size
+and timestamp metadata are identical. It does not clear generated species
+profile model sets or cached geometry/atlas/model artifacts; semantic keys
+decide reuse after the refreshed snapshot. The in-process writer audit found
+only the Tree Lab authored asset export workflow (\code{TreeWidget};
+\code{TreeDocument::saveToFile()} and \code{TreeAssetBindingMigration} rewrites
+are invoked there or in the standalone migration CLI, which owns no
+\code{BiomeTreeCache}). \code{TreeWidget} therefore accepts an optional final
+\code{TreeAssetWrittenCallback} constructor parameter and invokes it after a
+successful \code{writeTreeVariant()} writes the sidecar and tree document
+(and optional model). \code{MyApp} wires that callback to
+\code{biomeTreeCache_->invalidateAuthoredLibrarySnapshot()}. No filesystem
+watcher or editor subsystem was added; automatic metadata freshness remains the
+normal mechanism for external changes. The test suite proves invalidation
+forces reload for an equal-size, equal-timestamp material edit and remains
+thread-safe while an active builder holds the old snapshot.
+
+\section{Memory accounting, pinning and reclamation}
+\label{sec:memory}
+
+The snapshot estimate sums container/string capacities for the canonical
+directory, signature and sidecar list plus per-document string capacities,
+\code{TreeDocument} vector capacities and element sizes for placement
+materials, nodes, clusters, roots, features, cavities and detail segments, plus
+the snapshot object size. It is documented as an estimate of the retained
+parsed representation (not double-counting geometry/atlas/model artifacts,
+which remain independently tracked as before).
+\code{memoryCacheBytes()} includes the retained snapshot estimate,
+\code{memoryCacheEntries()} counts it as one entry, and
+\code{memoryReclaimableBytes()}/\code{memoryReclaim()} consider it reclaimable
+only when the cache is its sole owner (\code{use\_count() == 1}) and no refresh
+is in progress. Publication wraps the snapshot in the existing cache tracking
+pattern with a custom deleter that records one allocation/deallocation in
+\code{MemoryBudgetController} accounting when a controller is attached, so the
+snapshot contributes to budget accounting once and releases on last owner
+drop. Reclamation is LRU across models, atlases, geometry and the snapshot;
+evicting the cached snapshot does not evict pinned geometry/atlas live through
+model sets, leaves external/active \code{shared_ptr} snapshots valid, and the
+next authored request simply reloads/publishes a fresh snapshot (possibly
+returning the existing cached model set when its semantic key is unchanged).
+Tests verify pinned snapshots are not reclaimed, unreferenced snapshot bytes
+are included in reclaimable bytes and freed, held model-set views and artifacts
+stay valid, accounting matches cache bytes, and next request reloads once.
+
+\section{Correctness tests and exact results}
+\label{sec:tests}
+
+\fpath{tests/biome_tree_cache_test.cpp} retains all original artifact/key checks
+and adds deterministic Task~32D scenarios using a narrow
+\code{BIOME_TREE_CACHE_TEST_SEAM} instrumentation interface (load-attempt,
+metadata-scan and publication counters, phase hooks for barriers/cancellation/
+race control, snapshot handle access and warm metadata/key benchmark helpers;
+test fields are layout-identical across production/test translation units).
+The focused runner compiles the cache TU with that seam and reports:
+
+\begin{center}
+\textbf{biome tree cache test: 151 checks, 0 failure(s)}
+\end{center}
+
+Coverage includes: initial load/publish and warm reuse with zero further loads
+(one metadata scan per warm call, same snapshot handle/model-set pointer);
+additions/rename/removal; invalid and duplicate document failure retaining the
+previously published snapshot and restoring without reload when files return;
+material-only edits reusing geometry/atlas and refreshing views; equal-count
+node content and geometry-parameter edits invalidating geometry/atlas while
+unchanged units reuse artifacts; size-only and nanosecond timestamp-only
+metadata replacements refreshing snapshots while semantic keys reuse the model
+set; referenced sidecar edits reaching authored geometry while unchanged units
+reuse artifacts; external relative sidecar freshness; environment library path
+switches/restoration and missing library fallback retaining the old snapshot;
+same-size same-timestamp invalidation; active-builder stable old snapshot across
+concurrent file edit plus invalidation; concurrent single-flight unchanged
+callers; controlled file mutation during load with waiters (inconsistent
+candidate discarded, one retry load, one publication, waiters recheck and all
+observe the new material binding); refresh cancellation retaining previous
+snapshot and recovery; model-build cancellation caching no partial set but
+keeping the snapshot; snapshot/accounting bytes, pinning, LRU reclaim, held
+model/artifact validity, controller accounting consistency, active-build
+snapshot pinning and reload after reclaim. Test timestamps use explicit fixed
+offsets and write helpers, never sleeps.
+
+Required CPU regressions were run after cleaning the shared runtime test object
+cache (the pre-existing runner only checks source timestamps, not modified
+headers, so stale objects from other tasks were removed from the temporary
+build cache before the final pass):
+
+\begin{center}
+\begin{tabular}{@{}L{0.44\linewidth}L{0.18\linewidth}L{0.30\linewidth}@{}}
+\toprule
+Runner & Result & Checks / output \\
+\midrule
+\code{test_biome_tree_cache.sh} & 0 & 151 checks, 0 failures \\
+\code{test_tree_material_runtime_integration.sh} & 0 & 42 checks, 0 failures \\
+\code{test_tree_lab_validation_material.sh} & 0 & 44 checks, 0 failures \\
+\code{test_biome_forest_material.sh} & 0 & 30 checks, 0 failures \\
+\code{test_madeira_foreground_transaction.sh} & 0 & 36 checks, 0 failures \\
+\code{test_tree_botanical_library.sh} & 0 & 733 checks, 0 failures \\
+\code{test_tree_parameter_dependency.sh} & 0 & 3{,}140 checks, 0 failures \\
+\code{test_tree_documents.sh} & 0 & 2{,}916 checks, 0 failures \\
+\code{test_tree_asset_migration.sh} & 0 & 59 checks, 0 failures \\
+\code{test_tree_botanical.sh} & 0 & 898 checks, 0 failures \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+All logs are under
+\fpath{logs/botanical-authored-model-set-snapshot-cache/regressions/}; the
+focused log is \fpath{logs/botanical-authored-model-set-snapshot-cache/focused_test.log}.
+
+\section{Performance validation}
+\label{sec:performance}
+
+The benchmark recreates Task~31's 159-asset production library workload on the
+same host and compiler, using \code{getOrBuild()} with default authored
+\code{BuildSettings} and a fresh cache for cold model-set samples, then one
+warmed cache for scan/acquire/key/warm-lookup/concurrent measurements. Refresh
+measurements use a temporary copy of the full 159 \code{.vktree} +
+159 \code{.vkfoliage} production library, edit the canonical
+\code{cork-oak-young} tree or sidecar, force deterministic timestamp offsets,
+and record snapshot-only acquisition (full parse/signature recompute) separately
+from model-set update and total. Repetitions are listed per metric; medians are
+50th percentile, p95 nearest-rank on the collected samples.
+Source/runner and raw data are under
+\fpath{logs/botanical-authored-model-set-snapshot-cache/measurement/}
+(\code{cache_bench.csv}, \code{benchmark.log}, \code{environment.txt}).
+
+\begin{center}
+\small
+\begin{tabular}{@{}L{0.35\linewidth}rrrrrr@{}}
+\toprule
+Metric & N & Median & p95 & Min & Max & Unit \\
+\midrule
+Authored library cold load (159 docs) & 30 & 94.691 & 97.992 & 92.987 & 99.450 & ms \\
+Model set cold (fresh cache, 9 units) & 3 & 1{,}032.10 & 1{,}181.78 & 1{,}014.07 & 1{,}181.78 & ms \\
+Warm metadata signature scan & 200 & 1.168 & 1.313 & 1.134 & 1.700 & ms \\
+Warm snapshot acquisition unchanged & 200 & 1.162 & 1.305 & 1.136 & 1.423 & ms \\
+Warm model-set key composition & 500 & 0.0419 & 0.0463 & 0.0416 & 0.1407 & ms \\
+Warm \code{getOrBuild()} cached model set & 100 & \textbf{1.211} & \textbf{1.343} & 1.187 & 1.510 & ms \\
+Concurrent warm \code{getOrBuild()} per call & 200 & 1.258 & 1.680 & 1.203 & 2.506 & ms \\
+Material edit snapshot refresh & 7 & 108.220 & 109.529 & 105.367 & 109.529 & ms \\
+Material edit model-set update & 7 & 1.715 & 1.868 & 1.304 & 1.868 & ms \\
+Material edit total & 7 & 109.895 & 111.245 & 107.108 & 111.245 & ms \\
+Geometry edit snapshot refresh & 5 & 109.445 & 120.413 & 105.313 & 120.413 & ms \\
+Geometry edit model-set update & 5 & 104.592 & 294.750 & 58.559 & 294.750 & ms \\
+Geometry edit total & 5 & 218.487 & 404.195 & 166.112 & 404.195 & ms \\
+Sidecar edit snapshot refresh & 5 & 107.509 & 111.342 & 106.682 & 111.342 & ms \\
+Sidecar edit model-set update & 5 & 56.785 & 58.443 & 55.553 & 58.443 & ms \\
+Sidecar edit total & 5 & 164.072 & 169.785 & 162.576 & 169.785 & ms \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Concurrent warm measurement used 8 synchronized threads \(\times\) 25 calls
+(200 calls, total wall time 38.582\,ms) against one warmed cache; every call
+returned the same cached model-set pointer. The acceptance target warm
+\code{getOrBuild()} median $<5$\,ms (preferred $<2$\,ms) and p95 $<10$\,ms is
+met: median \textbf{1.21\,ms}, p95 \textbf{1.34\,ms}. Relative to Task~31's
+warm model-set lookup median 92.55\,ms this is a \textbf{76.5$\times$} reduction
+(92.55 / 1.211), and the measured metadata scan confirms the remaining warm
+cost is filesystem metadata traversal/stat (the initial generic implementation
+measured 2.48--5.32\,ms; direct directory traversal and single-stat metadata
+optimized the demonstrated bottleneck). Cold load and changed-library refresh
+still perform full recursive discovery, parsing, validation and post-load
+signature verification; no correctness shortcut skips required work.
+
+Memory measurement on the 159-asset warm cache: before reclaim
+183{,}301{,}812 bytes / 28 entries; reclaimable 3{,}565{,}508 bytes; reclaim
+evicted 10 entries (9 lightweight material views plus the unreferenced
+snapshot), freeing 3{,}565{,}508 bytes, leaving 179{,}736{,}304 bytes /
+18 entries while held model-set geometry/atlas artifacts remained live. The
+snapshot estimate adds 3.565\,MB once (matching the accounting delta) and is
+reclaimable only when unheld; active-builder pinning is separately tested.
+
+\section{Strict compilation, debug build and documentation build}
+\label{sec:build}
+
+Strict compilation commands with \code{-std=c++23 -O2 -Wall -Wextra -Wshadow
+-Werror} completed with exit 0 for:
+\fpath{src/world/trees/document/TreeDocument.cpp},
+\fpath{src/world/scenes/BiomeTreeCache.cpp} (production and
+\code{BIOME_TREE_CACHE_TEST_SEAM}),
+\fpath{tests/biome_tree_cache_test.cpp} (seam) and
+\fpath{src/ui/widgets/TreeWidget.cpp} (with ImGui include paths). Log:
+\fpath{logs/botanical-authored-model-set-snapshot-cache/strict/strict_compile.log}.
+\fpath{src/app/MyApp.cpp} (only a callback-wiring hunk in the changed
+\fpath{MyApp.hpp}) was also strict-checked: bare \code{-Wextra -Werror} fails
+on pre-existing unrelated header warnings (\code{VulkanApp.hpp} unused
+parameter, \code{TestObjectCatalog.hpp} unused parameters and
+\code{MyApp.cpp} aggregate \code{LoadOptions\{...\}} missing-field warnings);
+with only those pre-existing categories suppressed
+(\code{-Wno-unused-parameter -Wno-missing-field-initializers}) the TU passes
+exit 0 with \code{-Wall -Wextra -Wshadow -Werror}, proving the Task~32D hunk
+introduces no new warnings. Logs:
+\fpath{logs/botanical-authored-model-set-snapshot-cache/strict/strict_myapp.log}
+and \code{strict_myapp_relaxed_baseline_warnings.log}.
+
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -c 'cd
+/home/hdlrocha/vulkan-engine \&\& make -j8 debug'} completed with exit status
+\textbf{0}; \fpath{logs/build.log} was copied to
+\fpath{logs/botanical-authored-model-set-snapshot-cache/debug_build_make.log}
+and contains \textbf{0 warning:} and 0 error lines (the changed cache/document/
+widget objects had been compiled with the final sources and \code{MyApp.cpp}
+compiled and linked in that locked run, producing \fpath{bin/app}).
+
+The shared-worktree \code{make docs} under the same lock exited 2 because an
+unrelated concurrent Task~G working-tree edit left the literal placeholder
+\code{@@HANDBOOK_CLOSURE@@} at line 1678 of
+\fpath{docs/handbook/chapters/geometry/09-octree-and-meshing.tex}, producing a
+LaTeX ``Missing \$ inserted'' error; that file is not a Task~32D file and was
+not reverted or modified. To verify the Task~32D documentation edits without
+touching the unrelated dirty worktree, an isolated detached worktree was
+created from the same \code{HEAD} with only the Task~32D handbook/specification
+changes copied in; its locked \code{make docs} completed with exit status \textbf{0}
+and built the 5.7\,MB handbook PDF (regenerated deterministic charts plus two
+\code{pdflatex} passes) at
+\fpath{/tmp/opencode/botanical-authored-model-set-snapshot-cache/docs_verify/logs/handbook/main.pdf}.
+The isolated worktree was created from \code{HEAD}, copied only the four changed
+Task~32D documentation files, and removed after verification; its logs are
+\fpath{logs/botanical-authored-model-set-snapshot-cache/docs_build_isolated.log}
+and \code{docs_build_isolated.rc}. Thus the Task~32D handbook/documentation
+edits build cleanly; the shared-worktree failure is solely the unrelated Task~G
+placeholder file.
+
+\section{Files changed, scope exclusions and remaining limitations}
+\label{sec:scope}
+
+Task~32D changes only the authored snapshot cache and its integration:
+\code{BiomeTreeCache} snapshot scan/refresh/single-flight/invalidation/memory
+accounting and test seam; \code{TreeDocument} non-serialized sidecar metadata
+provenance; \code{TreeWidget} optional authored-write callback and \code{MyApp}
+invalidation wiring; focused tests/runners; documentation and this report.
+Explicitly excluded and unchanged: tree generation algorithms/species
+profiles; tree geometry/material hashing semantics; \code{.vktree}/
+\code{.vkfoliage} schemas, versions, serialization and production asset
+contents; semantic material catalog/bindings/resolution; Task~32B
+\code{OctreeTransaction}/forest/Madeira transaction behavior; Task~32C
+\code{FoliageSystem} wind-response API/override behavior; procedural material
+activation; GPU shaders/foliage renderer/atlas format/\code{FoliageInstance}
+ABI; RADV/device-loss/procedural shading; general watcher/cache/memory-manager
+redesign. Remaining limitations: metadata freshness deliberately uses exact
+size + high-precision mtime rather than content hashing, so an adversarial
+same-size same-nanosecond content rewrite without explicit invalidation is
+indistinguishable on the warm path (normal in-process writes are covered by
+\code{invalidateAuthoredLibrarySnapshot()} and normal filesystem writes alter
+mtime/size); warm calls still pay one metadata traversal/stat per request
+(accepted to keep external freshness automatic and measured at 1.17\,ms median
+for 318 files); the failed-refresh caller preserves old cached snapshot in
+memory but follows existing generator fallback for that call; benchmark numbers
+are host/page-cache/load-dependent CPU measurements, not GPU or release-build
+claims; no live GPU validation is required or claimed.
+
+\end{document}

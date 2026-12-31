@@ -1,6 +1,8 @@
 #include "src/world/trees/document/TreeDocument.hpp"
 
 #include <algorithm>
+#include <cerrno>
+#include <sys/stat.h>
 #include <cmath>
 #include <filesystem>
 #include <array>
@@ -1527,6 +1529,45 @@ bool TreeDocument::loadFromFile(const std::string& path, std::string* error) {
             if (exists(assetRelative)) foliageFile = assetRelative;
         }
     }
+    std::error_code canonicalEc;
+    fs::path canonicalFoliage = fs::weakly_canonical(foliageFile, canonicalEc);
+    if (canonicalEc) {
+        canonicalEc.clear();
+        canonicalFoliage = fs::absolute(foliageFile, canonicalEc);
+        if (canonicalEc) canonicalFoliage = foliageFile;
+    }
+    loaded.resolvedFoliagePath =
+        canonicalFoliage.lexically_normal().generic_string();
+#if defined(__linux__) || defined(__APPLE__)
+    struct stat foliageStat {};
+    if (::stat(foliageFile.c_str(), &foliageStat) == 0 &&
+        S_ISREG(foliageStat.st_mode)) {
+        loaded.resolvedFoliageSize =
+            static_cast<std::uint64_t>(foliageStat.st_size);
+#if defined(__APPLE__)
+        const std::int64_t seconds = foliageStat.st_mtimespec.tv_sec;
+        const std::int64_t nanoseconds = foliageStat.st_mtimespec.tv_nsec;
+#else
+        const std::int64_t seconds = foliageStat.st_mtim.tv_sec;
+        const std::int64_t nanoseconds = foliageStat.st_mtim.tv_nsec;
+#endif
+        loaded.resolvedFoliageWriteTimeTicks =
+            seconds * 1000000000ll + nanoseconds;
+        loaded.hasResolvedFoliageMetadata = true;
+    }
+#else
+    std::error_code sizeEc;
+    std::error_code timeEc;
+    const std::uintmax_t foliageSize = fs::file_size(foliageFile, sizeEc);
+    const fs::file_time_type foliageMtime =
+        fs::last_write_time(foliageFile, timeEc);
+    if (!sizeEc && !timeEc) {
+        loaded.resolvedFoliageSize = static_cast<std::uint64_t>(foliageSize);
+        loaded.resolvedFoliageWriteTimeTicks =
+            static_cast<std::int64_t>(foliageMtime.time_since_epoch().count());
+        loaded.hasResolvedFoliageMetadata = true;
+    }
+#endif
     std::string foliageError;
     if (!loaded.foliage.loadFromFile(foliageFile.generic_string(), &foliageError)) {
         if (error) *error = "tree foliage '" + loaded.foliagePath + "': " + foliageError;

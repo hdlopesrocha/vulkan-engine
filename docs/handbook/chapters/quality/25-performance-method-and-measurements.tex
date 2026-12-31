@@ -522,6 +522,22 @@ claimed until a configuration shows a net win.
 
 \section{Procedural forest density and memory scaling}
 
+\paragraph{Authored tree library snapshot cache (Task 32D).}
+Measured on the 159-asset production library (same host, 30 cold library loads,
+100 warm cached \code{getOrBuild()} calls, 200 metadata scans, 500 key
+compositions, 8 concurrent callers $\\times$ 25 calls). Task~31's warm model-set
+lookup median was 92.55\,ms because it reparsed the library on every call;
+Task~32D metadata scanning plus cache lookup measures 1.21\,ms median
+(1.34\,ms p95, 1.19--1.51\,ms range), metadata signature scan 1.17\,ms median,
+snapshot acquisition 1.16\,ms, key composition 0.042\,ms and concurrent warm
+per-call 1.26\,ms median (1.68\,ms p95; 200 calls in 38.6\,ms wall).
+Cold library load remains 94.69\,ms median; material-only edit refresh is
+109.9\,ms total (snapshot refresh 108.2\,ms + material view update 1.72\,ms),
+geometry-node edit 218.5\,ms total (snapshot 109.4\,ms + unit geometry/atlas
+rebuild 104.6\,ms) and sidecar edit 164.1\,ms total (snapshot 107.5\,ms +
+rebuild 56.8\,ms). Evidence is under
+\fpath{logs/botanical-authored-model-set-snapshot-cache/measurement/cache_bench.csv}.
+
 The forest measurements come from \fpath{docs/handbook/chapters/world/21-vegetation-trees-foliage.tex}:
 Madeira with the scene-local forest, synchronous forest wait
 (\code{VULKAN_TREE_SYNC_FOREST=1}) so the complete build precedes the

@@ -4,11 +4,18 @@
 #include <bit>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <semaphore>
 #include <string>
+#include <string_view>
+#include <sys/stat.h>
 #include <thread>
+#if defined(__linux__) || defined(__APPLE__)
+#include <dirent.h>
+#endif
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -28,6 +35,17 @@
 #include "src/world/trees/species/TreeSpeciesPresets.hpp"
 
 namespace sceneforest {
+
+struct BiomeTreeCache::AuthoredLibrarySnapshot {
+    std::string directory;          // canonical resolved library directory
+    std::string metadataSignature;  // exact metadata freshness signature
+    std::vector<std::string> sidecarPaths;  // resolved .vkfoliage dependencies
+    TreeDocumentLibrary library;
+    std::uint64_t revision = 0u;
+    std::uint64_t invalidationSerial = 0u;
+    std::uint64_t estimatedBytes = 0u;
+};
+
 namespace {
 
 constexpr std::uint64_t kGeometryGenDomain = 0x42494f47454f4d31ull;
@@ -40,6 +58,304 @@ constexpr std::uint32_t kAtlasSchemaRevision = 1u;
 
 bool cancelled(const std::atomic<bool>* cancel) {
     return cancel != nullptr && cancel->load(std::memory_order_acquire);
+}
+
+constexpr int kMaxAuthoredSnapshotAttempts = 4;
+
+struct FreshnessFile {
+    std::string path;
+    std::uint64_t size = 0u;
+    std::int64_t writeTime = 0;
+    bool exists = false;
+
+    bool operator==(const FreshnessFile& other) const {
+        return path == other.path && size == other.size &&
+               writeTime == other.writeTime && exists == other.exists;
+    }
+};
+
+void appendSignatureField(std::string& signature, std::string_view value) {
+    signature += std::to_string(value.size());
+    signature += ':';
+    signature.append(value.data(), value.size());
+    signature += ';';
+}
+
+std::string canonicalDirectoryFor(const std::string& rawDirectory) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path canonical = fs::weakly_canonical(fs::path(rawDirectory), ec);
+    if (ec) {
+        ec.clear();
+        canonical = fs::absolute(fs::path(rawDirectory), ec);
+        if (ec) canonical = fs::path(rawDirectory);
+    }
+    return canonical.lexically_normal().generic_string();
+}
+
+bool statFreshnessFile(const char* nativePath, std::uint64_t& size,
+                       std::int64_t& writeTime) {
+#if defined(__linux__) || defined(__APPLE__)
+    struct stat info {};
+    if (::stat(nativePath, &info) != 0 || !S_ISREG(info.st_mode))
+        return false;
+    size = static_cast<std::uint64_t>(info.st_size);
+#if defined(__APPLE__)
+    const std::int64_t seconds = info.st_mtimespec.tv_sec;
+    const std::int64_t nanoseconds = info.st_mtimespec.tv_nsec;
+#else
+    const std::int64_t seconds = info.st_mtim.tv_sec;
+    const std::int64_t nanoseconds = info.st_mtim.tv_nsec;
+#endif
+    writeTime = seconds * 1000000000ll + nanoseconds;
+    return true;
+#else
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path p(nativePath);
+    if (!fs::is_regular_file(p, ec) || ec) return false;
+    const std::uintmax_t fileSize = fs::file_size(p, ec);
+    if (ec) return false;
+    const fs::file_time_type mtime = fs::last_write_time(p, ec);
+    if (ec) return false;
+    size = static_cast<std::uint64_t>(fileSize);
+    writeTime =
+        static_cast<std::int64_t>(mtime.time_since_epoch().count());
+    return true;
+#endif
+}
+
+bool readFreshnessFile(const std::string& path, FreshnessFile& out,
+                       std::string* error = nullptr) {
+    out = FreshnessFile{};
+    out.path = path;
+    if (!statFreshnessFile(path.c_str(), out.size, out.writeTime)) {
+        if (error) *error = "missing or unreadable file: " + path;
+        return false;
+    }
+    out.exists = true;
+    return true;
+}
+
+#if defined(__linux__) || defined(__APPLE__)
+void collectTreeFilesPosix(DIR* dir, const std::string& nativeDirectory,
+                           const std::string& relativeDirectory,
+                           std::vector<FreshnessFile>& trees) {
+    if (!dir) return;
+    while (const dirent* entry = readdir(dir)) {
+        const char* rawName = entry->d_name;
+        if (rawName[0] == '.' &&
+            (rawName[1] == '\0' ||
+             (rawName[1] == '.' && rawName[2] == '\0'))) {
+            continue;
+        }
+        const std::string name(rawName);
+        const std::string fullPath = nativeDirectory + "/" + name;
+        bool isDirectory = entry->d_type == DT_DIR;
+        if (!isDirectory && entry->d_type == DT_UNKNOWN) {
+            struct stat info {};
+            if (::stat(fullPath.c_str(), &info) == 0)
+                isDirectory = S_ISDIR(info.st_mode);
+        }
+        const std::string relativePath =
+            relativeDirectory.empty() ? name : relativeDirectory + "/" + name;
+        if (isDirectory) {
+            DIR* child = opendir(fullPath.c_str());
+            if (child) {
+                collectTreeFilesPosix(child, fullPath, relativePath, trees);
+                closedir(child);
+            }
+            continue;
+        }
+        if (name.size() <= 7u ||
+            name.compare(name.size() - 7u, 7u,
+                         TreeDocument::kExtension) != 0) {
+            continue;
+        }
+        FreshnessFile file;
+        if (!statFreshnessFile(fullPath.c_str(), file.size,
+                               file.writeTime)) {
+            continue;
+        }
+        file.path = relativePath;
+        file.exists = true;
+        trees.push_back(std::move(file));
+    }
+}
+#endif
+
+bool scanTreeMetadata(const std::string& rawDirectory, std::string& canonical,
+                      std::vector<FreshnessFile>& trees, std::string& signature,
+                      std::string* error) {
+    namespace fs = std::filesystem;
+    trees.clear();
+    signature.clear();
+    canonical = canonicalDirectoryFor(rawDirectory);
+    const fs::path directory(rawDirectory);
+    std::error_code ec;
+    if (!fs::is_directory(directory, ec) || ec) {
+        if (error) *error = "tree document directory not found: " + rawDirectory;
+        return false;
+    }
+#if defined(__linux__) || defined(__APPLE__)
+    DIR* rootDir = opendir(directory.native().c_str());
+    if (!rootDir) {
+        if (error) *error = "failed reading tree directory: " + rawDirectory;
+        return false;
+    }
+    collectTreeFilesPosix(rootDir, directory.native(), "", trees);
+    closedir(rootDir);
+#else
+    for (fs::recursive_directory_iterator it(
+             directory, fs::directory_options::skip_permission_denied, ec),
+         end;
+         !ec && it != end; it.increment(ec)) {
+        if (it->path().extension() != TreeDocument::kExtension) continue;
+        FreshnessFile file;
+        if (!statFreshnessFile(it->path().native().c_str(), file.size,
+                               file.writeTime)) {
+            continue;
+        }
+        const fs::path relative = it->path().lexically_relative(directory);
+        if (!relative.empty() && relative.native().rfind("..", 0) != 0)
+            file.path = relative.lexically_normal().generic_string();
+        else
+            file.path = it->path().lexically_normal().generic_string();
+        file.exists = true;
+        trees.push_back(std::move(file));
+    }
+    if (ec) {
+        if (error) *error = "failed reading tree directory: " + ec.message();
+        return false;
+    }
+#endif
+    std::sort(trees.begin(), trees.end(),
+              [](const FreshnessFile& a, const FreshnessFile& b) {
+                  return a.path < b.path;
+              });
+    signature = "biome-tree-library-snapshot-v1";
+    signature.reserve(64u + trees.size() * 96u);
+    appendSignatureField(signature, canonical);
+    appendSignatureField(signature, std::to_string(trees.size()));
+    for (const FreshnessFile& file : trees) {
+        appendSignatureField(signature, file.path);
+        appendSignatureField(signature, std::to_string(file.size));
+        appendSignatureField(signature, std::to_string(file.writeTime));
+    }
+    appendSignatureField(signature, "0"); // no sidecar dependencies (core)
+    return true;
+}
+
+std::string metadataSignatureWithSidecars(
+    const std::string& canonical,
+    const std::vector<FreshnessFile>& trees,
+    const std::vector<FreshnessFile>& sidecars) {
+    std::string signature = "biome-tree-library-snapshot-v1";
+    signature.reserve(64u + trees.size() * 96u + sidecars.size() * 128u);
+    appendSignatureField(signature, canonical);
+    appendSignatureField(signature, std::to_string(trees.size()));
+    for (const FreshnessFile& file : trees) {
+        appendSignatureField(signature, file.path);
+        appendSignatureField(signature, std::to_string(file.size));
+        appendSignatureField(signature, std::to_string(file.writeTime));
+    }
+    appendSignatureField(signature, std::to_string(sidecars.size()));
+    for (const FreshnessFile& file : sidecars) {
+        appendSignatureField(signature, file.path);
+        appendSignatureField(signature, file.exists ? "1" : "0");
+        if (file.exists) {
+            appendSignatureField(signature, std::to_string(file.size));
+            appendSignatureField(signature, std::to_string(file.writeTime));
+        }
+    }
+    return signature;
+}
+
+bool scanLibraryMetadata(const std::string& rawDirectory,
+                         const std::vector<std::string>& sidecarPaths,
+                         std::string& canonical,
+                         std::vector<FreshnessFile>& trees,
+                         std::vector<FreshnessFile>& sidecars,
+                         std::string& signature, std::string* error) {
+    std::string coreSignature;
+    if (!scanTreeMetadata(rawDirectory, canonical, trees, coreSignature,
+                          error)) {
+        return false;
+    }
+    sidecars.clear();
+    sidecars.reserve(sidecarPaths.size());
+    for (const std::string& path : sidecarPaths) {
+        FreshnessFile file;
+        std::string statError;
+        if (readFreshnessFile(path, file, &statError)) {
+            sidecars.push_back(std::move(file));
+        } else {
+            FreshnessFile missing;
+            missing.path = path;
+            missing.exists = false;
+            sidecars.push_back(std::move(missing));
+        }
+    }
+    signature = metadataSignatureWithSidecars(canonical, trees, sidecars);
+    return true;
+}
+
+std::uint64_t estimateStringBytes(const std::string& text) {
+    return static_cast<std::uint64_t>(text.capacity());
+}
+
+std::uint64_t estimateBindingBytes(const BotanicalMaterialBinding& binding) {
+    return estimateStringBytes(binding.trunkBark) +
+           estimateStringBytes(binding.branchBark) +
+           estimateStringBytes(binding.rootBark) +
+           estimateStringBytes(binding.exposedRoot) +
+           estimateStringBytes(binding.deadwood) +
+           estimateStringBytes(binding.detailWood);
+}
+
+std::uint64_t estimateAuthoredLibraryBytes(
+    const TreeDocumentLibrary& library, const std::string& directory,
+    const std::string& signature, const std::vector<std::string>& sidecars) {
+    std::uint64_t bytes = 0;
+    bytes += estimateStringBytes(directory) + estimateStringBytes(signature);
+    bytes += static_cast<std::uint64_t>(sidecars.capacity()) *
+             sizeof(std::string);
+    for (const std::string& path : sidecars) bytes += estimateStringBytes(path);
+    bytes += static_cast<std::uint64_t>(library.documents().capacity()) *
+             sizeof(TreeDocument);
+    for (const TreeDocument& document : library.documents()) {
+        bytes += estimateStringBytes(document.name) +
+                 estimateStringBytes(document.description) +
+                 estimateStringBytes(document.engineVersion) +
+                 estimateStringBytes(document.treeType) +
+                 estimateStringBytes(document.layerName) +
+                 estimateStringBytes(document.family) +
+                 estimateStringBytes(document.foliagePath) +
+                 estimateStringBytes(document.modelPath) +
+                 estimateStringBytes(document.sourcePath) +
+                 estimateStringBytes(document.resolvedFoliagePath) +
+                 estimateStringBytes(document.foliage.name) +
+                 estimateStringBytes(document.foliage.description) +
+                 estimateStringBytes(document.foliage.engineVersion) +
+                 estimateStringBytes(document.foliage.sourcePath) +
+                 estimateBindingBytes(document.parameters.materials);
+        bytes += static_cast<std::uint64_t>(
+                     document.placementMaterials.capacity()) * sizeof(int);
+        bytes += static_cast<std::uint64_t>(document.nodes.capacity()) *
+                 sizeof(tree::TreeNode);
+        bytes += static_cast<std::uint64_t>(document.clusters.capacity()) *
+                 sizeof(tree::FoliageCluster);
+        bytes += static_cast<std::uint64_t>(document.roots.capacity()) *
+                 sizeof(tree::RootNode);
+        bytes += static_cast<std::uint64_t>(document.features.capacity()) *
+                 sizeof(tree::BotanicalFeature);
+        bytes += static_cast<std::uint64_t>(document.cavities.capacity()) *
+                 sizeof(tree::TreeCavity);
+        bytes += static_cast<std::uint64_t>(
+                     document.detailSegments.capacity()) *
+                 sizeof(tree::TreeSegment);
+    }
+    return bytes;
 }
 
 void mix64(std::uint64_t& hash, std::uint64_t value) {
@@ -306,18 +622,122 @@ std::uint64_t authoredViewKeyForUnit(const TreeDocument& document,
 
 } // namespace
 
-std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::getOrBuild(
-    const BuildSettings& settings, std::atomic<bool>* cancel,
-    const char* logName) {
-    const bool explicitOverrides = explicitTreeOverrides(settings);
-    TreeDocumentLibrary authoredLibrary;
-    std::string authoredError;
-    bool hasAuthoredLibrary = false;
-    if (!settings.useSpeciesProfiles) {
-        hasAuthoredLibrary = authoredLibrary.loadBuiltins(&authoredError);
-    }
-    const bool useAuthored = hasAuthoredLibrary && !explicitOverrides;
+void BiomeTreeCache::noteAuthoredMetadataScan() const {
+#ifdef BIOME_TREE_CACHE_TEST_SEAM
+    std::lock_guard<std::mutex> lock(authoredMutex_);
+    ++authoredMetadataScans_;
+#endif
+}
 
+void BiomeTreeCache::notifyAuthoredTestHook(const char* phase,
+                                             const std::string& directory,
+                                             int attempt) const {
+#ifdef BIOME_TREE_CACHE_TEST_SEAM
+    AuthoredSnapshotTestHook hook;
+    {
+        std::lock_guard<std::mutex> lock(authoredMutex_);
+        hook = authoredTestHook_;
+    }
+    if (hook) hook(phase, directory, attempt);
+#else
+    (void)phase;
+    (void)directory;
+    (void)attempt;
+#endif
+}
+
+void BiomeTreeCache::invalidateAuthoredLibrarySnapshot(
+    ) {
+    std::lock_guard<std::mutex> lock(authoredMutex_);
+    ++authoredInvalidationSerial_;
+    authoredCv_.notify_all();
+}
+
+#ifdef BIOME_TREE_CACHE_TEST_SEAM
+void BiomeTreeCache::setAuthoredSnapshotTestHook(
+    AuthoredSnapshotTestHook hook) {
+    std::lock_guard<std::mutex> lock(authoredMutex_);
+    authoredTestHook_ = std::move(hook);
+}
+
+void BiomeTreeCache::resetAuthoredSnapshotTestState() {
+    std::lock_guard<std::mutex> lock(authoredMutex_);
+    authoredTestHook_ = {};
+    authoredLoadAttempts_ = 0u;
+    authoredMetadataScans_ = 0u;
+    authoredPublishCount_ = 0u;
+}
+
+std::uint64_t BiomeTreeCache::authoredSnapshotLoadAttemptsForTest() const {
+    std::lock_guard<std::mutex> lock(authoredMutex_);
+    return authoredLoadAttempts_;
+}
+
+std::uint64_t BiomeTreeCache::authoredSnapshotMetadataScansForTest() const {
+    std::lock_guard<std::mutex> lock(authoredMutex_);
+    return authoredMetadataScans_;
+}
+
+std::uint64_t BiomeTreeCache::authoredSnapshotPublishCountForTest() const {
+    std::lock_guard<std::mutex> lock(authoredMutex_);
+    return authoredPublishCount_;
+}
+
+std::shared_ptr<const void>
+BiomeTreeCache::authoredSnapshotHandleForTest() const {
+    std::lock_guard<std::mutex> lock(authoredMutex_);
+    if (!authoredSnapshot_) return {};
+    return std::static_pointer_cast<const void>(authoredSnapshot_);
+}
+
+std::string BiomeTreeCache::authoredSnapshotMetadataSignatureForTest(
+    std::string* error) const {
+    std::shared_ptr<const AuthoredLibrarySnapshot> cached;
+    {
+        std::lock_guard<std::mutex> lock(authoredMutex_);
+        cached = authoredSnapshot_;
+    }
+    const std::string rawDirectory =
+        TreeDocumentLibrary::findBuiltinDirectory();
+    const std::vector<std::string> noSidecars;
+    const std::vector<std::string>* sidecarPaths = &noSidecars;
+    if (cached &&
+        cached->directory == canonicalDirectoryFor(rawDirectory))
+        sidecarPaths = &cached->sidecarPaths;
+    std::string canonical;
+    std::vector<FreshnessFile> trees;
+    std::vector<FreshnessFile> sidecars;
+    std::string signature;
+    std::string scanError;
+    if (!scanLibraryMetadata(rawDirectory, *sidecarPaths, canonical, trees,
+                             sidecars, signature, &scanError)) {
+        if (error) *error = scanError;
+        return {};
+    }
+    return signature;
+}
+
+std::shared_ptr<const void>
+BiomeTreeCache::acquireAuthoredSnapshotForTest(std::atomic<bool>* cancel,
+                                               std::string* error) {
+    std::shared_ptr<const AuthoredLibrarySnapshot> snapshot;
+    std::string acquireError;
+    acquireAuthoredLibrarySnapshot(cancel, snapshot, acquireError);
+    if (error) *error = acquireError;
+    return std::static_pointer_cast<const void>(snapshot);
+}
+
+std::uint64_t BiomeTreeCache::composeModelSetKeyForTest(
+    const BuildSettings& settings,
+    const std::shared_ptr<const void>& snapshotHandle,
+    std::string* error) const {
+    (void)error;
+    const auto* snapshot =
+        static_cast<const AuthoredLibrarySnapshot*>(snapshotHandle.get());
+    const TreeDocumentLibrary* authoredLibrary =
+        snapshot ? &snapshot->library : nullptr;
+    const bool useAuthored =
+        authoredLibrary != nullptr && !explicitTreeOverrides(settings);
     std::uint64_t composedKey = modelSetKey(settings);
     for (size_t familyIndex = 0; familyIndex < treebiome::kFamilyCount;
          ++familyIndex) {
@@ -326,7 +746,7 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::getOrBuild(
              ++generation) {
             const TreeDocument* authored = nullptr;
             if (useAuthored) {
-                authored = authoredLibrary.findByType(
+                authored = authoredLibrary->findByType(
                     treebiome::treeTypeName(family, generation));
             }
             const std::uint64_t unitKey =
@@ -336,6 +756,330 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::getOrBuild(
             mix64(composedKey, unitKey);
         }
     }
+    return composedKey;
+}
+#endif
+
+void BiomeTreeCache::acquireAuthoredLibrarySnapshot(
+    std::atomic<bool>* cancel,
+    std::shared_ptr<const AuthoredLibrarySnapshot>& outSnapshot,
+    std::string& outError) {
+    outSnapshot.reset();
+    outError.clear();
+    for (;;) {
+        std::shared_ptr<const AuthoredLibrarySnapshot> cached;
+        {
+            std::lock_guard<std::mutex> lock(authoredMutex_);
+            cached = authoredSnapshot_;
+        }
+        const std::string rawDirectory =
+            TreeDocumentLibrary::findBuiltinDirectory();
+        const std::vector<std::string> noSidecars;
+        const std::vector<std::string>* sidecarPaths = &noSidecars;
+        if (cached &&
+            cached->directory == canonicalDirectoryFor(rawDirectory))
+            sidecarPaths = &cached->sidecarPaths;
+        std::string scannedCanonical;
+        std::vector<FreshnessFile> trees;
+        std::vector<FreshnessFile> sidecars;
+        std::string signature;
+        std::string scanError;
+        noteAuthoredMetadataScan();
+        const bool scanned = scanLibraryMetadata(
+            rawDirectory, *sidecarPaths, scannedCanonical, trees, sidecars,
+            signature, &scanError);
+        {
+            std::unique_lock<std::mutex> lock(authoredMutex_);
+            const std::uint64_t invalidationSerial =
+                authoredInvalidationSerial_;
+            if (scanned && cached &&
+                authoredSnapshot_.get() == cached.get() &&
+                cached->invalidationSerial == invalidationSerial &&
+                cached->directory == scannedCanonical &&
+                cached->metadataSignature == signature) {
+                outSnapshot = cached;
+                return;
+            }
+            if (authoredRefreshing_) {
+                // Observe waiters deterministically in tests without holding
+                // the cache lock across the hook callback.
+                lock.unlock();
+                notifyAuthoredTestHook("before_refresh_wait",
+                                       scannedCanonical, 0);
+                lock.lock();
+                authoredCv_.wait(lock, [this]() {
+                    return !authoredRefreshing_;
+                });
+                continue;
+            }
+            authoredRefreshing_ = true;
+        }
+
+        std::shared_ptr<AuthoredLibrarySnapshot> candidate;
+        std::string loadError;
+        bool refreshCancelled = false;
+        for (int attempt = 1; attempt <= kMaxAuthoredSnapshotAttempts;
+             ++attempt) {
+            loadError.clear();
+            if (cancelled(cancel)) {
+                refreshCancelled = true;
+                loadError = "authored tree library refresh cancelled";
+                break;
+            }
+            std::uint64_t attemptSerial = 0u;
+            {
+                std::lock_guard<std::mutex> lock(authoredMutex_);
+                attemptSerial = authoredInvalidationSerial_;
+            }
+            const std::string attemptRawDirectory =
+                TreeDocumentLibrary::findBuiltinDirectory();
+            const std::string attemptCanonical =
+                canonicalDirectoryFor(attemptRawDirectory);
+            std::vector<FreshnessFile> beforeTrees;
+            std::vector<FreshnessFile> beforeSidecars;
+            std::string beforeCanonical;
+            std::string beforeSignature;
+            std::string beforeScanError;
+            noteAuthoredMetadataScan();
+            const bool beforeOk = scanLibraryMetadata(
+                attemptRawDirectory, {}, beforeCanonical, beforeTrees,
+                beforeSidecars, beforeSignature, &beforeScanError);
+            notifyAuthoredTestHook("before_load", attemptCanonical, attempt);
+            if (cancelled(cancel)) {
+                refreshCancelled = true;
+                loadError = "authored tree library refresh cancelled";
+                break;
+            }
+#ifdef BIOME_TREE_CACHE_TEST_SEAM
+            {
+                std::lock_guard<std::mutex> lock(authoredMutex_);
+                ++authoredLoadAttempts_;
+            }
+#endif
+            TreeDocumentLibrary loaded;
+            std::string candidateError;
+            bool loadedOk = loaded.loadDirectory(attemptRawDirectory,
+                                                 &candidateError);
+            if (loadedOk && loaded.documents().empty()) {
+                loadedOk = false;
+                candidateError = "no .vktree documents found in " +
+                                 attemptRawDirectory;
+            }
+            notifyAuthoredTestHook("after_load", attemptCanonical, attempt);
+            if (cancelled(cancel)) {
+                refreshCancelled = true;
+                loadError = "authored tree library refresh cancelled";
+                break;
+            }
+            const std::string postRawDirectory =
+                TreeDocumentLibrary::findBuiltinDirectory();
+            std::string postCanonical =
+                canonicalDirectoryFor(postRawDirectory);
+            std::vector<FreshnessFile> postTrees;
+            std::vector<FreshnessFile> postSidecars;
+            std::string postSignature;
+            std::string postScanError;
+            noteAuthoredMetadataScan();
+            const bool postOk = scanLibraryMetadata(
+                postRawDirectory, {}, postCanonical, postTrees, postSidecars,
+                postSignature, &postScanError);
+            const bool directoryChanged =
+                !postOk || postCanonical != attemptCanonical;
+            const bool coreChanged =
+                !beforeOk || !postOk || postSignature != beforeSignature;
+            if (!loadedOk) {
+                if (beforeOk && postOk && !directoryChanged && !coreChanged) {
+                    loadError = candidateError;
+                    break;
+                }
+                if (beforeOk && postOk && (directoryChanged || coreChanged))
+                    continue;
+                loadError = candidateError.empty()
+                    ? (beforeOk ? postScanError : beforeScanError)
+                    : candidateError;
+                break;
+            }
+            if (!beforeOk || !postOk || directoryChanged || coreChanged)
+                continue;
+
+            struct ExpectedSidecar {
+                std::string path;
+                std::uint64_t size = 0u;
+                std::int64_t writeTime = 0;
+            };
+            std::vector<ExpectedSidecar> expectedSidecars;
+            std::unordered_set<std::string> seenSidecars;
+            bool sidecarsConsistent = true;
+            for (const TreeDocument& document : loaded.documents()) {
+                if (document.resolvedFoliagePath.empty() ||
+                    !document.hasResolvedFoliageMetadata) {
+                    sidecarsConsistent = false;
+                    break;
+                }
+                FreshnessFile current;
+                if (!readFreshnessFile(document.resolvedFoliagePath, current) ||
+                    !current.exists ||
+                    current.size != document.resolvedFoliageSize ||
+                    current.writeTime !=
+                        document.resolvedFoliageWriteTimeTicks) {
+                    sidecarsConsistent = false;
+                    break;
+                }
+                if (seenSidecars.insert(document.resolvedFoliagePath).second) {
+                    expectedSidecars.push_back(
+                        {document.resolvedFoliagePath,
+                         document.resolvedFoliageSize,
+                         document.resolvedFoliageWriteTimeTicks});
+                }
+            }
+            if (!sidecarsConsistent) continue;
+            std::sort(expectedSidecars.begin(), expectedSidecars.end(),
+                      [](const ExpectedSidecar& a, const ExpectedSidecar& b) {
+                          return a.path < b.path;
+                      });
+            std::vector<std::string> candidateSidecars;
+            candidateSidecars.reserve(expectedSidecars.size());
+            for (const ExpectedSidecar& expected : expectedSidecars)
+                candidateSidecars.push_back(expected.path);
+
+            std::vector<FreshnessFile> finalTrees;
+            std::vector<FreshnessFile> finalSidecars;
+            std::string finalCanonical;
+            std::string finalSignature;
+            std::string finalScanError;
+            noteAuthoredMetadataScan();
+            const bool finalOk = scanLibraryMetadata(
+                postRawDirectory, candidateSidecars, finalCanonical, finalTrees,
+                finalSidecars, finalSignature, &finalScanError);
+            if (!finalOk || finalCanonical != postCanonical ||
+                finalTrees != postTrees) {
+                continue;
+            }
+            bool sidecarsStillMatch =
+                finalSidecars.size() == expectedSidecars.size();
+            for (size_t i = 0; sidecarsStillMatch &&
+                               i < finalSidecars.size(); ++i) {
+                const FreshnessFile& file = finalSidecars[i];
+                const ExpectedSidecar& expected = expectedSidecars[i];
+                if (!file.exists || file.path != expected.path ||
+                    file.size != expected.size ||
+                    file.writeTime != expected.writeTime) {
+                    sidecarsStillMatch = false;
+                }
+            }
+            if (!sidecarsStillMatch) continue;
+            if (cancelled(cancel)) {
+                refreshCancelled = true;
+                loadError = "authored tree library refresh cancelled";
+                break;
+            }
+            bool serialStable = false;
+            {
+                std::lock_guard<std::mutex> lock(authoredMutex_);
+                serialStable = authoredInvalidationSerial_ == attemptSerial;
+            }
+            if (!serialStable) {
+                loadError = "authored tree library invalidated during refresh";
+                continue;
+            }
+            candidate = std::make_shared<AuthoredLibrarySnapshot>();
+            candidate->directory = finalCanonical;
+            candidate->metadataSignature = finalSignature;
+            candidate->sidecarPaths = std::move(candidateSidecars);
+            candidate->library = std::move(loaded);
+            candidate->invalidationSerial = attemptSerial;
+            candidate->estimatedBytes =
+                sizeof(AuthoredLibrarySnapshot) +
+                estimateAuthoredLibraryBytes(candidate->library,
+                                             candidate->directory,
+                                             candidate->metadataSignature,
+                                             candidate->sidecarPaths);
+            loadError.clear();
+            break;
+        }
+        if (!candidate && !refreshCancelled && loadError.empty()) {
+            loadError =
+                "authored tree library changed while loading (retry limit "
+                "exceeded)";
+        }
+        bool retryRefresh = false;
+        {
+            std::lock_guard<std::mutex> lock(authoredMutex_);
+            if (candidate && !refreshCancelled &&
+                authoredInvalidationSerial_ ==
+                    candidate->invalidationSerial) {
+                candidate->revision = ++authoredRevisionCounter_;
+                std::shared_ptr<const AuthoredLibrarySnapshot> tracked =
+                    trackSnapshot(std::move(candidate));
+                authoredSnapshot_ = tracked;
+#ifdef BIOME_TREE_CACHE_TEST_SEAM
+                ++authoredPublishCount_;
+#else
+                (void)tracked;
+#endif
+                outSnapshot = std::move(tracked);
+            } else if (candidate && !refreshCancelled) {
+                retryRefresh = true;
+            } else {
+                outSnapshot.reset();
+                outError = refreshCancelled
+                    ? "authored tree library refresh cancelled"
+                    : (loadError.empty() ? "authored tree library refresh failed"
+                                         : loadError);
+            }
+            authoredRefreshing_ = false;
+            authoredCv_.notify_all();
+        }
+        if (retryRefresh) continue;
+        return;
+    }
+}
+
+std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::getOrBuild(
+    const BuildSettings& settings, std::atomic<bool>* cancel,
+    const char* logName) {
+    const bool explicitOverrides = explicitTreeOverrides(settings);
+    std::shared_ptr<const AuthoredLibrarySnapshot> authoredSnapshot;
+    std::string authoredError;
+    bool hasAuthoredLibrary = false;
+    if (!settings.useSpeciesProfiles) {
+        acquireAuthoredLibrarySnapshot(cancel, authoredSnapshot, authoredError);
+        if (cancelled(cancel)) return {};
+        hasAuthoredLibrary = authoredSnapshot != nullptr;
+    }
+    notifyAuthoredTestHook(
+        "after_snapshot_acquired",
+        authoredSnapshot ? authoredSnapshot->directory : std::string(), 0);
+    if (authoredSnapshot) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        authoredLastUse_ = ++useTick_;
+    }
+    const TreeDocumentLibrary* authoredLibrary =
+        authoredSnapshot ? &authoredSnapshot->library : nullptr;
+    const bool useAuthored = hasAuthoredLibrary && !explicitOverrides;
+
+    std::uint64_t composedKey = modelSetKey(settings);
+    for (size_t familyIndex = 0; familyIndex < treebiome::kFamilyCount;
+         ++familyIndex) {
+        const auto family = static_cast<treebiome::Family>(familyIndex);
+        for (size_t generation = 0; generation < treebiome::kGenerations;
+             ++generation) {
+            const TreeDocument* authored = nullptr;
+            if (useAuthored && authoredLibrary != nullptr) {
+                authored = authoredLibrary->findByType(
+                    treebiome::treeTypeName(family, generation));
+            }
+            const std::uint64_t unitKey =
+                authored ? authoredViewKeyForUnit(*authored, family, settings)
+                         : generatedViewKeyForUnit(settings, family,
+                                                   generation);
+            mix64(composedKey, unitKey);
+        }
+    }
+
+    const bool hasSnapshotRevision = authoredSnapshot != nullptr;
+    const std::uint64_t snapshotRevision =
+        hasSnapshotRevision ? authoredSnapshot->revision : 0u;
 
     for (;;) {
         std::unique_lock<std::mutex> lock(mutex_);
@@ -347,14 +1091,25 @@ std::shared_ptr<const BiomeTreeCache::ModelSet> BiomeTreeCache::getOrBuild(
         }
         building_ = true;
         lock.unlock();
+        notifyAuthoredTestHook(
+            "before_model_build",
+            authoredSnapshot ? authoredSnapshot->directory : std::string(),
+            0);
         std::shared_ptr<const ModelSet> built =
-            build(settings, &authoredLibrary, useAuthored, authoredError,
+            build(settings, authoredLibrary, useAuthored, authoredError,
                   cancel, logName);
         lock.lock();
         if (built) {
-            models_ = built;
-            modelsKey_ = composedKey;
-            hasModelsKey_ = true;
+            const bool accept =
+                !hasModelsSnapshotRevision_ || !hasSnapshotRevision ||
+                snapshotRevision >= modelsSnapshotRevision_;
+            if (accept) {
+                models_ = built;
+                modelsKey_ = composedKey;
+                hasModelsKey_ = true;
+                modelsSnapshotRevision_ = snapshotRevision;
+                hasModelsSnapshotRevision_ = hasSnapshotRevision;
+            }
         }
         building_ = false;
         cv_.notify_all();
@@ -496,6 +1251,27 @@ std::shared_ptr<const BiomeTreeModel> BiomeTreeCache::trackModel(
         });
 }
 
+std::shared_ptr<const BiomeTreeCache::AuthoredLibrarySnapshot>
+BiomeTreeCache::trackSnapshot(
+    std::shared_ptr<AuthoredLibrarySnapshot> snapshot) {
+    if (!snapshot) return {};
+    if (!memoryBudgetController_) return snapshot;
+    const std::uint64_t bytes = snapshot->estimatedBytes;
+    MemoryBudgetController* controller = memoryBudgetController_;
+    controller->accounting().recordAllocation(
+        bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
+        MemorySubsystem::Vegetation, kMemoryRegionGlobal);
+    std::shared_ptr<AuthoredLibrarySnapshot> owner = std::move(snapshot);
+    return std::shared_ptr<const AuthoredLibrarySnapshot>(
+        owner.get(), [controller, bytes, owner](
+                         const AuthoredLibrarySnapshot*) mutable {
+            controller->accounting().recordDeallocation(
+                bytes, bytes, bytes, MemoryCategory::ReconstructibleDerived,
+                MemorySubsystem::Vegetation, kMemoryRegionGlobal);
+            owner.reset();
+        });
+}
+
 std::uint64_t BiomeTreeCache::memoryCacheBytes() const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::uint64_t total = 0;
@@ -511,12 +1287,23 @@ std::uint64_t BiomeTreeCache::memoryCacheBytes() const {
         (void)key;
         if (model) total += estimateViewBytes(*model);
     }
+    {
+        std::lock_guard<std::mutex> snapshotLock(authoredMutex_);
+        if (authoredSnapshot_)
+            total += authoredSnapshot_->estimatedBytes;
+    }
     return total;
 }
 
 std::uint64_t BiomeTreeCache::memoryCacheEntries() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return geometryCache_.size() + atlasCache_.size() + modelCache_.size();
+    std::uint64_t entries =
+        geometryCache_.size() + atlasCache_.size() + modelCache_.size();
+    {
+        std::lock_guard<std::mutex> snapshotLock(authoredMutex_);
+        if (authoredSnapshot_) ++entries;
+    }
+    return entries;
 }
 
 std::uint64_t BiomeTreeCache::memoryReclaimableBytes() const {
@@ -534,6 +1321,13 @@ std::uint64_t BiomeTreeCache::memoryReclaimableBytes() const {
         if (!geometry || buildingGeometry_.count(key) != 0u) continue;
         if (geometry.use_count() == 1) total += estimateGeometryBytes(*geometry);
     }
+    {
+        std::lock_guard<std::mutex> snapshotLock(authoredMutex_);
+        if (authoredSnapshot_ && !authoredRefreshing_ &&
+            authoredSnapshot_.use_count() == 1) {
+            total += authoredSnapshot_->estimatedBytes;
+        }
+    }
     return total;
 }
 
@@ -543,7 +1337,7 @@ MemoryReclaimProvider::Result BiomeTreeCache::memoryReclaim(
     MemoryReclaimProvider::Result result;
     std::lock_guard<std::mutex> lock(mutex_);
     struct Candidate {
-        enum class Kind { Model, Atlas, Geometry } kind;
+        enum class Kind { Model, Atlas, Geometry, Snapshot } kind;
         std::uint64_t key;
         std::uint64_t lastUse;
         std::uint64_t bytes;
@@ -585,17 +1379,36 @@ MemoryReclaimProvider::Result BiomeTreeCache::memoryReclaim(
                       it == geometryLastUse_.end() ? 0u : it->second,
                       estimateGeometryBytes(*geometry)});
         }
+        {
+            std::lock_guard<std::mutex> snapshotLock(authoredMutex_);
+            if (authoredSnapshot_ && !authoredRefreshing_ &&
+                authoredSnapshot_.use_count() == 1) {
+                consider({Candidate::Kind::Snapshot, 0u, authoredLastUse_,
+                          authoredSnapshot_->estimatedBytes});
+            }
+        }
         if (!found) break;
+        bool evicted = true;
         if (best.kind == Candidate::Kind::Model) {
             modelCache_.erase(best.key);
             modelLastUse_.erase(best.key);
         } else if (best.kind == Candidate::Kind::Atlas) {
             atlasCache_.erase(best.key);
             atlasLastUse_.erase(best.key);
-        } else {
+        } else if (best.kind == Candidate::Kind::Geometry) {
             geometryCache_.erase(best.key);
             geometryLastUse_.erase(best.key);
+        } else {
+            std::lock_guard<std::mutex> snapshotLock(authoredMutex_);
+            if (authoredSnapshot_ && !authoredRefreshing_ &&
+                authoredSnapshot_.use_count() == 1) {
+                authoredSnapshot_.reset();
+                authoredLastUse_ = 0u;
+            } else {
+                evicted = false;
+            }
         }
+        if (!evicted) continue;
         result.bytesFreed += best.bytes;
         ++result.entriesEvicted;
     }

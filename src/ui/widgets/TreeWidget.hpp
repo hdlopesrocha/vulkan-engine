@@ -36,6 +36,9 @@ public:
     using ApplyCallback = std::function<void(const tree::TreeParameters&)>;
     using ShapeCallback = std::function<void(TestShape)>;
     using PresetCallback = std::function<void(tree::TreePreset)>;
+    // Reports a successfully written authored .vktree/.vkfoliage export so
+    // application owners can invalidate authored-library snapshot caches.
+    using TreeAssetWrittenCallback = std::function<void(const std::string&)>;
 
     // Cached preview leaf. Geometry fields (center/axis/extents/shape) are
     // preserved during material-only refresh; color metadata is re-evaluated
@@ -54,7 +57,8 @@ public:
     };
 
     TreeWidget(ApplyCallback onApply, ShapeCallback onSelectShape,
-               PresetCallback onPresetSelected);
+               PresetCallback onPresetSelected,
+               TreeAssetWrittenCallback onTreeAssetWritten = {});
 
     // Pure material-refresh helper used by setParams()/rebuildPreview() and
     // exposed for CPU tests: updates only leaf colours, never geometry.
@@ -203,6 +207,7 @@ private:
     ApplyCallback onApply_;
     ShapeCallback onSelectShape_;
     PresetCallback onPresetSelected_;
+    TreeAssetWrittenCallback onTreeAssetWritten_;
     tree::TreeParameters params_;
     BotanicalLabPanel botanicalLab_;
     tree::TreeParameters previewParams_;

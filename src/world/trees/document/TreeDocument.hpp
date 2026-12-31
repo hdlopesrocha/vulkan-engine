@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -65,6 +66,15 @@ public:
     std::vector<tree::TreeSegment> detailSegments;
 
     std::string sourcePath;
+
+    // Runtime provenance captured by loadFromFile for cache freshness checks.
+    // These fields are not serialized and do not affect document identity or
+    // validation; they identify the resolved `.vkfoliage` dependency and the
+    // metadata observed at load time.
+    std::string resolvedFoliagePath;
+    std::uint64_t resolvedFoliageSize = 0;
+    std::int64_t resolvedFoliageWriteTimeTicks = 0;
+    bool hasResolvedFoliageMetadata = false;
 
     bool validate(std::string* error = nullptr) const;
     std::string serialize() const;

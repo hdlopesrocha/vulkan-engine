@@ -202,11 +202,13 @@ void TreeWidget::appendPreviewPoints(const tree::AttractorField& field,
 }
 
 TreeWidget::TreeWidget(ApplyCallback onApply, ShapeCallback onSelectShape,
-                       PresetCallback onPresetSelected)
+                       PresetCallback onPresetSelected,
+                       TreeAssetWrittenCallback onTreeAssetWritten)
     : Widget("Tree Generator", WidgetCategory::World, u8"\uf1bb"),
       onApply_(std::move(onApply)),
       onSelectShape_(std::move(onSelectShape)),
-      onPresetSelected_(std::move(onPresetSelected)) {
+      onPresetSelected_(std::move(onPresetSelected)),
+      onTreeAssetWritten_(std::move(onTreeAssetWritten)) {
     open_ = false;
     std::snprintf(treeAssetPath_.data(), treeAssetPath_.size(), "%s",
                   "assets/trees/custom-tree.vktree");
@@ -1536,6 +1538,7 @@ bool TreeWidget::writeTreeVariant(const std::string& treePath,
         ModelDocument model = document.toModel();
         if (!model.saveToFile(modelPath, &error)) return false;
     }
+    if (onTreeAssetWritten_) onTreeAssetWritten_(treePath);
     return true;
 }
 

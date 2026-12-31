@@ -314,6 +314,7 @@ the active builder's `wildlifeWorld()` via
 - `drainTreeMaterialActivation()` (called from `update()` and `preRenderPass()`) calls `activatePendingBrushes()` on the main/render thread, logging `[TreeMaterials] activation failed:` once per generation; failed drains keep pending requests for retry and set `treeMaterialActivationFailed_`; successful drains clear it and re-arm diagnostics. `treeMaterialActivationReady()` requires `isActivationReady(currentGeneration)`.
 - While activation is not ready, `update()` skips `refreshRaymarchTable()`/table upload and `preRenderPass()` sets an empty active scene brush list so ungenerated tree procedural brushes are not sampled; once ready the pending table build/publish resumes.
 - Shutdown clears the cache callback, calls `endActivationGeneration(treeMaterialGeneration_)` and then `ProceduralMaterialGenerator::shutdown()`.
+- `TreeWidget` authored export write callbacks call `BiomeTreeCache::invalidateAuthoredLibrarySnapshot()` so in-process `.vktree`/`.vkfoliage` edits invalidate cached authored freshness state without disturbing active snapshots or generated species-profile model sets.
 
 
 ## Progressive residency coordinator API
