@@ -1,0 +1,3199 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\EvV}{\textbf{[V]}}
+\newcommand{\EvP}{\textbf{[P]}}
+\newcommand{\EvE}{\textbf{[E]}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+
+\title{Vulkan Engine --- Camera-Prioritized Morton Traversal and Progressive SDF Rendering\\
+\large Phase 6A Architecture Audit and Design Specification}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Camera-Prioritized Morton Traversal and Progressive SDF Rendering: Phase 6A Architecture Audit and Design Specification},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.26\textwidth}Y}
+\toprule
+Document type & Design-only architecture audit and specification \\
+Scope & Stable spatial Morton ordering, camera-relative work priority,
+hierarchical traversal queues, progressive SDF representation refinement,
+per-frame work budgets, chunk-residency/pin/epoch integration, incremental
+CPU-to-GPU streaming and ray-marching integration for the Vulkan Engine
+octree SDF renderer \\
+Implementation & \textbf{None.} No C++ source, header, shader, test, build
+script, asset, runtime setting, paging default or Phase 5B implementation file
+was modified by this task \\
+Build / GPU / runtime verification & \textbf{None performed for this report.}
+No engine build, GPU run, Maximum-quality capture or runtime validation is
+claimed. Current-code statements are static source inspection; historical
+performance claims in earlier reports are not re-verified here \\
+Baseline audited & Commit \code{da637226b9992e5209322d10926f4074009d85b6}
+(\code{docs: specify vktree v3 semantic material binding persistence}) plus
+the dirty worktree state observed during the audit (in-progress Phase 5B,
+Task 26 and Stadium changes made by other agents). The audited Phase 5B
+changes were subsequently committed by their owner as \code{9c11c059}
+(\code{residency: implement Phase 5 renderer and world coordination}) during
+report finalisation; this report did not modify or verify that implementation \\
+Architecture references & \fpath{docs/reports/disk_backed_chunk_residency.tex},
+\fpath{docs/reports/disk_backed_chunk_residency_implementation.tex},
+\fpath{docs/reports/allocator_slab_reclamation_implementation.tex},
+\fpath{docs/reports/persistence_aware_chunk_residency_implementation.tex},
+\fpath{docs/reports/renderer_world_chunk_residency_coordination.tex},
+\fpath{docs/specs/disk_backed_chunk_residency.md} \\
+Deliverable & This LaTeX specification only and its compiled PDF under
+\fpath{logs/reports/camera-prioritized-morton-progressive-sdf/} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Design-only confirmation.} This report audits the current
+source tree and specifies a future architecture. It does not implement Morton
+traversal, scheduling, progressive refinement, GPU streaming or epochs, does
+not modify Phase 5B files, does not enable automatic or default-on chunk
+paging, and does not report a build, test, GPU or runtime result. Every claim
+below is labelled as a verified source fact \EvV, a proposal \EvP, or an
+expectation to be measured \EvE.
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+The current renderer is an exact, flattened octree ray marcher. A CPU builder
+walks each layer's live octree breadth-first and copies every stored Surface
+node into a flat 96-byte GPU record table with per-layer roots. The fragment
+shader independently marches each pixel's rays through that table, stopping
+descent at a distance-dependent cell-size gate. The table is rebuilt off the
+render thread on a debounce and published as a new immutable revision through
+per-frame slots. There is no Morton ordering in the live octree, chunk
+identity, raymarch table or shader traversal; the only Morton code in the
+repository is an opt-in experimental dense-payload layout in the separate SDF
+compression subsystem. There is also no camera-driven progressive refinement:
+progress today means building a complete new table revision and uploading it,
+or increasing the stored octree resolution offline.
+
+The recommended architecture separates two concepts that the current design
+conflates implicitly in table construction order and work scheduling:
+
+\begin{itemize}
+\item \textbf{Stable spatial order (\EvV\ baseline, \EvP\ extension).} A derived
+  hierarchical Morton key is computed from the existing octree's cube path
+  (octant digits in the project's existing \code{CUBE_CORNERS} child order).
+  It is a spatial identifier and traversal index, never a camera priority and
+  never a node pointer. It is derived on demand and therefore requires no
+  change to \code{OctreeNode}, serialized formats, \code{ChunkKey}, allocator
+  layout or the raymarch node record. Nodes remain physically addressed by
+  the existing allocator; identity across page-out/page-in is the stable
+  spatial key plus content generation, never the recycled pointer.
+\item \textbf{Camera-dependent processing priority (\EvP).} A separate,
+  ephemeral priority key is evaluated from a per-frame camera snapshot and
+  node state: bounding-volume distance (not centre distance alone), camera
+  depth, conservative frustum intersection, projected size / screen-space
+  geometric error relative to desired detail, and residency/GPU-readiness
+  class. Priority determines which work is selected within explicit per-frame
+  budgets; it never rewrites Morton codes and never sorts all scene nodes.
+\end{itemize}
+
+The traversal and refinement scheduler is a Vulkan-free CPU component that
+walks a lazy hierarchical Morton frontier with banded, deterministic priority
+queues. It expands only the highest-value cells that fit a bounded work window,
+maps those cells to stable \code{ChunkKey} residency demand, and issues only
+readiness/refinement requests. The existing \code{ChunkResidencyManager}
+remains the sole residency/durability/access ledger. Existing Phase 5B
+coordination (observed in-progress in the audited worktree and later committed as \code{9c11c059}, not verified here) supplies the
+asynchronous quiescence gate, scene content epoch and stale-build rejection;
+this specification defines the additional scheduler-facing contracts it needs
+rather than replacing or modifying Phase 5B.
+
+Progressive rendering is explicitly \emph{refinement of already available
+octree SDF data}, not procedural generation, not terrain generation, not new
+SDF compression, and not automatic paging. A region always keeps its last
+valid representation. A parent node remains visible and its existing
+pruned-child fallback semantics keep rays continuous when children are not
+resident, not loaded, not derived or not published yet. Children become
+visible only as a complete, derived, epoch-valid representation set; partial
+readiness never creates holes or exposes half-published records. Because the
+existing shader already defines a conservative parent-fallback for pruned
+Surface children, the first implementation can preserve the 96-byte record,
+the trace/shade split, the existing LOD gate, shadow LOD locking and
+water/shadow/reflection/refraction semantics without changing SDF mathematics.
+
+For incremental GPU streaming the report recommends a stable spatially paged
+node arena published through per-frame-slot root/version metadata, with the
+existing immutable full-revision renderer retained as the correctness fallback
+and A/B reference. The design avoids a mandatory full-table rebuild or
+re-index per refinement. It is explicitly a proposal requiring Phase 6F/6G
+validation, including a measured comparison against the current revision
+upload path.
+
+The largest risks are not Morton arithmetic; they are (1) pin lifetime and
+memory pressure if scheduler work holds residency protection across async
+waits, (2) stale epoch/generation work overwriting newer content after
+page-out/page-in, (3) GPU reference stability and lifetime when incremental
+table regions are reclaimed, (4) incorrect partial publication causing
+holes/cracks or inconsistent shadows/reflections, and (5) priority churn under
+camera motion or bandwidth saturation. The report defines invariants,
+detection and mitigations for each. No numeric performance target is claimed:
+all performance expectations are methodology requirements to be measured in
+Phase 6H against the unmodified baseline renderer.
+
+\section{Scope, method and evidence conventions}
+
+\subsection{Method}
+All current-state statements were obtained by reading the repository at
+baseline \code{da637226} and inspecting the current working-tree diff without
+modifying any source file. The Phase 5A design report and Phase 1--4
+implementation reports were read as context but every relevant statement was
+checked against current source. The working tree is shared with active agents:
+\code{git status} at audit time showed modified Phase 5B
+residency/renderer/application files and untracked Phase 5B gate, test and
+runner files, plus unrelated Task 26 and Stadium changes. These were reported
+as \emph{in-progress worktree state}, not as API guarantees. During report
+finalisation the Phase 5B owner committed that work as \code{9c11c059}; the
+report continues to label it Phase 5B implementation requiring its own
+verification and does not claim this report tested it. No engine make target, shader
+compilation, GPU run or runtime test was executed by this task.
+
+\subsection{Evidence tags}
+\begin{itemize}
+\item \EvV\ \textbf{Verified fact:} observed directly in source at the audited
+  baseline or in the explicitly identified Phase 5B worktree diff (later committed as \code{9c11c059}).
+\item \EvP\ \textbf{Proposal:} an architectural choice or contract specified by
+  this report; no implementation is claimed.
+\item \EvE\ \textbf{Expectation:} a qualitative or methodological expectation
+  that must be measured in a later implementation phase; \emph{no numeric
+  performance target is invented here}.
+\end{itemize}
+
+\subsection{Baseline and in-progress coordination state}
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.25\textwidth}Y}
+\toprule
+Item & Audited state \\
+\midrule
+Git baseline & \code{HEAD = da637226b9992e5209322d10926f4074009d85b6};
+  branch \code{master}; previous documentation commit
+  \code{ea876cc4} introduced the Phase 5A report
+  \fpath{docs/reports/renderer_world_chunk_residency_coordination.tex}. \\
+Working tree at audit & Dirty with other agents' work. Phase 5B changes were
+  present and uncommitted during the audit, then committed by their owner as
+  \code{9c11c059}: \fpath{src/app/controllers/RendererChunkQuiescenceGate.*},
+  \fpath{src/geometry/octree/residency/ChunkQuiescenceRequest.hpp},
+  \fpath{ChunkQuiescenceStatus.hpp}, \fpath{ChunkPageOutPhase.hpp},
+  modifications to \fpath{ChunkResidencyManager.*},
+  \fpath{ChunkExternalConsumerGate.hpp}, \fpath{LocalScene.*},
+  \fpath{MyApp.*}, \fpath{RaymarchBuildResult.hpp} and untracked
+  \fpath{scripts/test_renderer_world_chunk_residency.sh},
+  \fpath{tests/renderer_world_chunk_residency_test.cpp}. \\
+Unrelated active work & Task 26 (\code{.vktree} v3/tree documents/tests) and
+  Stadium correction files are modified/untracked in the same worktree; this
+  task neither touched nor staged them. \\
+Phase 5B status & In progress at the audited moment; later committed as \code{9c11c059} and
+  still requiring its own verification. At baseline HEAD \code{da637226} the
+  \code{ChunkExternalConsumerGate} is synchronous
+  (\code{acknowledgeQuiescent} only); the audited worktree diff (now
+  \code{9c11c059}) adds
+  \code{beginPageOut}/\code{pollPageOut}/\code{cancelPageOut}, a manager
+  pending page-out request flow, production
+  \code{RendererChunkQuiescenceGate}, \code{LocalScene::chunkContentEpoch},
+  epoch checks in \code{MyApp::isRaymarchResultCurrent} and invalidation
+  plumbing. It is not claimed complete, tested here, or final. \\
+Paging defaults & Automatic/default-on chunk paging remains disabled.
+  \code{LocalScene} owns a residency manager only when explicitly installed
+  (\code{enableChunkResidency}); no scheduler demand is wired to
+  \code{requestPageIn} in the audited code. \\
+Runtime code change & None by this task. Deliverable is one new LaTeX file
+  plus its compiled PDF under \fpath{logs/reports/}. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Verified current architecture audit}
+
+\subsection{Octree representation, node identity and Morton status}
+
+\textbf{Node identity and addressing \EvV.}
+\begin{itemize}
+\item \code{Octree} is a \code{BoundingCube} root plus \code{chunkSize} and
+  owns an \code{OctreeAllocator} and shared \code{treeMutex}. Child cubes are
+  produced by \code{BoundingCube::getChild(int i)} using the fixed
+  \code{CUBE_CORNERS} table; corner/child index bits are bit~2 $=x$, bit~1
+  $=y$, bit~0 $=z$. There is no stored path or Morton code in
+  \code{OctreeNode}.
+\item Children are reached via \code{OctreeNode::getChildren(allocator,
+  children[8])} through a \code{ChildBlock} holding eight child slots. A
+  node's public fields are its block id, type bits, stored \code{lod},
+  \code{chunkLod}, \code{version}, and an interned immutable payload pointer
+  (corner SDFs, brush/material, HSV, UV, texture type) managed by
+  \code{OctreeNodePayloadPool}.
+\item \code{NodeID} is \code{uintptr\_t}; change collectors and several
+  per-node maps key on node addresses. \code{OctreeNode::version} is a
+  per-node mutation counter, not a stable spatial identity. The Phase 3
+  stable-slab allocator never compacts live slabs, but it recycles individual
+  slots and reuses empty slab table indices, and page-in allocates fresh
+  nodes. Addresses and versions are therefore not stable across
+  page-out/page-in, allocator reuse or reset.
+\item \code{Octree::expand} can wrap the existing root in a doubled root,
+  changing the cube path offset of every existing cell. Any derived spatial
+  key must include the layer/root identity or canonical world lattice
+  coordinates, not a raw pre-expansion depth path.\footnote{This report uses
+  ``cell key'' to mean a stable spatial coordinate plus layer identity; it
+  does not claim that arrow property is currently stored or maintained.}
+\end{itemize}
+
+\textbf{Morton codes are absent from the runtime octree path \EvV.}
+A repository-wide search finds Morton only in the SDF compression subsystem:
+\code{SdfCompressedGpuPacker.cpp::morton3} and the GLSL
+\code{scMortonIndex} order a dense lattice payload for the experimental
+\code{mortonDenseLayout} option (\code{false} by default, configurable in
+\code{SdfCompressionConfig}, and documented as an A/B layout experiment).
+That subsystem consumes an immutable compression snapshot and is not the
+renderer's live octree or raymarch table. \code{ChunkKey} is a lexicographic
+tuple \code{(worldIdHash, layerId, gridX, gridY, gridZ, chunkLevel)} with a
+stable FNV-1a hash; chunk files are split by level/grid coordinates and a
+two-hex-digit hash shard, not Morton order. Local octree traversal in
+\code{Octree::intersectLocked} is a depth-first ray-priority stack; the
+raymarch table builder is breadth-first per layer; the shader is a per-ray
+depth-first stack walk.
+
+\textbf{Chunk mapping \EvV.}
+The Phase 1--2 manifest defines a canonical lattice (\code{FixedChunkCell} at
+level 0 or \code{DyadicSubdivision} up to level 12) with origin/base cell size.
+\code{ChunkKey.chunkLevel} 0 has edge \code{chunkSize}; level $L$ has edge
+\code{chunkSize}/$2^L$. \code{ChunkSnapshotBuilder} resolves a key by
+descending octants from the octree root and requires the resulting cube to
+match \code{Octree::isChunkNode(anchorEdge)} (edge in
+$(\text{chunkSize}/2,\text{chunkSize}]$); level $L$ keys double the anchor
+edge $L$ times. Snapshots are detached pre-order copies with an explicit
+node-version table. No Morton encoding, path prefix or interval exists in the
+key, manifest or store.
+
+\textbf{Audit conclusion \EvV.} Stable Morton order does \emph{not} currently
+exist as a first-class representation. Adding it must be a derived traversal
+index, not a replacement for \code{OctreeNode}, \code{ChunkKey} or the
+raymarch record. There is no relocation of live nodes across stable slab
+reclamation, but detached and restored subtrees have new objects and new
+addresses; this is exactly why the spatial key must be independent of node
+identity.
+
+\subsection{LOD semantics and selection}
+
+\textbf{Stored octree LOD \EvV.}
+\begin{itemize}
+\item \code{OctreeNode::lod} and \code{chunkLod} are +1-shifted levels:
+  zero means ``not assigned/disabled''; \code{Octree::shape} aggregates
+  \code{min(surface child lod)+1} for internal cells, marks a successful
+  \code{Simplifier} collapse at stored \code{lod == 1}, marks a shape leaf at
+  \code{lod == 1}, and marks chunk-size nodes via \code{isChunkNode}
+  (\code{chunkLod}). \code{Octree::heightRootToChunk} reports how many
+  subdivision levels fit between a given lode and the chunk boundary.
+  \code{chunkLod} propagates upward as \code{min(child)+1}; nodes above chunk
+  size (internal cells) are not simplified because collapsing them would
+  erase a ladder rung.
+\item In the raymarch table builder, \code{makeRaymarchRecord} currently
+  copies \code{node->getLod()} into \code{meta.x} and \code{isLeaf} into
+  \code{meta.w} bit~0. However \code{OctreeDerive.comp} overwrites
+  \code{meta.x} with the resolved material index and comments explicitly that
+  the march's LoD value is unused. The stored \code{lod} remains a topology
+  (mesh) ladder value consumed by \code{OctreeTriangleTessellator} and
+  \code{OctreeTopologyCompute}; it is \emph{not} the raymarch camera LOD.
+\item \code{chunkLod} drives chunk publication for the GPU topology/mesh path
+  (\code{LocalScene::buildChunkTopology}), not the SDF raymarch traversal.
+\end{itemize}
+
+\textbf{Raymarch LOD \EvV.}
+The only camera-distance LOD in the SDF trace is a per-ray cell-size gate in
+\code{RaymarchPrelude.glsl}: \code{rmLodCellSize(t)} is the world size of
+\code{ubo.raymarchLodPixels} pixels (default constant 8.0) at distance $t$;
+the march descends while the current node edge is larger than that target
+(or a finer water scale \code{RM_WATER_LOD_SCALE=0.25}). Once the cell is at
+or below the target, the trilinear field of that cell is sampled for the rest
+of the interval and stored children are not descended. Empty/Solid children
+are skipped; node-cap-pruned Surface children fall back to the parent's
+trilinear field. Hit-time ring reconstruction is separately gated by
+\code{RM_RING_LOD_FACTOR=0.5}. \code{RaymarchShadow.glsl} locks the shadow
+ray's cell size to the primary hit's inherited cell size (distance-independent
+descent; no independent refinement), with explicit missing-LOD fallback.
+There is no cross-node LOD blend or transition surface for the raymarch path,
+and no per-frame camera LOD assigned to octree nodes. LOD is evaluated on GPU
+per ray at trace time; model-mode stored LOD is evaluated on CPU during
+octree construction and consumed by mesh topology/export.
+
+\textbf{Compatibility implication \EvP.} The new progressive scheduler must not
+reinterpret \code{lod}/\code{chunkLod}, must not write octree LOD fields, and
+must not change the shader's cell-size gate or shadow LOD lock. It schedules
+\emph{availability} of existing stored nodes; the shader continues to choose
+its own ray-local representation. Any future blend requires a separate design
+because changing LOD semantics would alter exact renderer output.
+
+\subsection{Ray-marching path, intersection, materials and secondary rays}
+
+\textbf{Entry and structure \EvV.}
+\begin{itemize}
+\item Solid and Water terrain are SDF-raymarched; no acceleration structures
+  or ray-tracing resources exist. The shipped path is split: the trace pass
+  (\fpath{shaders/renderer/octree/OctreeRaymarchTrace.frag}) walks the table
+  and writes a 3$\times$RGBA32F hit record plus depth; the shade pass
+  (\fpath{OctreeRaymarchShade.frag}) and water shade pass
+  (\fpath{OctreeRaymarchWaterShade.frag}) read the record and run shared
+  shading. A separate telemetry-only trace exists for march-local counters.
+  A raster/indirect chunk-mesh path exists for other mesh-bearing paths, but
+  the supported local terrain Solid/Water path uses the raymarch table; the
+  Phase 5A audit records that \code{SceneRenderer::processNodeLayer}'s
+  topology path is bypassed for that terrain.
+\item The table holds one root entry per rendered layer (node index, stable
+  layer id, kind 0=Solid/1=Water, conservative surface AABB).
+  \code{RaymarchRootSchedule.glsl} inserts root intervals in ascending ray
+  entry order and marches roots front-to-back, clamping later marches to the
+  nearest hit; ties preserve table order. \code{rmMarchRoot} walks from a
+  root with a fixed-size stack (\code{RM_MAX_STACK=24}). At each iteration it
+  computes the current cell, clamps the step to the child-cell exit, descends
+  into the child containing the sample point if allowed, skips Empty/Solid
+  children (unless material displacement can cross the base surface), and
+  sphere-traces the cell's trilinear field using the derived Lipschitz
+  reciprocal when available or a 0.5 factor fallback, with sign-change
+  bisection/secant refinement in \code{RaymarchRefine.glsl}.
+\item The table stores only Surface nodes plus root entries. Non-surface
+  children are encoded as two-bit types in the parent flags; surface children
+  dropped by the global/per-layer node cap are marked in the parent's pruned
+  mask and use the parent's trilinear field. Absent children with no pruned
+  bit and empty type are skipped as Empty. Missing/unmaterialised corners use
+  the \code{+inf} sentinel and finite-only weighted trilinear interpolation.
+\item Geometry/intersection semantics: the hit is the first accepted zero
+  crossing along the exact field evaluated from stored corner data,
+  displaced by material/snow effects and refined in the trace pass. Material
+  resolution, normal calculation (trilinear gradient / six-tap displaced
+  normal), UV mapping and brush data are packed in the same 96-byte record;
+  \code{OctreeDerive.comp} precomputes the resolved material index and
+  1/Lipschitz bound once per table revision into \code{meta.x},
+  \code{hsv1.z}, setting \code{RM_FLAG_PAYLOAD}. The fragment fallback can
+  recompute these if the flag is absent.
+\end{itemize}
+
+\textbf{Secondary operations \EvV.}
+Shadows use the same node table with the LOD-locked \code{rmShadowMarchRoot};
+reflections, refractions, water surface composition, AO/GI and the unified
+ray-transport helpers (including opacity/continuation traces) read the same
+table bindings and fragment shader modules. There is no per-pass independent
+table. All passes therefore see one consistent table revision per frame slot.
+
+\textbf{Progressive suitability \EvP.}
+The exact SDF evaluation, trilinear corner interpolation, sign/zero crossing,
+normal computation and material lookup are unchanged by any scheduling or
+publication-order proposal. Progressive refinement can only decide which
+exact stored nodes are present in the GPU table and when they become visible,
+using the existing parent fallback for unavailable children. A node must
+never be represented as Empty when its subtree is merely absent/paged out.
+Operations requiring complete scene coherence are: any ray that can escape
+the primary camera frustum (shadows, reflections, refractions, continuation
+rays), and any cross-root occlusion test. Therefore refinement cannot be
+restricted to primary-frustum nodes alone: a coarse fallback representation
+must remain available for the whole scene, and all rays in one frame must
+observe one coherent published revision.
+
+\subsection{GPU data structures, upload, synchronization and scheduling}
+
+\textbf{Raymarch table layout \EvV.}
+\begin{itemize}
+\item \code{OctreeRaymarchNode} is exactly 96 bytes (six \code{vec4}/
+  \code{ivec4} fields): eight corner SDF samples in \code{sdf0}/\code{sdf1},
+  \code{cubeMinSize}, \code{meta} (lod/resolved material, childBase, brush
+  index, flags), \code{hsv0} (HSV + texture type), \code{hsv1} (UV data,
+  1/Lipschitz, child mask). \code{OctreeRaymarchRoot} is 48 bytes. Records
+  are std430-compatible without scalar-layout dependence.
+\item Stored Surface children are appended contiguously by the builder.
+  \code{meta.y} is the first child index and \code{hsv1.w} is the 8-bit
+  presence mask; slot $s$ resolves to \code{childBase + popcount(mask \&
+  ((1<<s)-1))}. \code{meta.w} packs leaf, derived-payload, pruned-child mask
+  (bits 8..15) and two-bit non-surface child types (bits 16..31). Records are
+  read by the trace/shade modules and by \code{OctreeDerive.comp} through the
+  shared \fpath{shaders/includes/octree/RaymarchNodeRecord.glsl}.
+\item \code{LocalScene::buildRaymarchLayerSlice} holds a shared
+  \code{treeMutex}, starts at a layer's root, and appends nodes in
+  breadth-first order from a \code{std::deque<PendingNode>}. A absent Surface
+  child that exceeds the node cap is marked pruned on its parent and its cube
+  contributes to the conservative root surface AABB. Every stored node cube
+  is measured from the current octree; record bytes are copied under the
+  lock (no CPU pointers escape). Non-surface children are encoded by type.
+  The builder emits a conservative surface AABB per root.
+\item Full builds run one layer slice per unit on a thread pool and merge
+  slices in canonical layer order with byte-identical hash/verify support.
+  Incremental builds splice one rebuilt layer slice into the published table
+  when \code{incrementalSafe} and the layer-list FNV signature match; otherwise
+  they fall back to a full rebuild. The table builder records missing surface
+  children, type/SDF mismatches, pruned counts and stored infinities as
+  diagnostics.
+\item \code{OctreeRaymarchRenderer::NODE_CAP = 7,340,032} (96 B records;
+  the header notes three slots $\approx$ 2 GiB for the cap and uses ~672 MiB
+  per slot estimate), \code{SHADER_MAX_ROOTS = 32} (root buffer 32$\times$48
+  B = 1536 B, root ceiling 256), and \code{RM_MAX_ROOTS} in GLSL must match.
+  \code{upload()} refuses tables above \code{maxNodes_} or
+  \code{SHADER_MAX_ROOTS}; it no longer silently truncates. The renderer's
+  device limits cap \code{maxNodes_} below \code{NODE_CAP} when
+  \code{maxStorageBufferRange} is smaller.
+\end{itemize}
+
+\textbf{GPU ownership, upload and synchronization \EvV.}
+\begin{itemize}
+\item The renderer owns set-2 descriptor layout (node storage buffer + root
+  storage buffer), fullscreen raymarch pipelines, an optional derive compute
+  pipeline and descriptor/buffer resources. It allocates device-local
+  \code{SharedRevision} buffers lazily; per-frame \code{slotRevision_}
+  indices share a revision with a user/refcount; an old revision is destroyed
+  only after no slot references it and after the safe frame-slot fence/idle
+  rules. The renderer is the sole GPU owner; \code{ChunkResidencyManager}
+  remains Vulkan-free.
+\item \code{OctreeRaymarchRenderer::upload(frameIndex, table)} is called from
+  \code{MyApp::update()} after the frame-slot fence wait. It copies host
+  bytes into device-local buffers through a persistent host-mapped staging
+  arena when possible, submits transfer work, and publishes via barriers.
+  It already supports a T8 partial-upload mode against a persistent staging
+  mirror: changed ranges are copied to the new immutable revision base and
+  unchanged ranges come from the previous revision; the path falls back to a
+  full gather/upload when there is no usable base or ranges are too
+  scattered. It adopts an existing shared revision when bytes match. It logs
+  upload mode, timings, node/root percentages and optional table hash.
+\item \code{recordDerive()} runs \code{OctreeDerive.comp} once per revision
+  on the slot that first uses it (with per-revision derived serial tracking),
+  then a compute-write to fragment-read barrier publishes derived payload
+  fields. Upload barriers are documented Synchronization2
+  transfer-write $\to$ shader-read transitions.
+\item A published revision is immutable host-to-GPU copied data; it does not
+  reference live CPU nodes. CPU detach therefore does not need to wait for a
+  GPU revision to be destroyed, as long as no CPU async builder still
+  traverses the tree and no stale result is published. The immutable revision
+  and frame-slot retirement protocol is the existing authoritative lifetime
+  model that Phase 6 should preserve.
+\end{itemize}
+
+\textbf{Scheduling \EvV.}
+There is no GPU work graph or indirect scheduling for the raymarch itself:
+the trace/shade passes are fullscreen fragment dispatches; the derive pass is
+a single compute dispatch over \code{nodeCount}; the chunk topology compute
+pass and \code{ChunkManager}/\code{IndirectRenderer} belong to the separate
+mesh path. Ray-marching work is per-pixel shader execution with per-ray step
+budgets (\code{primarySteps} clamp and shadow constants), root interval
+sorting, range reuse and LOD stops. The CPU does not traverse the octree per
+pixel. There is no incremental per-node table mutation API today: the table
+is rebuilt as a whole/one-layer slice and published as a new revision; partial
+upload is only a byte-range diff of complete table buffers, not incremental
+node identity.
+
+\subsection{Chunk residency, pins, epochs and Phase 5B status}
+
+\textbf{Committed baseline \EvV\ at HEAD \code{da637226}.}
+\begin{itemize}
+\item Phases 1--4 are present: stable integer \code{ChunkKey}, versioned
+  \code{ChunkStoreManifest}/independent chunk files with fixed 136-byte
+  header and CRC, canonical \code{OCTREE_GZIP} and verbatim
+  \code{SDFCMP01_NATIVE} codecs, detached immutable \code{ChunkSnapshot},
+  bounded save/load worker pools with priority/coalescing/revision ledger/
+  cancellation/stale-load rejection/atomic publication and diagnostics.
+  \code{ChunkPriority} has ordered values Background..Critical; pager queue
+  ties keep FIFO order. Revision ledger and transient scratch budgets are
+  fixed per job. Native compressed payloads are not exact octree substitutes
+  for authoritative live residency.
+\item \code{ChunkResidencyManager} (Vulkan-free) owns the pager, per-chunk
+  residency/durability/revision/access/representation ledger, mutation
+  hooks, RAII \code{ChunkResidencyPin}/\code{ChunkResidencyLease} (including
+  \code{tryAcquireReaderGuard}), transactional
+  \code{ChunkOctreeAttachment} page-out/page-in, Task 27 memory-region
+  accounting, pressure maintenance and lifecycle events. States are
+  \code{Resident}, \code{Unloading}, \code{PagedOut}, \code{Loading},
+  \code{Failed}. A pin/lease/reader acquisition fails when the chunk is not
+  \code{Resident}, is \code{Unloading} or pending detach; maintenance only
+  selects page-out for clean persisted exact chunks with zero pins/users/
+  readers. Page-out detaches the subtree under the tree lock and increments
+  the chunk generation after successful exact detach and slab reclamation.
+\item At committed HEAD, \code{ChunkExternalConsumerGate} exposes only the
+  synchronous \code{acknowledgeQuiescent(key, generation, reason)}; no
+  production provider is registered, so production page-out is refused and
+  automatic paging is disabled. \code{LocalScene} owns an optional default-off
+  \code{ChunkResidencyManager} installed only by explicit
+  \code{enableChunkResidency}; \code{World::chunkResidency} delegates to the
+  active scene. \code{LocalScene::pollChunkResidency} is an explicit
+  maintenance entry.
+\item Current maintenance builds three per-chunk metadata candidate vectors
+  (dirty saves, page-out, deferred loads), sorts them by distance/last-use/
+  regeneration/key and drains bounded counts. This is metadata-level sorting
+  of registered chunks, not a per-frame global sort of every octree node; it
+  is already bounded by config counts per maintenance but still scans all
+  registered chunk records on each call.
+\end{itemize}
+
+\textbf{Phase 5B implementation state (in progress at audit; later committed
+as \code{9c11c059}; not verified or treated as a final contract here) \EvV.}
+The audited worktree contained substantial Phase 5B changes (now commit
+\code{9c11c059}) which this report did not modify:
+\begin{itemize}
+\item \fpath{ChunkExternalConsumerGate.hpp} now adds non-blocking
+  \code{beginPageOut}, \code{pollPageOut}, \code{cancelPageOut},
+  \code{onPageOutCommitted} and \code{residencyTransitionsBlocked}, with
+  default delegation to the legacy synchronous \code{acknowledgeQuiescent}
+  for existing tests. New CPU-only types \code{ChunkQuiescenceRequest}
+  (request id, stable key, residency generation, tree generation),
+  \code{ChunkQuiescenceStatus} (Ready/Pending/Refused) and
+  \code{ChunkPageOutPhase} (None/Preparing/ReadyToDetach) exist.
+\item \code{ChunkResidencyManager} adds pending page-out request tracking,
+  bounded \code{requestPageOut}/\code{processPageOutRequests}/
+  \code{cancelPageOutRequest}/\code{cancelAllPageOut}, header validation
+  outside locks, revalidation and detach via the existing attachment path,
+  typed refusal diagnostics and listener notifications.
+\item \fpath{src/app/controllers/RendererChunkQuiescenceGate.*} is new and
+  implements a CPU-only provider owned by \code{MyApp}. Its callbacks check
+  SceneServer served state, coordinated active-local-scene/layer
+  eligibility, unsupported derived consumers (e.g. active droplet overlap),
+  whole-tree operations, active layer dispatch, in-flight table build and
+  unconsumed invalidation; it returns Pending/Refused/Ready accordingly and
+  owns opaque tickets. It creates no Vulkan objects.
+\item \code{MyApp} has \code{bindChunkResidency}/\code{unbindChunkResidency},
+  \code{pumpChunkResidency}, invalidation consumption, pointer-cache clearing
+  hooks, and \code{LocalScene::chunkContentEpoch}. The async raymarch build
+  result carries \code{contentEpoch} and \code{sceneIdentity};
+  \code{isRaymarchResultCurrent} requires current scene identity, matching
+  build generation and matching content epoch. Stale results are discarded
+  and a full rebuild is scheduled. The gate is bound only when residency is
+  explicitly enabled on the coordinated active local scene, and page-out is
+  blocked while a SceneServer serves the scene.
+\item A new CPU test runner \fpath{scripts/test_renderer_world_chunk_residency.sh}
+  and \fpath{tests/renderer_world_chunk_residency_test.cpp} exist untracked.
+  These facts are reported as work in progress; this report does not assume
+  their final API, completion or commit status.
+\end{itemize}
+
+\subsection{Gap summary between current state and Phase 6 goals}
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.22\textwidth}Y}
+\toprule
+Requirement & Verified gap / opportunity \EvV \\
+\midrule
+Morton ordering & Not present in live octree/chunk/table/traversal. Only
+  compression dense-layout flag. A derived hierarchical octant path can be
+  added without changing stored octree fields. \\
+Camera priority & Not present. Table build is layer-order BFS; residency
+  maintenance sorts chunk metadata by last distance input, not camera
+  projected error; no visibility/frustum/LOD demand path. \\
+No global per-frame sort & Current table build walks all stored surface nodes
+  on rebuild; shader sorts only up to 32 roots per pixel. Need scheduler
+  frontier queues distinct from spatial ordering. \\
+Progressive refinement & Not present. New revisions come from full/slice
+  rebuild after debounce; no per-region readiness states, no incremental
+  per-node GPU residency with parent fallback selection. \\
+Budgets & No per-frame traversal/streaming budget; table builds run on a
+  worker while a single future is in flight; upload is one upload call and
+  derive is one dispatch. Existing per-ray step budgets exist on GPU. \\
+Residency/epoch integration & Phase 4 ledger and pins exist; Phase 5B async
+  gate/epoch exists in the audited Phase 5B changes (now \code{9c11c059}), not in baseline \code{da637226}. No scheduler demands,
+  no Morton-to-ChunkKey demand mapping, no bounded multi-chunk preparation
+  pipeline yet. \\
+GPU incremental data & Immutable full/slice revisions with partial byte-range
+  upload and per-slot borrow. Node indices/child bases are re-derived per
+  build; no stable node handles or incremental node-region publication. \\
+Ray-march integration & Shader already has parent-pruned fallback, distance
+  LOD gate and shadow LOD lock; no knowledge of progressive availability
+  states; must preserve all secondary-ray paths on one coherent revision. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Architecture overview and governing principles}
+
+\subsection{Principle: spatial order is not processing priority}
+The central separation \EvP:
+\begin{quote}
+\textbf{Morton ordering describes spatial organisation. Camera priority
+describes processing order. The two are separate data, separate lifetimes and
+separate APIs.}
+\end{quote}
+A cell's Morton code is a pure function of its stable layer/root and local
+cube path (or canonical world lattice coordinates). It never changes because
+the camera moved, because a chunk was paged, because an allocator slot was
+reused, or because work was deferred. A priority key is ephemeral: it is
+recomputed from a camera snapshot, current residency/GPU state and desired
+detail, and it may change every frame. Morton order may be used as the final
+deterministic tie-breaker and as an upload-locality ordering; it must never be
+used as the primary definition of what the camera needs first.
+
+\subsection{Recommended architecture at a glance}
+\begin{enumerate}
+\item \textbf{Derived spatial index \EvP.}
+  \code{SpatialMortonKey} (or equivalent layer-scoped value) is computed from
+  the existing octree's dyadic cube path using the existing
+  \code{CUBE_CORNERS} octant convention. A lightweight per-frame/index
+  \code{MortonTraversalView} organises cells as a lazy prefix tree; it is
+  derived from existing octree + residency metadata, not a replacement tree.
+\item \textbf{Camera-priority evaluator \EvP.}
+  Given a quantised camera snapshot and a cell (cube, layer, current/desired
+  detail, residency/GPU readiness), it returns a deterministic lexicographic
+  priority key using AABB distance, depth, frustum classification, projected
+  size/screen error, LOD gap and readiness tier.
+\item \textbf{Lazy hierarchical work scheduler \EvP.}
+  A best-first Morton-prefix frontier plus camera-space priority bands and
+  separate refinement/upload/demand queues expands only visited cells within
+  explicit work budgets. It never sorts all scene nodes each frame. Deferred
+  work is remembered per stable cell key with hysteresis and anti-starvation
+  state.
+\item \textbf{Progressive representation lifecycle \EvP.}
+  A cell/region has explicit states from coarse-parent-valid through
+  staged/derived to published. Publication replaces a parent with a complete
+  direct-child set atomically at a frame-slot revision boundary; anything not
+  ready stays on the existing parent fallback. Only already available exact
+  octree data is refined. Procedural generation and disk/GPU execution are
+  separate concerns behind interfaces.
+\item \textbf{Residency-aware demand and protection \EvP.}
+  The scheduler maps cells to existing \code{ChunkKey}s and emits demand for
+  missing exact chunks, but actual page-in occurs only through the existing
+  opt-in residency manager when explicit paging is enabled. Protection
+  (pins/leases/readers) is acquired only for bounded CPU work, never held
+  across async waits; every asynchronous stage validates content epoch and
+  generation before acting or publishing.
+\item \textbf{Incremental CPU-to-GPU publication \EvP.}
+  CPU-side exact node records are uploaded into a Morton-locality-friendly
+  stable node arena/pages and published through one atomic per-slot revision
+  view. The existing immutable full-revision renderer remains the initial
+  implementation and correctness fallback. Ray marching continues to run on
+  the GPU per pixel with unchanged SDF/LOD/shadow/reflection/refraction
+  mathematics.
+\end{enumerate}
+
+\subsection{Non-goals and preserved boundaries \EvP}
+This specification does not introduce a replacement octree, a mandatory
+global Morton re-sort, a new SDF compression format, QEF reconstruction,
+Marching Cubes or Surface Nets for the raymarch path, mandatory Hi-Z
+visibility, automatic/default-on paging, progressive procedural generation,
+or a change to default settings. It does not alter Phase 5B files; it defines
+interfaces that depend on Phase 5B completion and verification.
+
+\section{Stable Morton ordering and traversal index}
+
+\subsection{Derived Morton key from the existing octant path}
+The existing octree already defines a dyadic cube hierarchy with a canonical
+child order. \code{CUBE_CORNERS} is
+\[
+(0,0,0),(0,0,1),(0,1,0),(0,1,1),(1,0,0),(1,0,1),(1,1,0),(1,1,1)
+\]
+so child index $i=(x_{\text{bit}}\ll2)\;|\;(y_{\text{bit}}\ll1)\;|\;z_{\text{bit}}$
+(bit 2=x, bit 1=y, bit 0=z). \code{BoundingCube::getChildIndex} uses the
+same ordering. The natural hierarchical 3D Morton digit at each level is
+exactly this octant index. Interleaving the octant digits from the root to a
+cell yields a standard octree Morton path with the property that a node's
+subtree is a contiguous prefix interval.
+
+\textbf{Proposed \code{SpatialMortonKey} \EvP.}
+\begin{itemize}
+\item Fields: a layer/root identity \code{(layerId, spatialRootId)} plus
+  \code{depth} (0 for root) and the octant path bits. To avoid dependence on a
+  particular maximum depth, the path may be represented as three bit-planes
+  (x/y/z path bits per depth, up to 32 or 64 levels) or a two-word packed
+  Morton code covering up to 42 octants (126 bits). The comparison order is
+  the interleaved octant sequence
+  $d_1=\text{octant}_1, d_2=\text{octant}_2,\dots$: parent prefix precedes
+  all descendants; siblings are ordered by \code{CUBE_CORNERS} index; for
+  equal-prefix-length cells the first differing octant decides, then shorter
+  prefix precedes longer prefix (prefix order). A packed code is compared by
+  most-significant digit; a bit-plane form compares the next interleaved
+  x/y/z bit tuple at each depth.
+\item \textbf{Root-relative versus world-global:}
+  For traversal inside one live layer tree, a root-relative path (from the
+  current \code{Octree} root) is sufficient and exactly inheritance-preserving
+  under the existing node hierarchy. Because \code{Octree::expand} can wrap a
+  new root around the old tree, the stable identity used in scheduler
+  persistence and residency demand must be based on canonical spatial
+  coordinates/bounds (the layer's root cube plus path converted to world
+  cube min/size, or the manifest lattice \code{ChunkKey}), not on a cached
+  pre-expansion depth number. A world-global canonical code is derived from
+  integer lattice coordinates relative to the manifest origin/root cube at a
+  chosen reference depth; a root-relative code may be used as a fast local
+  cursor as long as it is re-derived when \code{structureGeneration} changes.
+\item \textbf{Chunk mapping:} chunk keys already identify dyadic cubes at
+  \code{chunkLevel} with grid coordinates. For chunk-level spatial ordering,
+  map the integer chunk grid cell to interleaved bits within the manifest
+  lattice root using the same x/y/z bit order. This is a derived ordering
+  \emph{index} only; \code{ChunkKey}, store paths, manifest and file formats
+  remain unchanged. Multi-layer scenes order by layer id first for separate
+  per-layer traversal/indexes; cross-layer scheduling uses camera priority,
+  not a global Morton sort across layers.
+\end{itemize}
+
+\textbf{Prefix intervals \EvP.}
+For a fixed maximum depth $D$, a prefix $p$ of $d$ octants denotes the
+half-open interval
+$[p\cdot 8^{D-d}, (p+1)\cdot8^{D-d})$ of depth-$D$ Morton codes. Even though
+the live octree is sparse and mixed-depth, the scheduler can represent every
+node by its prefix interval and traverse selected intervals without
+enumerating empty space: expanding a prefix produces at most eight
+equal-size child prefixes on demand. For cells deeper than the chosen bit
+width, the key saturates at the maximum representable depth (documented
+limit) or uses the bit-plane form allowing deeper paths; the scheduler must
+reject/report overflow rather than alias two cells.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  every node/.style={font=\scriptsize,align=center},
+  cell/.style={draw,rounded corners=2pt,fill=blue!6,minimum width=1.55cm,minimum height=0.62cm},
+  pref/.style={draw,rounded corners=2pt,fill=gray!10,minimum width=1.0cm,minimum height=0.55cm},
+  arr/.style={-{Stealth[length=2mm]},thick}
+]
+\node[cell] (root) at (0,0) {root cube\\\code{depth=0, path=[]}};
+\node[cell] (c0) at (-4.0,-1.7) {octant $0$\\\code{(0,0,0)}\\\code{digit=000}};
+\node[cell] (c1) at (-1.35,-1.7) {octant $1$\\\code{(0,0,1)}\\\code{digit=001}};
+\node[cell] (dots) at (1.35,-1.7) {$\cdots$};
+\node[cell] (c7) at (4.0,-1.7) {octant $7$\\\code{(1,1,1)}\\\code{digit=111}};
+\draw[arr] (root) -- (c0);
+\draw[arr] (root) -- (c1);
+\draw[arr] (root) -- (c7);
+\node[cell,fill=green!8] (g0) at (-5.0,-3.6) {child digit $d_2$\\\code{path=[0,d2]}};
+\node[cell,fill=green!8] (g7) at (-2.7,-3.6) {$\cdots$ child of $0$};
+\node[cell,fill=orange!8] (h) at (4.0,-3.6) {subtree interval\\\code{prefix 7}};
+\draw[arr] (c0) -- (g0);
+\draw[arr] (c0) -- (g7);
+\draw[arr] (c7) -- (h);
+\node[pref,fill=orange!8,minimum width=4.6cm] (order) at (4.0,0.1)
+  {Spatial order: interleave $x,y,z$ bits per depth\\match \code{CUBE_CORNERS}; prefix interval first\\stable and camera-independent};
+\node[pref,fill=purple!8,minimum width=4.3cm] (prio) at (0,1.55)
+  {Camera priority is a separate ephemeral queue key\\never edits this path or interval};
+\draw[arr,dashed,purple] (prio) -- (c0);
+\draw[arr,dashed,purple] (prio) -- (c7);
+\node[font=\scriptsize,text width=15cm] at (0,-4.85)
+  {Morton tree over the existing dyadic octree. A cell's path is an octant-digit sequence
+   (bit order matching \code{BoundingCube::getChildIndex}); its subtree is a contiguous
+   prefix interval. Camera priority selects which prefixes are expanded this frame; it
+   does not alter the path, the cube hierarchy or the stored octree fields.};
+\end{tikzpicture}
+\caption{Proposed stable Morton hierarchy and its separation from camera processing
+priority (design diagram; not runtime output).}\label{fig:morton}
+\end{figure}
+
+\subsection{What index is necessary?}
+\EvP\ The existing tree is already a spatial hierarchy. No second copy of the
+tree is required. What is necessary is a small derived \emph{traversal view}
+that can:
+\begin{enumerate}
+\item map a stable spatial cell key to the live subtree root (under a shared
+  lock or to a detached snapshot);
+\item expand a prefix to children lazily, classifying missing/nonresident
+  regions without dereferencing detached nodes;
+\item hold ephemeral cursor state (expanded/visited marks, priority-cache
+  entries, hysteresis and deferral counters) keyed by stable spatial key,
+  not by \code{OctreeNode*};
+\item attach residency/GPU-publication states obtained from existing
+  components (\code{ChunkResidencyManager} records via stable
+  \code{ChunkKey} and the renderer's published-node metadata), without
+  duplicating authoritative ledgers.
+\end{enumerate}
+This view may be implemented as a compact vector/arena of frontier entries
+and a hash map keyed by the Morton key; it is rebuilt or incrementally
+rebased only on structure generation/content epoch changes, not every frame.
+A persistent per-chunk priority queue is also useful for chunk-level demand
+and upload batching; node-level expansion remains hierarchical.
+
+\subsection{Traversal indexing invariants \EvP}
+\begin{itemize}
+\item Morton key/interval mapping is a bijection with the existing dyadic
+  cube path for all representable depths; octant digits match
+  \code{CUBE_CORNERS}/\code{getChildIndex} exactly.
+\item Parent/child relationships use existing \code{BoundingCube::getChild}
+  semantics; the index never changes child ownership or cube bounds.
+\item An index cursor is invalidated and refreshed on
+  \code{Octree::structureGeneration} change, \code{Octree::reset}, page
+  detach/attach, scene content epoch change and layer replacement. Stale
+  cursor entries are discarded, never dereferenced.
+\item No compact serialization format, store file, octree node, GPU record
+  or LOD field changes because of Morton indexing in the initial phases.
+\end{itemize}
+
+\section{Camera-relative priority model}
+
+\subsection{Camera snapshot and evaluation inputs}
+\EvP\ Each frame the scheduler takes one immutable, quantised
+\code{CameraPrioritySnapshot} for the active view: camera position, view/
+inverse-view basis, projection parameters (vertical FOV/screen size, near,
+far), viewport extent, current LOD pixel/error target (the existing
+\code{raymarchLodPixels} or a scheduler target expressed in world-units per
+pixel), and a monotonically increasing snapshot id. All cells of a frame are
+scored against the same snapshot. Secondary-ray demand uses either the same
+snapshot plus a conservative "secondary completeness" rule or a separate
+lower-priority budget bucket (Section~\ref{sec:secondary}); it must not be
+silently ignored.
+
+For a cell with cube $B=[b_{\min},b_{\max}]$, node edge $s$, desired
+detail/LOD state $l$ and current state $c$:
+\begin{itemize}
+\item \textbf{Bounding-volume distance} $d_{AABB}(c,B)$: distance from camera
+  position to the closest point of the axis-aligned bounding box (0 if inside),
+  squared where convenient for comparisons. \textbf{Do not use centre
+  distance as the sole metric:} a large near-cell can contain or approach
+  the camera while its centre is far, and a long thin cell can have a far
+  centre but a nearby face. Centre distance or bounding-sphere distance may
+  be used as a conservative broad-phase bound only when it is proven not to
+  under-prioritise a box that could intersect/project nearer; the primary
+  metric is AABB distance (or view-frustum-clamped AABB distance). Document a
+  test matrix comparing centre, sphere and AABB metrics.
+\item \textbf{Camera-space depth and interval:} near/far depth of the cube
+  along the view axis, and ray interval $[t_{\text{near}},t_{\text{far}}]$
+  for the frustum/primary ray range. Sorting by near depth alone is
+  inadequate for oblique or huge cells; use depth band together with AABB
+  distance and projected size.
+\item \textbf{Frustum classification:} conservative result of
+  \emph{inside}, \emph{intersecting}, or \emph{outside} the primary view
+  frustum (AABB vs. six planes). Outside cells are not dropped: they are
+  placed in a lower-priority bucket for coarse completeness and secondary
+  rays, with anti-starvation (Section~\ref{sec:starvation}). Intersecting
+  cells get visibility priority; inside cells are guaranteed visible.
+\item \textbf{Projected size and screen-space geometric error:} projected
+  pixel footprint of node edge $s$ (e.g.\ proportional to
+  $s\cdot f_{\text{pixels}}/\max(t_{\text{near}},\epsilon)$ where
+  $f_{\text{pixels}}$ is focal scale from projection/viewport) and geometric
+  detail error relative to desired cell size/screen target. Express desired
+  refinement as an integer \emph{error band}/LOD gap between current
+  published cell and target cell from the screen-space target (existing
+  \code{rmLodCellSize}-equivalent in camera space) and configured maximum
+  screen-space error. Water layers may carry a different target scale (the
+  current shader uses a finer factor for water); preserve this as a layer
+  parameter, not a new global interpretation of stored LOD.
+\item \textbf{Current/desired LOD and readiness:} stored LOD fields are
+  read-only contextual metadata, not overwritten. The scheduler tracks its
+  own published-cell granularity and target detail; readiness class covers
+  GPU-published exact node, staged/ready-not-published, CPU-resident exact
+  data, disk-resident pageable, loading, missing/unavailable, cap-pruned.
+  A high-priority region that is non-resident is represented as deferred
+  demand, not treated as ready work and not allowed to block lower ready
+  work except through a bounded demand queue.
+\item \textbf{Existing node residency/GPU availability:} resident CPU,
+  not-resident-but-persisted, loading, unloading, resident GPU, staged for
+  publication, obsolete/epoch-mismatched. These are separate ordering tiers
+  from visibility: a visible ready coarse cell can be displayed while a
+  more detailed non-resident child is requested.
+\end{itemize}
+
+\subsection{Priority key: deterministic tuple and bands}
+\EvP\ Rather than a single opaque float whose ordering can drift with libc/libm
+or tiny round-off, the priority key should be a lexicographic tuple of
+quantised categories plus a final stable identity:
+\begin{align*}
+\text{PriorityKey} = (&
+\text{primary visibility tier},\;
+ \text{error/detail-gap band},\\
+ &\text{distance/depth band},\;
+ \text{work class/readiness},\;
+ \text{fairness age bucket},\\
+ &\text{Morton key},\;
+ \text{layer/work-item stable id}).
+\end{align*}
+The exact order of the middle bands is a tunable policy to be validated in
+Phase 6B/C; the report recommends the following default ordering
+rationale:
+\begin{enumerate}
+\item visible/target-detail deficit first (frustum-inside/intersecting with
+  screen-error above target outranks satisfied cells); primary detail
+  refinement outranks building far outside-frustum detail, but not to the
+  point of starving completeness;
+\item distance/depth band (nearer and/or higher projected size first);
+\item readiness: work that can complete now (CPU-resident, GPU-staged) can
+  be preferred over work requiring page-in, but the scheduler keeps separate
+  budgets so page-in demand is not starved by cheap ready work;
+\item fairness/aging tie;
+\item Morton key (stable spatial order);
+\item stable item/layer id.
+\end{enumerate}
+All distances and screen errors are computed in a fixed deterministic
+operation order (no fast-math, no NaN-producing inverses; finite clamps and
+NaN to lowest priority with a diagnostic). Float comparisons may be converted
+to explicit integer bands via monotone functions (e.g.\ squared distance
+quantised into bands, projected foot-print into error bands); the exact
+quantisation is a proposal to calibrate, but the band index must be a pure
+function of the quantised camera snapshot and integer cell bounds/state.
+\begin{itemize}
+\item AABB distance avoids sqrt using squared comparisons where possible;
+  when a pixel footprint or world-space target is needed, use the documented
+  deterministic float path and record its inputs in tests.
+\item Frustum planes are derived from the camera snapshot once per frame;
+  plane orientation normalization is part of the snapshot identity.
+\item Screen-space error is computed from cell edge, camera distance/target
+  scale and layer target; the scheduler never uses historical frame timing
+  inside the key.
+\item Temporal video layers/remote scenes are out of scope for residency
+  progressive scheduling; keep existing exclusions.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  every node/.style={font=\scriptsize,align=center},
+  box/.style={draw,rounded corners=2pt,fill=blue!5,minimum width=2.45cm,minimum height=0.55cm,text width=2.35cm},
+  key/.style={draw,rounded corners=2pt,fill=orange!8,text width=14.8cm,minimum height=1.0cm},
+  arr/.style={-{Stealth[length=2mm]},thick}
+]
+\node[box] (cam) at (-4.4,1.6) {Camera snapshot\\position, view/proj,\\viewport, layer target, id};
+\node[box] (cube) at (4.4,1.6) {Cell cube $B$\\stable spatial key,\\layer, readiness};
+\node[box] (aabb) at (-6.0,0.15) {AABB distance\\$d_{AABB}(c,B)$ (primary)};
+\node[box] (depth) at (-3.0,0.15) {Camera-space depth\\interval $[t_{near},t_{far}]$};
+\node[box] (frus) at (0,0.15) {Conservative frustum\\inside/intersect/outside};
+\node[box] (proj) at (3.0,0.15) {Projected size and\\screen-space error band};
+\node[box] (lod) at (6.0,0.15) {LOD gap and\\readiness tier};
+\draw[arr] (cam) -- (aabb);
+\draw[arr] (cam) -- (depth);
+\draw[arr] (cam) -- (frus);
+\draw[arr] (cube) -- (proj);
+\draw[arr] (cube) -- (lod);
+\draw[arr] (cube) -- (frus);
+\node[key] (tuple) at (-0.15,-1.55) {Deterministic lexicographic priority key\\
+visibility tier $\to$ error/detail gap $\to$ distance/depth band\\
+$\to$ readiness $\to$ fairness age $\to$ Morton key $\to$ stable id};
+\draw[arr] (aabb) -- (tuple);
+\draw[arr] (depth) -- (tuple);
+\draw[arr] (frus) -- (tuple);
+\draw[arr] (proj) -- (tuple);
+\draw[arr] (lod) -- (tuple);
+\node[box,fill=purple!7] (hyst) at (-5.5,-3.1) {Hysteresis state\\per stable key+epoch};
+\node[box,fill=green!7] (q) at (5.5,-3.1) {Banded queues /\\lazy frontier};
+\draw[arr] (tuple) -- (hyst);
+\draw[arr] (tuple) -- (q);
+\node[font=\scriptsize,text width=14.8cm] at (0,-4.15)
+  {Priority evaluation is a pure function of one camera snapshot and cell state.
+   Centre distance alone is not used as the primary metric; all terms are quantised
+   into deterministic bands and Morton order is only the stable spatial tie-breaker.};
+\end{tikzpicture}
+\caption{Proposed camera-relative priority evaluation. Priority inputs and tie-breaking
+are separated from spatial identity and never rewrite Morton codes or octree data.}
+\label{fig:priority}
+\end{figure}
+
+\subsection{Comparison with centre distance and naive metrics}
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.16\textwidth}L{0.39\textwidth}L{0.39\textwidth}}
+\toprule
+Metric & Strength & Failure mode / mitigation \\
+\midrule
+Centre distance & O(1), simple, monotone for small cells relative to distance
+& Misranks large cells near the camera, cells straddling the camera, long
+cells with near faces, and far projects with large projected area. Use only
+as broad-phase or tie-break; AABB distance is primary. \\
+Bounding-sphere distance & Conservative for arbitrary rotation, cheap interval
+& Loose for anisotropic/L-shaped layer bounds; acceptable for broad-phase and
+secondary culling, not the only ordering; keep AABB metric for nodes. \\
+AABB distance / view-clamped distance & Exact nearest box point; handles
+camera-inside (distance 0), straddling and large near cells & Slightly more
+work per visited cell; mitigate by evaluating only expanded frontier cells
+and caching per camera snapshot. \\
+Near depth only & Matches front-to-back ray order for small cells & Ignores
+lateral distance/frustum extent; a huge far-reaching node can enter near
+plane; combine with AABB distance and projected size. \\
+Projected area only & Directly measures pixel coverage & Favours huge coarse
+nodes over small high-error details; use error/LOD gap as a separate primary
+band. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Hierarchical priority queues and traversal}
+
+\subsection{Lazy hierarchical Morton frontier}
+\EvP\ The scheduler does not sort all octree nodes each frame. It maintains a
+bounded best-first hierarchical frontier:
+\begin{itemize}
+\item Each \code{FrontierEntry} represents a stable spatial prefix/cell,
+  its evaluated priority key, its state (unexpanded, expanded, leaf target,
+  deferred), the camera snapshot id it was scored against, and a stable
+  work-item id. Entries are not \code{OctreeNode*}.
+\item A frame begins with the per-layer root entry(ies) (and any already
+  materialised coarse fallback cells that must remain visible/uploadable).
+  Within an explicit traversal expansion budget, the scheduler pops the best
+  entry from a priority heap/bucket structure:
+  \begin{itemize}
+  \item if the entry is an unexpanded internal cell and its children are
+    relevant/allocated, expand it into up to eight child entries (respecting
+    tree-level existence/classification; missing nonresident child regions
+    become demand/deferred entries, not empty);
+  \item if it is a candidate for refinement/publication/work, dispatch the
+    corresponding bounded action (Table~Section~\ref{sec:queues});
+  \item if a cell's budget slice ends, push it back/defer it with unchanged
+    stable identity and a hysteresis/deferral mark.
+  \end{itemize}
+\item Heap keys are the deterministic priority tuple above; exact key ties
+  use Morton order and stable id. A heap is used only for the active
+  frontier, whose size is proportional to visited/queued cells under budget,
+  not to all nodes. Frontier entries for unchanged cells are reused across
+  frames; camera movement changes keys lazily at pop/revalidation or by
+  updating only the active frontier (bounded).
+\end{itemize}
+The hierarchy supplies the spatial order and prefix intervals; priority
+queues supply processing order. Camera motion does not renumber or rebuild the
+Morton index. A large jump/teleport invalidates ephemeral cursor/hysteresis
+state by snapshot epoch; the static spatial index remains valid.
+
+\subsection{Queue families and separation}
+\EvP\ Recommend a hybrid of hierarchical traversal plus separate bounded queues
+(Section~\ref{sec:queues}):
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.22\textwidth}L{0.35\textwidth}Y}
+\toprule
+Queue & Key / ordering & Purpose \\
+\midrule
+\code{TraversalFrontier} & priority key, hierarchical Morton tie & lazy
+  expansion and candidate discovery within traversal budget. \\
+\code{DetailRefinementQueue} & camera priority, LOD/error gap, Morton &
+  CPU-side node-set eligibility, child staging requests and publication
+  preparation. \\
+\code{ResidencyDemandQueue} & camera priority band, \code{ChunkPriority}
+  mapping, chunk Morton & proposed paging demands, only consumed when
+  explicit residency/paging policy allows; no default activation. \\
+\code{UploadQueue} & selected priority class, then Morton locality / page &
+  GPU staging and upload batching; may reorder within a priority class for
+  memory locality without violating completion fairness. \\
+\code{GPUPublishQueue} & submitted frame-slot/revision order & renderer
+  publication, derive and fence retirement; separate from CPU priority
+  because GPU execution is parallel per ray. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A per-chunk queue is useful for chunk-level work (page-in demand, chunk
+snapshot preparation, per-chunk upload locality); node-level priority remains
+hierarchical. Separate queues prevent one class (e.g. ready CPU refinement)
+from consuming the entire frame budget and starving page-in demand or
+vice-versa.
+
+\subsection{Secondary-ray and whole-scene completeness bucket}
+\label{sec:secondary}
+\EvP\ Because shadows, reflections, refractions and continuation rays can hit
+outside the primary frustum, the scheduler includes a low-priority
+\emph{completeness} stream alongside primary visible priority. Rules:
+\begin{itemize}
+\item Every rendered layer always retains at least its root/coarse stored
+  representation (or the exact existing fallback) globally; the scheduler
+  never drops a layer/root entry from the table.
+\item Frustum-outside cells are still scheduled at a lower band and with an
+  anti-starvation quota so a static camera eventually refines them toward
+  the same cap as the primary path. A secondary ray in the current frame uses
+  whatever exact representation is published coherently for that frame, with
+  existing parent fallback if not yet refined.
+\item Optional conservative secondary-ray influence (e.g. shadow/frustum
+  union, reflection direction cone) may raise cells into priority; it is a
+  proposal to evaluate, not mandatory Hi-Z or ray tracing.
+\item There is no per-ray CPU scheduling: the GPU traverses whatever
+  published representation is bound for the frame, for every ray type.
+\end{itemize}
+
+\subsection{Evaluated variant: cyclic Morton and other traversal orderings}
+\label{sec:cyclic-morton}
+A follow-up design question is whether a \emph{cyclic Morton} order should be
+used as a traversal-ordering strategy. This report evaluates it explicitly as
+an ordering variant only, not as a replacement for canonical spatial
+identity.
+
+\textbf{Definition \EvP.} Canonical Morton interleaves $x,y,z$ axis bits in a
+fixed order at every depth (here $\text{octant} = (x\ll2)|(y\ll1)|z$).
+Cyclic Morton applies a deterministic, depth/bit-group-dependent rotation of
+the axis-to-bit mapping, e.g.\ depth 0 uses XYZ, depth 1 uses YZX, depth 2
+uses ZXY, and so on (periodic of period 3 or configured period), while still
+forming one 3-bit octant digit per level. It may additionally permute the
+order in which the eight child slots are traversed (e.g.\ front-to-back along
+a camera-local axis), but such a permutation must be kept distinct from the
+sampling/ordering code itself. Cyclic Morton is therefore an ordering of
+octant digits (and optionally child iteration) within a stable canonical
+hierarchy; it is \emph{not} a new node identity, chunk key or storage format.
+
+\textbf{Contiguity and hierarchy conditions \EvP.}
+\begin{itemize}
+\item \emph{Stable cyclic code:} if the axis rotation at depth $d$ depends
+  only on $d$ (or only on a fixed scheduling configuration), the map is a
+  bijection on each level's 3-bit digit alphabet and is uniform for all nodes
+  at that depth. Encoding a depth-$D$ cell as the sequence of rotated octant
+  digits leaves every prefix's descendants contiguous in that encoded order,
+  just as canonical Morton does. Parent/child prefix range bounds remain
+  computable, but the prefix's low-bit fill and the spatial interpretation of
+  each individual bit differ from canonical Morton; code must encode/decode
+  with the depth-dependent permutation rather than assume
+  $code = (octant \ll \ldots)|child$ in the unrotated bit positions.
+\item \emph{Context/adaptive rotation:} rotating axes per node using its
+  position, path, camera direction or visible-axis heuristics makes the
+  digit alphabet parent- or frame-dependent. If not encoded into the key, two
+  equivalent code prefixes can no longer be compared as plain integer
+  prefixes, interval queries and numeric sorting break, and the ordering may
+  not be a total order shared by CPU/GPU/cache/index. If adaptive rotation is
+  encoded into the key (e.g.\ a variable-length/contextual code), hierarchy
+  contiguity can be preserved in path order but prefix range queries become
+  context-dependent and chunk/store compatibility and stable comparisons are
+  lost unless the context is part of every key; a camera-dependent rotation
+  recomputed per frame additionally changes all codes every frame. We
+  therefore reject camera-relative axis rotation for canonical identity and
+  recommend keeping canonical world-space codes stable while camera
+  preference is expressed only through priority bands/queues and optional
+  traversal-order permutations in the scheduler.
+\item \emph{Spatial contiguity versus cache locality:} all three-bit
+  rotations remain hierarchical, but locality of consecutive numeric codes
+  changes. Rotating axes can make one axis's affine/heightfield coherence more
+  or less contiguous depending on scene anisotropy and memory layout; it is
+  not automatically faster. A fixed rotation preserves deterministic replay
+  and cache/index compatibility if chosen consistently. A per-depth rotation
+  period or child-order permutation has to be measured on the actual scenes,
+  node distributions, allocator pages and GPU cache sizes.
+\item \emph{Combination with camera priority:} the recommended combination
+  is camera-priority visibility/distance/error bands or queues as the
+  primary scheduling order, with a \emph{stable world-space} Morton (canonical
+  or an optional fixed cyclic variant) used only as the deterministic
+  within-band spatial order, upload-locality order and prefix interval index.
+  Camera priority remains independent from Morton identity; camera-local
+  child iteration, if ever added, is a scheduler traversal permutation, not a
+  change to stored keys or chunk addresses.
+\end{itemize}
+
+\textbf{Comparison of spatial orderings \EvP.} None of the alternatives below
+is assumed faster; each requires the same measured benchmarks. In particular,
+higher space-filling curve locality does not imply lower end-to-end traversal
+cost in a sparse mixed-depth SDF octree where rays prune by SDF/LOD/frustum.
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}{L{0.145\textwidth}L{0.16\textwidth}L{0.15\textwidth}L{0.15\textwidth}L{0.16\textwidth}L{0.15\textwidth}}
+\toprule
+Ordering & Cache locality / node jumps & Children order & Encode/decode cost &
+Prefix ranges / hierarchy & Project compatibility \\
+\midrule
+Canonical Morton (recommended identity/order) & Good axis-symmetric
+  coherence for cubic data; adjacent codes share octants; worst-case jumps
+  across octant boundaries; no guarantee better than Hilbert & Natural
+  $\text{CUBE\_CORNERS}$ 0..7; can permute traversal separately & Simple bit
+  interleave/dilate (a few shifts/masks); already trivial CPU/GPU & Uniform
+  numeric prefix intervals; parent--child prefix contiguity exact & Fully
+  compatible with existing octree child numbering, derived index, chunk
+  lattice mapping and stable replay; no format change. \\
+Cyclic Morton, fixed per-depth rotation & Same hierarchy; locality pattern
+  merges/swizzles axis blocks per depth; may help strongly anisotropic data
+  or hurt isotropic cache reuse; not automatically faster & Digit order is a
+  fixed per-depth permutation; optional child traversal permutation remains
+  separate & Simple digit/bit permutation; slightly more per-level logic than
+  canonical; still potentially cheap lookup table/shift & Contiguous prefixes
+  hold if rotation is uniform per depth and encoded consistently; range
+  bounds need the same permutation & Compatible as an optional scheduling/
+  traversal order; do \textbf{not} change stored identities/chunks; fixed
+  config per session required for determinism/replay. \\
+Camera-adaptive / path-adaptive rotation & Locality intended for current view
+  but camera changes every frame; index churn and unstable ordering & Depends
+  on camera; may be non-deterministic across passes/frames if not encoded &
+  Per-frame recompute/transform of codes or context-dependent encode/decode &
+  Breaks simple prefix intervals unless context encoded; interval queries and
+  stable equality become context-dependent & \textbf{Reject} for Phase 6B:
+  confounds identity with priority, breaks stable chunk/GPU keys and camera
+  determinism without demonstrated benefit. \\
+Child traversal permutations & No change in storage/key locality; changes
+  which child is tested/expanded first in CPU/GPU traversal or frontier &
+  Permute 8 slots by camera/ray direction or Morton tie-break & Trivial index
+  mapping; no key change & Prefix/hierarchy unchanged; ordering only & Fully
+  compatible and useful as a local optimisation; priority must remain
+  separate; GPU per-ray traversal already visits cell/child by ray geometry,
+  so do not force a global CPU permutation on GPU. \\
+3D Hilbert (Gray-code) & Generally better worst-case spatial locality and
+  smaller typical code jumps than Morton for dense grids; more complex cell
+  ordering/rotation state & Parent-dependent orientation state; child visit
+  order varies by octant context & More computation/table state than Morton;
+  decode/orientation logic nontrivial & Hierarchical dyadic blocks can be
+  contiguous under Hilbert traversal state; naive bit-prefix numeric range
+  queries are not simple fixed-bit slices; orientation must be carried &
+  Higher implementation/format risk; requires new derivation, verification
+  and may complicate chunk lattice/allocator layout; optional future research
+  only, not Phase 6B. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\textbf{Recommendation for Phase 6B \EvP.} Keep \emph{canonical world-space
+Morton} as the stable spatial key/order/derived index for Phase 6B. Do not
+adopt cyclic Morton as a default and do not allow camera-relative rotation.
+Implement child/priority traversal permutations only behind scheduler policy
+if measurements show benefit, with canonical or fixed cyclic Morton as a
+deterministic within-band tie-break. A fixed per-depth cyclic Morton may be
+implemented as an optional, default-off, session-constant experimental
+ordering (never changing \code{ChunkKey}, store paths, chunk allocation,
+octree child numbering or GPU node records) only after Phase 6B/6H benchmarks
+show a clear, reproducible advantage on cache jumps, frontier locality or
+traversal cost without determinism/prefix/range regressions. Benchmarks must
+measure cache locality (cache-line/pages touched per visited node batch),
+node jumps (number/index discontinuities and memory-distance distribution),
+traversal cost (visited nodes, priority evaluations, CPU time and GPU node
+visits on identical rays), encode/decode cost, prefix range query
+correctness/cost, and deterministic replay across runs/workers for canonical,
+cyclic, child-permutation and Hilbert reference implementations. Until such
+evidence exists, cyclic Morton remains documented as an evaluated,
+optional/experimental idea---not a claimed speedup and not recommended for
+Phase 6B.
+
+\section{Progressive LOD refinement}
+
+\subsection{Refinement versus generation}
+Progressive refinement is explicitly separated from adjacent processes:
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.18\textwidth}L{0.34\textwidth}L{0.40\textwidth}}
+\toprule
+Concept & Owner in this design & Not part of this phase \\
+\midrule
+Refinement & Scheduler selects already existing \emph{exact} octree surface
+  nodes (resident CPU tree or a newly attached exact page-in subtree) and
+  prepares them for GPU publication, replacing the parent coarse
+  representation per region. & No new model geometry, no terrain synthesis,
+  no SDF recompression, no QEF, no Marching Cubes/Surface Nets. \\
+Procedural generation & Deferred outside Phase 6; would be a separate
+  producer feeding exact octree nodes later. & Scheduler never calls
+  procedural terrain/brush algorithms to fill a missing cell; it waits or
+  keeps parent fallback. \\
+Disk page-in & Existing \code{ChunkResidencyManager}/\code{ChunkPager}
+  (Phases 1--5) loads persisted exact chunk snapshots and attaches nodes. &
+  Scheduler only emits demand/priority and awaits completion; it does not
+  read files, decode gzip/SDFCMP01 or attach subtrees. Automatic paging
+  remains disabled by default. \\
+CPU$\to$GPU upload & Renderer's streaming publisher copies prepared 96-byte
+  node records into GPU-visible representations, derives payloads, and
+  publishes a revision. & Scheduler does not record Vulkan commands or
+  create GPU objects; it only prepares immutable CPU change sets and budgets. \\
+Ray marching & Existing GPU trace/shade/water/shadow/reflection/refraction
+  shader traversal consumes the published representation. & CPU priority
+  does not dictate per-pixel/per-ray GPU execution order; no global GPU node
+  sort per frame. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Representation states and lifecycle}
+\EvP\ Track per stable spatial cell (and per layer/root) a scheduler state
+separate from the octree's own fields:
+\begin{enumerate}
+\item \textbf{CoarseValid / FallbackActive:} parent (or ancestor) exact
+  record is published and its unresolved child slots are parent-fallback
+  (existing pruned/fallback encoding). The region is always renderable.
+\item \textbf{DetailWanted:} camera-priority evaluation says this region's
+  current representation is below desired detail and it is worth refining
+  within the error target.
+\item \textbf{DataUnavailable / DemandPending:} direct child set is unknown
+  because a child chunk is not resident, is loading, failed, or is beyond
+  available persisted data. Emit residency demand (if explicit policy
+  permits) and keep parent fallback. Never classify missing as Empty/Solid.
+\item \textbf{Staged:} all direct Surface children needed for a valid parent
+  replacement are available as exact CPU records; node records, materials
+  and mapping copied under a cloned/consistent view; GPU change set may be
+  prepared but not yet visible.
+\item \textbf{Derived:} GPU payload/derive pass for the new records completed
+  (or fallback-equivalent derive path ready) and barriers ensure shader-read
+  safety.
+\item \textbf{Published:} the new parent record + complete child records are
+  reachable from the frame-slot root for a published revision/version. The
+  representation swap is atomic at revision boundaries.
+\item \textbf{Retired/Obsolete:} superseded by a newer epoch/generation or
+  removed; references are retained only by GPU lifetime rules until no slot
+  uses them, then reclaimed.
+\end{enumerate}
+Transitions are monotone within one content epoch except for invalidation
+(camera change does not retract published data; it changes demand). A new
+epoch/content edit may discard staged/queued work; the previous published
+representation remains visible until a new one is published.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  every node/.style={font=\scriptsize,align=center},
+  st/.style={draw,rounded corners=3pt,minimum width=2.05cm,minimum height=0.72cm},
+  arr/.style={-{Stealth[length=2mm]},thick}
+]
+\node[st,fill=blue!8] (coarse) at (0,0) {CoarseValid\\FallbackActive\\\emph{always renderable}};
+\node[st,fill=yellow!10] (want) at (3.0,0) {DetailWanted\\camera-priority demand};
+\node[st,fill=red!8] (unavail) at (6.0,0) {DataUnavailable\\DemandPending\\\emph{parent stays visible}};
+\node[st,fill=orange!9] (stage) at (6.0,-2.2) {Staged\\exact CPU records\\parent group complete};
+\node[st,fill=green!9] (der) at (3.0,-2.2) {Derived\\payload material/Lipschitz\\barriers ready};
+\node[st,fill=green!14] (pub) at (0,-2.2) {Published\\new revision/root\\atomically visible};
+\node[st,fill=gray!10] (ret) at (-3.2,-2.2) {Retired\\older revision until\\frame-slot release};
+\draw[arr] (coarse) -- (want);
+\draw[arr] (want) -- node[above,font=\tiny]{chunk unavailable} (unavail);
+\draw[arr] (want) to[bend left=24] node[below,font=\tiny]{source resident / chunk attached} (stage);
+\draw[arr] (unavail) -- node[right,font=\tiny]{page-in/attach or retry} (stage);
+\draw[arr] (stage) -- (der);
+\draw[arr] (der) -- (pub);
+\draw[arr] (pub) -- (ret);
+\draw[arr,dashed,red] (want) to[bend right=10] node[above,font=\tiny]{epoch/generation change: discard staged work} (coarse);
+\draw[arr,dashed,red] (stage) to[bend left=14] node[left,font=\tiny]{stale/epoch mismatch: drop, keep old} (der);
+\node[font=\scriptsize,text width=15cm] at (1.5,-3.6)
+  {Progressive refinement lifecycle for one spatial cell/parent group. Missing,
+   loading or stale children never become Empty/Solid; the current parent fallback
+   stays published. Publication is atomic at a frame-slot revision boundary and
+   only already-available exact octree data is refined.};
+\end{tikzpicture}
+\caption{Proposed progressive refinement lifecycle with parent fallback, readiness,
+epoch rejection and atomic publication.}\label{fig:lifecycle}
+\end{figure}
+
+\subsection{Parent-to-child replacement conditions}
+\EvP\ Replacing a parent representation with children is not unconditional.
+The following must hold before a child set becomes visible at a parent slot:
+\begin{enumerate}
+\item \textbf{Exact spatial relationship:} every child cube is the dyadic
+  octant of the parent cube in existing \code{CUBE_CORNERS} order; bounds and
+  child index match the live/snapshot octree exactly.
+\item \textbf{Readiness of the direct surface-child set:} for each of the
+  eight slots, the parent replacement knows either a complete exact Surface
+  child record or a non-surface classification from the same exact content
+  epoch. A non-resident/unknown child region is not assumed non-surface; it
+  stays parent-fallback (pruned) or defers parent replacement until resolved.
+  A partial set of ready children may be staged internally, but no
+  inconsistent/missing surface child may be published as empty/skipped.
+  Parent replacement is atomic over the direct child record group and its
+  childBase/mask encoding; no half-written child block is visible.
+\item \textbf{Payload completeness:} each child's 96-byte record has exact
+  corner samples, cube bounds, brush/HSV/UV/texture fields, flags/child types/
+  pruned masks and any already-existing descendants consistent with the
+  published node set; GPU derived material/Lipschitz fields are valid before
+  the fragment stage reads them (raw bytes + derive + barrier ordering). The
+  existing fragment fallback may remain available as a safety net, but
+  publication must not rely on an uninitialised field.
+\item \textbf{Content identity:} the source CPU snapshot/chunk generation,
+  tree structure generation and scene content epoch captured when preparing
+  the child records still match at publication. A concurrent edit, page-out/
+  page-in or reset rejects the update instead of mixing generations.
+\item \textbf{Guarded fallback:} for any slot not replaced, the parent's
+  existing pruned-child fallback or non-surface classification remains
+  exactly as the current table would encode for an unavailable surface child;
+  ray traversal never observes a gap between parent and unmatched children.
+\item \textbf{No sibling LOD hole/crack:} the child set follows the parent's
+  existing cell hierarchy and shader LOD gate; the scheduler does not change
+  parent/child node sizes or require neighbouring nodes to be at the same
+  level. Existing shader/fallback neighbour behaviour is preserved.
+\end{enumerate}
+\textbf{Existing fallback encoding \EvV/\EvP.} The current shader already treats a
+Surface child whose pruned bit is set as ``sample parent's trilinear field
+over that child interval'' (used today by the node-cap pruner). Progressive
+publication proposes reusing this exact per-slot fallback meaning for a
+Surface child that is not yet available/published, with host-side diagnostics
+distinguishing ``cap-pruned'' from ``progressively deferred''. This keeps
+the existing 96-byte record and shader branch semantics unchanged for the
+first implementation. It must be verified that no shader path interprets
+the pruned bit differently for shadows/water/reflections; current audit shows
+the shadow lock and primary traversal both handle pruned children with
+explicit fallback/missing-LOD handling, so tests must lock this equivalence.
+
+\subsection{Partial children, fallback and release}
+\begin{itemize}
+\item \textbf{Only some direct children ready:} sibling group publication is
+  atomic (all ready direct surface children with the parent's updated mask/
+  types; unresolved slots remain parent-fallback/deferred). If exact
+  classification of an unresolved child is unknown because its chunk is
+  nonresident, the robust rule is to defer that parent's replacement until all
+  eight slots' classes are known/ready, while other parents/cells continue
+  progressing in parallel. This avoids encoding unknown as Empty. A staged
+  child record can be cached but is unreachable until the group publishes.
+\item \textbf{Parent record replacement:} a parent's child block may need a
+  new childBase/child reference when the group becomes complete. Under the
+  proposed incremental GPU publisher this uses copy-on-write of the parent
+  path (or the stable-pages scheme in Section~\ref{sec:streaming}); under the
+  baseline immutable revision renderer it simply appears in the next full
+  table revision. Neither path mutates a record currently readable by an
+  in-flight frame slot.
+\item \textbf{No retraction on failure:} if disk load fails, derive fails,
+  upload fails or epoch mismatches, the previous parent/fallback stays
+  published; the scheduler records a typed obstruction and does not block
+  the renderer. A later retry only occurs on new demand/epoch, not every
+  frame.
+\item \textbf{Release:} previously published child records remain valid until
+  a newer revision no longer references them; GPU retirement uses slot/
+  revision lifetime. CPU pins are released after the CPU snapshot/change-set
+  is copied, not after GPU completion (because GPU data is immutable copied
+  bytes). See Section~\ref{sec:streaming}.
+\end{itemize}
+
+\subsection{Neighbouring LOD compatibility and existing seams}
+The existing raymarcher has no explicit cross-node LOD blend; compatibility is
+maintained by (a) exact dyadic hierarchy, (b) sampling the parent trilinear
+field when not descending/fallback, (c) shadow LOD lock to the primary hit's
+cell size, and (d) LOD boundary diagnostics (\code{rmShadowDebugMissingLod}
+etc). The proposed architecture preserves this contract: no new per-node LOD
+interpretation, no edits to stored \code{lod}/\code{chunkLod}, no different
+parent field, no change to cell-size gate. Tests must include neighbouring
+cells at different published depths and probe for cracks/holes at parent
+fallback boundaries, material/UV discontinuities and shadow LOD mismatches.
+
+\section{Per-frame work budget and scheduling architecture}
+\label{sec:budgets}
+
+\subsection{Independent budget dimensions}
+\EvP\ The scheduler must never process every available node every frame. It
+defines independent, bounded budgets; spending one does not silently borrow
+from another:
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.25\textwidth}L{0.28\textwidth}Y}
+\toprule
+Budget & Units (proposed) & Limits / owner \\
+\midrule
+CPU traversal/priority & expanded cells, heap pops/comparisons, score
+  evaluations & bound scheduler work per frame; checked per item and per
+  small batch. \\
+CPU change-set staging & records prepared, bytes copied, candidate parents &
+  bound the CPU table/change-set prep worker; no whole-scene copy per frame
+  unless an explicit full-rebuild/compaction policy says so. \\
+Residency demand & new demand requests, page-in requests submitted &
+  coordinated with pager queue capacity; only when explicit residency policy
+  allows; avoids flooding queue/pager. \\
+Disk page-in coordination & outstanding load tickets, notices drained,
+  maintenance calls & existing pager/config limits remain authoritative;
+  scheduler never performs disk IO on frame thread. \\
+CPU$\to$GPU upload & staging bytes, copy regions, changed pages/records &
+  renderer upload budget; small deltas batched; full compaction/upload
+  optional bounded slow path. \\
+GPU table updates/derive & new/rekeyed records, compute dispatches/workgroups,
+  root updates & derive only newly/changed records or bounded region; publish
+  at frame boundary. \\
+GPU ray marching & existing per-ray step budgets and frame pixels/dispatch
+  workload & GPU trace/shade budgets remain existing shader constants/controls;
+  scheduler does not slow central rays with CPU priority; may reduce optional
+  expensive passes only through existing quality controls, not silently here. \\
+CPU time guard (optional) & steady-clock soft deadline per stage & stops at
+  item boundary only as a safety cap; deterministic default uses structural
+  limits. Disabled in deterministic tests/replay. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Fixed vs time vs adaptive budgets \EvP.}
+\begin{itemize}
+\item \textbf{Fixed structural limits} (counts/bytes/pages) are the normative
+  default because they are deterministic across runs and machines and make
+  tests reproducible. Config values are scheduler-owned; no existing runtime
+  setting is changed by this spec.
+\item \textbf{Time-based limits} are an optional safety valve to prevent a
+  frame spike. They must be checked only at coarse item boundaries, never
+  inside a lock/half-publication, and are non-normative for deterministic
+  replay. A time stop simply defers remaining work with no state corruption.
+\item \textbf{Adaptive budgets} may scale within fixed min/max using measured
+  queue pressure/frame timing in a later phase, with hysteresis and explicit
+  diagnostics. They must never produce an unbounded frame or silently enable
+  paging/GPU features; deterministic mode pins them to fixed values.
+\end{itemize}
+
+\subsection{Work window and staged frame flow}
+\label{sec:queues}
+\EvP\ Each frame executes a deterministic sequence of bounded stages, each
+allowed to consume only its budget; leftover budget is reported, not
+implicitly spent on another stage unless an explicit priority policy allows
+it:
+\begin{enumerate}
+\item \textbf{Poll completions:} drain bounded residency load/page-out events
+  and previous GPU publication/fence completion notifications; update
+  readiness and epoch observations.
+\item \textbf{Camera snapshot and invalidation:} quantise camera snapshot;
+  handle scene/content-epoch/structure-generation changes and discard stale
+  queued/staged work. On teleport/content reset, clear ephemeral priority/
+  hysteresis state (not spatial index/authoritative residency).
+\item \textbf{Traversal/priority selection:} pop/expand frontier within
+  traversal budget; yield a bounded set of highest-priority detail
+  candidates separated by work class.
+\item \textbf{Detail refinement/data-readiness:} for selected cells, inspect
+  residency metadata and schedule bounded CPU snapshots/table deltas using
+  read guards; for nonresident demanded chunks emit demand (subject to
+  explicit paging policy) not blocking work.
+\item \textbf{CPU$\to$GPU upload preparation:} prepare changed node/page
+  bytes under valid snapshot/protection; coalesce uploads in priority class
+  and Morton/page locality; acquire no residency pin past copy.
+\item \textbf{GPU publish and derive:} submit bounded upload/derive for new
+  records and publish a new revision/root view at the frame-slot boundary;
+  old revisions remain retired by existing frame-fence rules.
+\item \textbf{Ray marching:} existing trace/shade passes draw the published
+  coherent revision for every frame slot; unaffected by how CPU priority
+  ordered preparation.
+\end{enumerate}
+A derived work item carries: stable spatial key/layer, target representation/
+version, epoch/generation token, priority key, class, state, retry/backoff
+and fairness counters. Work that would not change the published
+representation (already published at target detail, unchanged content
+version, pending identical request) is coalesced/deduplicated so unchanged
+nodes are not re-evaluated/re-uploaded every frame.
+
+\subsection{Hysteresis, temporal coherence and starvation}
+\label{sec:starvation}
+\EvP
+\begin{itemize}
+\item \textbf{Priority/LOD hysteresis:} promote a region to a higher detail
+  request only when its error/distance enters a tighter band; demote/retire
+  priority only after leaving a wider band for a configured number of
+  evaluation ticks or after camera movement exceeds a threshold. Hysteresis
+  state is keyed by stable spatial key + content generation; it is not stored
+  on \code{OctreeNode}. Bands and tick thresholds are configuration to be
+  tuned in Phase 6C/6H, not performance targets asserted here.
+\item \textbf{Temporal coherence:} published data is never retracted merely
+  because it left the frustum; it stays GPU-visible and can serve secondary
+  rays until GPU memory pressure/compaction decides to reclaim (through
+  policy, not per-frame thrash). Pending work survives small camera motion
+  unless its epoch or target changed; lazy priority revalidation updates keys
+  without discarding the spatial index.
+\item \textbf{Camera invalidation:} on a hard teleport/scene cut/large angle
+  change exceeding a configured threshold, discard ephemeral priority cache
+  and re-score the frontier from the new snapshot; queued/staged work whose
+  source epoch/identity is stale is rejected. Previously published valid
+  representation remains renderable while refinement catches up.
+\item \textbf{Starvation prevention:} strict best-first ordering can starve
+  off-frustum/far/low-priority regions forever. Reserve bounded scheduling
+  slots/bands for a completeness/fairness stream: every eligible layer/region
+  has a fairness age bucket; cells outside the primary frustum advance via a
+  rotating Morton cursor or fairness band when budget remains, and each work
+  class (residency demand, CPU refinement, upload) has its own non-zero
+  allocation under sustained pressure. The fairness mechanism is bounded,
+  deterministic and disabled only for explicitly configured diagnostic
+  single-region runs. Never use wall-clock randomness; rotation cursor state
+  is explicit and resettable.
+\item \textbf{Avoid repeated processing:} cache published node-set version
+  and last requested/processed epoch per cell; a cell whose current
+  representation equals target is skipped by an O(1) state check. Only
+  changed parents/children generate change sets. Periodically revalidate
+  cached residency/readiness metadata at bounded rate rather than re-querying
+  every untouched cell.
+\item \textbf{Resume deferred work:} deferred entries hold stable identity,
+  target detail and last reason; resumption revalidates current epoch,
+  generation, residency and tree structure before acting. No stale pin or
+  pointer is retained across deferral.
+\end{itemize}
+
+\subsection{Progressive convergence}
+\EvP\ Define convergence as a diagnostic/state predicate rather than a promise
+of instant completion:
+\begin{enumerate}
+\item every rendered layer/root has a valid published coherent representation
+  (at least coarse fallback for every region);
+\item every visible/priority-eligible cell whose desired detail exceeds the
+  published representation has \emph{no} outstanding refinement, residency
+  or upload dependency that can still make progress within current policy
+  (or its remaining deficit is below the configured acceptable screen-space
+  error/LOD gap);
+\item no live stale-epoch/stale-generation work exists for the scene;
+\item no pending GPU upload/publication for the current epoch remains
+  unpublished;
+\item budgets were not exhausted at a point that leaves eligible higher
+  priority work pending, or the scheduler has reached a stable fixed point
+  where remaining work is intentionally outside policy.
+\end{enumerate}
+The scheduler exposes \code{Converged}, \code{Converging},
+\code{BlockedByBudget}, \code{BlockedByResidency}, \code{BlockedByCap} and
+obstruction counters. \textbf{Behaviour when it cannot converge:} never block
+the render thread or wait synchronously on disk/GPU. Keep the best valid
+published representation (parent/coarse fallback), report the limiting
+obstruction (non-resident/unavailable chunk, paging disabled, memory budget/
+pressure suppression, GPU node/page cap, upload queue full, epoch churn,
+budget too small for the requested error), and continue rendering. When
+resources later permit (demand changes, paging enabled, budget increases,
+compaction frees space), resumption is driven by demand/readiness transitions,
+not by a permanent stuck error state.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  every node/.style={font=\scriptsize,align=center},
+  st/.style={draw,rounded corners=2pt,fill=blue!5,text width=3.05cm,minimum height=0.72cm},
+  arr/.style={-{Stealth[length=2mm]},thick}
+]
+\node[st] (s1) at (-5.4,0) {1. Poll completions\\bounded notices};
+\node[st] (s2) at (-1.8,0) {2. Camera snapshot\\epoch/structure invalidation};
+\node[st] (s3) at (1.8,0) {3. Traversal frontier\\budget: cells/heap ops};
+\node[st] (s4) at (5.4,0) {4. Refinement selection\\budget: candidates};
+\node[st,fill=yellow!9] (s5) at (5.4,-1.7) {5. Residency demand\\budget: new requests};
+\node[st,fill=green!7] (s6) at (1.8,-1.7) {6. CPU change set\\budget: records/bytes};
+\node[st] (s7) at (-1.8,-1.7) {7. Upload + derive\\budget: bytes/records};
+\node[st,fill=green!9] (s8) at (-5.4,-1.7) {8. Publish + ray march\\one coherent revision};
+\draw[arr] (s1) -- (s2);
+\draw[arr] (s2) -- (s3);
+\draw[arr] (s3) -- (s4);
+\draw[arr] (s4) -- (s5);
+\draw[arr] (s5) -- node[above,font=\tiny]{async page-in, no pin} (s6);
+\draw[arr] (s4) to[bend left=22] node[above,font=\tiny,sloped]{ready CPU data} (s6);
+\draw[arr] (s6) -- (s7);
+\draw[arr] (s7) -- (s8);
+\node[st,fill=red!7,text width=15cm] (rej) at (0,-3.25)
+  {Every async boundary: validate epoch + structure/generation; stale work discarded, never increments published version};
+\draw[arr,dashed,red] (s7) -- (rej);
+\draw[arr,dashed,red] (rej) -- (s6);
+\node[font=\scriptsize,text width=15cm] at (0,-4.25)
+  {Per-frame work window. Each stage has its own budget; work that cannot finish is
+   deferred with stable identity. Priority orders preparation only; GPU ray marching
+   remains independent per ray and never follows a global CPU sort.};
+\end{tikzpicture}
+\caption{Proposed per-frame work window, independent budgets and staged publication flow.}
+\label{fig:window}
+\end{figure}
+
+\section{Integration with chunk residency, pins, epochs and shutdown}
+\label{sec:residency}
+
+\subsection{Mapping cells to chunks and residency classes}
+\EvP\ A scheduler cell (layer id + world cube min/edge) maps to the existing
+\code{ChunkKey} by computing its lattice grid coordinates/level under the
+manifest hierarchy policy. The scheduler never fabricates a key outside the
+registered set; if no matching key is registered, that region is
+\code{DataUnavailable} (not pageable) and remains on parent fallback.
+Residency state is read through the existing manager API
+(\code{record(key, out)}) and lifecycle events, not duplicated in the
+scheduler. The integration classes are:
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.20\textwidth}L{0.25\textwidth}Y}
+\toprule
+Residency class & Source of truth & Scheduler behaviour \\
+\midrule
+Resident CPU & \code{record.residency == Resident}, no pending detach &
+  Eligible for bounded CPU snapshot/read under a short-lived reader guard/
+  lease; may satisfy detail refinement. \\
+Non-resident persisted & \code{PagedOut} with exact persisted file and no
+  in-flight load & Emit camera-priority residency demand through an explicit
+  policy adapter; keep parent fallback; do not treat as Empty. \\
+Loading & \code{Loading}, pending load waiters & Coalesce demand by stable
+  key; wait asynchronously (poll completions); no pin/frame wait; resume when
+  attach completes and epoch/generation validates. \\
+Unloading/detaching & \code{Unloading}, pending page-out & Do not request
+  new reads/pins; any staged work for that generation is stale; await
+  quiescence/commit; invalidated by content epoch; fallback or retry demand
+  only after state stabilizes. \\
+GPU-resident / published & Renderer's published node-set/revision metadata &
+  Eligible for ray marching and as base for delta publication; GPU lifecycle
+  is owned by renderer refcounts, not CPU pins. \\
+Staged / ready for upload & Scheduler/publisher state & Eligible for bounded
+  upload/derive; CPU residency guard may already be released after bytes are
+  copied; epoch validated before GPU submission/publication. \\
+Eligible for reclamation & Residency manager policy (clean persisted, no
+  pins/users/readers) & Scheduler must not hold long-lived pins; pending
+  deferred work retains only stable key and reacquires protection if
+  resumed. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Demand generation and paging policy}
+\EvP\ Camera priority generates \emph{residency demand}, not page-in side
+effects by itself:
+\begin{itemize}
+\item The \code{ResidencyDemandQueue} is an ordered list of
+  \code{DetailDemand{ChunkKey, layer/spatial key, priority band,
+  desiredDetail/version, epoch}} with deduplication per key and bounded
+  capacity. A high-priority cell whose chunk is unavailable sits in this
+  queue (state \code{DemandPending}) and does not block ready work or the
+  renderer.
+\item A policy adapter (application/world layer) decides whether to consume
+  demand: it checks that chunk residency is explicitly enabled for the
+  coordinated active local scene, that the requested layer is supported and
+  that paging/policy permits the request. Only then does it call the
+  existing \code{ChunkResidencyManager::requestPageIn(key, priority,
+  &ticket)} mapping scheduler bands to existing \code{ChunkPriority} values
+  (or a future extension if finer ordering is needed). The scheduler never
+  calls \code{requestPageIn} directly unless such an opt-in adapter is
+  installed.
+\item \textbf{Automatic/default-on paging remains disabled.} This
+  specification does not change \code{ChunkResidencyConfig}, local-scene
+  defaults, or any environment/default setting. With the default build, the
+  demand queue is observational/diagnostic only; existing scenes continue to
+  render the currently resident table exactly as today.
+\item Within a bounded maintenance/call count, demand is submitted in
+  deterministic priority/Morton order. Existing pager FIFO ties and
+  \code{ChunkPriority} ordering remain authoritative; the scheduler coalesces
+  duplicate demand and obeys queue/scratch limits. No synchronous disk IO or
+  wait occurs on the frame thread.
+\item On \code{PageInCompleted}/attach, the scene content epoch/generation
+  invalidates old work; the scheduler sees the newly attached exact subtree
+  only on a fresh snapshot with the current epoch. If the persisted
+  representation is not exact octree (e.g. native compressed), it cannot
+  satisfy exact live residency and remains unavailable/refused per Phase 4.
+\item A future paging policy could consume the same demand queue, bounded
+  budget counters and convergence obstructions; this report documents that
+  interface but activates nothing.
+\end{itemize}
+
+\subsection{Pins, leases, reader guards and lifetime protection}
+\EvP\ Existing Phase 4 protection primitives are the only mechanism; no second
+pin/lease type is introduced.
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}L{0.29\textwidth}Y}
+\toprule
+Work stage & Protection & Release / rule \\
+\midrule
+Queue / deferred entry & \textbf{None.} Stable \code{ChunkKey} + captured
+  generation/epoch only. & Never retain a pin/lease/pointer across deferral or
+  waiting. Revalidate and reacquire on resume. \\
+CPU traversal priority selection & None for metadata queries; if a live
+  subtree must be inspected beyond one lock scope, acquire reader guard/
+  lease per chunk (or tree shared lock for a bounded snapshot). & Release
+  immediately after bounded metadata/snapshot step; do not hold across
+  callbacks, disk IO, GPU waits or work deferral. \\
+CPU table/change-set preparation & Reader guard/lease (or existing shared
+  \code{treeMutex} scope) around the exact node copy; no raw pointer escapes
+  the guard/scope. & Copy node fields into owned immutable CPU records
+  first; release guard/lease before upload/GPU work. Page-out is blocked
+  while the guard is held only for this bounded CPU step. \\
+Disk page-in & Manager/pager handles ticket/loading; scheduler holds no pin.
+  & Dirty/durable exact checks and transactional attach are manager-owned;
+  invalidate epoch; no scheduler pin blocks reclamation. \\
+GPU upload/staging & Protection is GPU/revision lifetime (renderer owns
+  buffers and frame slots); CPU bytes are copied/owned by renderer upload
+  staging. & No long-lived CPU residency pin after CPU copy. GPU old
+  revisions retire only after last frame slot stops using them. If a future
+  zero-copy upload exposes live CPU nodes to GPU, it must add an explicit
+  GPU-completion-released lease; this design avoids that by copying bytes. \\
+Cancellation & Release all RAII guards via scope exit; cancel queued/staged
+  tickets through existing manager/gate hooks where applicable. & A stale
+  staged change-set cannot hold a pin; dropping it releases any short-lived
+  guard. Canceled disk ticket handled by manager. \\
+Shutdown & Stop accepting new work; cancel queued/page-out tickets via
+  existing APIs; drop queues/change sets (releasing any guards); wait only
+  for bounded worker tasks outside the frame loop; clear references after
+  provider/manager unbind. No callback reaches destroyed provider/manager. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Why this avoids long-lived pins:} page-out eligibility requires zero
+pins/users/readers. Holding a pin across a multi-frame upload or deferred
+demand would pin the CPU chunk indefinitely and defeat slab reclamation. The
+scheduler therefore uses stable keys for identity and only acquires
+protection for short, bounded, synchronous memory reads; copying exact
+records into immutable CPU/GPU staging decouples their lifetime from the live
+octree. An implementation must audit that no scheduler object stores raw
+\code{OctreeNode*}, \code{ChildBlock*}, allocator indices or \code{NodeID}
+across any await/callback/boundary; use spatial keys + content versions.
+
+\subsection{Content epochs, generations and stale-work rejection}
+\EvP\ Phase 5B introduces the scene content epoch and asynchronous gate; this
+specification relies on those contracts rather than redefining them. The
+scheduler augments each work item with an immutable \code{WorkIdentity}:
+\begin{align*}
+(&\text{scene/active-local identity},\; \text{contentEpoch},\;
+ \text{octree structureGeneration if applicable},\\
+ &\text{chunk key + chunk generation},\;
+ \text{representation/node version}).
+\end{align*}
+The epoch is captured at work selection/preparation start and checked at
+every asynchronous stage boundary:
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}L{0.32\textwidth}Y}
+\toprule
+Stage & Check before/after & Action on mismatch/stale \\
+\midrule
+CPU traversal/frontier & Snapshot camera id; validate layer/scene identity
+  and structure generation before dereferencing; capture epoch when emitting
+  a work item. & Discard entry or re-derive against current tree; never
+  dereference old node addresses; do not publish. \\
+Refinement scheduling & Revalidate scene epoch and chunk generation before
+  enqueue/stage. & Drop stale request; keep previous published
+  representation; request fresh demand if still wanted. \\
+Disk page-in completion/attach & Existing manager validates key/
+  representation/generation; lifecycle event marks epoch/invalidation;
+  scheduler compares captured epoch/generation before consuming attached
+  nodes. & Manager's own stale rejection applies; scheduler discards old
+  requests; reschedule from current state. Do not duplicate Phase 5B
+  manager/gate logic. \\
+CPU snapshot / table delta & Capture epoch+structure+chunk generation at
+  copy start; validate after copy and before marking staged (generation
+  change during copy rejects). & Discard staged bytes; release guard;
+  schedule retry only from current epoch. \\
+GPU upload preparation/submission & Validate epoch and source generation
+  immediately before submitting staging copies/derive/publish; renderer
+  associates a publication epoch/revision id with the submission. & Do not
+  submit or abandon before publication; never increment published table
+  version for stale bytes; discard staging/free change set; preserve
+  current published revision. \\
+GPU completion/representation publication & After upload/derive/fence
+  bookkeeping, compare publication epoch/token to current scene epoch before
+  swapping the frame slot's active revision/root view. If an older revision
+  completed after an invalidation, retire it without publishing. & Stale
+  completed buffers are deferred-destroyed via existing lifetime rules;
+  previous published table remains visible; mark scene dirty/re-request
+  current demand. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+For GPU-side fenced completion, the epoch comparison and slot root/revision
+swap happen on the render thread at a defined frame boundary; the GPU itself
+does not read scene epoch. A per-frame-slot publication record carries
+\code{epoch/revision/token} and is checked before first draw and when the
+slot commits its upload/derive work. Because existing \code{MyApp} checks
+epoch at completion before \code{renderer.upload()}, the incremental
+publisher must keep the same check immediately before publication, not only
+at table-build completion.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  every node/.style={font=\scriptsize,align=center},
+  lane/.style={draw,rounded corners=2pt,minimum width=3.2cm,minimum height=0.74cm,text width=3.05cm},
+  arr/.style={-{Stealth[length=2mm]},thick}
+]
+\node[lane,fill=blue!6] (sel) at (-5.0,0.2) {Select cell\\(capture $E_1$, gen $g$)};
+\node[lane,fill=blue!6] (copy) at (0,0.2) {CPU exact copy\\(under reader guard)};
+\node[lane,fill=orange!8] (submit) at (5.0,0.2) {Upload/derive submit\\(staging copies)};
+\node[lane,fill=gray!8] (late) at (5.0,-1.7) {Completion arrives\\after epoch bump $E_2$};
+\node[lane,fill=red!8] (check) at (0,-1.7) {Validate $E_1 == E_2$?\\\textbf{No: discard}};
+\node[lane,fill=green!8] (ok) at (-5.0,-1.7) {Match: publish\\new slot root/revision};
+\draw[arr] (sel) -- (copy);
+\draw[arr] (copy) -- (submit);
+\draw[arr] (submit) -- (late);
+\draw[arr] (late) -- (check);
+\draw[arr] (check) -- node[above,font=\tiny]{mismatch} (ok);
+\node[lane,fill=green!5,text width=15cm] (prev) at (0,-3.2)
+  {Previous immutable published revision stays active during stale/in-flight/failed work};
+\node[lane,fill=red!5,text width=15cm] (fresh) at (0,-4.35)
+  {Fresh demand/build captures $E_2$; old completion retires via deferred-destroy and never becomes visible};
+\draw[arr] (ok) -- (prev);
+\draw[arr] (prev) -- (fresh);
+\node[font=\scriptsize,text width=15.5cm] at (0,-5.45)
+  {Epoch and generation validation points: selection, pre-copy/post-copy, pre-submit,
+   completion and representation publication. Stale work is rejected at the earliest
+   observable boundary; it cannot overwrite newer content or publish reclaimed references.};
+\end{tikzpicture}
+\caption{Proposed epoch invalidation and stale-work rejection timeline across CPU
+preparation, GPU submission, completion and publication.}\label{fig:epoch}
+\end{figure}
+
+\subsection{Cancellation, reset, shutdown and allocator reuse}
+\begin{enumerate}
+\item \textbf{Reset/scene replace/tab switch:} Phase 5B unbind/reset paths
+  cancel pending page-out and drop provider references before scene/manager/
+  renderer destruction. The Phase 6 scheduler must be explicitly shut down
+  and unbound in the same lifecycle: clear queues/change sets (releasing
+  guards), cancel worker tasks cooperatively, reject their results by epoch/
+  scene identity, wait for worker completion outside frame recording, then
+  release references to scene/octree/residency manager. It must never keep a
+  callback or stable key into a destroyed scene.
+\item \textbf{Manager shutdown:} existing manager shutdown cancels page-out
+  tickets and stops pager; scheduler stops issuing demands before that and
+  drains/cancels its own work. No call into a destroyed manager.
+\item \textbf{Allocator reuse:} page-out detaches/reclaims slabs and page-in
+  allocates fresh objects; the scheduler's spatial key remains valid for the
+  region but its representation/generation token changes. Any staged CPU
+  copy from the old generation fails the generation check; no pointer or
+  version from recovered slots is trusted as identity.
+\item \textbf{Cancel policy:} cancel is cooperative between bounded quanta;
+  an in-progress GPU submit/publication is completed or abandoned before
+  swapping roots; Vulkan objects use the existing deferred-destruction
+  protocol, never immediate destruction during recording.
+\end{enumerate}
+
+\subsection{Phase 5B dependency contract and gates}
+\EvP\ Tasks D/E/F/G below depend on the following Phase 5B contracts being
+completed and independently verified. At audit time these were in-progress worktree changes later committed as \code{9c11c059}; they remain unverified by this report
+and must be treated as interfaces to confirm, not assumed stable:
+\begin{itemize}
+\item \code{ChunkExternalConsumerGate} asynchronous protocol and manager
+  pending page-out state machine (non-blocking prepare/poll/cancel, revalidate
+  before detach, lifecycle events, reset/shutdown cancellation).
+\item Production CPU-only provider binding/unbinding in \code{MyApp},
+  including served-\code{SceneServer} refusal, coordinated active local scene
+  only, active-dispatch/whole-tree/derived-consumer checks and no dangling
+  callbacks after unbind/destruction.
+\item Monotonic scene content epoch on \code{LocalScene}, captured by all
+  asynchronous raymarch-table builds, checked at all result/publication
+  paths, with pointer-keyed caches invalidated and full rebuild after
+  page-out/page-in proven correct by CPU tests.
+\item Preservation of existing pager/residency invariants: default-off
+  paging, exact-only residency, pins/guards block unload, transactional
+  attach/detach and Task 27 accounting.
+\end{itemize}
+Any interface additions Phase 6 needs beyond these (e.g.\ stable
+generation/version accessors or demand adapter hooks) should be small,
+CPU-only, non-blocking, and reviewed with the Phase 5B owner; this report does
+not alter Phase 5B implementation files.
+
+\section{CPU-to-GPU streaming and ray-marching integration}
+\label{sec:streaming}
+
+\subsection{Why the current GPU path is not incrementally mutable}
+\EvV\ Current table revisions are complete flattened node arrays. The builder
+renumbers nodes on every full build; incremental mode rebuilds a whole layer
+slice and splices it, patching absolute child bases and later root indices.
+The renderer's partial upload operates on byte ranges of complete revisions
+after comparing a staging mirror, but every revision owns a complete immutable
+buffer and node references are array indices valid only in that revision.
+There is no stable node handle, no per-node GPU availability state, no delta
+publication or per-page lifetime. An incremental scheduler needs a layer
+between "CPU selected exact nodes" and "fragment shader indexes
+\code{rmNodes[nodeIndex]}".
+
+\subsection{Recommended GPU representation: stable Morton-friendly node arena}
+\EvP\ The recommended target (Phase 6F; gated behind exactness and performance
+validation) keeps the 96-byte record, the trace/shade split, the material
+derive semantics and the parent/child/pruned fallback semantics, and changes
+only how node records are resident and referenced:
+\begin{itemize}
+\item \textbf{Node arena/pages.} A device-local node arena is divided into
+  pages (a fixed number of 96-byte records, e.g.\ page size is a configuration
+  parameter). Pages are allocated/freed as units and addressed by stable
+  page identifiers plus slot offsets. New records for selected/prioritised
+  cells are written into pages grouped by spatial/Morton locality (children
+  and sibling groups near their parents; chunks' Morton ranges batched into
+  the same pages where possible) to improve upload coalescing and shader
+  locality.
+\item \textbf{Stable reference space.} Parent records continue to store a
+  child base plus presence mask and compact ordinal formula if the shader's
+  child resolution is kept unchanged. To avoid relocation on partial
+  growth, the design reserves a child group allocation (up to eight slots per
+  expanded parent, or an indirection table; see trade-offs) so existing
+  published child records never move when siblings are added. A virtual-to-
+  physical page mapping (per-slot small page table or fixed page-slot arena
+  with no physical page movement) can give stable logical references across
+  compaction/allocation; whichever variant is chosen, the logical node
+  identity is the spatial cell + representation version, and the physical
+  slot is stable for the lifetime of a published revision or until all
+  slots have retired.
+\item \textbf{Atomic root/revision view.} Each frame slot has a small root
+  table/header (layer roots, root generation/revision, epoch token) that
+  selects the coherent node pages/root for that slot. Publication appends or
+  updates only changed records/pages in a new logical revision, then updates
+  the slot root/version at a frame boundary after upload/derive barriers.
+  The previous slot view remains valid until its frame fence and retired
+  pages are reclaimed only when no frame slot/reference uses them. Old
+  revisions are not mutated while GPU-readable.
+\item \textbf{Compaction/full rebuild fallback.} If fragmentation/page
+  utilisation or record cap pressure requires compaction, a full arena copy
+  into a new page set is a bounded slow-path revision (not per-frame), with
+  the existing immutable full-revision uploader as fallback/reference. The
+  original renderer remains selectable as correctness oracle and default
+  until Phase 6F/6G gates pass.
+\end{itemize}
+
+\textbf{Trade-off: child reference layout.} Keeping the current compact
+\code{childBase + popcount} format requires either publishing a complete
+direct child group atomically (our lifecycle rule already does) and, if a
+group's childBlock changes later, copy-on-write/path-copy of the parent
+record or allocating the group in a stable block. Reserving up to eight slots
+per expanded parent has a worst-case memory overhead up to the number of
+slot records if every parent has one child; it must be bounded by the node
+page budget and accounted for in convergence (\code{BlockedByCap}) and tested.
+Alternatives are (a) a side child-reference table (e.g.\ eight 32-bit child
+refs per branching parent, record gains a base offset to that table) with
+little extra payload per branching parent but a shader child lookup change and
+another buffer binding; or (b) a per-slot page table with a changed
+\code{rmNodeRecord(id)} resolver indirection. The recommendation is to start
+with atomic direct-child-group publication plus the existing compact format
+and baseline path-copy/stable-slot reference scheme, measure record overhead
+and shader cost against the baseline, and adopt the side-table/page-table
+variant only if measurements justify the changed lookup. This is an explicit
+implementation risk, not a hidden assumption.
+
+\subsection{Delta construction, upload locality and batching}
+\EvP\ The CPU publisher receives only immutable exact node records selected
+by the scheduler, with parent/child relations already classified:
+\begin{enumerate}
+\item \textbf{Change set:} a bounded batch contains new/replacement node
+  records, parent-group replacements (child block/mask/types/pruned/leaf
+  flags), root entry changes, and the target revision/epoch. It never
+  includes unchanged nodes except ancestors required by the stable layout.
+\item \textbf{Locality:} order/group change-set records by layer, Morton
+  range/page, and sibling group. Contiguous Morton-ordered writes yield
+  coalesced staging copies, fewer transfer commands/barriers and better
+  spatial/cache locality for the nearest-ray traversal; do not rely on
+  Morton order alone for priority---only for placement/upload order within an
+  already selected priority batch.
+\item \textbf{Upload:} write merged changed ranges into a host-visible
+  staging ring/arena, copy to device-local pages with Synchronization2
+  transfer barriers, record the derive dispatch for new/rekeyed records
+  (or derive range list) and barrier compute writes to shader reads before
+  making the page visible in the slot root. All buffers are owned by the
+  renderer; no live CPU node pointer reaches GPU recording.
+\item \textbf{Publication:} swap/bind the new logical revision/root for the
+  frame slot only after upload + derive submission/barrier ordering and
+  epoch validation. Per-frame slots may temporarily use older immutable
+  revisions while a new delta is uploaded; all rays in one slot use one
+  coherent revision.
+\item \textbf{Synchronization:} use explicit Synchronization2 barriers for
+  staging host writes, transfer writes, compute write, fragment/compute read,
+  with comments; no render-pass legacy APIs; no device-wide wait in the
+  frame path. Current frame-slot fence wait before upload remains the safe
+  reuse boundary; retirement uses existing deferred-destroy/fence rules.
+\item \textbf{Obsolete uploads:} if epoch/generation changes after staging or
+  submission but before publication, discard the slot publication/root view
+  (and free/retire staging/pages through deferred lifetime if already
+  submitted); never let a late completion overwrite newer published roots.
+  Submission tokens monotonic per slot; stale completion fenced and ignored.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  every node/.style={font=\scriptsize,align=center},
+  st/.style={draw,rounded corners=2pt,minimum width=3.4cm,minimum height=0.68cm,text width=3.25cm},
+  side/.style={draw,rounded corners=2pt,minimum width=3.3cm,minimum height=0.70cm,text width=3.15cm},
+  arr/.style={-{Stealth[length=2mm]},thick}
+]
+\node[st,fill=blue!6] (sched) at (0,2.0) {Camera-priority scheduler\\(CPU, Vulkan-free)\\Morton frontier + budgets};
+\node[st,fill=blue!6] (demand) at (0,0.0) {Residency demand queue\\stable ChunkKey + epoch};
+\node[st,fill=yellow!8] (snap) at (0,-2.0) {Bounded CPU read scope\\reader guard/lease + exact copy};
+\node[st,fill=purple!8] (delta) at (0,-4.0) {Immutable CPU change set\\96 B exact records + parent groups};
+\node[st,fill=orange!8] (up) at (0,-6.0) {Renderer upload/derive\\staging $\to$ device pages\\Synchronization2 barriers};
+\node[st,fill=orange!12] (pub) at (0,-8.0) {Published revision/root\\per frame slot; one coherent view};
+\node[st,fill=red!8] (ray) at (0,-10.0) {GPU ray marching: trace/shade\\solid+water, shadows, reflections, refractions};
+\node[side,fill=green!7] (mgr) at (-5.4,0.0) {ChunkResidencyManager\\pager/store (Phase 1--5)\\opt-in paging only};
+\node[side,fill=green!7] (tree) at (-5.4,-2.0) {Live Octree\\paged/in or resident\\(shared treeMutex)};
+\node[side,fill=gray!8] (fallback) at (5.4,-6.0) {Existing full-revision renderer\\fallback + parity oracle};
+\draw[arr] (sched) -- (demand);
+\draw[arr] (sched) -- (snap);
+\draw[arr,dashed] (demand) -- node[above,font=\tiny]{explicit policy} (mgr);
+\draw[arr] (mgr) -- node[left,font=\tiny]{page-out/in} (tree);
+\draw[arr] (tree) -- node[above,font=\tiny]{read} (snap);
+\draw[arr] (snap) -- (delta);
+\draw[arr] (delta) -- (up);
+\draw[arr] (up) -- (pub);
+\draw[arr] (pub) -- (ray);
+\draw[arr,dashed] (fallback) -- (up);
+\node[font=\scriptsize,text width=15cm] at (0,-11.75)
+  {Data flow. CPU prepares exact immutable bytes under short-lived protection;
+   residency and GPU lifetimes stay owned by their existing authorities. Multiple
+   chunks may be prepared/uploaded concurrently; publication is atomic per frame slot.};
+\end{tikzpicture}
+\caption{Proposed CPU/residency/GPU data flow for progressive SDF rendering.}
+\label{fig:dataflow}
+\end{figure}
+
+\subsection{CPU/GPU responsibility split}
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.27\textwidth}L{0.31\textwidth}Y}
+\toprule
+CPU (Vulkan-free except renderer-facing data contracts) & GPU & Why / non-assumption \\
+\midrule
+Morton keys/prefixes, camera snapshot, priority key, frontier traversal,
+work budgets, hysteresis/fairness, convergence. & Per-pixel ray intervals,
+depth-first node/child traversal, SDF field evaluation, LOD stop, skip/
+fallback, hit refinement, shading. & Camera priority is CPU scheduling for
+preparation; it does not and should not dictate GPU per-pixel execution
+order. GPU parallelism makes ray order independent per invocation. \\
+Residency demand queue, short-lived reader guards/snapshots, epoch checks,
+cancellation and lifecycle bookkeeping. & No residency or disk logic; reads
+published device buffers, derive compute over new records, writes payload
+fields that shader consumes. & Residency manager is CPU/Vulkan-free. GPU
+completion is observed via fences/query signals, not CPU blocking reads per
+frame. \\
+Exact record selection/copy, parent-group staging, delta batching, upload
+byte preparation/coalescing, budget accounting. & Node page residency for
+rendering, derive material/Lipschitz payload computation, trace/shade/water/
+shadow/reflection/refraction sampling. & CPU prepares correct immutable
+bytes; GPU executes parallel work. Wavefront/independent traversal makes
+strict CPU priority order inappropriate on GPU. \\
+Epoch/generation validation at each asynchronous boundary; root/revision
+publication decision at frame boundary. & Synchronization-respecting reads/
+writes; no epoch comparison in shader; per-frame coherent revision guaranteed
+by host binding. & Stale rejection must happen before publication; once
+submitted, stale GPU work is retired without becoming visible. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+There is no CPU ray traversal per frame in this design. Existing CPU
+\code{Octree::intersect}/getSdf queries used by picking, mapping and export
+are separate consumers and remain protected by existing readers/phase 5B
+coordination.
+
+\subsection{Ray-marching integration and correctness parity}
+\EvP
+\begin{itemize}
+\item \textbf{Unchanged exact evaluation:} trace and shade still evaluate the
+  same trilinear corner field, \code{rmTrilinearSdf} finite-corner rule,
+  Lipschitz step factor (derived or fallback), refinement, normal and
+  material resolution. No SDF resampling or replacement format is introduced.
+  Progressive refinement changes only which exact stored node records are
+  reachable from a root and when a parent fallback is used.
+\item \textbf{Parent fallback semantics:} unresolved Surface child slots use
+  the existing pruned-child parent-field fallback (never skipped as Empty);
+  unknown/nonresident regions never become empty. Therefore intermediate
+  frames are continuous and never have holes; visual detail increases as
+  nodes publish.
+\item \textbf{One coherent representation per frame slot:} primary, shadow,
+  reflection, refraction, water and continuation modules share the same
+  node/root buffers for the slot and the same published revision/root view.
+  A secondary ray cannot observe a half-updated page or a mix of revisions.
+  This preserves shadow LOD locking, water root kind handling and unified
+  ray transport consistency.
+\item \textbf{Exact fallback and A/B oracle:} the current full-table
+  renderer remains available. At a fixed camera, octree state, table node
+  cap and quality mode, a fully converged progressive representation must
+  produce the same semantic node set/record contents as the baseline full
+  build (normalised for addressing) and the same rendered image/stats within
+  the existing deterministic test criteria. Intermediate coarse frames are
+  allowed to differ (that is the point of progressive rendering) but must be
+  hole-free and respect fallback/LOD contracts. Tests compare both
+  converged parity and intermediate safety (no new holes/NaNs/validation
+  errors).
+\item \textbf{No shader-level global priority:} GPU rays remain independent.
+  Optional future GPU wavefront/compaction or tile scheduling is out of
+  scope; nothing in this design requires it. The existing shader root
+  interval sorting (up to 32 roots) is per-pixel/per-ray and preserved.
+\item \textbf{LOD/transition correctness:} stored octree LOD and shader
+  distance LOD remain unchanged; incremental publication does not introduce
+  a new geometric LOD level or alter shadow inherited-cell decisions. Tests
+  must cover missing-LOD debug flags, water scale, pruned children and
+  cross-depth neighbour transitions during refinement.
+\item \textbf{Cap interaction:} the existing \code{NODE_CAP} and
+  \code{SHADER_MAX_ROOTS} caps remain hard refusal/limit conditions for the
+  baseline uploader. In the progressive arena, page/node budget exhaustion is
+  a convergence obstruction with fallback, never a silent truncation that
+  drops nodes in a way that creates holes.
+\end{itemize}
+
+\subsection{Incremental adoption path}
+To limit risk, Phase 6F/6G should first implement the scheduler and exact
+CPU change-set selection against the existing immutable table builder and
+uploader (bullet 1 below), then the stable arena publisher:
+\begin{enumerate}
+\item \textbf{Bridged incremental revision:} selected exact node set is
+  merged into a new complete immutable table revision using existing
+  \code{OctreeRaymarchTable}/upload paths; verify semantics, budget and
+  convergence. This still copies/reindexes but proves scheduling and
+  presentation without a GPU storage rewrite.
+\item \textbf{Stable arena publisher:} replace complete-buffer upload for
+  incremental refinement with stable pages/path-copy/slot roots while
+  preserving the immutable fallback renderer for A/B. Measure both; publish
+  only if it beats/maintains baseline at lower rebuild cost and passes all
+  synchronization validation.
+\end{enumerate}
+
+\section{Correctness, invariants and failure semantics}
+
+\EvP\ The architecture must preserve all of the following invariants; each is
+mapped to a CPU/GPU test in Section~\ref{sec:testing}:
+\begin{enumerate}
+\item \textbf{SDF and geometry:} exact stored corner bit patterns, cube
+  bounds/orientation, trilinear interpolation (including finite-corner
+  renormalisation and infinity sentinels), Lipschitz-derived stepping and
+  crossing refinement semantics are unchanged. No QEF/Marching Cubes/Surface
+  Nets/compression replacement enters the live raymarch path.
+\item \textbf{Parent/child spatial relation:} every Morton child digit matches
+  \code{CUBE_CORNERS}/\code{BoundingCube::getChild}; parent/child cubes are
+  exact dyadic subdivisions; node ownership/allocator indices are never part
+  of spatial identity.
+\item \textbf{Stored LOD semantics:} \code{lod}/\code{chunkLod} fields and
+  their +1 shift/aggregation are untouched; scheduler-owned desired detail is
+  separate; shader distance LOD gate, water scale, hit-ring gate and shadow
+  LOD lock are preserved. Any future change to LOD blending is a separate
+  design.
+\item \textbf{Materials and coordinates:} brush index, texture type, HSV,
+  UV/scale data, material resolution and derived 1/Lipschitz fields are
+  copied/derived exactly; derive pass result must match fallback classifier;
+  no material changes from scheduling order.
+\item \textbf{Missing/non-resident data:} never encoded as Empty/Solid; stays
+  parent-fallback/pruned or deferred. Unknown direct-child classification
+  prevents parent replacement; no holes.
+\item \textbf{Deterministic octree construction/traversal where currently
+  guaranteed:} scheduler determinism is over identical octree state, camera
+  snapshot, content epochs/generations, residency/GPU-published state and
+  scheduler configuration. Worker completion timing may change which work is
+  ready between frames, but within a given ready state the selected order and
+  published content are deterministic; tests use fixed completions/replay.
+  Octree construction itself remains unchanged.
+\item \textbf{Residency safety:} no page-out while a bounded CPU reader holds
+  a valid guard; no long-lived scheduler pins; no access to detached/reclaimed
+  nodes; Task 27 accounting and slab reclamation unchanged.
+\item \textbf{Epoch and stale rejection:} every async stage validates content
+  epoch + structure/generation before consuming or publishing; stale results
+  cannot overwrite newer content or published references; Phase 5B manager/
+  gate logic is reused, not duplicated.
+\item \textbf{GPU lifetime and synchronization:} published records/pages not
+  overwritten while any slot can read them; publication happens after
+  upload/derive barriers at a frame boundary; old buffers retire with
+  existing frame-fence/deferred-destroy rules; every Vulkan call result
+  checked; Synchronization2 only; no legacy render passes introduced.
+\item \textbf{Cap and budget safety:} no silent truncation/hole from node,
+  page, root or upload cap; cap exhaustion is explicit, keeps previous
+  representation and reports obstruction.
+\item \textbf{Default behaviour:} with progressive scheduling/page streaming
+  disabled or unconfigured, current renderer and residency defaults behave
+  identically; automatic paging remains off; no new default-on feature.
+\end{enumerate}
+
+\subsection{Failure semantics}
+\begin{itemize}
+\item Any priority evaluation failure (NaN/overflow/degenerate projection)
+  returns the lowest finite band with a diagnostic; it never crashes or
+  excludes a layer/root.
+\item Any guard acquisition failure (chunk unloaded/unloading/race) simply
+  leaves the work deferred or marks demand; no retry storm; bounded backoff.
+\item Any table/page/upload failure aborts that change set and preserves the
+  previous published revision; the scheduler records a typed error and
+  schedules a later attempt only on new demand/epoch.
+\item Reset/shutdown makes all outstanding worker results unconditionally
+  stale through identity/epoch checks; worker tasks own no dangling
+  references and are joined outside frame recording.
+\end{itemize}
+
+\section{Risks, trade-offs and alternatives}
+
+\subsection{Risk register}
+\begingroup\small\setlength{\tabcolsep}{3pt}
+\begin{longtable}{L{0.16\textwidth}L{0.20\textwidth}L{0.19\textwidth}L{0.21\textwidth}L{0.13\textwidth}}
+\toprule
+Risk & Cause & Impact & Detection / mitigation & Blocks impl.? \\
+\midrule
+Priority computation overhead & Per-cell AABB/frustum/projected error on
+  many frontier nodes; heap ops; cache misses & CPU time crowds frame or
+  reduces refinement throughput & Detect with counters/timers; mitigate lazy
+  expansion, per-camera snapshot, AABB broad-phase, banded integer keys,
+  bounded traversal budget, only evaluate expanded cells, cache per cell/snapshot. &
+  No \\
+Global sort vs hierarchical traversal & Naively sorting all scene nodes each
+  frame & O(N log N) per frame, stalls camera motion, scales badly & Forbid
+  per-frame global node sort; hierarchical lazy frontier + bounded active
+  frontier; sort only small chunk candidate sets as existing; test cost
+  scaling vs sorted-all baseline. & No (design requirement) \\
+Cyclic / camera-relative Morton ordering & Rotating axis interleaving per
+  depth or per camera/path; mistaking ordering change for identity or assuming
+  better cache locality & Prefix intervals/identity instability if adaptive;
+  re-encode/index churn; no guaranteed speedup; determinism/replay break &
+  Keep canonical stable codes; fixed per-depth cyclic only optional with
+  explicit encoding and interval tests; reject camera-relative rotation;
+  benchmark locality/jumps/encode/range/determinism before adoption; test both
+  isotropic and anisotropic data. & No for canonical design; yes as a gate
+  before any optional cyclic adoption \\
+Camera movement / priority instability & Fast pan/teleport changes keys,
+  churn queues, repeated requeue/evict & Thrash, visible popping/hysteresis
+  oscillation, wasted CPU/GPU & Snapshot ids, lazy revalidation, hysteresis
+  bands/ticks, teleport invalidation+bounded refill, never retract published
+  data immediately; test rapid camera and oscillation. & No \\
+LOD popping and neighbouring transitions & Newly published child changes
+  effective field/representation at visibility boundary; differing depths at
+  neighbours & Visible pop, cracks/seams, shadow mismatch & Atomic revision
+  publication at frame boundary, existing parent fallback for absent slots,
+  preserve shader/shadow LOD lock; no new geometric LOD; test boundary/neighbour
+  cases; optional future fade outside this spec. & No \\
+Parent/child representation inconsistency & Partial/late children published
+  with parent fallback mismatch; unknown child treated Empty; mixed epochs &
+  Holes, wrong occlusion, stale child after page-in & Atomic direct-child-group
+  publication only when classes/records/derive/epoch ready; unknown=fallback/
+  defer; node/record validation and epoch checks; hash/parity tests. & Yes if
+  unresolved (correctness-critical gate) \\
+Residency starvation & Strict camera priority always favours near/visible
+  chunks; far/outside-frustum never loaded; queue full & Incomplete scenes,
+  secondary-ray artefacts, persistent missing chunks & Separate budgeted
+  demand class, fairness age bucket/Morton rotating completeness stream,
+  convergence obstruction reporting; explicit configuration; test with
+  nonresident-heavy scenes. & No \\
+Pin lifetime and memory pressure & Holding reader guards/pins across async
+  work/deferral; many staged snapshots; page budget exhaustion & Blocks page-out/
+  reclamation, memory growth/OOM, pressure thrash & Stable keys not pins
+  while deferred; RAII short read scopes and immediate copy; release before
+  GPU; bounded change sets/page budgets; detect pin/active-user counters and
+  pending ages; test cancel/reset/shutdown and pressure. & Yes if violated
+  (reclamation safety) \\
+Stale CPU work & Worker traverses after edit/page-out/attach with old
+  epoch/addresses & Publish wrong scene, use-after-free pointer, mixed
+  generations & Phase 5B epoch + structure/generation checks at every async
+  boundary; no raw pointers escape; worker results carry immutable identity;
+  discard/retry; CPU tests inject races/completion after invalidate. & Yes
+  (depends Phase 5B) \\
+Stale GPU uploads/completion & Submitted delta completes after page-out/edit
+  or after newer publish; completion overwrites slot root & Ghost geometry,
+  stale references to reclaimed pages, wrong render & Revision/epoch token per
+  upload; validate before submit and at completion/publication; monotonic slot
+  tokens; pending fence retirement; never publish stale completion; GPU
+  stress tests with delayed uploads. & Yes \\
+GPU table fragmentation / lookup overhead & Stable pages/slot reservation
+  unused slots; page table/indirection or child layout change; compaction
+  cost & Wasted VRAM vs \code{NODE_CAP}, extra shader loads, fail convergence &
+  Page utilisation/fragmentation diagnostics, bounded reservation, explicit
+  compaction slow path/full-revision fallback, A/B timing of lookup variants
+  (compact vs side table/page table); cap-obstruction reporting. & No
+  (measure before adopting target variant) \\
+Upload bandwidth saturation & Large deltas/pages uploaded on camera motion
+  or many simultaneous refinements & Frame spikes, bandwidth starvation,
+  deferred derivative work & Byte/region budgets, upload batching/coalescing,
+  Morton/page locality, bounded per-frame staging, derive only delta,
+  backpressure/priority deferral; measure bandwidth/upload time. & No \\
+CPU/GPU scheduling imbalance & CPU prepares changes faster than GPU
+  upload/derive/draw or vice-versa; fixed stage budgets mismatch & Queue
+  build-up or idle GPU, frame instability & Independent per-stage budgets,
+  readiness/backpressure queues, bounded in-flight change sets, diagnostics
+  per budget; adaptive policy later measured; no per-ray CPU ordering. & No \\
+Ray-marching correctness during refinement & Uninitialised/half-derived
+  nodes visible; parent/child mismatch; LOD/shadow fallback differs; page
+  table stale & Wrong hits, holes, bad normals/materials, shadow artefacts &
+  Preserve exact record/math; barrier+derive before publication; atomic
+  revision boundary; parent fallback pruned semantics; parity vs baseline at
+  convergence; intermediate no-hole/NaN tests; Maximum runtime validation. & Yes
+  if correctness gate fails \\
+Deterministic replay/reproducibility & Hash-map iteration/worker completion/
+  float/priority ties/time-based budgets/adaptive scaling & Different work
+  order or publication between runs/tests & Deterministic tuple keys with
+  Morton/stable-id ties; no unordered iteration in ordering; quantised
+  snapshots; fixed budgets in replay/test; record/seed input tokens; sort
+  result deterministically; report non-deterministic timing separately. & No
+  (test gate) \\
+Shadows/reflections/\allowbreak refractions consistency & Secondary rays sample
+  outside-frustum/unpublished regions or different revision; shadow LOD lock
+  broken & Missing/dark/bright shadows, reflection seams, water inconsistency
+  & Completeness/fallback global, one revision per frame slot for all modules,
+  no shader LOD semantics change, secondary-ray budget/anti-starvation,
+  parity and consistency tests. & Yes if shared-revision invariant broken \\
+Phase 5B dependency / unverified contract & Relying on in-progress async gate/
+  epoch APIs that change & Rework, races, pinned files conflict & Treat
+  changes (later committed as \code{9c11c059}) as provisional; define small contracts; complete gate
+  before E/F/G integration; don't touch Phase 5B files; verify committed
+  Phase 5B tests first. & Yes for E/F/G integration (not A--C) \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Alternatives comparison}
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}{L{0.18\textwidth}L{0.20\textwidth}L{0.26\textwidth}L{0.29\textwidth}}
+\toprule
+Alternative & Description & Pros / cons & Verdict \\
+\midrule
+Global per-frame sort & Collect all nodes, compute priority, sort every frame
+& Simple mental model; unacceptable O(N log N), cache traffic, large scene
+latency and camera instability & \textbf{Reject.} Violates core requirement. \\
+Sorted static Morton array + binary search ranges & Pre-sort all cells once
+by Morton; traverse selected intervals by priority & Good spatial locality
+and compact; needs maintenance on edits/attach, priority still separate;
+mixed depth intervals complex; could be an optional per-layer acceleration
+index & \textbf{Optional later} for upload/interval lookup; not required.
+Keep derived tree cursor now to avoid duplicate tree maintenance. \\
+Lazy hierarchical frontier + priority bands (recommended) & Expand only
+visited/selected prefixes under budget; deterministic tuple priority &
+No global sort, scales with work window, preserves spatial identity;
+heap/frontier complexity and fairness needed & \textbf{Recommend.} \\
+Per-chunk queues only & Sort chunks by camera distance, refine inside chunks &
+Simple per-chunk locality; ignores cross-chunk projected error and can
+starve uneven chunks; coarse granularity for large chunks & \textbf{Use as
+supporting chunk-level queue}, not sole scheduler. \\
+GPU-side priority/wavefront scheduler & Compute priorities/traverse tiles on
+GPU each frame & Parallel GPU; complex coherence, node publication, residency
+mismatch, changes shader/LOD semantics and scheduling; not needed for
+CPU-side page/upload preparation & \textbf{Out of scope/Reject for 6A.} GPU
+still runs independent per-ray traversal. \\
+Immediate in-place full table mutation & Update flat node buffer in place
+without stable pages/revision & Minimal code if safe; races with in-flight
+frame slots, index/childBase relocation, stale refs; violates synchronization
+& \textbf{Reject.} Use immutable revision/publication; incremental arena only
+with stable pages/refcounts. \\
+Stable node arena/pages + delta publication (recommended target) & Append/
+publish changed records in stable pages with slot root revisions; full
+immutable fallback & Incremental, bounded uploads, preserves record/math;
+higher design complexity, page fragmentation/lookup cost needs measurement &
+\textbf{Recommend as gated target}, after bridged revision prototype. \\
+Full immutable revision every refinement & Current model with incremental
+node-set selection & Correct, simple, reuses existing uploader/derive;
+full-buffer copy/reindex and bandwidth limit progressive granularity &
+\textbf{Recommend as Phase 6D/F bridge and fallback}; measure baseline. \\
+Cyclic Morton ordering variant & Fixed per-depth axis-rotation digit order
+  (and/or optional child traversal permutation) as an alternative traversal
+  order; canonical codes stay identity & Preserves hierarchy/prefix
+  contiguity if rotation uniform per depth; changes spatial locality and needs
+  encode/decode care; camera-adaptive rotation breaks stability; no assumed
+  speedup & \textbf{Keep optional/experimental, default off}; canonical
+  Morton recommended for Phase 6B; evaluate with measured cache/jump/
+  traversal/encode/prefix/determinism benchmarks before any adoption; reject
+  camera-relative rotation. \\
+3D Hilbert ordering & Gray-code 3D space-filling curve with orientation state
+  & Potentially better locality/jumps; more complex encode/decode and
+  parent-dependent child order; naive bit-prefix ranges not simple; significant
+  new format/verification risk & \textbf{Reject for Phase 6B}; optional future
+  research only. \\
+Child traversal permutation only & Keep canonical/fixed Morton keys;
+  permute eight child visit/expansion order by deterministic policy or ray
+  direction & Cheap, preserves keys/prefixes/chunk compatibility; can improve
+  early-hit order in CPU scheduling; GPU already chooses geometrically per ray
+  & \textbf{Optional local optimization} after measurements; never changes
+  identity or global priority. \\
+Separate second octree/tree for traversal & Copy hierarchy into new structure
+& Clear ownership; duplication, drift on edits/residency, memory overhead,
+contradicts no-replacement-octree boundary & \textbf{Reject}; derived lazy
+view instead. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\section{Testing and validation architecture}
+\label{sec:testing}
+All tests below are future requirements; none were run for this design-only
+report. New CPU tests follow existing standalone \code{tests/} + runner
+\code{scripts/} conventions; GPU tests use headless Vulkan validation and
+existing report/log directories under \code{logs/<task>/}. No performance
+target is asserted.
+
+\subsection{CPU test plan}
+\begin{longtable}{L{0.18\textwidth}L{0.36\textwidth}L{0.38\textwidth}}
+\toprule
+Area & Required cases & Acceptance / notes \\
+\midrule
+Morton encoding/decoding & Round-trip for root/depth 1..max, all 8 octants,
+  negative/large coordinates via lattice mapping, non-cubic manifest modes,
+  overflow depth rejection; compare child index with \code{CUBE_CORNERS} and
+  \code{BoundingCube::getChild}/\code{getChildIndex}; verify 42-level packed
+  key or bit-plane ordering; root expand/rebuild re-derivation & For every
+  generated path, decode yields exact cube bounds/path; no alias or collisions;
+  deterministic independent of insertion order. \\
+Morton prefix traversal & Prefix interval containment/disjointness, parents
+  before descendants, sibling order, mixed-depth pruning, interval selection
+  for arbitrary ranges, chunks mapping to containing exact chunk interval &
+  Interval algebra properties exhaustive on small depths + sampled deep cases. \\
+Cyclic/alternative ordering & If cyclic Morton is evaluated: fixed per-depth
+  rotation encode/decode bijection; prefix interval contiguity under uniform
+  rotation; camera-relative rotation rejection tests; canonical vs cyclic vs
+  child-permutation traversal reference comparisons (cache lines touched, node
+  jumps, CPU scheduling/traversal cost, encode/decode cost, range query
+  correctness); deterministic replay across workers & Canonical remains
+  stable identity; any optional fixed cyclic variant is tested for exact
+  hierarchy/prefix properties and benchmarked without assumed speedup; no
+  camera-dependent key recomputation. \\
+Stable order & Same octree state produces same Morton order across allocator
+  slot reuse, page-out/page-in, worker order and hash-map iteration &
+  Compare independent runs/permuted maps; spatial key unchanged while node
+  addresses/generations change. \\
+Deterministic priority & Fixed camera snapshot/state/config repeated calls;
+  quantised float boundaries, NaN/infinite/degenerate camera, AABB vs centre
+  distance cases (camera inside large cell, near face far centre, oblique
+  boxes), frustum in/intersect/out, projected error/LOD gap, readiness tiers,
+  stable tie-break chain & Identical priority tuple/order every repetition;
+  AABB outranks misranked centre-only examples; no NaN leak. \\
+Distance/depth bands & Boundary just inside/outside each band, camera
+  exactly on plane/centre/inside box, very near/far, layer water target
+  scale & Deterministic band mapping; documented boundary convention; tests
+  cover AABB squared-distance overflow guards. \\
+Frustum intersection & Boxes inside/intersecting/outside each plane, camera
+  inside box, behind-camera boxes, projection extremes, secondary
+  completeness bucket classification & Conservative classification never
+  drops visible primary cells; outside cells enter low-priority roll. \\
+LOD priority selection & Desired detail vs published detail; stored LOD
+  fields never modified; water scale; shadow LOD lock contract unaffected;
+  parent fallback vs target cell & Desired cells prioritized appropriately;
+  no writes to octree LOD; fallback cells remain renderable. \\
+Work-window limits & Each budget exhausted independently (traversal, staging,
+  demand, upload, derive, root updates); zero budget; exact-boundary item;
+  time guard at item boundary; no cross-stage implicit borrowing & Bounded
+  work per frame; no partial publication; unused budget reported; deterministic
+  fixed-budget tests. \\
+Budget exhaustion/resumption & Deferred work retains stable key/target; next
+  frame resumes; no duplicate processing; hysteresis holds band; reset/cancel
+  clears & Same total work converges over multiple windows; state equality vs
+  single large-budget reference where ordering allows; no lost/duplicate items. \\
+Hysteresis & Promote/demote thresholds, tick counts, small camera jitter
+  inside band, camera teleport reset, static camera convergence & No
+  oscillation under small jitter; eventual promotion/demotion; deterministic
+  tick behaviour. \\
+Starvation prevention & Far/off-frustum/nonresident-heavy scenes under
+  sustained primary demand; fairness quotas/rotating cursor; per-class budget
+  minimums & Every eligible layer/class makes progress within bounded
+  scheduling windows; fairness deterministic/reset. \\
+Camera invalidation & Hard teleport/large angle change, scene reset, epoch
+  bump, structure generation change, layer removal/replace & Stale queued/
+  staged work rejected; published revision preserved; spatial index refreshed;
+  no stale pointer dereference. \\
+Parent/child eligibility & All direct children known/ready; partial ready;
+  unknown/nonresident child; non-surface classification; depth/bounds mismatch;
+  child already published; epoch change between staging/derive/publication &
+  Only complete exact groups publish; unresolved/unknown stays fallback;
+  invalid bounds/classification rejected; no holes; atomic swap test. \\
+Residency transitions & Record states Resident/PagedOut/Loading/Failed/
+  Unloading; demand coalescing/dedup; explicit policy disabled vs enabled
+  adapter; pressure suppression; default-off paging regression & Scheduler
+  never bypasses manager or enables paging; demand respects caps and doesn't
+  block ready work; failed/unavailable reported as obstruction. \\
+Pins/leases & Acquire/release around snapshot; failure when Unloading/loading/
+  paged out; deferred/canceled work holds no guard; concurrent pin count;
+  reset/shutdown releases; attempt page-out while guard held vs released &
+  RAII balanced counts; no long-lived pinned chunk; page-out succeeds after
+  read scope; no contract with manager violated. \\
+Epoch/stale rejection & Inject epoch/generation change before/after each
+  async stage (selection, copy, page-in completion, staging, submit, GPU
+  completion simulation, publication); stale result arrives after newer
+  publish & Stale work discarded at every boundary; no version increment/
+  published swap; previous representation intact; fresh rebuild/demand queued. \\
+Allocator reclamation safety & Page-out detach while scheduler idle/deferred;
+  page-in fresh nodes; slot address reuse; old staged record must be rejected;
+  no dereference after detach & No stale pointer use; key+generation identity
+  distinguishes reused memory; slab/accounting invariants preserved. \\
+Misc/API & Existing Phase 5 CPU residency/gate tests remain green; deterministic
+  queue ordering with Hash/Map iteration permuted; cancellation/shutdown
+  callback lifetime & No regressions; shutdown no callbacks into dead objects;
+  deterministic outputs. \\
+\bottomrule
+\end{longtable}
+
+\subsection{GPU test plan}
+\begin{longtable}{L{0.19\textwidth}L{0.36\textwidth}L{0.37\textwidth}}
+\toprule
+Area & Required cases & Acceptance \\
+\midrule
+Incremental table updates & Publish new child group/records/pages while old
+  revision remains in another slot; repeated bursts; compaction slow path;
+  full-revision fallback; validation layers/gpu-assisted optional & No
+  validation errors; old frame slot still reads valid old bytes; new slot
+  sees new representation only after publication; buffer lifetimes correct. \\
+Node publication/replacement & Parent fallback → child group publication →
+  deeper refinement; replacement of parent record/child block; node removal
+  on page-out/ablation; cap exhaustion fallback & No holes/NaNs/cracks;
+  parent fallback exact semantics; no mutation of slot-record visible bytes;
+  old revision preserved until retirement. \\
+Upload synchronization & Staging host writes/transfer/copy/derive barriers;
+  count/placement; per-slot fence reuse; multi-slot concurrent uploads &
+  Validation clean including synchronization; correct stage/access masks;
+  documented barriers; no device-wide frame stalls beyond existing upload
+  fence contract. \\
+GPU-consumer lifetime protection & Old revision referenced by slots while new
+  delta uploads; page retirement after last slot stops; deferred destruction;
+  shutdown with pending upload & No use-after-free; fence serial/refcount
+  tracking proves safe retirement; validation clean at shutdown. \\
+Stale upload rejection & Epoch/generation/version changes between staging,
+  submission, derive and publication; delayed completion arrives after newer
+  publish & Stale delta never becomes visible; no published version bump;
+  staging/pages retired safely; previous revision intact. \\
+Concurrent chunk updates & Multiple requested chunks prepared/uploaded in
+  parallel respecting pins/epochs; completion reordering; cancel during
+  preparation & Multiple chunks can be in flight; deterministic final
+  converged content independent of completion order; no cross-epoch mixing;
+  pins not held long. \\
+Ray-marching parity & Fully converged progressive representation vs baseline
+  full-table renderer at fixed camera/octree/cap/quality (Maximum preset when
+  implemented), bit/stat comparison; intermediate coarse states checked for
+  holes & Converged output equivalent to baseline (record contents and
+  render comparison per project tolerances); intermediate frames valid,
+  continuous and hole-free. \\
+LOD transition correctness & Neighbouring cells at different refinement
+  depths; parent fallback boundaries; water layers; shadow inherited-LOD lock;
+  ring hit gate; missing-LOD debug counters & No geometry holes/cracks; shadow
+  cell-size lock consistent; debug counters behave as expected; stored LOD
+  unchanged. \\
+Missing-data fallback & Nonresident/unloaded/loading/unknown child chunks;
+  failed load; pruned/cap children; missing corners infinity; out-of-range
+  demotion & Renders parent field, never treats missing as Empty/Solid;
+  no artefacts beyond expected coarse fallback; convergence obstruction
+  reported. \\
+Shadow/reflection/refraction consistency & Primary/shadow/water/reflection/
+  refraction/continuation rays in same frame with partially refined scene;
+  off-frustum occluders; revision switch between frames & All passes sample
+  one coherent revision/root; no stale mixing; summary/pixel checks cover
+  secondary paths; Maximum-quality validation in implementation phase. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Performance experiments and methodology}
+\EvE\ No performance target is invented. Define measurements after a baseline
+exists, using the same scene/input, validation, metrics, hardware/protocol and
+baseline renderer for all comparison rows. Proposed experiments:
+\begin{enumerate}
+\item \textbf{Existing traversal/table build vs Morton traversal/index:} time
+  to build/sort/index and memory of derived spatial index on synthetic large
+  sparse and dense octrees, depths/negative coordinates; verify index setup
+  not per-frame node scan.
+\item \textbf{Ordering variants:} canonical Morton vs optional fixed cyclic
+  Morton vs child-traversal permutations vs 3D Hilbert reference under the
+  same scenes/inputs and metrics: cache lines/pages touched and node-index
+  jumps per batch, number of expanded/visited nodes and traversal cost on
+  identical rays/cameras, encode/decode and prefix range-query cost, CPU
+  scheduling time and deterministic replay across workers. Include isotropic
+  and strongly anisotropic heightfield/scene data; do not assume cyclic or
+  Hilbert is faster and do not merge different experiments.
+\item \textbf{Global sort vs hierarchical queues:} compare a reference
+  full-sort implementation (test harness only) with lazy frontier/buckets on
+  same camera paths; measure CPU time, number of scored nodes, frontier size
+  and order equality on deterministic inputs.
+\item \textbf{CPU scheduling cost:} per-stage and total scheduler time per
+  frame, priority evaluations/second, heap operations, cache footprint under
+  static camera, orbit, fast pan and teleport; fixed structural budgets plus
+  optional adaptive variant separately.
+\item \textbf{GPU upload volume and table update overhead:} bytes/records/
+  pages submitted per frame and cumulative, copy regions, derive dispatches/
+  time, publish latency, full-revision vs delta arena vs full fallback;
+  staging memory and peak VRAM (including child-group reservation overhead).
+\item \textbf{Frame-time stability:} frame-time distribution (record raw
+  sample policy; report median/high percentiles/frame-time spikes and
+  context) for baseline vs bridged vs arena under Maximum quality, fixed
+  resolution/hardware, controlled camera scripts; do not compare across
+  different scenes/caps.
+\item \textbf{Refinement convergence:} frames/time/budget units to reach a
+  defined convergence predicate (Section~\ref{sec:budgets}) for fixed camera
+  and camera paths, on scenes with varying resident/nonresident/persisted
+  chunk mixes; report obstructive counter breakdown.
+\item \textbf{Memory usage:} CPU scheduler/index/queues/change sets, staging,
+  GPU pages/roots, residency resident chunk bytes, fragmentation/page
+  utilisation; separate process RSS where existing benchmark conventions
+  require it.
+\item \textbf{Rapid camera movement:} oscillation/jitter, fly-through,
+  teleport then settle; measure priority churn, requeue/discard counts,
+  hysteresis effectiveness, upload spikes, visual popping/coverage safety;
+  compare with/without hysteresis/fairness.
+\item \textbf{Large nonresident chunk sets:} scenes with many registered
+  paged-out chunks and explicit opt-in paging adapter; measure demand queue
+  pressure, starvation fairness, pins/active users, load coalescing and
+  convergence obstruction; default-off build must show no page-in side
+  effects. Also measure disk/CPU page-in coordination separately from renderer
+  frame time and keep pins short.
+\item \textbf{Deterministic replay:} same fixed inputs/fixed budgets produce
+  identical scheduling/publication trace; timing metrics reported separately
+  and never used as correctness oracle.
+\end{enumerate}
+
+\section{Proposed implementation roadmap}
+Each task below is independent enough to verify separately, uses small
+commits, and never modifies Phase 5B-owned files unless coordinated with its
+owner. New file names are proposals; confirmed existing files are marked
+\EvV. Every task must update its folder \code{README.md}/\code{API.md}, relevant
+docs/handbook and specs when implemented; this 6A task is design-only and
+updates none of those.
+
+\subsection*{Task A --- Stable Morton traversal and indexing}
+\begin{itemize}
+\item \textbf{Dependencies:} none on Phase 5B.
+\item \textbf{Confirmed existing files to integrate with:}
+  \fpath{src/core/math/Common.hpp} (\code{CUBE_CORNERS}),
+  \fpath{src/core/math/geometry/BoundingCube.hpp/.cpp},
+  \fpath{src/geometry/octree/Octree.hpp/.cpp},
+  \fpath{src/geometry/octree/residency/ChunkKey.hpp}, manifest lattice types.
+\item \textbf{Proposed new files (not committed here):} a Vulkan-free Morton
+  address/key header/source under \fpath{src/geometry/octree/traversal/} (or
+  existing spatial utility layer), e.g.\ \code{SpatialMortonKey.hpp/.cpp},
+  \code{MortonLatticeMapping.hpp/.cpp}, \code{MortonTraversalIndex.hpp/.cpp},
+  plus standalone tests \fpath{tests/morton_traversal_test.cpp} and runner.
+\item \textbf{Interfaces:} pure functions octant path $\leftrightarrow$ cube
+  bounds, prefix interval queries, canonical world lattice mapping from
+  \code{ChunkKey}/manifest, root-relative conversion, stable key comparator.
+  No changes to \code{OctreeNode}, serialization, \code{ChunkKey}, renderer.
+  A fixed per-depth cyclic-digit ordering may be included only as an
+  optional, default-off, session-constant policy with explicit encode/decode/
+  prefix-interval tests and benchmark hooks; camera-relative rotation is
+  rejected. Canonical Morton remains the identity/ordering default.
+\item \textbf{Invariants:} bijection/prefix algebra; \code{CUBE_CORNERS} order;
+  no overflows; no stored-node mutation.
+\item \textbf{Acceptance criteria:} all Morton encode/decode/prefix/order/
+  negative-coordinate/depth-limit CPU tests pass; root expansion/lattice
+  mapping exact; existing octree/residency tests unaffected; deterministic
+  order across insertion/permutation. If the optional fixed cyclic ordering is
+  implemented, hierarchy/prefix contiguity and deterministic comparison tests
+  pass, and a default-off benchmark compares canonical/cyclic/child-
+  permutation/Hilbert reference locality, node jumps, traversal cost and
+  encode/decode/range cost without changing default behaviour.
+\item \textbf{Validation:} CPU unit tests; no GPU required.
+\item \textbf{Phase 5B gate:} none.
+\end{itemize}
+
+\subsection*{Task B --- Camera-relative priority evaluation}
+\begin{itemize}
+\item \textbf{Dependencies:} A.
+\item \textbf{Confirmed existing files:} camera/projection types in
+  \fpath{src/core/math/Camera.*} (read-only camera snapshot inputs),
+  raymarch LOD target documentation in \fpath{shaders/includes/octree/RaymarchPrelude.glsl},
+  layer parameters from \fpath{src/world/scenes/} (read-only).
+\item \textbf{Proposed new files:} \code{CameraPrioritySnapshot.hpp/.cpp},
+  \code{CellPriority.hpp/.cpp}, \code{CameraPriorityEvaluator.hpp/.cpp}
+  under \fpath{src/geometry/octree/traversal/} or a Vulkan-free traversal
+  folder, plus tests/benchmark harness.
+\item \textbf{Interfaces:} snapshot from camera/projection/viewport/quality
+  target; evaluator input cell cube/layer/current/desired/readiness/
+  residency class; deterministic priority key/bands; optional diagnostic
+  breakdown. Does not call GPU/Vulkan or modify any octree fields.
+\item \textbf{Invariants:} AABB metric primary; conservative frustum never
+  drops visible primary cells; deterministic tuple/tie-break; NaN-safe;
+  quantised snapshot id; no timing/randomness in key.
+\item \textbf{Acceptance criteria:} deterministic priority tests pass
+  (repeatability, boundary/AABB-vs-centre/NaN/frustum/LOD/readiness cases);
+  pure CPU, no allocation in hot evaluation beyond explicit scratch; unit
+  tests compare expected band ordering and stable tie-break.
+\item \textbf{Validation:} CPU tests + microbenchmark (cost measured, no
+  target).
+\item \textbf{Phase 5B gate:} none.
+\end{itemize}
+
+\subsection*{Task C --- Hierarchical work queues and per-frame budgets}
+\begin{itemize}
+\item \textbf{Dependencies:} A, B.
+\item \textbf{Confirmed existing files:} integration only with
+  \fpath{src/geometry/octree/Octree.hpp} shared-lock/read traversal and
+  \fpath{src/app/MyApp.cpp} frame-driven host orchestration later; do not
+  edit Phase 5B-owned files for C standalone.
+\item \textbf{Proposed new files:} \code{TraversalFrontier.hpp/.cpp},
+  \code{WorkBudget.hpp/.cpp}, \code{WorkWindow.hpp/.cpp},
+  \code{RefinementQueue.hpp/.cpp}, \code{FairnessCursor.hpp/.cpp},
+  \code{SchedulerSnapshot.hpp/.cpp}, \code{ResidencyDemandQueue.hpp/.cpp}
+  (interface/queue only; no manager calls in C unit tests unless fake),
+  plus tests.
+\item \textbf{Interfaces:} deterministic queue/frontier API; per-stage
+  budget counters; defer/resume/hysteresis/fairness state keyed by stable
+  spatial key; immutable work item descriptors with epoch/generation tokens;
+  diagnostic events (not Vulkan, not residency-manager-owning).
+\item \textbf{Invariants:} no global node sort; bounded active frontier/work
+  per window; no raw pointers retained across deferral; deterministic order;
+  no implicit budget borrowing; zero claims of performance defaults (config
+  parameterised).
+\item \textbf{Acceptance criteria:} work-window/budget exhaustion/resumption/
+  starvation/hysteresis/camera invalidation/teleport/fairness/determinism
+  tests pass; bounded per-frame work observed; replay identical with fixed
+  completion script; no file/lock/GPU side effects in pure scheduler tests.
+\item \textbf{Validation:} CPU tests with synthetic octree states/fake
+  readiness; diagnostic benchmark harness.
+\item \textbf{Phase 5B gate:} none for standalone C; runtime adapter waits.
+\end{itemize}
+
+\subsection*{Task D --- Progressive LOD refinement and safe publication}
+\begin{itemize}
+\item \textbf{Dependencies:} A, C; integrate with existing table builder and
+  renderer only behind a feature flag/reference mode until F/G ready.
+\item \textbf{Confirmed existing files:} \fpath{src/geometry/octree/raymarch/OctreeRaymarchNode.hpp},
+  \code{OctreeRaymarchTable.hpp/.cpp}, \fpath{src/world/scenes/LocalScene.cpp}
+  (slice builder), \fpath{shaders/includes/octree/RaymarchNodeRecord.glsl}
+  (read-only contract; fallback semantics), \fpath{src/render/passes/octree/OctreeRaymarchRenderer.*}
+  (integration points; not modified by 6A).
+\item \textbf{Proposed new files:} \code{ProgressiveNodeSet.hpp/.cpp},
+  \code{RefinementReadiness.hpp/.cpp}, \code{NodeSetDelta.hpp/.cpp},
+  \code{ParentFallbackPolicy.hpp/.cpp}, \code{ProgressiveTableBuilder.hpp/.cpp}
+  under \fpath{src/geometry/octree/raymarch/} (or progressive subfolder),
+  tests.
+\item \textbf{Interfaces:} classify direct child groups/readiness; produce
+  immutable exact CPU record change sets with parent fallback metadata;
+  publication eligibility predicate; deterministic node-set versioning;
+  conversion to existing immutable table revision (bridge).
+\item \textbf{Invariants:} exact SDF/material bytes; unknown child never
+  Empty; atomic direct-child-group publication; stored LOD untouched;
+  deterministic change sets; no mutation of published revisions.
+\item \textbf{Acceptance criteria:} parent/child eligibility/partial child/
+  fallback/metadata/byte-parity tests pass; converged selected table
+  normalised equals baseline full table on fixtures; no holes/classification
+  mismatch; unit tests for epoch rejection hooks (fake epoch provider).
+\item \textbf{Validation:} CPU tests + pure data parity; no GPU required for
+  core D (rendering parity GPU belongs G).
+\item \textbf{Phase 5B gate:} runtime epoch/read protection integration in
+  LocalScene requires Phase 5B contracts; standalone data model can proceed
+  in parallel with interfaces mocked.
+\end{itemize}
+
+\subsection*{Task E --- Residency-aware scheduling and epoch integration}
+\begin{itemize}
+\item \textbf{Dependencies:} C, D, and \textbf{Phase 5B completed and
+  committed/verified}.
+\item \textbf{Confirmed existing files:} \fpath{src/geometry/octree/residency/ChunkResidencyManager.hpp/.cpp},
+  \code{ChunkResidencyPin/Lease}, \code{ChunkKey}, \code{ChunkPriority},
+  \fpath{ChunkResidencyRecord.hpp}, \fpath{ChunkExternalConsumerGate.hpp}
+  (Phase 5B version), \fpath{src/world/scenes/LocalScene.hpp/.cpp}
+  (\code{chunkContentEpoch}, residency ownership), \fpath{src/app/MyApp.hpp/.cpp}
+  (\code{bindChunkResidency}/pump/invalidation—owned by Phase 5B flow).
+\item \textbf{Proposed new files:} \code{ChunkDemandAdapter.hpp/.cpp},
+  \code{WorkProtectionScope.hpp/.cpp} (RAII wrapper over existing guards,
+  no new ledger), \code{ResidencySchedulerBridge.hpp/.cpp},
+  \code{EpochToken.hpp/.cpp}, tests/runner.
+\item \textbf{Interfaces:} demand queue → explicit opt-in paging adapter;
+  stable key/generation to chunk mapping; short read scope acquire/release;
+  epoch/generation token capture/check helper; completion poll updates;
+  typed obstruction reporting. Never reads files itself, never overrides
+  manager, never enables paging by default.
+\item \textbf{Invariants:} no pins across deferral/async; manager authoritative;
+  default-off paging unchanged; epoch/generation validation at all boundaries;
+  cancellation/shutdown release all guards and reject stale callbacks.
+\item \textbf{Acceptance criteria:} residency transition/pin/lease/demand
+  coalescing/default-off tests; epoch injection at every async boundary;
+  page-out while deferred succeeds; page-in fresh nodes accepted only current
+  epoch; shutdown/reset lifetime tests; existing Phase 4/5B tests green.
+\item \textbf{Validation:} CPU tests with real manager/store temp dirs and
+  fake scheduler/epoch providers; no GPU.
+\item \textbf{Phase 5B gate:} \textbf{hard dependency}. Do not wire until
+  Phase 5B gate/epoch/provider contracts are final, committed and tested.
+\end{itemize}
+
+\subsection*{Task F --- Incremental CPU-to-GPU streaming}
+\begin{itemize}
+\item \textbf{Dependencies:} D, E (for runtime publication), and renderer
+  contract review; GPU validation with existing frame-slot lifetime.
+\item \textbf{Confirmed existing files:} \fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp},
+  \fpath{src/render/gpu/core/VulkanApp.*} (upload/fence helpers, deferred
+  destroy), \fpath{shaders/computation/octree/OctreeDerive.comp},
+  \fpath{shaders/includes/octree/RaymarchNodeRecord.glsl}\ and
+  \fpath{RaymarchTable.glsl} (if addressing/lookup changes),
+  \fpath{src/app/MyApp.cpp} upload/publish orchestration.
+\item \textbf{Proposed new files:} \code{GpuNodeArena.hpp/.cpp},
+  \code{GpuNodePageAllocator.hpp/.cpp}, \code{StreamingChangeSet.hpp/.cpp},
+  \code{SlotRevisionPublisher.hpp/.cpp}, \code{RaymarchUploadBatch.hpp/.cpp}
+  under \fpath{src/render/passes/octree/} (Vulkan-aware renderer-owned),
+  \code{PublicationToken.hpp} CPU-side, GPU tests.
+\item \textbf{Interfaces:} immutable CPU change set → arena/pages → staging
+  copy → derive dispatch/range → slot root/revision publication; capability
+  flags/fallback to existing full revision uploader; diagnostics for bytes,
+  pages, fragmentation, upload/derive time; epoch/publication token check;
+  deferred retirement.
+\item \textbf{Invariants:} exact 96-byte record semantics; one coherent
+  revision/root per slot; no GPU read/write race; Synchronization2;
+  no stale publication; fallback renderer selectable; default path remains
+  current renderer until gated enablement.
+\item \textbf{Acceptance criteria:} incremental update/publication/sync/
+  consumer-lifetime/stale-upload/concurrent-update GPU tests pass with
+  validation clean; full-revision vs arena equivalence at convergence;
+  fallback path still works; measured upload/VRAM overhead documented with
+  explicit limitations (no invented speedup).
+\item \textbf{Validation:} headless Vulkan validation tests (GPU-assisted
+  where practical), synchronization validation; Maximum preset when
+  integrated into runtime; no runtime test claimed by 6A.
+\item \textbf{Phase 5B gate:} runtime stale-publication tests require Phase
+  5B epoch contract; pure renderer arena experiments can be staged behind
+  default-off flag after D/E interface agreement.
+\end{itemize}
+
+\subsection*{Task G --- Ray-marching integration}
+\begin{itemize}
+\item \textbf{Dependencies:} D, F; can begin shader/test design after D/F
+  interfaces freeze.
+\item \textbf{Confirmed existing files:} \fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp}
+  (descriptor bindings, trace/shade record, derive), shaders
+  \fpath{shaders/includes/octree/RaymarchTable.glsl},
+  \code{RaymarchPrimary.glsl}, \code{RaymarchShadow.glsl},
+  \code{RaymarchField.glsl}, \code{RaymarchMaterial.glsl},
+  \code{RaymarchWaterReflection.glsl}, \code{RaymarchWaterRefraction.glsl},
+  \code{RaymarchShadeBody.glsl}, \code{RaymarchRootSchedule.glsl}, renderer
+  \fpath{OctreeRaymarchTrace.frag}, \fpath{OctreeRaymarchShade.frag},
+  \fpath{OctreeRaymarchWaterShade.frag}, \code{OctreeRaymarchTelemetry.frag}.
+\item \textbf{Proposed new files:} if needed, a thin GPU node lookup helper
+  header shared by modules (e.g.\ \code{RaymarchNodeLookup.glsl}) or revised
+  record/packing header plus tests; avoid duplicating traversal logic per
+  pass. GPU parity test scenes/scripts under \fpath{scripts/}.
+\item \textbf{Interfaces:} published revision/root view bound per slot;
+  node lookup/record contract; derive range semantics; no change to SDF/
+  LOD/shadow semantics intended; debug counters for progressive fallback
+  distinguished from cap pruning (diagnostic only).
+\item \textbf{Invariants:} primary/shadow/reflection/refraction/water all
+  sample same coherent revision; shadow LOD lock; parent fallback; no
+  stored-LOD/shader-LOD math changes; no per-frame GPU global priority.
+\item \textbf{Acceptance criteria:} GPU parity vs baseline at convergence,
+  intermediate no-hole/NaN/cracks tests, LOD transition/neighbour tests,
+  missing-data fallback, shadow/reflection/refraction/water consistency,
+  validation-clean Maximum runtime captures (future implementation).
+\item \textbf{Validation:} GPU tests + Maximum graphics mode run for future
+  implementation; screenshots/telemetry/diff and validation logs under
+  \fpath{logs/<future-task>/}; this report runs none.
+\item \textbf{Phase 5B gate:} runtime page-out/page-in scenarios require E
+  and completed Phase 5B; pure shader/parity tests can use offline tables.
+\end{itemize}
+
+\subsection*{Task H --- Correctness, stress testing and performance validation}
+\begin{itemize}
+\item \textbf{Dependencies:} A--G gates; independent test/benchmark suites
+  can be written incrementally alongside each task and completed here.
+\item \textbf{Confirmed existing files:} existing CPU runner patterns in
+  \fpath{scripts/} and \fpath{tests/}, report conventions
+  \fpath{docs/reports/} (implementation report later, not now); existing
+  headless validation runners under \fpath{scripts/}.
+\item \textbf{Proposed new files:} CPU/GPU stress and benchmark runners
+  (\fpath{scripts/test_camera_morton_progressive_*.sh},
+  \fpath{scripts/bench_camera_morton_progressive_*.sh}), test sources under
+  \fpath{tests/}, synthetic/real-scene fixtures, report JSON/capture scripts,
+  future implementation report \fpath{docs/reports/...} (not created here).
+\item \textbf{Interfaces:} deterministic replay trace, budget/config override
+  for tests, diagnostic counter dump (schedule decisions, deferrals, stale
+  rejects, bytes/pages/uploads, convergence obstructions), baseline A/B
+  selector.
+\item \textbf{Invariants:} methodology section rules; same experiment for all
+  algorithms; no merged stale JSON; fresh measured results; Maximum mode for
+  runtime verification; no fabricated targets.
+\item \textbf{Acceptance criteria:} full CPU matrix, GPU matrix, performance
+  methodology suite, stress/rapid camera/large nonresident tests, sanitizer/
+  validation logs and limitations documented; Phase 5B scenarios verified
+  end-to-end with default paging still off and explicit opt-in paging tested
+  separately; regression tests green; documentation/handbook updated when
+  implementation exists.
+\item \textbf{Validation:} all CPU/GPU tests, build with zero warnings,
+  Maximum graphics mode runtime validation for implementation phase,
+  measured benchmarks with hardware/context recorded.
+\item \textbf{Phase 5B gate:} full end-to-end verification requires committed
+  verified Phase 5B; H cannot be signed off solely on the in-progress provider code now committed as \code{9c11c059}.
+\end{itemize}
+
+\section{Source-file impact matrix}
+Every path below is a confirmed existing file at the audited baseline unless
+marked \EvP\ proposed/new. No file in this matrix was changed by Phase 6A.
+\begingroup\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{longtable}{L{0.30\textwidth}L{0.11\textwidth}L{0.50\textwidth}}
+\toprule
+Path & Task(s) & Expected impact / ownership \\
+\midrule
+\fpath{src/core/math/Common.hpp} & A & Read-only convention source
+  \code{CUBE_CORNERS}; no change needed for derived Morton key unless adding
+  shared helper (prefer new file). \\
+\fpath{src/core/math/geometry/BoundingCube.hpp/.cpp} & A & Read-only cube
+  semantics; add no stored field; tests validate \code{getChildIndex}.
+  Proposed helper consumes existing API. \\
+\fpath{src/geometry/octree/OctreeNode.*}, \code{OctreeAllocator.*},
+  \code{Allocator.*} & A,E & No representation/layout changes; read node
+  payload/lod/chunkLod/type under existing protection. Stable identity stays
+  spatial, not pointer. \\
+\fpath{src/geometry/octree/Octree.hpp/.cpp} & A--E & Read traversal/mutation
+  hooks/structureGeneration/reset; possible small read-only accessors or
+  traversal helpers in later implementation, no octree replacement or LOD
+  field rewrite. \\
+\fpath{src/geometry/octree/raymarch/OctreeRaymarchNode.hpp},
+  \code{OctreeRaymarchTable.hpp/.cpp}, \code{OctreeRaymarchRoot.hpp} & D,G &
+  Use/refactor/extend builder data models in implementation; keep 96/48 B
+  record layout initially; no runtime change now. \\
+\fpath{src/world/scenes/LocalScene.hpp/.cpp} & D,E,F,G & Build slice/table
+  integration, epoch capture, read guards/demand adapter; Phase 5B-owned
+  edits must be coordinated, not overwritten. Default-off paging preserved. \\
+\fpath{src/world/scenes/Layer.*}, manifest/lattice types
+  (\code{ChunkStoreManifest.*}) & A,E & Read layer id/renderer/octree/lattice
+  mapping; no format change. \\
+\fpath{src/geometry/octree/residency/ChunkKey.hpp/.cpp} & A,E & Read stable
+  key/hash; optional future ordering helper outside key struct; no equality/
+  hash/file path change. \\
+\fpath{src/geometry/octree/residency/ChunkResidencyManager.hpp/.cpp},
+  \code{ChunkResidencyPin/Lease}, \code{ChunkPriority.hpp} & E & Consume
+  existing record/pin/lease/requestPageIn/maintenance API; no duplicate
+  ledger, no default paging change. Phase 5B worktree changes are owned by
+  another task; Phase 6A touches none. \\
+\fpath{src/geometry/octree/residency/ChunkExternalConsumerGate.hpp},
+  \code{ChunkQuiescenceRequest/Status/Phase}, \code{RendererChunkQuiescenceGate.*}
+  & E & Phase 5B contracts; read-only dependencies, not modified by 6A. \\
+\fpath{src/world/scenes/LocalScene.cpp} table builder/functions
+  (\code{buildRaymarchLayerSlice}, \code{buildRaymarchTable*},
+  \code{raymarchLayerListSignature}) & D,F,G & Bridge progressive selected
+  node set into table/revision; keep exact record bytes and incremental
+  verify parity. \\
+\fpath{src/app/MyApp.hpp/.cpp} (raymarch build/publish, epoch checks,
+  residency bind/pump) & E,F,G & Integrate scheduler pump/budget/lifecycle
+  hooks; Phase 5B-owned changes must be coordinated; do not break
+  current stale-result checks. \\
+\fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp} & F,G &
+  Arena/pages/delta upload/derive/publication/retirement behind flag;
+  preserve immutable fallback; renderer sole Vulkan owner. \\
+\fpath{src/render/gpu/core/VulkanApp.*} (\code{createBuffer},
+  \code{runSingleTimeCommands}, frame-fence/deferred destroy) & F,G & Reuse
+  existing Vulkan resources/sync/deferred destruction; no new legacy APIs. \\
+\fpath{src/render/scene/SceneRenderer.*} & E,G & Coordinate pointer-keyed
+  renderer caches/invalidation (Phase 5B already adds some hooks); no
+  duplicate pointer maps in scheduler. \\
+\fpath{shaders/includes/octree/RaymarchNodeRecord.glsl},
+  \fpath{RaymarchTable.glsl} & G & Keep record/table contract; change only if
+  stable lookup variant requires (measure first). \\
+\fpath{shaders/includes/octree/RaymarchPrelude.glsl},
+  \code{RaymarchPrimary.glsl}, \code{RaymarchField.glsl},
+  \code{RaymarchRefine.glsl}, \code{RaymarchShadow.glsl},
+  \code{RaymarchRootSchedule.glsl} & G & Preserve SDF/LOD/fallback semantics;
+  read-only unless lookup helper changes; no LOD math change. \\
+\fpath{shaders/includes/octree/RaymarchShadeBody.glsl},
+  \code{RaymarchHitResolve.glsl}, \code{RaymarchMaterial.glsl},
+  \code{RaymarchWaterReflection.glsl}, \code{RaymarchWaterRefraction.glsl},
+  \code{RaymarchWaterSurface.glsl}, \code{RaymarchWaterShade.*} & G &
+  Verify coherent revision and parity; no material semantics change. \\
+\fpath{shaders/computation/octree/OctreeDerive.comp},
+  \fpath{OctreeRaymarchTrace.frag}, \fpath{OctreeRaymarchShade.frag},
+  \fpath{OctreeRaymarchWaterShade.frag} & F,G & Derive range/barriers and
+  revision publication integration; no SDF change. \\
+\fpath{src/geometry/octree/compression/*} & --- & Out of scope except
+  verified fact that its Morton option is only compression dense layout; do
+  not reuse it as live octree ordering. \\
+\EvP\ \fpath{src/geometry/octree/traversal/SpatialMortonKey.*},
+  \code{MortonTraversalIndex.*} & A,B,C & New Vulkan-free spatial key/index
+  helpers. \\
+\EvP\ \fpath{.../CameraPrioritySnapshot.*}, \code{CellPriority.*},
+  \code{CameraPriorityEvaluator.*}, \code{TraversalFrontier.*},
+  \code{WorkBudget.*}, \code{WorkWindow.*}, \code{RefinementQueue.*},
+  \code{FairnessCursor.*}, \code{SchedulerSnapshot.*},
+  \code{ResidencyDemandQueue.*} & B,C & New scheduler module; exact placement
+  follows layer rules (no core/render include inversion). \\
+\EvP\ \fpath{src/geometry/octree/raymarch/ProgressiveNodeSet.*},
+  \code{NodeSetDelta.*}, \code{ProgressiveTableBuilder.*} & D & New
+  progressive exact node-set/change-set data model. \\
+\EvP\ \fpath{.../ChunkDemandAdapter.*}, \code{WorkProtectionScope.*},
+  \code{ResidencySchedulerBridge.*}, \code{EpochToken.*} & E & New adapter
+  and RAII wrapper over existing guards; manager remains authoritative. \\
+\EvP\ \fpath{src/render/passes/octree/GpuNodeArena.*},
+  \code{GpuNodePageAllocator.*}, \code{StreamingChangeSet.*},
+  \code{SlotRevisionPublisher.*} & F & New renderer-owned Vulkan streaming
+  resources. \\
+\EvP\ \fpath{tests/morton_traversal_test.cpp},
+  \code{src/test/camera_priority_test.cpp},
+  \code{work_window_test.cpp}, \code{progressive_refinement_test.cpp},
+  \code{residency_scheduler_test.cpp}, GPU test sources/runners & A--H &
+  New future tests; current tests untouched by 6A. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\section{Dependencies and implementation gates}
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.18\textwidth}L{0.25\textwidth}Y}
+\toprule
+Gate & Required before / with & Evidence required \\
+\midrule
+G0 (now) & Phase 6A & This design report reviewed; baseline/working-tree facts
+  accepted; no runtime changes. \\
+G1 & Tasks A--C & CPU Morton/priority/work-window tests and deterministic
+  replay pass; no GPU or Phase 5B dependency. \\
+G2 & Task D & Progressive node-set/fallback/change-set CPU tests;
+  converged node-set parity with baseline full table on fixtures; no
+  change to octree LOD/records. \\
+G3 (Phase 5B) & Task E and runtime F/G publication & Phase 5B committed:
+  non-blocking gate/provider, content epoch, stale-build rejection, pins/
+  guards, SceneServer refusal and lifecycle verified by its own CPU/Maximum
+  runtime acceptance runs. Until then, E interfaces can be mocked only in
+  CPU tests; do not wire production. \\
+G4 & Task F & GPU incremental update/publication/sync/retirement/stale-stale
+  rejection tests pass with validation (GPU-assisted where practical),
+  Maximum runtime checks for implementation, fallback full-revision path
+  preserved; measured overhead documented honestly. \\
+G5 & Task G & Converged render parity vs baseline, intermediate hole-free
+  safety, LOD/shadow/water/shadow/reflection/refraction consistency tests
+  pass; validation clean; Maximum-quality captures; no stored/shader LOD
+  semantic changes. \\
+G6 & Task H / enablement & Full CPU/GPU/performance/stress/replay results
+  with same-experiment methodology; default-off paging/default renderer
+  behaviour unchanged unless explicitly opted in; documentation/handbook/
+  report updated through normal project workflow. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Final architectural recommendations}
+
+\begin{enumerate}
+\item \textbf{Adopt derived hierarchical Morton ordering, not stored
+  pointers or stored octree fields.} Keep \code{OctreeNode}, \code{ChunkKey},
+  serialization, allocator and 96-byte raymarch records untouched in the
+  first phases. Compute canonical world-space Morton keys/intervals from
+  existing dyadic cube geometry and \code{CUBE_CORNERS}; include
+  layer/world-lattice identity and refresh on root expand/structure change.
+  Treat cyclic Morton (fixed per-depth rotation) only as an optional,
+  default-off experimental traversal ordering with prefix/determinism
+  benchmarks; reject camera-relative rotation and do not assume it is faster;
+  combine any future optional ordering only with camera-priority bands/queues
+  as primary selection and stable Morton as within-band spatial order.
+\item \textbf{Make camera priority a separate deterministic selection
+  concern.} Use AABB bounding-volume distance as primary geometric metric
+  (centre distance only as broad-phase/tie), camera-space depth, conservative
+  frustum class, projected size/screen-space error versus desired detail,
+  LOD gap and readiness tier. Define exact deterministic tuple/tie-breaking
+  and hysteresis. Never overwrite stored LOD or reinterpret it.
+\item \textbf{Use a lazy hierarchical frontier with bounded priority queues
+  and explicit budgets.} No global per-frame sort of all nodes. Separate
+  traversal, refinement, residency demand and upload budgets; keep published
+  data across camera movement; reserve fairness/completeness capacity for
+  off-frustum/starved regions; report convergence obstructions rather than
+  blocking the renderer.
+\item \textbf{Refine only available exact data and keep parent fallback
+  always valid.} Never classify missing/nonresident/loading data as Empty or
+  Solid. Publish direct child groups atomically only when exact classes,
+  records, derive and epoch are valid; unresolved slots stay on existing
+  parent fallback. Keep refinement separate from procedural generation, disk
+  page-in and GPU upload execution behind explicit interfaces.
+\item \textbf{Integrate through existing residency and Phase 5B contracts.}
+  Map spatial cells to existing \code{ChunkKey}s; emit demand only; leave
+  automatic paging disabled/default-off; acquire short-lived reader guards/
+  leases only for bounded CPU copies; release before async/GPU work; validate
+  content epoch + structure/chunk generation at every asynchronous boundary;
+  reuse Phase 5B gate/epoch/provider rather than duplicating it. Multiple
+  chunks can be prepared and uploaded in parallel under these rules.
+\item \textbf{Stream GPU changes incrementally, but keep the current renderer
+  as reference and fallback.} First bridge through existing immutable table
+  revisions to validate scheduling/semantic behavior; then implement a
+  stable-page node arena with per-slot coherent root/revision publication,
+  delta uploads, derive range and frame-fence retirement. Use Morton order
+  for placement/upload locality inside an already prioritised batch, not as
+  camera priority. Preserve SDF mathematics, trace/shade split, shadow LOD
+  lock, water and secondary-ray paths on one coherent revision per frame.
+\item \textbf{Proceed in gated order A $\to$ B $\to$ C $\to$ D; E--G only
+  after verified Phase 5B; H throughout/final.} No performance claim or
+  default-enablement before measured CPU/GPU validation, exactness/parity and
+  Maximum-quality runtime verification.
+\end{enumerate}
+
+\appendix
+
+\section{Verified source reference index}
+\begin{itemize}
+\item Octree/corners: \fpath{src/core/math/Common.hpp} (\code{CUBE_CORNERS});
+  \fpath{src/geometry/octree/OctreeNode.hpp} (lod/chunkLod/fields);
+  \fpath{NodeID.hpp}; \fpath{src/geometry/octree/Octree.hpp/.cpp}
+  (root/chunkSize/shape/heightRootToChunk/isChunkNode/intersectLocked);
+  \fpath{src/core/math/geometry/BoundingCube.hpp/.cpp} (\code{getChild},
+  \code{getChildIndex}).
+\item Raymarch table/record/LOD: \fpath{src/geometry/octree/raymarch/OctreeRaymarchNode.hpp},
+  \code{OctreeRaymarchRoot.hpp}, \code{OctreeRaymarchTable.hpp/.cpp};
+  \fpath{src/world/scenes/LocalScene.cpp} (\code{makeRaymarchRecord},
+  \code{buildRaymarchLayerSlice}, \code{buildRaymarchTablePass},
+  \code{buildRaymarchTableIncremental});
+  \fpath{shaders/includes/octree/RaymarchNodeRecord.glsl},
+  \code{RaymarchTable.glsl}, \code{RaymarchPrelude.glsl},
+  \code{RaymarchPrimary.glsl}, \code{RaymarchShadow.glsl},
+  \code{RaymarchField.glsl}, \code{RaymarchRefine.glsl},
+  \code{RaymarchRootSchedule.glsl}, \code{RaymarchMaterial.glsl},
+  \code{RaymarchShadeBody.glsl}, \code{RaymarchWaterReflection.glsl},
+  \code{RaymarchWaterRefraction.glsl};
+  \fpath{shaders/computation/octree/OctreeDerive.comp};
+  \fpath{shaders/renderer/octree/OctreeRaymarchTrace.frag},
+  \code{OctreeRaymarchShade.frag}, \code{OctreeRaymarchWaterShade.frag}.
+\item Renderer/GPU lifetime: \fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp}
+  (\code{NODE_CAP}, \code{SHADER_MAX_ROOTS}, \code{SharedRevision}/\code{slotRevision}, upload,
+  partial upload/staging, recordDerive, barriers, retirement);
+  \fpath{src/app/MyApp.cpp} (\code{refreshRaymarchTable} and,
+  in-progress, binder/pump/epoch hooks);
+  \fpath{src/render/scene/SceneRenderer.cpp} (renderer ownership/chunk cache
+  invalidation hooks).
+\item Residency/store: \fpath{src/geometry/octree/residency/ChunkKey.hpp/.cpp},
+  \code{ChunkResidencyManager.hpp/.cpp}, \code{ChunkResidencyState.hpp},
+  \code{ChunkResidencyRecord.hpp}, \code{ChunkResidencyDiagnostics.hpp},
+  \code{ChunkResidencyPin.hpp/.cpp}, \code{ChunkResidencyLease.hpp/.cpp},
+  \code{ChunkPriority.hpp}, \code{ChunkPagerConfig.hpp},
+  \code{ChunkExternalConsumerGate.hpp} (baseline vs Phase 5B async),
+  \code{ChunkQuiescenceRequest/Status/Phase.hpp} (Phase 5B files),
+  \code{ChunkSnapshotBuilder.cpp}, \code{ChunkOctreeAttachment.cpp},
+  \fpath{src/world/scenes/LocalScene.hpp/.cpp} (optional residency/epoch),
+  \fpath{src/app/controllers/RendererChunkQuiescenceGate.hpp/.cpp}
+  (Phase 5B files; commit \code{9c11c059}).
+\item Pertinent reports/specs (context, not re-measured here):
+  \fpath{docs/reports/disk_backed_chunk_residency.tex},
+  \fpath{disk_backed_chunk_residency_implementation.tex},
+  \fpath{allocator_slab_reclamation_implementation.tex},
+  \fpath{persistence_aware_chunk_residency_implementation.tex},
+  \fpath{renderer_world_chunk_residency_coordination.tex},
+  \fpath{docs/specs/disk_backed_chunk_residency.md},
+  \fpath{docs/reports/performance_report.tex},
+  \fpath{docs/advanced_sdf_compression.tex}.
+\end{itemize}
+
+\section{Design-only status and deliverable accounting}
+\begin{itemize}
+\item Runtime implementation changed: \textbf{No.} No source, shader, test,
+  build/Makefile, asset, runtime data, paging default or Phase 5B file was
+  modified.
+\item Created by this task: \fpath{docs/camera_prioritized_morton_progressive_sdf_rendering_architecture.tex}
+  and compiled PDF/artifacts under
+  \fpath{logs/reports/camera-prioritized-morton-progressive-sdf/}.
+\item Verification performed: static source audit and LaTeX compilation only;
+  no engine make/build/GPU/runtime test was run.
+\item PDF author metadata: \code{Henrique Lopes Rocha} and
+  \code{https://hdlopesrocha.github.io/} in the title author block; no email
+  address.
+\end{itemize}
+
+\end{document}
+
