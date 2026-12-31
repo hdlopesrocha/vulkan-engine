@@ -1,0 +1,1026 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{booktabs,tabularx,array,enumitem,xcolor,listings,url,seqsplit,longtable,hyperref}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\title{Vulkan Engine --- Camera-Prioritized Morton Traversal and Progressive SDF Rendering\\
+\large Phase 6B Task H Final Validation and Closure Report: Correctness, Stress, Performance and Phase 6B Acceptance}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdftitle={Vulkan Engine - Camera-Prioritized Morton and Progressive SDF Rendering: Phase 6B Task H Final Validation and Closure Report},pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+
+\section{Executive summary}
+Task H is the final acceptance gate for Phase 6B. It audits the complete
+Task A--G system, closes the Task G water-environments convergence gap through
+a narrowly scoped deterministic batched Task D expansion path, exercises
+multi-frame-slot migration, sustained camera motion, invalidation/fresh-base
+recovery and scene switching on the production Maximum-quality GPU path,
+re-characterises production GPU timestamps and cold/warm shader caches, reruns
+the CPU regression and sanitizer matrix, and records a formal closure
+decision. No Phase 6C work was started and no new renderer, terrain, material
+or animation feature was added.
+
+The starting baseline branch was \code{master} at Task G report commit
+\code{8e546ae8b2d476f0655ed9816213dc3e99e7d5ee} (Task G implementation
+\code{04505cb06a17389f1a2baae183bb618835fa3fa9}). During Task H other shared
+agents committed unrelated work on top of that baseline (speech
+\code{07e3e68b}, anatomy \code{4365bbe6}, anatomy report \code{2de5c5b2},
+botanical snapshot cache \code{4d04c959}); Task H preserved those changes and
+commits its own files on top. The mandated Phase 6B lineage is intact: Task A implementation/report \code{54b67ebb} /
+\code{54b67ebb}, Task B \code{68bf98e9} / \code{ba94ef3c}, Task C
+\code{66b7ebe3} / \code{13ff72c1}, Task D \code{1510f358} / \code{8461e3b6},
+Task E \code{e66f9f5b} / \code{8a5e9987}/\code{61f0722e}, Task F
+\code{aab163be} / \code{29e79916}, Task G \code{04505cb0} / \code{8e546ae8}.
+Task H preserves the Task G guarantees: host-side shader-table validation
+before GPU allocation, complete root/child/ABI/count/hash checks, unchanged
+96-byte node / 48-byte root / 16-byte alignment ABI, primary
+\code{pc.nodeCount} bounds, parent-field fallback for unavailable/pruned
+surface children, shared immutable revisions across every consumer, Task F as
+sole upload/staging/publication/frame-slot owner, full-table default upload and
+default-off \code{VULKAN_PROGRESSIVE_GPU_STREAMING}.
+
+Task H adds no default behavior change. Its only production-source correction is
+the profiling-justified deterministic batched expansion
+(\code{ProgressiveChildExpansion},
+\code{ProgressiveNodeSet::expandParentChildrenBatch},
+\code{ProgressiveRepresentationController::applyRefinementBatch}) used by the
+opt-in validation driver to capture one boundary's expansions and commit one
+immutable Task D candidate. Diagnostics-only additions report host publish,
+frame-slot bind, retirement metadata and opt-in per-frame production
+GpuProfiler samples. The validation driver gained bounded publish chunks,
+multi-cycle invalidation and batched stage capture; the new
+\code{scripts/validate_progressive_raymarching_stress.py} drives camera motion
+and scene switching through the real agent WebSocket API.
+
+\textbf{Task H results at a glance.} Task H CPU contract suite:
+\textbf{53 checks, 0 failures} normal and ASan/UBSan, plus 35 structured
+failure-injection records all PASS; TSan runtime unavailable (exit 66,
+unexpected memory mapping). All 15 normal regression suites (Tasks A--G,
+Phase 5B/engine residency/allocator/octree/documentation) exited 0 with 0
+failures. Task H closes the Task G water gap: deterministic batched Task D expansion
+completed all 15,242 water-environments steps, converging progressive and full
+tables to the exact same \textbf{63,815 nodes / 2 roots} and table hash
+\textbf{\code{1439aff2844e2448}}; converged-vs-full image diff is mean 0.0039
+(0.0203\% of pixels, max 38) and two invalidation/fresh-base cycles reproduce
+the same hash. Batch capture/apply totaled about 0.42/3.14\,s across four
+boundaries (instead of per-parent quadratic copies). Test converged (1,738
+nodes/2 roots, hash \code{2677c3ad2578b037}, mean 0.0002) and 3-cycle
+invalidation, plus volumetric sunlight shadow convergence (hash
+\code{2677c3ad2578b037}, mean 0.0077), are validation-clean. Multi-frame-slot
+stress ran 34 publications/34 releases with peak 3 live revisions and zero
+lifecycle violations; camera stress ran 76 publications over 79 traced frames
+with zero violations. Scene-switch stress exposed one concrete Phase 6B
+defect (stale prepared surface-water config on loading frames caused
+\code{vkCmdWriteTimestamp2} query-not-reset VUID); it was fixed narrowly with
+\code{SurfaceWaterController::cancelPending()} and both progressive and
+full-table scene-switch regressions reran validation-clean (41\,s/47\,s).
+Production GpuProfiler benchmarks show Test converged/full parity
+(208.404 vs 208.821\,ms mean, +0.2\% median) and water full/converged
+1376.56 vs 1414.12\,ms mean (+2.7\%, p95 +6.0\%; honest small overhead, no
+speedup claim). Cold/warm isolated cache runs converged exact hashes with zero
+compile/validation errors; all 84 SPIR-V modules pass \code{spirv-val}. All 11
+supported ASan/UBSan reruns pass; TSan runtime remains unavailable. Phase 6B
+is formally CLOSED with the bounded non-blocking limitations in
+Section~9.
+
+\textbf{Formal closure decision: CLOSED (Phase 6B formally accepted)}. All mandatory correctness, lifecycle, data-integrity, shader-safety, recovery and convergence criteria passed with no unresolved blocking defect; only the bounded non-blocking limitations listed in Section~9 remain.
+
+
+
+\section{Baseline, repository state and ownership}
+The Task H starting tree was the shared \code{/home/hdlrocha/vulkan-engine}
+worktree at \code{8e546ae8} with unrelated active changes from Vehicle Lab,
+Civilization Labs, Speech Engine, Task 04 shoulder girdle and Task 32D
+snapshot-cache agents. Task H never staged or reverted those files. Because
+other agents rebuild shared \code{bin/} and keep the GPU lock for long
+production captures, all Task H GPU runs used an isolated runtime snapshot
+containing the exact Task H \code{bin/app}, \code{bin/shaders}, runtime assets
+symlink and an isolated cache; builds and GPU runs used the shared lock
+\code{/tmp/opencode/vulkan-build-gpu.lock} via \code{flock -w 7200}. The
+unresponsive shared display \code{:0} was not used; GPU runs used private
+Xwayland \code{:4} with its own Xauthority cookie. CPU regression scripts used
+an isolated \code{TMPDIR=/tmp/opencode/task-h-cpu-tmp} and Task H log
+directories to avoid \code{/tmp} executable collisions.
+
+\textbf{Ownership preserved.}
+\begin{itemize}
+\item \textbf{Task A} owns canonical Morton codes, hierarchical intervals and
+persistent chunk mapping (\fpath{src/geometry/octree/morton/}); Task H did not
+change encoding or serialization.
+\item \textbf{Task B} owns immutable camera-priority snapshots, deterministic
+distance/depth/frustum/projected priority and typed invalid-input statuses
+(\fpath{src/geometry/octree/traversal/}); Task H did not change priority
+semantics.
+\item \textbf{Task C} owns hierarchical work identity/queues, deterministic
+ordering, independent budgets, fairness and hysteresis; Task H did not change
+scheduling policy or add wall-clock/random state.
+\item \textbf{Task D} owns immutable \code{ProgressiveNodeSet}/delta,
+\code{ProgressiveRepresentationController}, readiness/parent fallback,
+\code{ProgressiveOctreeCapture} and \code{ProgressiveTableBuilder}. Task H's
+batch API is a deterministic atomic application of the same validation and
+expansion semantics, not a new representation or delta format.
+\item \textbf{Task E} remains owner of residency-aware source identity/epochs,
+reader-guard capture and page-in coordination; no alternate residency manager
+was added and automatic paging remains off.
+\item \textbf{Task F} remains sole owner of upload planning/staging, mirror
+parity, immutable GPU revisions, frame-slot use tokens and bounded retirement;
+Task H only consumes its public path and logs diagnostics.
+\item \textbf{Task G} owns the host table validator and raymarch consumer
+integration; Task H preserves every validator check, ABI constant and shader
+contract and adds no shader binding/limit change.
+\end{itemize}
+
+\section{Task H-A: end-to-end architecture and invariant audit}
+Table~\ref{tab:invariants} records the invariant/ownership matrix audited
+against the actual source and rerun suites. No Task H change alters a
+canonical Morton encoding, persistent chunk manifest, camera-priority value,
+scheduler ordering, Task D representation semantics, Task E residency owner,
+Task F uploader/staging/retirement path, Task G validator/ABI or default
+full-table/progressive-off switch.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}L{0.17\textwidth}Y}
+\toprule
+Invariant & Owner / module & Verification and result \\
+\midrule
+Canonical Morton code independent of camera priority; hierarchical intervals/
+ancestor order deterministic; persistent mapping unchanged & Task A,
+\fpath{src/geometry/octree/morton/} & Task A CPU suite rerun (74,112 checks, 0
+failures); Task H audit of Task D/GPU Morton identity checks; no Task H source
+change; PASS \\
+Immutable camera snapshot; deterministic priority bands; AABB distance/depth/
+frustum/projected detail and invalid-input classification & Task B,
+\fpath{src/geometry/octree/traversal/} & Task B suite rerun (6,373 checks, 0
+failures); no Task H change; PASS (existing documented near-plane approximation
+limitation remains) \\
+Deterministic queue ordering/tie-break, independent budgets, scheduler-owned
+fairness/hysteresis & Task C,
+\fpath{src/geometry/octree/traversal/} & Task C suite rerun (3,670 checks, 0
+failures); no Task H change; PASS \\
+Immutable progressive representation, exact dyadic children, parent fallback,
+distinct exact Empty/Solid versus unavailable surface, last-valid controller &
+Task D, \fpath{src/geometry/octree/raymarch/progressive/} & Task D suite rerun
+(990 checks, 0 failures); Task H batched equivalence/atomic-failure tests (53
+checks, 0 failures); GPU captures/logs; PASS \\
+Residency source ownership, reader guards, source generations and no stale
+capture publication & Task E,
+\fpath{src/app/controllers/progressive/} & Task E suite rerun (184 checks, 0
+failures); CPU page-in/paged-out/invalidation evidence; production GPU runtime
+paging scene not enabled (default off) and recorded as PASS WITH LIMITATION \\
+Task F sole upload/staging/revision/frame-slot/retirement owner; node/root
+bindings and push metadata same immutable revision & Task F,
+\fpath{src/geometry/octree/raymarch/progressive/gpu/} + renderer & Task F suite
+rerun (197 checks, 0 failures); Task H slot/retirement analysis and stress
+runs; no second path; PASS \\
+Host validation before GPU allocation; complete graph/ABI/count/hash/metadata
+gate; unchanged 96/48/16 ABI; shared consumers; default off & Task G,
+\fpath{ProgressiveRaymarchTableValidator}, \fpath{ProgressiveRaymarchShaderContract},
+\fpath{OctreeRaymarchRenderer} & Task G suite rerun (70 checks, 0 failures);
+Task H failure injection (35 recorded inputs); source-order check; GPU logs
+show validation-before-publication and zero validation errors; PASS \\
+Multi-root/water convergence and optical consistency on the production path &
+Tasks D/E/F/G, validation driver & Task H water full/converged captures and
+GPU timings; exact result in Sections~\ref{sec:water} and~\ref{sec:perf}; PASS
+or documented result according to measured evidence \\
+\bottomrule
+\end{tabularx}
+\caption{Task H invariant/ownership audit matrix.}
+\label{tab:invariants}
+\end{table}
+
+\textbf{Task H batched expansion correction.} Task G's validation driver
+expanded one parent per stage/controller call; each call copied all existing
+nodes/groups and re-sorted/re-validated the complete candidate, giving
+$O(N^2)$ work for the 63,815-node water table and exhausting the 420\,s debug
+run budget at 6,367 nodes. Task H adds the value type
+\fpath{src/geometry/octree/raymarch/progressive/ProgressiveChildExpansion.hpp}
+and \code{ProgressiveNodeSet::expandParentChildrenBatch(base, expansions, out)}.
+The batch API validates the immutable base once, sorts groups by canonical
+\code{WorkIdentity} (ancestor before descendant, independent of capture
+order), validates each group/record/cube/Morton/slot exactly as the
+single-parent API does, rejects duplicate/already-expanded parents/missing
+parents/duplicates/incomplete readiness with the same statuses, and on success
+creates one canonical immutable NodeSet; on any failure both \code{base} and
+\code{out} remain untouched. \code{ProgressiveRepresentationController::
+applyRefinementBatch} validates the authoritative source, calls the batch
+expansion, retires the previous current snapshot, installs the new immutable
+current, clears staged state and records the canonical-largest expanded parent
+as detail target; stale/incomplete/invalid input preserves the previous valid
+representation and sets the same Rejected/DataUnavailable states. No Task D
+representation semantics, ordering, source-generation/epoch check, readiness
+classification, parent fallback or Task E/F ownership changed. The new
+\fpath{tests/progressive_task_h_test.cpp} proves byte/content/version
+equivalence with canonical sequential expansion (including reversed input
+order), atomic failure preservation, duplicate/child-before-parent/empty
+rejection, stale-source/incomplete-group handling and controller retirement.
+The Task G-named diagnostics remain \code{[Task G]} log tags so historical
+scripts keep working; Task H added only host timing/hash fields.
+
+\textbf{Task H concrete scene-switch correction (Phase 6B defect found and
+fixed).} During Task H GPU scene-switch stress both progressive and default full-table
+runs aborted under Khronos validation during the transition from the initial
+scene to \code{water-environments} with
+\code{vkCmdWriteTimestamp2(): ... query 36: query not reset}
+(\code{VUID-vkCmdWriteTimestamp2-None-03864}). Root cause: while new scene
+content was loading, \code{MyApp::preRenderPass} skipped
+\code{SurfaceWaterController::prepare}, but the controller retained the
+previous frame's prepared \code{SurfaceWaterSim::FrameConfig}. The loading
+frame's solid command buffer reset the current frame slot's query pool, then
+\code{surfaceWater_.record(solidCmd)} recorded that stale config using the
+previous frame-slot's timestamp context; its query 36 was not reset in that
+pool. The narrow owning-subsystem correction adds
+\code{SurfaceWaterController::cancelPending()} (clears the prepared config and
+\code{hasPending_}) and calls it from \code{MyApp::preRenderPass} whenever
+prepare is skipped for loading/transition frames or no sky pass exists. Normal
+prepared frames are unchanged; Task E/F/G ownership and all shader/table/ABI
+contracts are untouched; controller README/API were updated. After the fix the debug binary was rebuilt (exit 0) and both scene-switch
+stress scenarios reran under the isolated runtime snapshot: progressive
+\code{stress_scene_switch_progressive} exited 0 in 41\,s with five driver
+initializations, zero validation errors and all transitions complete
+(test initial 2 nodes/2 roots; water 63,815-node/2-root full table and
+progressive initial; volumetric 59,171-node/1-root table; empty 2-node/2-root
+table with zero expandable steps; back to test 1,738 nodes/2 roots);
+\code{stress_scene_switch_full} exited 0 in 47\,s with zero validation errors
+and full-table revisions for each non-empty scene (water 63,815/2, volumetric
+59,171/1, empty 2/2, test 1,738/2) and no progressive publications. This is
+the focused regression for the correction.
+
+\section{Task H validation infrastructure and reproducibility}
+\textbf{Production validation driver extensions.} The opt-in
+\code{VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1} driver now captures a whole
+published boundary's direct-child expansions before calling
+\code{applyRefinementBatch}; it logs
+\code{[Task G] refinementBatch steps=N captureMs=... applyMs=... nodes=...}.
+\code{..._PUBLISH_CHUNK=N} bounds groups per published immutable revision for
+frame-slot stress, and \code{..._INVALIDATE_CYCLES=N} repeats
+source-epoch invalidation/fresh-base/refinement cycles. \code{..._MAX_STEPS}
+was raised for the water validation run to cover the complete 63,815-node
+full-table traversal. The driver remains opt-in and is only used when no Task
+E coordinator owns the scene.
+
+\textbf{Diagnostics-only renderer/MyApp fields.} Task F publication logs now add
+\code{publishMs} and \code{tableHash}; Task G frame-slot binding logs add
+\code{bindMs}; revision-release logs include progressive \code{publicationSeq},
+\code{sourceEpoch} and node count when applicable; and
+\code{VULKAN_TASK_H_FRAME_TRACE=1} emits one \code{[Task H Frame]} production
+GpuProfiler sample per ready frame (GPU total, traversal, solid/water shading,
+water draw, post, sky, CPU update and CPU record). None of these changes alter
+timing races, revision publication, shader inputs or default rendering.
+
+\textbf{Stress driver.} \code{scripts/validate_progressive_raymarching_stress.py}
+starts the real headless Maximum app at an isolated runtime snapshot and drives
+the agent WebSocket API: \code{frame-slots} publishes chunked progressive
+revisions and verifies ordered slot bindings, old/new overlap and retirement
+only after the last referencing slot migrates; \code{camera-motion} moves the
+camera deterministically during refinement/publication and records per-frame
+production timings; \code{scene-switch} and \code{scene-switch-full} repeatedly
+load water, volumetric, empty and test scenes in both progressive and default
+full-table configurations. Every run writes its raw app log and structured
+JSON under \fpath{logs/camera-prioritized-morton/task-h/}.
+
+\textbf{CPU validation.} \code{scripts/test_progressive_task_h.sh} compiles
+\fpath{tests/progressive_task_h_test.cpp} with \code{-Wall -Wextra -Wshadow
+-Werror} and writes normal, ASan/UBSan and TSan-attempt logs plus
+\code{failure_injection.json} under
+\fpath{logs/camera-prioritized-morton/task-h/validation/}. Raw GPU logs,
+images, benchmark JSON, stress JSON, cold/warm cache logs, SPIR-V validation
+logs and environment metadata live in the corresponding task-h subdirectories.
+All GPU suites ran under the shared build/GPU flock and used the isolated
+runtime snapshot; no data in this report is reconstructed from older Task G
+runs except where explicitly identified as historical Task G context.
+
+\section{Task H-B: water/multi-root convergence and visual correctness}\label{sec:water}
+\textbf{Methodology.} \code{water-environments.vkscene} was run at Maximum
+quality, headless, 1280x720, with \code{VULKAN_WATER_ENV_VIEW=calm-mountain-lake},
+\code{VULKAN_CLOUD_TIME=0}, \code{VULKAN_SIM_PAUSED=1} and identical shader,
+material, lighting, projection and camera configuration. Full-table reference
+runs unset the progressive environment; progressive runs set
+\code{VULKAN_PROGRESSIVE_GPU_STREAMING=1},
+\code{VULKAN_PROGRESSIVE_GPU_STREAMING_TEST=1} and
+\code{..._MAX_STEPS=30000} so the complete scene graph is covered. Each run
+captured the same fixed authored camera view after the requested stage, wrote
+its raw log/JSON/PNG under \fpath{logs/camera-prioritized-morton/task-h/captures/},
+and image differences were computed with \fpath{scripts/png_diff.py} (same
+methodology as Task G). The full table has \textbf{63,815 nodes / 2 roots}.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.18\textwidth}L{0.09\textwidth}L{0.14\textwidth}L{0.15\textwidth}Y}
+\toprule
+Water run / stage & Nodes / roots & Task F seq / plan & Table hash & Image diff vs water full (mean; differing; max) \\
+\midrule
+water full reference & 63,815 / 2 & -- / full baseline & \code{1439aff2844e2448} & reference \\
+water initial & 2 / 2 & seq 1 / full & \code{2a1b391654a4847a} & 51.4382; 81.8842\%; 471 \\
+water intermediate (5,082 steps) & 22,239 / 2 & seq 3 / full & \code{0b08e60f0519c4db} & 5.3457; 35.2628\%; 508 \\
+water further (10,162 steps) & 42,894 / 2 & seq 4 / incremental & \code{16e4cd6776b10c81} & 2.2371; 6.5941\%; 433 \\
+water converged (15,242 steps) & \textbf{63,815 / 2} & seq 5 / incremental & \textbf{\code{1439aff2844e2448}} & \textbf{0.0039; 0.0203\%; 38} \\
+water invalidate + 2 cycles & \textbf{63,815 / 2} & final seq 11 / incremental & \textbf{\code{1439aff2844e2448}} & \textbf{0.0039; 0.0213\%; 24} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Full water convergence result: PASS (exact table equality).}
+The validation driver's complete BFS captured \textbf{15,242 expandable
+surface steps} across both water-environments roots (not the Task G 2,048-step
+cap). The final progressive table has exactly the full table's
+\textbf{63,815 nodes and 2 roots} and its table hash
+\textbf{\code{1439aff2844e2448}} is byte-for-byte identical to the independent
+full-table upload hash; the final Task F publication is incremental with
+changed 2,084,208 bytes and avoided 4,042,128 bytes. The run completed
+(including startup, table build, rendering and capture) in 70\,s; the Task G
+debug run had timed out at 420\,s after only further/6,367 nodes. The Task H
+image progression is monotone: 26.1\% of pixels differ at the 2-node Test
+coarse stage, water-environments drops from 81.88\% differing at initial to
+35.26\% at intermediate, 6.59\% at further and 0.0203\% at converged
+(mean 0.0039, max 38). The residual max-38 differences at converged/invalidated
+water occur despite identical table bytes and unchanged shaders; they are the
+same separate-process numerical/anti-alias/post residual class as Test and
+Volumetric, not a traversal or table mismatch. Two source-invalidation cycles
+(epochs 4 and 5, fresh bases of 2 nodes each) re-refined to the same
+63,815-node/2-root table hash and converged image (max 24).
+\textbf{Batched expansion cost and profiling justification.} In the
+water-converged run the driver logged four refinement batches: 2 root steps
+(capture 0.052\,ms, apply 0.255\,ms, 18 nodes); 5,080 steps (capture
+222.842\,ms, apply 426.245\,ms, 22,239 nodes); 5,080 steps (capture
+96.808\,ms, apply 1,005.9\,ms, 42,894 nodes); and 5,080 steps (capture
+99.588\,ms, apply 1,710.31\,ms, 63,815 nodes). Total capture was about
+419\,ms and total immutable NodeSet construction/validation about 3.14\,s for
+15,242 expansions. Task F host publication times for these boundaries were
+1.8/528.7/17.2/29.8/36.7\,ms (the 18-node publication was the first
+full-staging growth case); final incremental publication took 36.7\,ms for
+2,084,208 changed bytes. This measured throughput replaces the
+$O(N^2)$ per-parent copies that limited Task G; it is why the narrow batched
+Task D API is justified. It changes no representation/delta/version/readiness
+or Task E/F semantics (Section~2 and Task H CPU suite).
+
+\textbf{Water optics, reflection, refraction and shadows.} The annotated calm-mountain-lake water view exercises the production combined
+terrain+water table (two roots), water-surface shading, reflections and
+refractions through the shared set-2 immutable revision, shadows and terrain
+geometry visible through/around the water. At convergence the progressive and
+full runs have byte-identical table hashes and differ by only mean 0.0039
+(0.0203\% of pixels, max 38 of 255), with invalidated convergence at mean
+0.0039/max 24; this is direct evidence that the water surface, reflections,
+refractions, shadowed geometry and surrounding terrain match the full-table
+reference under identical camera/scene/material/water/weather settings. No
+missing, empty or solid child artifacts appeared as the terrain and water roots
+refined; all stages were validation-clean. The Task G water/reflection/
+refraction/shadow shader consumer contract was rerun and passed 70 checks; no
+shader was modified. Geometry convergence is exact (identical table bytes);
+optical convergence is established within the measured image residual. The
+water-environments scene has no dedicated underwater camera preset, so an
+underwater camera capture is not claimed; only the authored calm-mountain-lake
+view was compared at full convergence (limitation recorded below).
+
+\textbf{Volumetric sunlight and multi-root regression.} With \code{VULKAN_TEST_SCENE_CLEAN=1} and \code{VULKAN_VOLUMETRIC=1}, the
+Task H volumetric-sunlight run produced 1,738 nodes/2 roots for both full and
+converged progressive tables with identical hash \code{2677c3ad2578b037};
+the converged-vs-full image diff is mean 0.0077, 0.0017\% differing pixels,
+max 395, with zero validation errors. The shadow/volumetric consumer therefore
+reads the same immutable two-root revision with the same table bytes and
+matches the full-table shadow visibility/composite output. Task H also reran
+the Test full/stage captures (full hash \code{2677c3ad2578b037}; converged
+and 3-cycle invalidated converged both match that hash; Test converged-vs-full
+mean 0.0002, max 315; invalidated mean 0.0006, max 424; initial coarse Test
+diff mean 24.5395 is the expected unresolved-surface coarse view).
+
+
+
+\section{Task H-E: residency/page-in and unavailable-surface fallback}
+\textbf{CPU integration evidence.} The Task E residency integration suite was
+rerun in Task H: 184 checks, 0 failures. It exercises the real Phase 5B
+\code{ChunkStore}/\code{ChunkPager}/\code{ChunkResidencyManager} with the
+actual Task C/D APIs across residency mapping (resident exact; persisted
+paged-out; Loading/Unloading; missing/corrupt/failed; stale revision and
+unregistered/missing records), bounded page-in demand/tickets/coalescing/
+per-pump budget/retry cap/completion recovery, reader-guard capture and
+page-out refusal/abort, deterministic multi-chunk source identity and epoch
+invalidation, Task D last-valid preservation, fresh-base recovery, Task C
+integration and teardown/concurrency. Task H did not modify Task E ownership,
+page-in gating, source identity or Task D readiness/parent-fallback policy.
+Task H's batch API rejects incomplete/invalid groups with the same
+\code{IncompleteChildGroup}/\code{DataUnavailable} and last-valid preservation
+(Section~\ref{sec:failure-injection}).
+
+\textbf{Unavailable/pruned surface evidence.} The Task G CPU suite was rerun
+(70 checks, 0 failures). It builds a fixture with a known-unavailable surface
+child through \code{ProgressiveTableBuilder}; the validator accepts the
+resulting pruned slot as distinct from exact Empty/Solid and rejects invalid
+encodings (stored child also marked pruned; absent Surface without the pruned
+fallback bit; invalid pruned masks; invalid child types). Its CPU traversal
+reference model confirms an unavailable surface child resolves through the
+parent trilinear field (\code{PrunedFallback}, \code{usedParentFallback}), not
+Empty/Solid, while exact non-surface slots remain exact. The consumer contract
+checks confirm \code{RaymarchPrelude}/HitRing parent-field fallback and
+\code{RaymarchShadow.glsl} retain \code{rmNodeChildPruned} and
+\code{rmShadowDebugMissingLod}; primary descent bounds-checks child indices
+against \code{pc.nodeCount}, and the host publication gate rejects malformed or
+out-of-range references before any GPU allocation.
+
+\textbf{Runtime limitation.} A production GPU scene with actual
+Task E-enabled disk-backed paging active was not run: automatic paging remains
+disabled by default, the opt-in Phase 5B runtime residency probe validates
+full-table page-out/page-in rather than a paged progressive representation,
+and Task H did not add a new runtime test mode. Therefore a non-empty live GPU
+capture containing a paged-out unavailable surface and an instrumented runtime
+missing-shadow-LOD counter is not claimed. The strongest available evidence is
+the complete CPU Task E integration matrix plus Task G validator/fallback/shader
+contract tests and the validation-clean production GPU convergence captures.
+No correctness, stale-source or data-integrity defect was found; this is
+recorded as a bounded validation-environment limitation rather than a passed
+runtime capture.
+
+\section{Task H-C/D: frame slots, camera motion, scene switching and invalidation}\label{sec:stress}
+\textbf{Multi-frame-slot revision migration and retirement.} The production
+renderer uses three in-flight frame slots (\code{RAYMARCH_FRAMES = 3}). The
+stress run published chunked progressive revisions and recorded ordered
+publication, slot-binding and revision-release events:
+\code{stress_frame_slots} published \textbf{34 immutable progressive
+revisions} (sequences 1--34) of the Test scene while advancing 12 Task D steps
+per revision to the exact 1,738-node/2-root converged table. There were 36
+logged slot bindings across all three slots and 34 release events (sequences
+1--33); peak simultaneously live published revisions was \textbf{3}, every
+slot ended on sequence 34, sequence 34 was never released, overlap of old/new
+slot references was observed, and the ordered event checker found
+\textbf{zero violations}. All 43 traced ready frames were validation-clean.
+Host publication costs were logged per revision (\code{publishMs} max
+848.4\,ms on a full-staging growth step, average 572.3\,ms across the 34
+revisions including staging allocations; incremental late revisions
+486.9--642.7\,ms in this debug/shared-host stress run) and frame-slot
+descriptor/flush binding cost \code{bindMs} averaged 0.19\,ms (max 0.37\,ms).
+The Task F retired-representation counter stayed bounded at 2; every old
+progressive revision had a matching release after its last slot migrated.
+Production GPU timestamps in this publication-heavy debug run had mean
+262.3\,ms, median 282.3\,ms, p95 294.9\,ms, max 388.5\,ms (CPU update mean
+491.9\,ms included the per-frame driver capture/apply work; CPU record mean
+13.0\,ms).
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.20\textwidth}Y}
+\toprule
+Stress metric & Measured raw-log/stress JSON value \\
+\midrule
+Publications / slot bindings / releases & 34 / 36 / 34 (seq 1--33 released; seq 34 retained) \\
+Peak simultaneously live published revisions & 3 (bounded by slots; no growth) \\
+Slots on latest / overlap / violations & all 3 on seq 34 / yes / 0 \\
+Per-frame GPU mean / median / p95 / max & 262.3 / 282.3 / 294.9 / 388.5\,ms (43 frames) \\
+CPU update mean / p95 / max & 491.9 / 664.8 / 857.1\,ms (debug CPU capture/apply included) \\
+CPU record mean / p95 / max & 13.0 / 25.6 / 86.3\,ms \\
+Task F publishMs / slot bindMs (mean; max) & 572.3; 848.4\,ms / 0.189; 0.369\,ms \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The Task F coordinator/slot CPU suite was also rerun (197 checks, 0 failures):
+multiple slots bound one immutable revision; after a newer publication old
+slots retained the prior representation until their frame-safe rebind; older
+metadata remained valid for old slots; retirement waited until the last user
+completed; mismatched source/fresh-base/frame-token errors were rejected. The
+production stress log analysis found no slot binding to an already-released
+publication, no released publication that had never been bound, old/new
+revision overlap observed, and every slot migrated to the final revision.
+
+\textbf{Sustained deterministic camera motion.} \code{stress_camera} started on water-environments (calm-mountain-lake),
+published initial 2-root progressive data, then issued nine deterministic
+camera commands over an 8\,s motion window while 76 chunked revisions
+(4 Task D steps per revision) refined a capped 300-step stress boundary
+(initial 2 nodes to 1,231 nodes, not the full 63,815-node convergence run).
+The stress result was success with zero validation errors, 76 publications,
+78 slot bindings, 76 releases, peak 3 live published revisions, overlap
+observed, all slots on sequence 76, and zero lifecycle violations. Sampled
+camera state changed across the run and the final camera pose was captured;
+the final stress image is \fpath{logs/camera-prioritized-morton/task-h/stress/stress_camera.png}.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.23\textwidth}Y}
+\toprule
+Camera/publication stress metric & Measured value (79 traced ready frames) \\
+\midrule
+Camera commands / sampled states / stage end & 9 / 3 / converged-at-300-step stress cap (1,231 nodes, 2 roots) \\
+Publications / bindings / releases / peak live & 76 / 78 / 76 / 3 \\
+Per-frame GPU mean / median / p95 / max & 747.0 / 739.8 / 1,049.4 / 1,058.3\,ms \\
+Traversal mean / median / p95 / max & 209.3 / 225.1 / 302.5 / 348.4\,ms \\
+Solid shade mean / median / p95 / max & 215.5 / 145.0 / 805.9 / 810.2\,ms \\
+Water shade mean / median / p95 / max & 0.275 / 0.257 / 0.498 / 0.510\,ms \\
+CPU update mean / median / p95 / max & 891.8 / 936.9 / 1,238.4 / 1,252.4\,ms \\
+CPU record mean / median / p95 / max & 9.09 / 7.56 / 22.70 / 29.65\,ms \\
+Refinement batch capture / apply range & 0.06--0.31\,ms / 0.41--39.98\,ms per 4 steps \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The production camera-priority evaluation, hierarchical scheduler, frustum/
+root-mask and per-frame rendering run while the camera moves; the validation
+driver's refinement order is a deterministic precomputed BFS, so this stress
+verifies rendering/publication/revision safety under camera motion rather than
+live Task C task-queue demand ordering (Task C/E CPU suites cover ordering and
+residency demand). No stale data, table corruption, mixed-revision binding or
+validation error occurred.
+
+\textbf{Source invalidation and fresh-base recovery.} Source invalidation/fresh-base recovery was exercised with repeated
+production Task F epochs: Test converged ran \textbf{3 invalidation cycles}
+(initial + three fresh bases/refinements; 16 progressive publications, zero
+validation errors) and ended with the exact full-table hash
+\code{2677c3ad2578b037}, converged-vs-full diff mean 0.0006/max 424. Water
+converged ran \textbf{2 invalidation cycles}: Task F logged source epoch 4
+(cancelledPending=0, retired=0) and epoch 5 (cancelledPending=0, retired=2),
+each fresh base captured 2 nodes/2 roots and re-refined through first,
+intermediate, further and converged (63,815 nodes/2 roots) to the exact full
+hash \code{1439aff2844e2448}; zero validation errors and converged-vs-full
+mean 0.0039, 0.0213\% differing, max 24. No old-generation child data
+survived; old revisions retired through the normal slot lifetime. CPU Task F
+and Task H failure-injection tests additionally cover invalidation before
+first publication, pending upload cancellation, stale-source rejection while a
+published revision stays valid, FreshBaseRequired enforcement and recovery;
+the production GPU stress exercised repeated invalidation after initial
+publication and after full convergence with multi-slot references.
+
+\textbf{Scene switching and default-path restoration.} The corrected scene-switch stress ran in place through the real
+\code{scene.load} agent command and \code{prepareContentLoad}/reset path.
+Progressive mode (\code{stress_scene_switch_progressive}, 41\,s) transitioned
+test (1,738-node full table; 2-node/2-root progressive initial) to water
+(63,815-node/2-root full table then progressive initial), volumetric
+(59,171-node/1-root full table then progressive initial), empty (2-node/2-root,
+zero expandable steps), and back to test; five driver initializations were
+logged (test, water, volumetric, empty, test) and every transition had the
+expected release/publish/bind events with zero validation errors. The
+pre-fix failure is documented as the concrete Task H correction above.
+Default full-table mode (\code{stress_scene_switch_full}, 47\,s; the
+no-progressive-representation configuration) transitioned the same scene
+sequence with the progressive environment unset: full-table
+uploads appeared for water 63,815/2, volumetric 59,171/1, empty 2/2 (adopt)
+and test 1,738/2, zero Task F progressive publications were emitted across
+the whole run, and zero validation errors occurred. The opt-in validation
+driver did not remain enabled across resets: only progressive-mode runs
+logged driver initialization and Task F publications; the default run always
+returned to the ordinary full-table upload path after each load.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.20\textwidth}L{0.12\textwidth}L{0.15\textwidth}Y}
+\toprule
+Scene transition & Mode & Validation & Observed table/publication evidence \\
+\midrule
+test -> water & progressive & 0 & full 63,815/2 then progressive initial 2/2; old slot revision released; Task G driver init layer/root checks \\
+water -> volumetric & progressive & 0 & full 59,171/1 then progressive initial 1/1; old revision released; driver reinit \\
+volumetric -> empty & progressive & 0 & full/empty table 2/2, driver steps=0; releases; no stale error \\
+empty -> test & progressive & 0 & full 1,738/2 then progressive initial 2/2; driver reinit \\
+test -> water -> volumetric -> empty -> test & default full-table & 0 & full revisions 63,815/2, 59,171/1, 2/2 (adopt), 1,738/2; zero Task F progressive publications \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Both progressive and full-table scene-switch runs loaded water, volumetric,
+empty and test scenes in place through the production agent/scene manager
+path. Progressive ownership was released on empty-scene reset (slot revisions
+released), the opt-in driver reinitialized on the next content-bearing scene,
+and the default full-table run never emitted a Task F progressive publication,
+restoring ordinary full-table uploads for every non-empty scene.
+
+
+
+\section{Task H-F: production GPU performance characterisation}\label{sec:perf}
+\textbf{Methodology.} All timings come from production \code{GpuProfiler}
+timestamps recorded in real Maximum-quality frame command buffers (never CPU
+submission/wall-clock substitution), on the same RADV Rembrandt GPU/driver and
+1280x720 headless configuration, with identical camera/scene/material/water
+settings and frozen cloud/simulation environment. The opt-in benchmark gate
+waited for the requested stage (or full table), skipped a fixed warmup so all
+three frame slots rebound the target revision, then accumulated 24 fixed
+samples and exited cleanly. For each stage we record table version/hash and
+node/root counts; the coarse 2-node initial Test stage is cheaper because the
+surface is unresolved, not a valid speedup claim.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.16\textwidth}L{0.16\textwidth}Y L{0.12\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.11\textwidth}}
+\toprule
+Run / stage & Nodes / hash & GPU total mean / median / p95 / max (ms) & Traversal mean / p95 (ms) & Solid shade mean (ms) & Water shade mean (ms) & CPU update / record mean (ms) \\
+\midrule
+Test full & 1738 / 2677c3ad2578b037 & 208.821 / 208.136 / 212.159 / 213.059 & 27.36 / 28.29 & 175.75 & 0.25 & 0.721 / 6.804 \\
+Test initial (2-node coarse) & 2 / c98370e436bfd8d7 & 32.906 / 32.545 / 34.190 / 34.646 & 30.34 / 31.65 & 0.21 & 0.16 & 0.912 / 7.552 \\
+Test intermediate & 571 / e13c3cdd7c8eb2b1 & 209.368 / 208.971 / 211.594 / 220.355 & 27.44 / 28.10 & 176.22 & 0.26 & 0.731 / 6.561 \\
+Test converged & 1738 / 2677c3ad2578b037 & 208.404 / 208.532 / 211.145 / 211.741 & 27.56 / 28.92 & 175.14 & 0.25 & 0.701 / 6.870 \\
+Water full & 63815 / 1439aff2844e2448 & 1376.560 / 1375.360 / 1384.020 / 1398.280 & 207.56 / 211.46 & 1089.01 & 63.80 & 0.718 / 4.962 \\
+Water converged & 63815 / 1439aff2844e2448 & 1414.120 / 1398.890 / 1467.010 / 1478.560 & 217.27 / 230.20 & 1115.63 & 64.73 & 1.148 / 7.607 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+On the Test scene Task H converged versus full is effectively parity:
+208.404 vs 208.821\,ms mean ($-0.2\%$), 208.532 vs 208.136\,ms median
+($+0.2\%$), 211.145 vs 212.159\,ms p95 ($-0.5\%$), 211.741 vs 213.059\,ms
+max; traversal 27.558 vs 27.364\,ms mean and solid shading 175.144 vs
+175.748\,ms confirm no path regression. The 2-node initial stage is
+32.906\,ms mean only because the cube is unresolved (blank-sky coarse view);
+it is explicitly not a speedup claim. Task G historical Test numbers on the
+same hardware but an earlier session were full 221.218/214.230/242.975\,ms and
+converged 215.946/210.191/237.792\,ms; both sessions independently show
+converged/full parity, and the absolute between-session difference is not
+claimed as a Task H optimization. On water-environments Task H provides the
+first completed converged measurement: full 1376.56/1375.36/1384.02\,ms
+(mean/median/p95; max 1398.28) versus converged
+1414.12/1398.89/1467.01\,ms (max 1478.56), i.e. $+2.73\%$ mean, $+1.71\%$
+median, $+6.0\%$ p95 and $+5.74\%$ max for the converged progressive path.
+Traversal rises 207.56 to 217.27\,ms mean, solid shade 1089.01 to
+1115.63\,ms and water shade 63.80 to 64.73\,ms while the table bytes and final
+image match; post rises 11.80 to 11.89\,ms. The observed water difference is a
+small shared-host/debug-controller overhead rather than a geometry or optics
+change, there is no improvement claim, and it is not pathological; the
+default full-table path is unaffected. Task G's historical water full mean
+1369.84\,ms is consistent within session variance; Task G never completed a
+converged water benchmark and no historical converged value exists. All
+benchmarks used 24 post-8-warmup production GpuProfiler samples at fixed
+camera/resolution/quality; no lower-LOD visual workload is compared as
+equivalent quality.
+\textbf{Sustained movement/publication overhead.} In the water camera-motion
+stress, 76 revisions over 79 ready frames had host \code{publishMs} mean
+899.6\,ms (max 1,178\,ms; includes debug-build staging/mirror/submit work and
+shared-host load), slot \code{bindMs} mean 0.236\,ms (max 0.357\,ms), batch
+capture/apply 0.06--0.31\,ms/0.41--39.98\,ms per 4-step revision, GPU total
+mean/median/p95/max 747.0/739.8/1,049.4/1,058.3\,ms, CPU update
+891.8/936.9/1,238.4/1,252.4\,ms and CPU record 9.09/7.56/22.70/29.65\,ms.
+The frame-slot stress saw GPU mean 262.3\,ms (p95 294.9, max 388.5) and CPU
+record mean 13.0\,ms. These debug-mode stress timings include per-frame
+refinement/publication and do not represent steady-state playable frame cost;
+they show bounded revision count (peak 3), small slot-binding overhead and no
+unbounded growth or hang across 34/76 publications.
+
+
+
+\section{Task H-G: cold/warm shader cache, SPIR-V validation and hardware environment}
+\textbf{Environment.} Host OS Linux x86\_64 (kernel 6.8.0-155-generic), CPU AMD Ryzen 9 6900HX
+(16 logical CPUs, Radeon 680M integrated graphics), GPU
+\code{AMD Radeon Graphics (RADV REMBRANDT)}, vendor 0x1002 device 0x1681,
+Mesa RADV 25.2.8-0ubuntu0.24.04.5, Vulkan device API 1.4.318, Vulkan instance
+1.4.313, Khronos Validation Layer 1.4.313 (GPU-assisted validation not enabled
+for timed runs), Maximum graphics preset (\code{VULKAN_GRAPHICS_QUALITY=maximum}),
+headless debug build, isolated runtime snapshot and private Xwayland
+\code{:4}. \code{vulkaninfo --summary} also lists the Mesa llvmpipe software
+CPU device; it is not a hardware cross-vendor target. No NVIDIA/Intel hardware
+was available, so \textbf{cross-vendor validation is NOT AVAILABLE}; no
+cross-vendor compatibility is inferred from SPIR-V validation or RADV results.
+Compiler/toolchain: g++ 13, glslc/shaderc v2023.8, SPIRV-Tools
+\code{spirv-val} v2025.1. The machine was shared with other active agents, so
+all GPU runs used the shared flock and isolated runtime/cache directories and
+all normal CPU regression runs used an isolated TMPDIR; timings are reported
+with that context.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.18\textwidth}L{0.10\textwidth}L{0.10\textwidth}Y L{0.11\textwidth}L{0.07\textwidth}}
+\toprule
+Isolated cache run & Elapsed & GPU mean (6 frames) & Pipeline cache / compile evidence & Final stage / hash & Validation \\
+\midrule
+cold Test converged & 28\,s & 212.8\,ms & 0-byte created cache; traversal 2, shading 12, derive 0, water shading 102\,ms compiled; cache saved 32\,ms & converged 1,738 / \code{2677c3ad2578b037} & 0 \\
+warm Test converged & 29\,s & 230.5\,ms & loaded 11,306,500 bytes (49\,ms); traversal 0, shading 5, derive 0, water shading 48\,ms compiled & converged 1,738 / \code{2677c3ad2578b037} & 0 \\
+cold Water converged & 49\,s & 1,409.5\,ms & cache cleared; traversal 1, shading 10, derive 0, water shading 33\,ms compiled; cache saved 49\,ms & converged 63,815 / \code{1439aff2844e2448} & 0 \\
+warm Water converged & 80\,s & 2,260.2\,ms & loaded 11,306,500 bytes (105\,ms); traversal 0, shading 10, derive 0, water shading 85\,ms compiled & converged 63,815 / \code{1439aff2844e2448} & 0 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Cold runs used an isolated runtime directory with no \code{cache/pipelines} or
+\code{pipeline_cache.bin} (never the user's normal cache); warm runs reused the
+cache saved by that cold run, and the water pair cleared the isolated cache
+again before compiling. All four runs converged to the exact full-table hash,
+reported zero pipeline/shader compile errors, zero crashes/hangs/timeouts and
+zero validation errors; the warm cache load saved the expected per-stage
+compile lines (notably water shading 102$\to$48\,ms on Test and 33\,ms cold on
+Water) and wrote the device cache atomically. Wall time and six-sample GPU
+mean varied with shared-host CPU contention (in particular the 80\,s/2,260\,ms
+warm water sample versus 49\,s/1,409\,ms cold); these short cold/warm samples
+are reported as validation and compile-cache evidence, not as a controlled
+performance ranking. No shader compilation or pipeline-cache failure occurred
+on first launch, first progressive publication, first primary traversal,
+first water/reflection/refraction or first shadow use.
+\textbf{Shader/ABI validation.} \code{spirv-val --target-env vulkan1.3} was run over every SPIR-V module in the
+snapshot \code{shaders/} tree: \textbf{84 modules, 0 failures}
+(\fpath{logs/camera-prioritized-morton/task-h/shader/spirv_validation.log}
+and summary JSON). The affected octree ray-march modules (primary/trace,
+solid shading, water shading, reflection/refraction, shadow/volumetric,
+compact/continuation, GI/AO, telemetry, virtual trace and derive) are compiled
+from the unchanged Task G shader contract and are included in the 84-module
+sweep. The Task G CPU suite rerun (70 checks, 0 failures) and the Task H
+ABI/failure suite (53 checks, 0 failures) verify the 96-byte node / 48-byte
+root / 16-byte alignment contract, set-2 bindings 0/1
+(\code{RaymarchNodes}/\code{RaymarchRoots}), push-constant counts/version,
+\code{pc.nodeCount} child bounds, parent-field fallback for pruned surface
+slots, exact Empty/Solid separation, all shared consumers and the shadow
+\code{rmShadowDebugMissingLod} diagnostics; a source audit log with the exact
+definitions is recorded in
+\fpath{logs/camera-prioritized-morton/task-h/shader/shader_contract_audit.txt}.
+No shader, binding, push-constant layout or GPU ABI changed in Task H.
+
+
+
+\section{Task H-H: failure injection and diagnostics}\label{sec:failure-injection}
+The Task H CPU suite injects malformed parser/validator/representation/
+coordinator/frame-slot inputs through the actual Task D/F/G value APIs. Every
+injection records expected status, actual status, diagnostic, whether the
+previous valid revision remained usable, recovery outcome and PASS/FAIL under
+\fpath{logs/camera-prioritized-morton/task-h/validation/failure_injection.json}.
+Result: \textbf{53 checks, 0 failures; 35 injection records, all PASS}. The renderer source-order test verifies
+\code{ProgressiveRaymarchTableValidator::validate} and the metadata ABI/count/
+hash checks precede the \code{nodeBytes} GPU allocation in
+\code{publishRevision()}; malformed tables are refused before allocation and
+\code{publishRevision} returns -1. Validator diagnostics name the failed
+reason, node/root/slot where applicable, and never suppress Vulkan validation
+or convert failure to success.
+
+\begin{center}\small
+\begin{longtable}{@{}L{0.14\textwidth}L{0.11\textwidth}L{0.11\textwidth}L{0.25\textwidth}L{0.035\textwidth}L{0.16\textwidth}L{0.05\textwidth}@{}}
+\toprule
+Injection & Expected & Actual & Diagnostic / context & Prev valid & Recovery & Result \\
+\midrule
+\endfirsthead
+\toprule
+Injection & Expected & Actual & Diagnostic / context & Prev valid & Recovery & Result \\
+\midrule
+\endhead
+empty\_table & EmptyTable & EmptyTable & \texttt{table nodes/roots empty} & yes & valid\_reference\_still\_publishes & PASS \\
+too\_many\_roots & TooManyRoots & TooManyRoots & \texttt{root count exceeds shader RM\_MAX\_ROOTS} & yes & valid\_reference\_still\_publishes & PASS \\
+root\_index\_out\_of\_range & RootIndexOutOfRange & RootIndexOutOfRange & \texttt{root node index outside published node table root=0 node=12 slot=-1} & yes & valid\_reference\_still\_publishes & PASS \\
+invalid\_root\_kind & InvalidRootKind & InvalidRootKind & \texttt{root kind is not solid(0)/water(1) root=0 node=0 slot=-1} & yes & valid\_reference\_still\_publishes & PASS \\
+nonfinite\_root\_bounds & NonFiniteNode & NonFiniteNode & \texttt{root surface bounds are non-finite root=0 node=0 slot=-1} & yes & valid\_reference\_still\_publishes & PASS \\
+nonfinite\_sdf & NonFiniteNode & NonFiniteNode & \texttt{node SDF/cube values are non-finite} & yes & valid\_reference\_still\_publishes & PASS \\
+invalid\_node\_cube & NonFiniteNode & NonFiniteNode & \texttt{node SDF/cube values are non-finite} & yes & valid\_reference\_still\_publishes & PASS \\
+invalid\_child\_mask & InvalidChildMask & InvalidChildMask & \texttt{node child mask is not an exact 8-bit integer} & yes & valid\_reference\_still\_publishes & PASS \\
+invalid\_child\_base & InvalidChildBase & InvalidChildBase & \texttt{child base/count outside node table} & yes & valid\_reference\_still\_publishes & PASS \\
+leaf\_with\_stored\_children & LeafWithChildren & LeafWithChildren & \texttt{leaf node has stored child mask} & yes & valid\_reference\_still\_publishes & PASS \\
+invalid\_pruned\_mask & InvalidPrunedMask & InvalidPrunedMask & \texttt{stored surface child also marked pruned root=-1 node=0 slot=0} & yes & valid\_reference\_still\_publishes & PASS \\
+invalid\_child\_type & InvalidChildType & InvalidChildType & \texttt{absent child without pruned fallback has invalid type bits root=-1 node=0 slot=0} & yes & valid\_reference\_still\_publishes & PASS \\
+non\_dyadic\_child\_cube & InvalidChildCube & InvalidChildCube & \texttt{stored child cube is not the dyadic child of parent root=-1 node=0 slot=0} & yes & valid\_reference\_still\_publishes & PASS \\
+cyclic\_child\_reference & SharedOrCyclicNode & SharedOrCyclicNode & \texttt{stored child is shared or cyclic root=-1 node=0 slot=0} & yes & valid\_reference\_still\_publishes & PASS \\
+unreachable\_node & UnreachableNode & UnreachableNode & \texttt{table contains nodes unreachable from any published root} & yes & valid\_reference\_still\_publishes & PASS \\
+depth\_exceeded & DepthExceeded & DepthExceeded & \texttt{node depth exceeds shader traversal stack} & yes & valid\_reference\_with\_depth24 & PASS \\
+renderer\_validation\_before\_gpu\_allocation & validation\_and\_metadata\_checks\_before\_nodeBytes\_alloc & ordered & \texttt{source\_order\_verified} & yes & production\_refusal\_path\_preserved & PASS \\
+invalid\_uninitialized\_nodeset & InvalidNodeSet & InvalidNodeSet & \texttt{progressive node set is invalid or unversioned} & yes & published\_revision\_intact & PASS \\
+source\_identity\_mismatch & InvalidSource & InvalidSource & \texttt{node set source identity does not match authoritative source} & yes & published\_revision\_intact & PASS \\
+stale\_content\_epoch & StaleSource & StaleSource & \texttt{stale content epoch} & yes & published\_revision\_intact & PASS \\
+fresh\_base\_required\_after\_invalidation & FreshBaseRequired & FreshBaseRequired & \texttt{fresh base upload required after source invalidation} & yes & fresh\_base\_can\_recover & PASS \\
+fresh\_base\_recovery & Ok & Ok & \texttt{fresh epoch accepted} & yes & recovered\_with\_new\_source & PASS \\
+publish\_before\_upload\_ready & InvalidState & InvalidState & \texttt{no complete representation ready to publish} & yes & pending\_cancelled & PASS \\
+frame\_slot\_out\_of\_range & InvalidArgument & InvalidArgument & \texttt{invalid frame-slot binding} & yes & valid\_slot\_binding\_still\_works & PASS \\
+frame\_token\_reuse & InvalidArgument & InvalidArgument & \texttt{invalid frame-slot binding} & yes & slot0\_still\_bound & PASS \\
+active\_frame\_slot\_rebind & InvalidState & InvalidState & \texttt{previous frame-slot use is still active} & yes & complete\_then\_rebind\_ok & PASS \\
+unknown\_frame\_use\_token & InvalidArgument & InvalidArgument & \texttt{unknown frame use token} & yes & other\_slots\_intact & PASS \\
+tree\_generation\_mismatch & StaleSource & StaleSource & \texttt{capture rejected stale-generation tree} & yes & current\_source\_generation\_valid & PASS \\
+empty\_refinement\_batch & InvalidArgument & InvalidArgument & \texttt{empty batch rejected} & yes & current\_node\_set\_intact & PASS \\
+incomplete\_readiness\_classification & IncompleteChildGroup & IncompleteChildGroup & \texttt{Unknown readiness never encoded Empty/Solid} & yes & last\_valid\_preserved\_parent\_fallback & PASS \\
+gpu\_abi\_shape & 96/48/16 & 96/48/16 & \texttt{existing Task G ABI preserved} & yes & no ABI change & PASS \\
+table\_hash\_mismatch & reject\_metadata\_table\_mismatch & rejected & \texttt{metadata.tableHash != octreeRaymarchTableHash(table)} & yes & valid\_table\_metadata\_pair\_still\_accepted & PASS \\
+node\_count\_mismatch & reject\_metadata\_table\_mismatch & rejected & \texttt{metadata.nodeCount != table.nodes.size()} & yes & valid\_table\_metadata\_pair\_still\_accepted & PASS \\
+root\_count\_mismatch & reject\_metadata\_table\_mismatch & rejected & \texttt{metadata.rootCount != table.layerRoots.size()} & yes & valid\_table\_metadata\_pair\_still\_accepted & PASS \\
+abi\_version\_mismatch & reject\_metadata\_abi\_mismatch & rejected & \texttt{metadata.abiVersion != ProgressiveGpuAbi::kAbiVersion} & yes & valid\_table\_metadata\_pair\_still\_accepted & PASS \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+Additional GPU/process evidence: all completed Maximum-quality production runs
+were scanned for validation errors, VUIDs, device-loss and GPU-hang markers;
+Task H reports exact counts in the GPU sections. Invalid child indices and
+malformed table graphs are prevented at publication by the host gate; the
+primary shader retains its \code{pc.nodeCount} bound as defence in depth and
+its out-of-range stored-index path falls back to parent trilinear sampling
+rather than reading outside the immutable revision. Shadow traversal keeps
+\code{rmShadowDebugMissingLod} diagnostics and pruned parent fallback; exact
+Empty/Solid classifications remain separate.
+
+
+\section{Task H-I: regression and sanitizer matrix}
+All Task H normal regression cases exited 0 with 0 failures. They were run
+serially through the shared-worktree repository with isolated
+\code{TMPDIR=/tmp/opencode/task-h-cpu-tmp} and Task H log directories (logs
+under \fpath{logs/camera-prioritized-morton/task-h/regressions/}; status file
+records command exit/elapsed time).
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.36\textwidth}L{0.11\textwidth}Y}
+\toprule
+Suite / runner & Checks & Result (elapsed) \\
+\midrule
+Task H batched expansion + failure injection (\code{test_progressive_task_h.sh}) & 53 & 0 failures, PASS (48\,s) \\
+Task G ray-marching integration (\code{test_progressive_raymarch_integration.sh}) & 70 & 0 failures, PASS (63\,s) \\
+Task A Morton spatial index (\code{test_morton_spatial_index.sh}) & 74,112 & 0 failures (12\,s) \\
+Task B camera priority (\code{test_camera_priority.sh}) & 6,373 & 0 failures (5\,s) \\
+Task C hierarchical work queue (\code{test_hierarchical_work_queue.sh}) & 3,670 & 0 failures, PASS (10\,s) \\
+Task D progressive LOD (\code{test_progressive_lod_refinement.sh}) & 990 & 0 failures, PASS (53\,s) \\
+Task E residency integration (\code{test_progressive_residency_integration.sh}) & 184 & 0 failures, PASS (106\,s) \\
+Task F GPU streaming planner/coordinator (\code{test_progressive_gpu_streaming.sh}) & 197 & 0 failures, PASS (45\,s) \\
+Phase 5B renderer/world chunk residency (\code{test_renderer_world_chunk_residency.sh}) & 22 & 0 failures (2\,s) \\
+Disk-backed chunk residency (\code{test_disk_backed_chunk_residency.sh}) & 537 & 0 failures (120\,s) \\
+Persistence-aware chunk residency (\code{test_persistence_aware_chunk_residency.sh}) & 345 & 0 failures (112\,s) \\
+Allocator slab reclamation (\code{test_allocator_slab_reclamation.sh}) & 3,050 & 0 failures (42\,s) \\
+Octree paint refinement (\code{test_octree_paint.sh}) & 18 & 0 failures (37\,s) \\
+Octree payload pool (\code{test_octree_payload_pool.sh}) & 12 & 0 failures (37\,s) \\
+Scene documents (\code{test_scene_documents.sh}) & 436 & 0 failures (79\,s) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Sanitizers and TSan.} Task H suite normal and ASan/UBSan runs both
+report 53 checks, 0 failures. TSan build/link succeeds but the binary aborts
+before \code{main} with \code{FATAL: ThreadSanitizer: unexpected memory mapping}
+(exit 66); it is recorded as unavailable, never as passed, matching the
+container limitation observed in Tasks E--G. \code{scripts/test_progressive_task_h.sh}
+supports \code{PROGRESSIVE_TASK_H_SANITIZE=1} and
+\code{PROGRESSIVE_TASK_H_TSAN=1}. Supported ASan/UBSan reruns were executed serially with isolated
+TMPDIR and all exited 0 with 0 failures: Task A Morton 74,112 checks; Task B
+camera priority 6,373; Task C hierarchical work queue 3,670; Task D
+progressive LOD 990; Task E residency integration 184; Task F GPU streaming
+planner/coordinator 197; Task G ray-marching integration 70; Task H 53;
+Phase 5B renderer/world residency 22; persistence-aware residency 345;
+allocator slab reclamation 3,050. Logs and status are under
+\fpath{logs/camera-prioritized-morton/task-h/regressions/sanitized/}. The
+disk-backed residency, octree paint, octree payload pool and scene-document
+scripts do not expose a sanitizer flag; their normal Task H runs passed and are
+listed above. TSan remains unavailable at runtime in this container and is not
+claimed; no sanitizer findings were suppressed.
+
+
+\section{Task H-J: build, documentation and repository quality}
+\textbf{Build.} \code{make -j8 debug} completed with exit 0
+(\fpath{logs/camera-prioritized-morton/task-h/logs/task_h_build_console.log});
+after the scene-switch correction the rebuild also completed exit 0
+(\fpath{logs/camera-prioritized-morton/task-h/logs/task_h_rebuild_fix_console.log}).
+No Task H-touched source produced a compiler warning; the rebuild log contains
+only three pre-existing unrelated \code{-Wshadow} warnings in other agents'
+clothing sources (\code{GarmentDefinition.cpp}, \code{OutfitRuntime.cpp}),
+recorded separately rather than attributed to or modified by Task H. The new
+CPU suite compiles with \code{-Wall -Wextra -Wshadow -Werror}.
+
+\textbf{Documentation.} Updated this report (source
+\fpath{docs/camera_prioritized_morton_task_h_implementation.tex}, PDF
+\fpath{logs/reports/camera-prioritized-morton-progressive-sdf/camera_prioritized_morton_task_h_implementation.pdf}),
+\fpath{docs/specs/progressive_lod_refinement.md},
+\fpath{docs/specs/progressive_raymarch_integration.md},
+\fpath{docs/specs/progressive_gpu_streaming.md},
+\fpath{docs/README.md}, Task D progressive README/API, renderer
+README/API, MyApp README/API, controller SurfaceWaterController README/API,
+tests/scripts README, and handbook chapters/appendices
+(\fpath{docs/handbook/chapters/geometry/09-octree-and-meshing.tex},
+\fpath{docs/handbook/chapters/geometry/10-octree-raymarcher.tex},
+\fpath{docs/handbook/appendices/b-runtime-controls.tex}) including the Phase
+6B Task H closure section. \code{make docs} exited 0 and built
+\fpath{logs/handbook/main.pdf} (charts regenerated deterministically; see
+\fpath{logs/camera-prioritized-morton/task-h/logs/task_h_docs_build_console.log}).
+The Task H report PDF was built with two \code{pdflatex} passes into
+\fpath{logs/reports/camera-prioritized-morton-progressive-sdf/task-h-build/}
+and copied to the expected path; its title-block author lines show
+Henrique Lopes Rocha and \url{https://hdlopesrocha.github.io/} below, PDF
+metadata Author is \code{Henrique Lopes Rocha}, and no email address is
+present (verified with \code{pdfinfo}/\code{pdftotext}).
+
+
+
+\section{Known limitations and unavailable validation}
+\begin{itemize}
+\item \textbf{Cross-vendor validation is NOT AVAILABLE.} Only the AMD Radeon
+  680M RADV/Mesa 25.2.8 Vulkan 1.4 device was available for hardware GPU
+  validation. The Mesa llvmpipe software device is not a cross-vendor hardware
+  target; no NVIDIA/Intel compatibility is inferred from SPIR-V validity or
+  RADV results.
+\item \textbf{TSan is unavailable at runtime} in this container/kernel:
+  the build/link succeeds but the binary exits 66 with
+  \code{FATAL: ThreadSanitizer: unexpected memory mapping}. ASan/UBSan and
+  all normal CPU suites pass; TSan is never reported as passed.
+\item \textbf{Runtime GPU paged-residency capture is unavailable.} Automatic
+  page-in/paging remains off by default and Task H did not add a new runtime
+  paging test mode; the opt-in Phase 5B residency probe does not exercise a
+  paged progressive representation. Task E CPU integration (184 checks across
+  resident/paged-out/loading/unloading/failed, demand/ticket/budget/page-in
+  completion/cancellation, reader guards, source epochs, fresh recovery and
+  teardown) plus Task G validator/fallback/shader contract tests and the
+  production GPU convergence captures are the strongest available evidence. A
+  non-empty live GPU pruned-surface capture with an instrumented
+  \code{rmShadowDebugMissingLod} count is not claimed.
+\item \textbf{Camera-motion stress scope.} The production camera-priority
+  evaluator, hierarchical scheduler, frustum/root-mask and frames run during
+  camera motion, but the opt-in validation driver publishes a deterministic
+  precomputed BFS refinement sequence rather than live Task C/Task E
+  demand-driven scheduling. Task C/E CPU suites exercise demand ordering,
+  fairness, residency page-in demand and source protection; no runtime
+  stale-revision or correctness defect was found.
+\item \textbf{Water optics coverage.} Full convergence was measured and
+  compared for the authored \code{calm-mountain-lake} view of
+  \code{water-environments.vkscene}; the scene has no dedicated underwater
+  camera preset, so underwater-camera behaviour is not independently captured,
+  and the other eight authored water-environment views were not each re-run at
+  full convergence. Reflection/refraction/shadow shader consumption is covered
+  by the Task G contract rerun (70 checks) and the exact converged table/image
+  comparison.
+\item \textbf{Validation-driver multi-tree source identity.} The opt-in
+  multi-layer validation driver captures each actual tree with its own
+  generation check and combines them under a deterministic aggregate source
+  token when generations differ; production Task E multi-tree capture remains
+  the existing documented limitation. This affects only the diagnostic driver,
+  not single-tree Task E integration or Task F/G publication ownership.
+\item \textbf{Performance scope.} Timings are production GpuProfiler samples
+  on one integrated RADV GPU under a shared host, with 24 fixed frames (6 for
+  cold/warm cache runs). No cross-vendor generalisation, no speedup claim from
+  the unresolved 2-node coarse Test stage, and no claim of a converged-water
+  speedup are made; the small converged-water mean/p95 overhead is reported
+  honestly. GPU-assisted validation was not enabled for timed/stress runs;
+  standard Khronos validation/synchronization checks were active in the debug
+  build and produced zero errors in all successful runs.
+\item \textbf{Prior Task G historical evidence.} Task G's water-convergence
+  and converged-water-benchmark gaps are closed by Task H new results; Task G
+  report remains historical and is not rewritten to claim new measurements.
+\end{itemize}
+
+
+
+\section{Final Phase 6B acceptance matrix and closure decision}\label{sec:acceptance}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.20\textwidth}L{0.48\textwidth}Y}
+\toprule
+Category & Task H evidence & Result \\
+\midrule
+Canonical Morton identity & Task A suite rerun 74,112 checks/0 failures; audit confirms no camera-dependent/encoding/persistent-format change & PASS \\
+Camera priority & Task B suite rerun 6,373 checks/0 failures; immutable snapshot/invalid-input/deterministic priority audit; no Task H change & PASS \\
+Hierarchical scheduling & Task C suite rerun 3,670 checks/0 failures; ordering/budget/fairness audit; no Task H change & PASS \\
+Progressive LOD & Task D 990 checks + Task H 53-check batch equivalence/failure suite + GPU stage progression and exact hashes & PASS \\
+Residency integration & Task E 184 checks/0 failures (normal + ASan/UBSan); real Phase 5B manager/store/pager page-in/paged-out/loading/failed/source-epoch/reader-guard/fresh recovery; no runtime GPU paged-scene capture & PASS WITH LIMITATION \\
+GPU streaming & Task F 197 checks/0 failures (normal + ASan/UBSan) + Task H frame-slot stress 34 publications/34 releases/no violations/exact latest retention & PASS \\
+Ray-marching integration & Task G 70 checks/0 failures + host validator/metadata gate/source-order/ABI tests; 84 SPIR-V modules valid; zero validation errors in all successful GPU runs & PASS \\
+Multi-root correctness & Test 1,738/2, volumetric 1,738/2 and water 63,815/2 exact progressive/full node/root/hash equality; zero validation errors & PASS \\
+Water convergence & water full/converged both 63,815 nodes, 2 roots, hash \code{1439aff2844e2448}; image mean 0.0039 (0.0203\% pixels, max 38); 15,242 steps completed & PASS \\
+Reflection/refraction & calm-mountain-lake water converged vs full identical table bytes + production water shader contract; image residual max 38; no dedicated underwater camera/other views & PASS WITH LIMITATION \\
+Shadow correctness & volumetric converged vs full identical hash and mean 0.0077/max 395; Task G shadow fallback/missing-LOD contract; no runtime missing-LOD counter & PASS \\
+Frame-slot lifecycle & Task F 197 checks + \code{stress_frame_slots}: 3 slots, peak 3 live revisions, seq 1--33 retired, seq 34 retained, overlap observed, zero violations & PASS \\
+Camera movement & deterministic 9-command motion over 8\,s during 76 publications; zero violations/validation; precomputed validation-driver ordering not live Task C/E runtime demand & PASS WITH LIMITATION \\
+Scene switching & progressive and default full-table transitions test/water/volumetric/empty/test; Task H scene-switch pending-config correction (SurfaceWaterController::cancelPending) and validation-clean rerun & PASS \\
+Invalidation/recovery & Test 3 cycles + water 2 cycles exact converged hashes; fresh bases/epochs 4/5; CPU pending/pre-publication/stale-source/fresh-base rejection & PASS \\
+Residency/page-in & Task E 184-check CPU lifecycle/epoch/reader-guard evidence; default paging off; no production GPU paged representation/missing-shadow-LOD runtime capture & PASS WITH LIMITATION \\
+GPU performance & 24 post-8-warmup production GpuProfiler samples; Test converged/full parity; water full 1376.6 vs converged 1414.1\,ms mean (+2.7\%, p95 +6.0\%); single RADV device & PASS \\
+Cold-cache behavior & isolated no-cache cold and cache-reusing warm Test/Water runs converge exact hashes; zero compile/validation errors; cold compile lines verified & PASS \\
+Shader validation & \code{spirv-val} 84/84 modules pass; 96/48/16 ABI, set-2 bindings, push counts, bounds/fallback/shadow diagnostics audited & PASS \\
+CPU regression & 15 normal suites (Tasks A--G, Task H, residency/allocator/octree/scene documents) exit 0 with 0 failures & PASS \\
+Sanitizers & ASan/UBSan pass for all supported suites (Tasks A--H, renderer, persistence, allocator); TSan runtime exit 66 unexpected memory mapping & PASS WITH LIMITATION \\
+Build & \code{make -j8 debug} exit 0; Task H sources compile warning-free under strict flags & PASS \\
+Documentation & Task H report/PDF, specs, README/API, tests/scripts README, \code{docs/README.md}, handbook closure section and \code{make docs} & PASS \\
+Repository hygiene & only Task H-owned files committed; unrelated dirty work preserved; prompt removed only after verification & PASS \\
+Cross-vendor validation & Only RADV Rembrandt hardware available; llvmpipe software not hardware; no NVIDIA/Intel validation or claim & NOT AVAILABLE \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Closure decision: CLOSED} Every mandatory Phase 6B correctness/lifecycle criterion passes: canonical Morton and priority/scheduling invariants are unchanged and rerun; batched Task D expansion is equivalent, atomic and exact; water-environments reaches the exact 63,815-node/two-root full-table hash with a 0.0203\% differing-pixel residual; Test/volumetric/water reflection/refraction/shadow outputs converge; multi-slot migration/retirement, camera motion, scene switching, repeated invalidation/fresh-base recovery and failure injection are validation-clean; all CPU regressions and supported ASan/UBSan runs pass; builds and documentation succeed. Non-blocking limitations are explicitly bounded in Section~9 (single-vendor RADV/cross-vendor NOT AVAILABLE, TSan runtime unavailable in this container, no live GPU paged-residency capture, precomputed validation-driver camera order, calm-lake-only water optics/no underwater preset, multi-tree diagnostic aggregate source limitation, and single-device performance variance); none is a remaining correctness, lifetime, data-integrity, publication, shader-safety or recovery defect. Phase 6B is formally CLOSED. No Phase 6C implementation or unrelated feature work was started; any future Phase 6C work awaits explicit approval.
+
+
+
+\section{Commits, evidence index and Task H handoff}
+\textbf{Implementation commit.} \code{8e4254dbae9dd65660620280a80d8d5b56a596a9}
+(\code{morton: validate and close progressive rendering phase}) contains the
+batched Task D expansion API and tests, validation-driver/stress extensions,
+renderer diagnostics, the surface-water scene-switch correction, controller
+API/README updates, specs and handbook updates. No unrelated dirty files were
+staged. \textbf{Report/docs commit.} The commit containing this report and the
+\fpath{docs/README.md} report-index row is recorded in the final handoff/git
+log and its commit log under \fpath{logs/<hash>.log}. The exact implementation
+baseline lineage is Task G report \code{8e546ae8}, preceded by Task G
+implementation \code{04505cb0}, Task F report \code{29e79916}/implementation
+\code{aab163be}, Task E \code{e66f9f5b}/\code{8a5e9987}/\code{61f0722e}, Task
+D \code{1510f358}/\code{8461e3b6}, Task C \code{66b7ebe3}/\code{13ff72c1},
+Task B \code{68bf98e9}/\code{ba94ef3c}, Task A \code{54b67ebb} and Phase 6A
+architecture \code{45038750}. Unrelated concurrent commits on top of the
+baseline were preserved (\code{07e3e68b}, \code{4365bbe6}, \code{2de5c5b2},
+\code{4d04c959}); unrelated dirty files not owned by Task H (handbook
+generated charts, \fpath{src/app/controllers/RaymarchBuildResult.hpp} and an
+anatomy audit report) were left untouched.
+
+\textbf{Evidence directory index under
+\fpath{logs/camera-prioritized-morton/task-h/}.}
+\begin{itemize}
+\item \fpath{logs/} — build/rebuild, docs, GPU suite, regression and sanitizer
+  console logs; \fpath{gpu_suite_status.txt} records every run exit/elapsed.
+\item \fpath{metadata/} — \fpath{environment.txt} and
+  \fpath{vulkaninfo_summary.txt} (CPU/GPU/ICD/layer/tool versions).
+\item \fpath{validation/} — Task H normal, ASan/UBSan and TSan-attempt logs
+  plus \fpath{failure_injection.json} (35 records).
+\item \fpath{regressions/} — 15 normal suite logs/status and
+  \fpath{regressions/sanitized/} ASan/UBSan logs/status.
+\item \fpath{captures/} — raw app logs, metadata JSON and 1280x720 PNGs for
+  Test full/initial/intermediate/further/converged/invalidation,
+  Volumetric full/converged, Water full/initial/intermediate/further/converged/
+  invalidation.
+\item \fpath{benchmarks/} — raw logs and JSON for Test full/initial/
+  intermediate/converged and Water full/converged 24-frame production GPU
+  timestamp benchmarks.
+\item \fpath{stress/} — raw logs and JSON for \fpath{stress_frame_slots},
+  \fpath{stress_camera}, \fpath{stress_scene_switch_progressive},
+  \fpath{stress_scene_switch_full}, including ordered lifecycle/frame-trace
+  analysis.
+\item \fpath{cold_cache/} — isolated cold/warm Test and Water logs, JSON,
+  status and reported pipeline-cache/compile lines.
+\item \fpath{shader/} — \fpath{spirv_validation.log},
+  \fpath{spirv_validation_summary.json} (84 modules) and
+  \fpath{shader_contract_audit.txt}.
+\item \fpath{scripts/} — archived copies of the Task H GPU/regression/
+  sanitizer/analysis/runtime/PDF runners used for reproducibility.
+\end{itemize}
+
+\textbf{Task H handoff.} Phase 6B is closed on the evidence above. Future work
+(Phase 6C or any new renderer/terrain/material/animation feature) was not
+started and must await explicit approval; the documented non-blocking
+limitations in Section~9 (notably cross-vendor hardware validation, TSan
+runtime availability, live GPU paged-residency capture, runtime
+missing-shadow-LOD instrumentation and broader water-view/underwater camera
+coverage) are the natural follow-up candidates if desired.
+
+
+
+\end{document}
