@@ -93,9 +93,14 @@ contact/labiodental.
 
 `SpeechSynthesisService` registers providers, selects default, computes
 cache key (provider/text/voice hash/expression/rate/pitch/volume/cacheTag),
-stores WAV + timing JSON metadata, exposes `synthesizeSync`, async
+stores WAV + timing JSON metadata (including the source PCM `audioHash` and
+raw-WAV `wavHash`), exposes `synthesizeSync`, async
 `submit/poll/wait/cancel/cancelAll`, `pendingJobCount`, `cacheEntryCount`,
 `clearCache`, hit/miss/synthesis counters. Missing providers return errors.
+Cache reads validate provider identity, parseable timing metadata and the
+stored raw-WAV hash before returning a hit; malformed metadata or corrupted
+WAV payloads are treated as misses and regenerated rather than served as
+degraded silent timing or mismatched audio.
 
 ## 7. Audio playback
 
@@ -217,10 +222,33 @@ closeup_three_quarter, medium_front, medium_three_quarter. Autotest mode
 `VULKAN_GENERATE_SCENE=human-voice-speech-validation`.
 
 CPU suites: `scripts/test_human_voice.sh` → `human_voice_test` (246 checks)
-and `human_voice_studio_test` (79 checks). Benchmark
+and `human_voice_studio_test` (79 checks); phase-specific CPU runners
+`test_english_phoneme.sh` (181), `test_formant_synthesizer.sh` (132),
+`test_prosody_engine.sh` (79), `test_coarticulation.sh` (42),
+`test_glottal_source.sh` (60), `test_vocal_tract.sh` (88),
+`test_voice_identity.sh` (69), `test_streaming_audio_engine.sh` (183),
+`test_streaming_miniaudio_bridge.sh`, `test_intelligibility_refinement.sh`
+(160) and `test_expressive_delivery.sh` (255). Benchmark
 `scripts/bench_human_voice.sh` writes
 `logs/human-voice-and-speech-upgrade/measurement/benchmark.{json,log}`.
-Validation audio/captures/logs under `logs/human-voice-and-speech-upgrade/`.
+Runtime audio validation: `scripts/test_speech_runtime_audio.sh` builds
+`tests/speech_runtime_audio_test.cpp` (**60 checks** plus **48** fallback
+checks with `VULKAN_NO_AUDIO=1**) covering offline synthesis/WAV integrity,
+deterministic disk cache, corrupted metadata/WAV fallback regeneration,
+coarse `EstimatedAudio` fallback, real miniaudio playback/pause/resume/stop
+cursor state and streaming-source attachment; it writes summaries under
+`logs/speech-engine-validation/runtime/`.
+Listening corpus: `scripts/generate_speech_validation_corpus.sh` builds
+`tests/speech_validation_corpus_generator.cpp` (**75 original procedural
+WAVs**, 13 categories, 120.574 s) under
+`logs/speech-engine-validation/audio/` with a JSON manifest and runs
+`scripts/speech_validation_metrics.py` for SHA-256, PCM16/48 kHz/mono format
+integrity, duration/RMS/peak/DC/clipping/sample-step/silence/pause/spectral/
+F0 metrics, category coverage and deterministic-rerun hash equality (75/75),
+plus objective rate-duration and pitch-F0 comparisons. Full report:
+`docs/speech_engine_runtime_validation_closure.tex`. Validation
+audio/captures/logs under `logs/human-voice-and-speech-upgrade/` and
+`logs/speech-engine-validation/`.
 
 ## 14. Limitations
 
@@ -228,4 +256,9 @@ Built-in formant synthesis is robotic vs neural TTS; external providers are
 optional. Cross-platform audio playback is not bit-exact (fixed-step
 animation and recorded assets are deterministic). Audio fallback is coarse
 and explicitly estimated. Articulation is analytic SDF deformation, not a
-physical oral-cavity simulation.
+physical oral-cavity simulation. No human listening, intelligibility or
+naturalness evaluation was executed or is claimed; the diagnostic corpus and
+protocol are provided for an external listener study. The real-device
+playback/streaming check depends on the host audio backend and reports its
+availability explicitly; `VULKAN_NO_AUDIO=1` validates explicit offline
+fallback only.

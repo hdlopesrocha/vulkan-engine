@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 
 #include "src/core/io/DocumentJson.hpp"
@@ -331,40 +332,67 @@ bool SpeechSynthesisService::synthesizeSync(
                 cached.audioPath = wavPath.string();
                 cached.cacheKey = key;
                 cached.cached = true;
+                bool cacheValid = true;
                 std::string providerStored;
-                documentJsonReadString(meta, "provider", providerStored);
-                if (!providerStored.empty()) cached.provider = providerStored;
-                double duration = 0.0;
-                documentJsonReadNumber(meta, "durationSeconds", duration);
-                cached.durationSeconds = duration;
-                if (const geojson::Value* timingNode =
-                        documentJsonMember(meta, "timing")) {
-                    timingFromJson(*timingNode, cached.timing);
+                if (documentJsonReadString(meta, "provider", providerStored) &&
+                    !providerStored.empty()) {
+                    if (providerStored != providerName) cacheValid = false;
+                    cached.provider = providerStored;
                 }
+                double duration = 0.0;
+                if (documentJsonReadNumber(meta, "durationSeconds", duration))
+                    cached.durationSeconds = duration;
+                const geojson::Value* timingNode =
+                    documentJsonMember(meta, "timing");
+                if (!timingNode || !timingFromJson(*timingNode, cached.timing))
+                    cacheValid = false;
+                std::string storedHashText;
+                uint64_t storedHash = 0u;
+                bool hasStoredHash = false;
+                if (documentJsonReadString(meta, "audioHash", storedHashText) &&
+                    !storedHashText.empty()) {
+                    try {
+                        storedHash = std::stoull(storedHashText, nullptr, 16);
+                        hasStoredHash = storedHash != 0u;
+                    } catch (...) {
+                        hasStoredHash = false;
+                    }
+                }
+                std::string storedWavHashText;
+                uint64_t storedWavHash = 0u;
+                bool hasStoredWavHash = false;
+                if (documentJsonReadString(meta, "wavHash", storedWavHashText) &&
+                    !storedWavHashText.empty()) {
+                    try {
+                        storedWavHash = std::stoull(storedWavHashText, nullptr, 16);
+                        hasStoredWavHash = storedWavHash != 0u;
+                    } catch (...) {
+                        hasStoredWavHash = false;
+                    }
+                }
+                std::ifstream wavIn(wavPath, std::ios::binary);
+                const std::string wavBytes{
+                    std::istreambuf_iterator<char>(wavIn),
+                    std::istreambuf_iterator<char>()};
+                const uint64_t actualWavHash =
+                    fnv1a(std::string(wavBytes.data(), wavBytes.size()));
                 std::string wavError;
-                if (WavCodec::readMono(wavPath.string(), cached.pcm,
+                if (cacheValid && hasStoredHash && hasStoredWavHash &&
+                    storedWavHash == actualWavHash &&
+                    WavCodec::readMono(wavPath.string(), cached.pcm,
                                        cached.sampleRate, &wavError) &&
                     !cached.pcm.empty()) {
+                    cached.audioHash = storedHash;
+                } else {
+                    cacheValid = false;
+                }
+                if (cacheValid) {
                     if (cached.durationSeconds <= 0.0)
                         cached.durationSeconds =
                             static_cast<double>(cached.pcm.size()) /
                             std::max(1, cached.sampleRate);
                     if (cached.timing.durationSeconds <= 0.0)
                         cached.timing.durationSeconds = cached.durationSeconds;
-                    std::string storedHash;
-                if (documentJsonReadString(meta, "audioHash", storedHash) &&
-                    !storedHash.empty()) {
-                    try {
-                        cached.audioHash = std::stoull(storedHash, nullptr, 16);
-                    } catch (...) {
-                        cached.audioHash = 0u;
-                    }
-                }
-                if (cached.audioHash == 0u) {
-                    cached.audioHash = fnv1a(std::string(
-                        reinterpret_cast<const char*>(cached.pcm.data()),
-                        cached.pcm.size() * sizeof(float)));
-                }
                     result = std::move(cached);
                     cacheHits_.fetch_add(1);
                     return true;
@@ -404,6 +432,12 @@ bool SpeechSynthesisService::synthesizeSync(
         if (WavCodec::writeMono16(wavPath.string(), fresh.pcm,
                                   fresh.sampleRate, &wavError)) {
             fresh.audioPath = wavPath.string();
+            std::ifstream wavIn(wavPath, std::ios::binary);
+            const std::string wavBytes{
+                std::istreambuf_iterator<char>(wavIn),
+                std::istreambuf_iterator<char>()};
+            const uint64_t wavHash =
+                fnv1a(std::string(wavBytes.data(), wavBytes.size()));
             geojson::Value meta;
             meta.type = geojson::Value::Type::Object;
             documentJsonSetMember(meta, "provider",
@@ -414,6 +448,8 @@ bool SpeechSynthesisService::synthesizeSync(
                                   numValue(fresh.sampleRate));
             documentJsonSetMember(meta, "audioHash",
                                   strValue(hex64(fresh.audioHash)));
+            documentJsonSetMember(meta, "wavHash",
+                                  strValue(hex64(wavHash)));
             documentJsonSetMember(meta, "timing",
                                   timingToJson(fresh.timing));
             std::ofstream out(metaPath, std::ios::binary | std::ios::trunc);

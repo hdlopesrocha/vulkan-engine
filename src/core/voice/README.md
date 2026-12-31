@@ -22,7 +22,7 @@ window, UI, network or external speech dependency. See [API.md](API.md).
 | `BuiltinFormantSpeechProvider.hpp/.cpp` | Deterministic offline 48 kHz formant speech synthesizer (real audio from phoneme timing). |
 | `MockSpeechSynthesisProvider.hpp/.cpp` | Deterministic test provider. |
 | `ExternalCommandSpeechProvider.hpp/.cpp` | Optional command-template adapter (`VULKAN_TTS_COMMAND`); proportional alignment marked `EstimatedAudio` when no timing. |
-| `SpeechSynthesisService.hpp/.cpp` | Provider registry, WAV+metadata cache, async jobs, cancellation, hit/miss counters. |
+| `SpeechSynthesisService.hpp/.cpp` | Provider registry, WAV+metadata cache with timing/schema/raw-WAV hash validation and corrupted-entry regeneration, async jobs, cancellation, hit/miss counters. |
 | `WavCodec.hpp/.cpp` | 16-bit PCM WAV read/write helpers. |
 | `SpeechPlaybackState.hpp/.cpp`, `SpeechAudioBackend.hpp` | Playback state enum and backend interface. |
 | `MockSpeechAudioBackend.hpp/.cpp` | Deterministic in-memory playback backend with failure/device-loss injection. |
@@ -58,3 +58,10 @@ Vocal-tract and articulatory model: [tract/README.md](tract/README.md) (report: 
 Objective speech diagnostics: [diagnostics/README.md](diagnostics/README.md) (report: [docs/real_time_speech_intelligibility_refinement.tex](../../../docs/real_time_speech_intelligibility_refinement.tex)).
 
 Expressive delivery and emotional style: [expressive/README.md](expressive/README.md) (report: [docs/real_time_speech_expressive_delivery.tex](../../../docs/real_time_speech_expressive_delivery.tex)).
+
+Runtime audio/cache/corpus validation: [scripts/test_speech_runtime_audio.sh](../../../scripts/test_speech_runtime_audio.sh)
+(`tests/speech_runtime_audio_test.cpp`), [scripts/generate_speech_validation_corpus.sh](../../../scripts/generate_speech_validation_corpus.sh)
+(`tests/speech_validation_corpus_generator.cpp`, `scripts/speech_validation_metrics.py`),
+closure report [docs/speech_engine_runtime_validation_closure.tex](../../../docs/speech_engine_runtime_validation_closure.tex)
+and evidence under `logs/speech-engine-validation/`. No human listening or
+naturalness evaluation is performed or claimed.

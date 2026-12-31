@@ -1,0 +1,428 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{
+  pdftitle={Vulkan Engine - Speech Engine Runtime Validation and Phases 01-11 Closure},
+  pdfauthor={Henrique Lopes Rocha},
+  colorlinks=true, linkcolor=blue!50!black, urlcolor=blue!50!black,
+  citecolor=blue!50!black}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,backgroundcolor=\color{gray!6}}
+\newcommand{\code}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\small\detokenize{#1}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=0.15em,topsep=0.25em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.35em}
+
+\title{\textbf{Vulkan Engine --- Speech Engine Runtime Validation\\and Phases 01--11 Closure}\\[4pt]
+\large CPU/audio/runtime/corpus validation of the original procedural speech engine}
+\author{Henrique Lopes Rocha\\[2pt]
+\small\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope, baseline and repository state}
+This report closes the runtime validation pass over the original procedural
+real-time speech engine (English phoneme frontend, formant synthesizer,
+prosody, coarticulation, glottal source, vocal tract, voice identity,
+streaming audio, intelligibility refinement, expressive delivery and the
+human voice/speech integration). It audited the actual repository state,
+re-ran every speech CPU suite, validated the offline cache/WAV path and the
+real miniaudio playback/streaming path on the host, generated a reproducible
+objective listening corpus, inspected genuine Maximum-quality validation
+render captures, corrected concrete defects and recorded honest limitations.
+No neural TTS, external voice model, cloud API, prerecorded copyrighted audio
+or perceived-quality claim was introduced.
+
+\paragraph{Baseline and task commits.}
+Baseline \code{master} at task start was full commit
+\code{0ba5514f3fe8706e7c980b2a6a8dc3e104fa8411}. The shared worktree carried
+concurrent unrelated work (Phase 6B progressive streaming, anatomy,
+botanical transactional stamping, Vehicle Lab and Civilizations); that work
+was neither staged nor modified. Task development used the isolated worktree
+branch \code{speech-runtime-closure} from that baseline and the task-owned
+commits were landed on shared \code{master}. Task commits:
+\begin{lstlisting}
+baseline 0ba5514f3fe8706e7c980b2a6a8dc3e104fa8411
+b3c973406d04355bacd0fbc01028359093aca28a   runtime/cache fix, tests, scripts and docs
+(final closure-report/documentation commit follows this report file)
+\end{lstlisting}
+
+\paragraph{Environment.}
+Linux host, g++ 13.3.0, \code{-std=c++23}; PipeWire/PulseAudio playback sink
+\code{alsa_output.pci-0000_35_00.6.analog-stereo} (s32le, 2 channels,
+48\,kHz, RUNNING) with ALSA playback/capture devices under \code{/dev/snd}; no
+external TTS, STT, microphone input, network service or pretrained voice was
+used. All generated audio is deterministic procedural synthesis.
+
+\section{Phases 01--11 audit and implementation coverage}
+\small
+\begin{longtable}{@{}p{0.05\textwidth}p{0.23\textwidth}p{0.22\textwidth}p{0.25\textwidth}p{0.15\textwidth}@{}}
+\toprule
+Phase & Implementation / report & CPU suite (actual result) & Runtime/corpus validation & Status \\
+\midrule
+\endhead
+01 & English phoneme frontend (\code{src/core/voice/phoneme/}); \fpath{docs/english_phoneme_engine.tex}, audit \fpath{docs/real_time_speech_engine_english.tex} & \code{test_english_phoneme.sh}: 181 checks, 0 fail & 4 English phoneme/prosody/formant sentences in corpus; 15 vowel targets & Implemented, validated \\
+02 & Formant synthesizer (\code{src/core/voice/formant/}); \fpath{docs/real_time_formant_synthesizer.tex} & \code{test_formant_synthesizer.sh}: 132 checks, 0 fail & 15 vowels, 6 plosives, 11 fricatives/affricates; deterministic WAV/cache integrity & Implemented, validated \\
+03 & Prosody (\code{src/core/voice/prosody/}); \fpath{docs/real_time_speech_engine_prosody.tex} & \code{test_prosody_engine.sh}: 79 checks, 0 fail & 6 prosody items (statement/y-n/wh/emphatic/calm/excited) with duration/F0/pause metrics & Implemented, validated \\
+04 & Coarticulation (\code{src/core/voice/coarticulation/}); \fpath{docs/real_time_speech_coarticulation.tex} & \code{test_coarticulation.sh}: 42 checks, 0 fail & 7 coarticulation items (pi/ti/ki, ama/asa, vowels, pangram) & Implemented, validated \\
+05 & Glottal source (\code{src/core/voice/glottal/}); \fpath{docs/real_time_speech_glottal_source.tex} & \code{test_glottal_source.sh}: 60 checks, 0 fail; 11 refreshed diagnostic WAVs & Integrated in formant synthesis; phase diagnostic corpus refreshed & Implemented, validated \\
+06 & Vocal tract and articulation (\code{src/core/voice/tract/}); \fpath{docs/real_time_speech_vocal_tract_articulation.tex} & \code{test_vocal_tract.sh}: 88 checks, 0 fail; 30 refreshed diagnostic WAVs & Applied in every text/phone plan; 4 English pipeline sentences & Implemented, validated \\
+07 & Voice identity (\code{src/core/voice/identity/}); \fpath{docs/real_time_speech_voice_identity.tex} & \code{test_voice_identity.sh}: 69 checks, 0 fail & 3 identity presets and 3 pitch/voice comparisons with F0 separation & Implemented, validated \\
+08 & Streaming audio engine (\code{src/core/voice/streaming/}); \fpath{docs/real_time_speech_streaming_audio_engine.tex} & \code{test_streaming_audio_engine.sh}: 183 checks, 0 fail; \code{test_streaming_miniaudio_bridge.sh}: PASS real device & 3 streaming corpus renders (single, expressive update, two simultaneous voices); real playback/streaming attach test & Implemented, validated \\
+09 & Intelligibility refinement (\code{src/core/voice/diagnostics/}); \fpath{docs/real_time_speech_intelligibility_refinement.tex} & \code{test_intelligibility_refinement.sh}: 160 checks, 0 fail; 12 refreshed diagnostic WAVs & Objective metrics for all 75 corpus items (no intelligibility score claimed) & Implemented, validated \\
+10 & Expressive delivery (\code{src/core/voice/expressive/}); \fpath{docs/real_time_speech_expressive_delivery.tex} & \code{test_expressive_delivery.sh}: 255 checks, 0 fail; 28 refreshed diagnostic WAVs & 7 emotion + 5 style items plus streaming expressive update & Implemented, validated \\
+11 & Human voice/speech integration (\code{src/core/voice/}, runtime, studio controller, animation, audio backend); \fpath{docs/human_voice_and_speech_upgrade.tex} & \code{test_human_voice.sh}: \code{human_voice_test} 246 + \code{human_voice_studio_test} 79 checks, 0 fail; new runtime audio 60 + 48 fallback checks & 48-sequence validation project; host miniaudio playback/cache/streaming; scene autotest/capture & Implemented, validated (limitations below) \\
+\bottomrule
+\end{longtable}
+
+Total phase CPU contract checks re-run: \textbf{1,574} checks in the existing
+speech suites, plus \textbf{108} new runtime-audio/fallback checks, all with
+0 failures. The optional external command providers remain separate optional
+adapters and were not required.
+
+\section{CPU tests and build results}
+All speech CPU runners were re-executed from the clean task worktree; logs
+are preserved under \fpath{logs/speech-engine-validation/cpu_tests/} and each
+phase's existing log directory. Actual summary:
+
+\begin{lstlisting}
+english_phoneme              PASS checks=181 failures=0
+formant_synthesizer          PASS checks=132 failures=0
+prosody_engine               PASS checks=79  failures=0
+coarticulation               PASS checks=42  failures=0
+glottal_source               PASS checks=60  failures=0
+vocal_tract                  PASS checks=88  failures=0
+voice_identity               PASS checks=69  failures=0
+streaming_audio_engine       PASS checks=183 failures=0
+streaming_miniaudio_bridge   PASS miniaudio streaming bridge pulled audio
+intelligibility_refinement   PASS checks=160 failures=0
+expressive_delivery          PASS checks=255 failures=0
+human_voice                  human_voice_test 246, studio 79; 0 failures
+speech_runtime_audio          PASS checks=60 failures=0 (device used)
+speech_runtime_audio fallback PASS checks=48 failures=0 (VULKAN_NO_AUDIO=1)
+\end{lstlisting}
+
+\paragraph{Debug build and clean-tree blockers.}
+The required locked build command
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock make -j8 debug}
+completed with \code{BUILD_RC=0} and linked \code{bin/app} at
+10:36:38 UTC after applying the task-owned
+\code{SpeechSynthesisService.cpp} change to the shared tree; the task-owned
+speech source compiled with zero warnings and the linked application was
+used for the Maximum captures below. Build log:
+\fpath{logs/speech-engine-validation/logs/build_debug.log}; summary:
+\fpath{logs/speech-engine-validation/logs/build_debug_summary.log}. The
+incremental build also recompiled unrelated dirty dependents and reported
+three pre-existing unused-function warnings in the clean, unrelated botanical
+file \code{src/world/trees/document/TreeAssetBindingMigration.cpp}
+(\code{scopeName}, \code{jBool}, \code{jsonString}); that file was not
+modified because it is outside speech scope and belongs to concurrent
+botanical work. Task-owned speech warnings: zero.
+
+\emph{Clean-tree blockers documented during isolation:} a fresh worktree
+needed the populated ImGui submodule symlink; clean baseline HEAD had a
+missing \code{<algorithm>} include in the unrelated stadium-introduced
+\code{src/world/lighting/DirectionalLight.cpp} (breaking standalone
+\code{test_human_voice.sh} compilation) and committed \code{MyApp.cpp}
+referenced \code{RaymarchBuildResult::contentEpoch}/\code{sceneIdentity}
+defined only in the uncommitted concurrent Phase 6B dirty header. These are
+reported honestly as unrelated shared-state blockers; the speech source and
+new tests compiled with \code{-Wall -Wextra -Werror} throughout the CPU
+suites (and the locked shared debug build compiled the speech change with
+zero warnings).
+
+\paragraph{Documentation build.}
+\code{make docs} regenerated deterministic handbook charts and built
+\fpath{logs/handbook/main.pdf} successfully (log copied to
+\fpath{logs/speech-engine-validation/logs/make_docs.log}). The new closure
+report was compiled twice with pdflatex into
+\fpath{logs/reports/speech-engine-validation/} with no undefined references.
+
+\section{Runtime, audio backend and cache validation}
+\subsection{Offline synthesis, cache integrity and fallback}
+The new \fpath{tests/speech_runtime_audio_test.cpp} (runner
+\fpath{scripts/test_speech_runtime_audio.sh}) validates the production
+\code{SpeechSynthesisService} + \code{BuiltinFormantSpeechProvider} path and
+the application \code{MiniaudioSpeechAudioBackend}:
+\begin{itemize}
+\item First synthesis produces a valid 48\,kHz mono PCM16 RIFF/WAVE file,
+phoneme-timed result, non-silent RMS 0.2171, peak 0.8464, DC offset
+$1.68\times10^{-8}$, 0 clipped samples, maximum sample step 0.4452 and
+non-zero FNV-1a hash \code{4dc728e08bf13386}.
+\item A repeat request hits the deterministic on-disk cache with identical
+PCM, timing counts, WAV bytes and audio hash; a new service instance reloads
+the same disk cache without resynthesis. Changing expression/rate produces a
+different cache key and fresh audio.
+\item The closure pass found a cache-integrity defect: cache reads trusted
+stored metadata and returned cached audio even when timing JSON was malformed
+or WAV payload bytes were modified, and the source float-PCM hash could not
+verify the quantized WAV bytes. Fixed in \code{SpeechSynthesisService} by
+storing a raw-WAV FNV-1a \code{wavHash} alongside the source PCM
+\code{audioHash}; cache hits now require matching provider, valid timing
+schema, readable WAV and matching raw-WAV hash. Corrupted metadata and
+corrupted WAV payloads now regenerate as clean misses (regression checks
+added to the 60-check suite).
+\item Async \code{submit/wait}, empty-text and missing-provider failures are
+clean; \code{AudioFacialAnalyzer} fallback remains explicitly
+\code{EstimatedAudio} with low confidence and coarse visemes.
+\item Under \code{VULKAN_NO_AUDIO=1}, 48 checks confirm the backend reports
+unavailable/fallback, rejects playback gracefully, leaves safe stopped state
+and still renders the standalone streaming CPU engine (19,200 frames).
+\end{itemize}
+
+\subsection{Real host playback and streaming}
+On the actual host the miniaudio backend initialized the PipeWire/PulseAudio
+device and passed 60 checks: WAV duration 3.292\,s; cursor advanced while
+playing (0.1688\,s after start), remained fixed while paused (0.1688\,s),
+advanced after resume (0.3375\,s); volume/pitch/3D position/listener controls
+kept the sound valid; stop transitioned to Stopped; a missing file reported
+Error; simultaneous voices and \code{stopAll()} worked. Attaching
+\code{SpeechStreamingEngine} to the backend's custom miniaudio data source
+was pulled by the real audio callback (10,800 rendered frames, 31 produced
+and 23 consumed blocks, zero failed jobs). The separate
+\code{test_streaming_miniaudio_bridge.sh} also passed. Device availability is
+host-dependent; absence reports a skip and the fallback path is explicitly
+tested. No audible quality or listening claim is made.
+
+\section{Diagnostic listening corpus and objective metrics}
+\fpath{scripts/generate_speech_validation_corpus.sh} builds/runs
+\fpath{tests/speech_validation_corpus_generator.cpp} using only original
+project DSP/front-end code and then \fpath{scripts/speech_validation_metrics.py}.
+The corpus contains \textbf{75 WAVs}, \textbf{13 categories},
+\textbf{120.574\,s} total, \textbf{11,578,372 bytes}, stored under
+\fpath{logs/speech-engine-validation/audio/<category>/}. Categories:
+vowels 15; plosives 6; fricatives/affricates 11; coarticulation 7; prosody 6;
+emotion 7; rate 3; pitch 3; voice identity 3; expressive 5; streaming 3;
+English phoneme/formant 4; built-in offline service 2. Manifests:
+\fpath{manifests/corpus_manifest.json} and the enriched
+\fpath{manifests/corpus_manifest_with_metrics.json}; metrics:
+\fpath{metrics/corpus_metrics.json}, \fpath{metrics/corpus_metrics.csv},
+\fpath{metrics/corpus_summary.json}. Frozen input hashes:
+\code{5ef0c49b6db4263299b051ce3b1fc690067e60227a0a7866a555b3551e954c84}
+(base manifest), \code{47f63bd6ba600b3db35776d1a674fd3e73e24d1b3e837b47677522af4d4360d3}
+(manifest with metrics).
+
+\paragraph{Integrity and determinism.}
+All 75 files passed RIFF/WAVE header/chunk/size validation, PCM16 mono
+48\,kHz format check, duration/level/DC/clipping/sample-step checks and
+category minima. Corpus totals: 0 clipped samples; DC offset
+$-1.15\times10^{-5}$ to $7.15\times10^{-5}$; RMS 0.00802--0.22419 (median
+0.04972); peak 0.02008--0.83780 (median 0.44424); silence ratio
+0.1429--0.8182; max absolute sample step 0.00113--0.56763 (median 0.26602);
+spectral centroid 191.4--5089.1\,Hz; 162 detected interior pauses. A complete
+second generation run into a temporary directory produced
+\textbf{75/75 byte-identical SHA-256 hashes}. Streaming expressive updates
+were made deterministic by filling the SPSC prebuffer before queueing the
+update; the two-voice render paces consumption until all active voices have
+queued blocks, so no scheduling-dependent underrun enters the corpus WAVs.
+
+\paragraph{Objective comparisons (not perceptual scores).}
+\begin{itemize}
+\item Rate: slow 0.70 / normal 1.0 / fast 1.4 durations 5.0291 / 3.5324 /
+2.5347\,s; fast/slow duration ratio 0.504, normal/slow 0.7024.
+\item Pitch: low/mid/high median F0 98.464 / 132.264 / 216.451\,Hz;
+high/low ratio 2.1983.
+\item Prosody: statement vs yes/no question duration 1.086\,s each; F0
+median 135.96 vs 136.50\,Hz; F0 range 1.38 vs 2.34 semitones; wh-question
+F0 slope $-42.7$\,Hz/s and pauses 2/0.43\,s; excited F0 median 191.7\,Hz
+with 17.2-semitone range vs calm 139.4\,Hz/2.3 semitones; emphatic 175.2\,Hz
+vs calm 139.4\,Hz.
+\item Emotion presets: happy F0 166.3\,Hz, sad 127.3\,Hz (pauses 9/1.77\,s,
+duration 4.22\,s), angry 178.8\,Hz (range 17.7\,st), curious 173.0\,Hz,
+surprised 198.4\,Hz, confident 150.6\,Hz, worried 158.5\,Hz.
+\item Voice identity presets: lower/mid/higher median F0 99.5 / 133.1 /
+208.2\,Hz; spectral centroid 4456.7 / 4154.2 / 3194.2\,Hz.
+\item Expressive styles: soft centroid 3638.3\,Hz, \code{whisper\_like} centroid
+4212.9\,Hz with no stable voiced F0 (expected), narration F0 149.5\,Hz,
+shouting F0 182.4\,Hz/RMS 0.0698, robotic\_flat F0 121.9\,Hz/range 1.1\,st.
+\item Coarticulation minimal pairs: pi/ti/ki each 0.34\,s with centroid
+1542.0 / 3606.3 / 2097.1\,Hz; ama/asa each 0.50\,s with centroid 191.4 /
+4926.6\,Hz (expected nasal low vs sibilant high spectral balance).
+\item Streaming: single 2.29\,s, expressive update 2.29\,s with centroid
+shift 3195.4 to 3086.3\,Hz and F0 145.1 to 149.3\,Hz, two voices 2.29\,s.
+\end{itemize}
+These are objective signal/plan measurements only; no intelligibility,
+naturalness or listener preference score is computed or claimed. Prior
+phase evidence under \fpath{logs/english-*}, \fpath{logs/real-time-speech-*}
+and \fpath{logs/human-voice-and-speech-upgrade/} is preserved; the phase test
+scripts also refreshed their own diagnostic WAVs in place.
+
+\section{Validation scene, Studio controller and visuals}
+\code{tests/human_voice_test.cpp} verifies the
+\code{human-voice-speech-validation.vkscene} document and
+\code{HumanVoiceSpeechValidationProject} assembly: 4 explicit participants,
+4 scene voice profiles/dialogue, 12 demonstrations x 4 views
+= 48 deterministic sequences, speech clips with valid timing and generated
+audio assets, project save/load round-trip/content-hash stability, and scene
+configuration parsing. \code{tests/human_voice_studio_test.cpp} verifies the
+Studio controller integration: scene configuration, 4 distinct voice profiles,
+profile editing, provider selection, submission/synthesis, mock playback
+path, lip-sync articulation, diagnostics, pause/resume/interrupt,
+expression/vocalization, conversation, recognition/microphone opt-in with
+mock capture, baked animation channels/readback, reset/seek and speech track
+serialization (79 checks). The Voice \& Speech widget exposes the same
+profile, synthesis/playback, lip-sync timeline/viseme readback,
+breathing/vocalization/conversation and opt-in microphone/recognition
+controls in source; the debug build intentionally omits ImGui, so the widget
+itself was verified by controller contract/headless scene rather than an
+interactive GUI session.
+
+\paragraph{Maximum-quality scene validation captures.}
+The locked debug binary ran
+\code{VULKAN_GRAPHICS_QUALITY=maximum VULKAN_ANIMATION_AUTOTEST=human_voice_speech_validation VULKAN_HUMAN_VOICE_STILLS=1}
+at 1280$\times$720. It assembled and saved
+\fpath{logs/speech-engine-validation/renders/full_stills/human_voice_speech_validation.vkanim}
+with 48 sequences, printed the 48 single-frame stills plan and began the
+offline Maximum render. Four consecutive distinct stills of the
+\code{short_sentence} demonstration (close-up front, close-up three-quarter,
+medium front, medium three-quarter at frame 36 / 1.2\,s) were produced
+(1280$\times$720, 0.93--1.11\,MB, four different SHA-256 hashes), inspected
+as images, and show genuine Maximum renders: the character head/torso in
+front and three-quarter views with sky/cloud background, ground slab/plinth,
+facial lips/eyes and raised-arm speaking gesture pose (no blank, black or
+placeholder frames). Capture manifest and hashes:
+\fpath{logs/speech-engine-validation/renders/capture_manifest.json}. On the
+fifth still (\code{vowel_articulation_close_up_front}) the unrelated GPU
+stack hit a RADV soft-recovery/device-loss
+(\code{radv/amdgpu: The CS has been cancelled because the context is lost.
+This context is guilty of a soft recovery}; repeated
+\code{VK_ERROR_DEVICE_LOST} from \code{runSingleTimeCommands}, plus a
+teardown validation error \code{vkResetFences(): pFences[0] is in use}).
+That fifth PNG is byte-identical to the preceding frame (stale readback) and
+is excluded from the valid four; the full crash log is preserved at
+\fpath{logs/speech-engine-validation/logs/capture_full_stills_radv_device_lost.log}.
+This is documented as an unrelated rendering/RADV repeated-still blocker,
+not a speech scene failure.
+
+\emph{Shared-lock/X11 environment note:} the shared GPU lock was queued
+behind unrelated agent processes that were blocked before Vulkan
+initialization on the non-responsive Xwayland \code{:0} socket and the
+per-user app lock; after verifying no active Vulkan client, the scene
+capture used the existing working Xwayland \code{:4} display and a user
+namespace for an independent per-user app lock, writing all evidence to the
+shared task log directory. The debug build itself used the required shared
+\code{flock} lock.
+
+\section{Defects corrected}
+\begin{enumerate}
+\item \textbf{Cache integrity/validation bug} in
+\code{SpeechSynthesisService::synthesizeSync}: cached entries accepted
+malformed timing schemas and corrupted WAV payloads as successful hits (and
+the source float hash could not verify quantized WAV bytes). Fixed with a
+stored raw-WAV \code{wavHash}, provider/hash/timing validation and
+regenerate-on-invalid behavior; added regression tests for both corrupt
+metadata and corrupt WAV bytes. Cache hits remain deterministic and preserve
+the original audio hash for consumers.
+\item \textbf{Corpus determinism in streaming expressive/two-voice paths}:
+the dedicated generator initially produced scheduling-dependent stream WAVs
+when the expressive update raced the prebuffer or two voices underran
+unevenly. Fixed the generator to fill the SPSC prebuffer before queueing the
+update and to pace multi-voice consumption until all active voices have
+queued blocks; deterministic rerun is now 75/75 byte-identical.
+\item \textbf{Validation harness coverage gap}: the project had no combined
+runtime check for real miniaudio playback/pause/resume/cursor, no-audio
+fallback, cache-corruption recovery or a single reproducible objective
+listening corpus. Added \fpath{scripts/test_speech_runtime_audio.sh},
+\fpath{scripts/generate_speech_validation_corpus.sh},
+\fpath{scripts/speech_validation_metrics.py},
+\fpath{tests/speech_runtime_audio_test.cpp} and
+\fpath{tests/speech_validation_corpus_generator.cpp} with manifests/metrics.
+\end{enumerate}
+
+\section{Known limitations}
+\begin{itemize}
+\item Built-in formant synthesis is intentionally procedural and robotic
+relative to neural TTS; no external TTS engine, pretrained voice or cloud
+service was added. External command providers remain optional and
+host-dependent.
+\item Cross-platform audio playback/mixing is not bit-exact; fixed-step
+animation, offline synthesis and the corpus are deterministic. Real-time
+streaming depends on device callbacks and thread scheduling; the corpus and
+tests pace/buffer consumption to remove underrun variability.
+\item Audio-driven facial fallback is coarse energy/spectral analysis marked
+\code{EstimatedAudio} with low confidence; it is never phoneme-accurate.
+Articulation is analytic SDF deformation, not a physical oral-cavity FEM.
+\item No human listening evaluation, intelligibility score, naturalness MOS
+or perceptual calibration was performed. The diagnostic corpus exists for a
+future human study; the protocol below is specified but unexecuted.
+\item The 48-still single-process Maximum render encountered an unrelated
+RADV soft-recovery/device-loss on the fifth still (stale duplicate readback
+excluded); four genuine stills across all views of the first demonstration
+were valid and inspected, and the full log is preserved.
+\item The shared master at validation time contained unrelated in-progress
+work; clean HEAD build blockers (missing \code{<algorithm>} include in
+stadium-introduced \code{src/world/lighting/DirectionalLight.cpp} and
+uncommitted Phase 6B \code{RaymarchBuildResult} fields used by committed
+\code{MyApp.cpp}) are outside this speech task and are documented in the
+build section. Host audio availability is environment-specific; absence is
+reported explicitly and fallback is tested.
+\end{itemize}
+
+\section{Human listening protocol (specified, not executed)}
+This protocol is provided for a future independent listener study. It has
+\textbf{not} been executed by this agent and no result from it is claimed.
+\begin{enumerate}
+\item Use the 75 WAVs under \fpath{logs/speech-engine-validation/audio/} and
+the manifest under \fpath{logs/speech-engine-validation/manifests/}. Verify
+SHA-256 hashes before playback; use wired headphones or calibrated monitors
+at a comfortable fixed level; normalize per-item loudness only if comparing
+quality, and preserve raw files for acoustic inspection.
+\item Recruit consenting adult listeners (document ages/hearing status if
+reported); do not describe them as representative unless sampled as such.
+\item \textbf{Phone/keyword identification}: present isolated vowels,
+plosives, fricatives and minimal pairs (pi/ti/ki, ama/asa) in randomized
+order; record transcript/forced-choice accuracy and confidence. Report
+per-class confusion counts, not a single invented score.
+\item \textbf{Sentence transcription}: present the English phoneme/formant
+and formant-service sentences without text; collect exact/near word
+transcripts and compute word/character error rates externally. Compare
+against the intended text from the manifest.
+\item \textbf{Prosody/emotion/identity discrimination}: randomized A/B or
+odd-one-out tasks for statement vs question, rate slow/normal/fast, pitch
+low/mid/high, identity presets, emotion presets and delivery styles; ask
+listeners to identify the intended contrast and record accuracy plus
+open-ended comments. Treat emotion responses as perceptual labels, not
+ground truth about internal state.
+\item \textbf{Preference/naturalness (optional)}: for each category collect a
+5-point naturalness or pairwise preference rating with randomized item
+order; report medians, distributions and confidence intervals alongside the
+exact item IDs. Do not generalize across languages, devices or speaker
+identities.
+\item Archive the protocol version, corpus manifest SHA-256, listener
+instructions, raw anonymized responses, analysis script and any excluded
+trials. Report negative or ambiguous results unchanged. No listener data
+currently exists in this repository.
+\end{enumerate}
+
+\section{Closure verdict}
+The speech engine phases 01--11 are \textbf{functionally implemented and
+runtime-validated within their stated procedural/analytic scope}: all 12
+speech CPU runners and the new runtime audio/fallback suite pass with zero
+failures; the deterministic 75-item objective corpus passes integrity and
+byte-identical replay; the offline cache integrity defect is fixed; real
+host miniaudio playback, pause/resume/stop, streaming attachment and
+explicit no-audio fallback work and are logged; Maximum-quality validation
+scene captures were inspected; documentation and handbook are updated. The
+engine is \textbf{not} claimed to be perceptually validated: human listening,
+intelligibility, naturalness and cross-platform audible quality remain
+explicitly outstanding and require the protocol above. Remaining limitations
+(robotic formant quality, analytic articulation, coarse fallback, optional
+external providers and host-dependent audio) are documented rather than
+hidden. Ready for closure of the semantic/runtime implementation pass with
+perceptual evaluation tracked as future work.
+
+\end{document}

@@ -871,6 +871,27 @@ generated speech audio, waveform/spectrogram analysis and contact sheets) lives
 under \fpath{logs/human-voice-and-speech-upgrade/} with benchmark medians under
 \fpath{logs/human-voice-and-speech-upgrade/measurement/} and report
 \fpath{docs/human_voice_and_speech_upgrade.tex}.
+Runtime closure validation for those speech phases (rounded out in
+\fpath{docs/speech_engine_runtime_validation_closure.tex}) adds
+\fpath{tests/speech_runtime_audio_test.cpp} via
+\fpath{scripts/test_speech_runtime_audio.sh} (60 checks, plus 48 checks under
+\code{VULKAN_NO_AUDIO=1}) covering built-in offline WAV integrity,
+deterministic WAV/timing cache reload, corrupted-metadata and corrupted-WAV
+cache-miss regeneration (the service now stores and verifies a raw-WAV hash
+alongside the source PCM hash), async wait, explicit coarse audio fallback,
+real miniaudio device playback cursor/pause/resume/stop/error states and
+streaming-source attachment. The deterministic listening corpus generator
+\fpath{scripts/generate_speech_validation_corpus.sh} plus
+\fpath{scripts/speech_validation_metrics.py} produces 75 original procedural
+WAVs in 13 categories (vowels, plosives, fricatives/affricates,
+coarticulation, prosody, emotion, rate, pitch, voice identity, expressive,
+streaming, English phoneme/formant and offline service) under
+\fpath{logs/speech-engine-validation/}, verifies PCM16 mono 48\,kHz RIFF
+integrity, SHA-256 hashes and objective level/DC/clipping/silence/pause/
+spectral/F0 metrics and confirms byte-identical deterministic regeneration
+(75/75). No human listening, intelligibility or naturalness score is computed
+or claimed; the explicit unexecuted listening protocol lives in the closure
+report.
 \fpath{tests/madeira_cinematic_test.cpp}
 (124 checks) covers the 8 s / 30 FPS / 240-frame Madeira river cinematic
 document/project, real OSM Ribeira da Janela projection, DEM clearance and OSM

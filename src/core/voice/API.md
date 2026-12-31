@@ -26,7 +26,7 @@
 - `struct SpeechSynthesisRequest { text,voice,expression,rateScale,pitchScale,volume,provider,useCache,cacheTag; sanitize() }`; `struct SpeechSynthesisResult { success,error,provider,audioPath,pcm,sampleRate,durationSeconds,timing,cached,synthesisMs,audioHash,cacheKey }`.
 - `class SpeechSynthesisProvider`: `name()`, `available()`, `supportsPhonemeTiming()`, `synthesize(request,result,error)`.
 - `BuiltinFormantSpeechProvider`, `MockSpeechSynthesisProvider`, `ExternalCommandSpeechProvider` (`commandTemplate`, env `VULKAN_TTS_COMMAND`).
-- `class SpeechSynthesisService`: `registerProvider`, `setDefaultProvider/defaultProvider/providerNames/provider`, `setCacheDirectory/cacheDirectory`, `cacheKey`, `cacheEntryCount`, `clearCache`, `synthesizeSync`, `submit`, `poll`, `wait`, `cancel`, `cancelAll`, `pendingJobCount`, `cacheHits/cacheMisses/synthesisCount`.
+- `class SpeechSynthesisService`: `registerProvider`, `setDefaultProvider/defaultProvider/providerNames/provider`, `setCacheDirectory/cacheDirectory`, `cacheKey`, `cacheEntryCount`, `clearCache`, `synthesizeSync`, `submit`, `poll`, `wait`, `cancel`, `cancelAll`, `pendingJobCount`, `cacheHits/cacheMisses/synthesisCount`. Cache metadata stores `provider`, `durationSeconds`, `sampleRate`, `audioHash` (source float PCM FNV-1a) and `wavHash` (raw WAV bytes FNV-1a); a cache read requires matching provider, valid `SpeechTiming` JSON, readable WAV and matching `wavHash`, otherwise it is a miss and regenerates/overwrites the entry.
 - `class WavCodec`: `writeMono16`, `writeMono16ToMemory`, `readMono`, `readMonoFromMemory`.
 
 ## Playback / dialogue / recognition / capture / fallback

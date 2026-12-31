@@ -1265,8 +1265,10 @@ rule-based grapheme-to-phoneme fallback and timed phoneme/word output.
 offline from phoneme timing; \code{MockSpeechSynthesisProvider} provides a
 deterministic test provider and \code{ExternalCommandSpeechProvider} an
 optional command-template adapter (credentials via environment only, never
-source). \code{SpeechSynthesisService} caches WAV+timing metadata and runs
-asynchronous jobs. \code{VisemeMapper}/\code{VisemeTimeline} map 43 phonemes
+source). \code{SpeechSynthesisService} caches WAV+timing metadata (including
+the source PCM hash and raw-WAV hash), runs asynchronous jobs, and validates
+provider identity, timing schema and WAV payload hash before serving a cache
+hit so corrupted entries regenerate as misses. \code{VisemeMapper}/\code{VisemeTimeline} map 43 phonemes
 to 13 language-aware visemes with anticipation/release coarticulation.
 \code{CharacterSpeechRuntime} drives lip/jaw/tongue articulation through seven
 new default-zero \code{FacialParameters} speech controls consumed by the
@@ -1286,12 +1288,17 @@ Studio gains a 23rd \emph{Voice \& Speech} section; Animation Studio stores
 persistent \code{SpeechClip}/\code{SpeechTrack} timing/audio/event metadata
 and can synthesize, preview and bake synchronized facial tracks. The
 validation project bakes 12 demonstrations in four close-up/medium views
-(48 sequences); CPU coverage is 244 \code{human_voice_test} plus 79
+(48 sequences); CPU coverage is 246 \code{human_voice_test} plus 79
 \code{human_voice_studio_test} checks, with 9-run benchmark medians under
 \fpath{logs/human-voice-and-speech-upgrade/measurement/} and Maximum-mode
 stills/audio under \fpath{logs/human-voice-and-speech-upgrade/}. The layer
 remains a deterministic analytic approximation (no FEM/physical oral cavity,
-no hardcoded LLM, no neural TTS or validated emotion inference).
+no hardcoded LLM, no neural TTS or validated emotion inference). The runtime
+closure pass (\fpath{docs/speech_engine_runtime_validation_closure.tex})
+revalidated all phase CPU suites, the offline cache integrity correction,
+host-audio playback/streaming/fallback and the reproducible 75-item objective
+listening corpus under \fpath{logs/speech-engine-validation/}; no human
+listening or naturalness evaluation was executed or is claimed.
 
 \label{sec:animation-studio-offline}
 
