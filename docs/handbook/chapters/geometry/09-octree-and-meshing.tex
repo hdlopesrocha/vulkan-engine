@@ -1228,3 +1228,79 @@ for the cyclic orders; neither cyclic order is enabled by default or assumed
 faster. Raw results and limitations live in
 \fpath{logs/camera-prioritized-morton/task-a/} and
 \fpath{docs/camera_prioritized_morton_task_a_implementation.tex}.
+
+\section{Camera priority evaluation (Phase 6B Task B)}
+\label{sec:camera-priority}
+The Vulkan-free module \fpath{src/geometry/octree/traversal/} evaluates
+camera-relative cell priority without any renderer, residency, scheduler or
+GPU dependency. \code{CameraPrioritySnapshot} is an immutable value holding a
+caller-supplied snapshot ID, quantized camera position and orthonormalized
+right-handed basis, explicit projection type, projection matrix,
+vertical/horizontal FOV where applicable, near/far (recovered from the
+projection matrix), viewport/aspect, LOD pixel target, focal pixel scales and
+six normalized inward world-space frustum planes. The audited engine
+\code{Camera} exposes position/basis/view/view-projection/FOV getters but no
+projection or near/far getters, and its stored projection defaults to identity
+with a 60-degree FOV fallback. The snapshot therefore requires an explicit
+projection matrix and rejects identity/default/degenerate projections rather
+than fabricating a camera.
+
+The real engine projection contract is right-handed view space looking down
+$-Z$ with Vulkan zero-to-one depth (\code{GLM_FORCE_DEPTH_ZERO_TO_ONE}) and a
+Vulkan Y flip (\code{projection[1][1] *= -1}); near/far and focal scales are
+recovered from that matrix. Frustum extraction uses \code{near = clip.z >= 0}
+and \code{far = clip.w - clip.z >= 0}, not OpenGL near/far rows. Snapshot
+validation rejects non-finite input, invalid/non-orthogonal/left-handed basis,
+zero viewport, unsupported or mismatched projection structure,
+projection/viewport aspect mismatch, FOV outside 5--170 degrees, invalid
+near/far, degenerate planes, invalid focal scales and non-positive LOD target.
+Quantization uses explicit grids (position 1e-4, basis 1e-6 plus deterministic
+re-orthonormalization, scalar/FOV/aspect/focal/LOD grids 1e-5--1e-4) and
+derives normalized planes from the quantized values; planes are not
+independently rounded so tiny far-plane normals remain accurate.
+
+\code{CameraPriorityEvaluator} is a pure function of snapshot and value-based
+\code{CellPriorityInput} (non-cubic AABB min/max, canonical Task A Morton code,
+layer/work IDs, current/desired edge lengths, explicit readiness category,
+per-layer LOD scale and caller fairness-age bucket). It computes exact
+double-intermediate squared AABB distance (closest point, not centre or sphere),
+the complete AABB camera-space depth interval along forward (negative/crossing
+depths remain evaluated), conservative frustum classification (Inside if
+strictly inside all planes; Outside only when wholly beyond a plane by more
+than the 1e-5 tolerance; touching/uncertain is Intersecting), and a conservative
+projected pixel footprint (perspective eight-corner projection when fully in
+front of near, capped at the viewport diagonal; camera-inside/behind/crossing
+camera or near returns the conservative maximum; orthographic uses projected
+world extents and projection focal scale). The LOD target is
+\code{snapshot.lodPixels * lodTargetScale} (default 8 px; water 0.25 preserves
+\code{RM_WATER_LOD_SCALE}); \code{deficitRatio = max(1, footprint/target,
+currentEdge/desiredEdge)} capped at 17 maps monotonically to integer
+\code{detailDeficitBand = 4095 - floor((ratio-1)/(1/256))}. Readiness is an
+explicit value category (GpuPublished, StagedForGpu, CpuResident,
+DiskPersisted, Loading, Unloading, Unavailable, CapPruned; lower preferred)
+with no residency-manager lookups.
+
+\code{CellPriority::comparePriority} is an ascending lexicographic order where
+less means higher priority: valid precedes invalid; then visibility band,
+detail-deficit band, exact squared AABB distance, exact minimum camera depth,
+readiness band, fairness-age bucket descending, canonical Morton ancestor-first
+(Task A), layer ID, work ID and snapshot ID. No pointers, randomness, time,
+insertion order or NaN ordering participate; invalid inputs produce
+deterministic lowest-priority results with typed status diagnostics and
+\code{evaluate()} is pure/allocation-free/stateless. Task B excludes traversal
+or priority queues, budgets, fairness accumulation, hysteresis, residency or
+Phase 5B integration, GPU/streaming/shader changes, Hi-Z, camera-relative Morton
+and Hilbert traversal.
+
+The standalone CPU suite (\fpath{scripts/test_camera_priority.sh}, 6,373
+checks, 0 failures, normal and ASan/UBSan) covers snapshot/projection
+validation and quantization, exact distance/depth, conservative frustum
+classification across all six planes including touching and tolerance
+boundaries, projected footprint/LOD/water/orthographic behavior, every
+readiness category, priority/tie-break ordering, invalid diagnostics and
+comparator invariants under shuffled insertion order. The CPU microbenchmark
+(\fpath{scripts/bench_camera_priority.sh}) records separate snapshot, geometry,
+full-evaluation, comparator and sorting timings plus exact-vs-centre/sphere
+distance error on a deterministic 16,384-cell workload, with raw results under
+\fpath{logs/camera-prioritized-morton/task-b/}; it is a wall-clock CPU
+microbenchmark, not frame time or GPU validation.
