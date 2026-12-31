@@ -1557,7 +1557,7 @@ void TreeWidget::exportTreeAsset() {
         return;
     }
     assetStatus_ = "Exported " + path + " + foliage/" + type +
-                   ".vkfoliage (v2 tree/foliage documents)";
+                   ".vkfoliage (.vktree v3 / .vkfoliage v2 documents)";
 }
 
 void TreeWidget::exportTreeModel() {

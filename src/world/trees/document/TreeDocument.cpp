@@ -3,16 +3,25 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <array>
 #include <fstream>
+#include <limits>
 #include <sstream>
+#include <string_view>
 #include <utility>
 
 #include "src/core/io/DocumentJson.hpp"
 #include "src/core/io/JsonWriter.hpp"
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/world/botanical/BotanicalMaterialCatalog.hpp"
 #include "src/world/trees/TreeHandler.hpp"
 
 namespace {
+
+// A document without an explicit version retains legacy v2 semantics. Never
+// initialize this from kFormatVersion or old versionless files would be
+// misclassified as the current v3 schema.
+constexpr int kLegacyImplicitFormatVersion = 2;
 
 geojson::Value jobject() {
     geojson::Value value;
@@ -461,6 +470,154 @@ bool branchingFromJson(const geojson::Value* node, tree::BranchingProfile& b,
            requireFloat(*node, "splitProbability", b.splitProbability, ctx, error);
 }
 
+const char* materialSlotName(size_t index) {
+    switch (index) {
+        case 0: return "trunkBark";
+        case 1: return "branchBark";
+        case 2: return "rootBark";
+        case 3: return "exposedRoot";
+        case 4: return "deadwood";
+        default: return "detailWood";
+    }
+}
+
+std::string& materialSlot(BotanicalMaterialBinding& binding,
+                          size_t index) {
+    switch (index) {
+        case 0: return binding.trunkBark;
+        case 1: return binding.branchBark;
+        case 2: return binding.rootBark;
+        case 3: return binding.exposedRoot;
+        case 4: return binding.deadwood;
+        default: return binding.detailWood;
+    }
+}
+
+const std::string& materialSlot(const BotanicalMaterialBinding& binding,
+                                size_t index) {
+    switch (index) {
+        case 0: return binding.trunkBark;
+        case 1: return binding.branchBark;
+        case 2: return binding.rootBark;
+        case 3: return binding.exposedRoot;
+        case 4: return binding.deadwood;
+        default: return binding.detailWood;
+    }
+}
+
+size_t materialSlotIndex(std::string_view key) {
+    for (size_t i = 0; i < 6; ++i) {
+        if (key == materialSlotName(i)) return i;
+    }
+    return 6;
+}
+
+geojson::Value materialsToJson(const BotanicalMaterialBinding& binding) {
+    geojson::Value object = jobject();
+    documentJsonSetMember(object, "trunkBark", jstr(binding.trunkBark));
+    documentJsonSetMember(object, "branchBark", jstr(binding.branchBark));
+    documentJsonSetMember(object, "rootBark", jstr(binding.rootBark));
+    documentJsonSetMember(object, "exposedRoot", jstr(binding.exposedRoot));
+    documentJsonSetMember(object, "deadwood", jstr(binding.deadwood));
+    documentJsonSetMember(object, "detailWood", jstr(binding.detailWood));
+    return object;
+}
+
+bool validateMaterialBindingWithPath(
+    const BotanicalMaterialBinding& binding, const std::string& ctx,
+    std::string* error) {
+    if (binding.empty()) return true;
+    std::string catalogError;
+    if (BotanicalMaterialCatalog::validateBinding(binding, &catalogError)) {
+        return true;
+    }
+    if (catalogError.rfind("binding must populate all six slots", 0) == 0) {
+        for (size_t i = 0; i < 6; ++i) {
+            if (materialSlot(binding, i).empty()) {
+                if (error) {
+                    *error = ctx + "." + materialSlotName(i) + ": " +
+                             catalogError;
+                }
+                return false;
+            }
+        }
+    }
+    // Catalog slot-specific errors begin with "<slot>: <detail>" or
+    // "<slot> must use organ ...". Always attach the exact slot JSON path.
+    for (size_t i = 0; i < 6; ++i) {
+        const std::string slot = materialSlotName(i);
+        if (catalogError.rfind(slot, 0) != 0 ||
+            catalogError.size() <= slot.size()) {
+            continue;
+        }
+        const char separator = catalogError[slot.size()];
+        if (separator != ':' && separator != ' ') continue;
+        std::string detail = catalogError.substr(slot.size() + 1);
+        while (!detail.empty() && detail.front() == ' ') detail.erase(0, 1);
+        if (error) *error = ctx + "." + slot + ": " + detail;
+        return false;
+    }
+    if (error) *error = ctx + ": " + catalogError;
+    return false;
+}
+
+bool materialsFromJson(const geojson::Value* node, const std::string& ctx,
+                       BotanicalMaterialBinding& out,
+                       std::string* error) {
+    if (!node) {
+        if (error) *error = ctx + ": missing required object for v3";
+        return false;
+    }
+    if (!node->isObject()) {
+        if (error) *error = ctx + ": must be an object";
+        return false;
+    }
+    struct SlotState {
+        bool present = false;
+        std::string value;
+    };
+    std::array<SlotState, 6> slots;
+    for (const auto& [key, value] : node->object) {
+        const size_t index = materialSlotIndex(key);
+        if (index >= 6) {
+            if (error) {
+                *error = ctx + "." + key + ": unknown material slot property";
+            }
+            return false;
+        }
+        if (slots[index].present) {
+            if (error) {
+                *error = ctx + "." + key + ": duplicate material slot property";
+            }
+            return false;
+        }
+        if (value.type != geojson::Value::Type::String) {
+            if (error) {
+                *error = ctx + "." + key + ": must be a string";
+            }
+            return false;
+        }
+        slots[index].present = true;
+        slots[index].value = value.string;
+    }
+    for (size_t i = 0; i < 6; ++i) {
+        if (!slots[i].present) {
+            if (error) {
+                *error = ctx + "." + materialSlotName(i) +
+                         ": missing required string property";
+            }
+            return false;
+        }
+    }
+    BotanicalMaterialBinding parsed;
+    for (size_t i = 0; i < 6; ++i) {
+        materialSlot(parsed, i) = slots[i].value;
+    }
+    if (!validateMaterialBindingWithPath(parsed, ctx, error)) return false;
+    out = std::move(parsed);
+    return true;
+}
+
 geojson::Value parametersToJson(const tree::TreeParameters& p) {
     geojson::Value o = jobject();
     documentJsonSetMember(o, "species", jnum(static_cast<int>(p.species)));
@@ -570,15 +727,18 @@ geojson::Value parametersToJson(const tree::TreeParameters& p) {
     documentJsonSetMember(o, "fruitPersists", jbool(p.fruitPersists));
     documentJsonSetMember(o, "featureMatureStage", jnum(p.featureMatureStage));
     documentJsonSetMember(o, "variationIntensity", jnum(p.variationIntensity));
+    documentJsonSetMember(o, "materials", materialsToJson(p.materials));
     return o;
 }
 
 bool parametersFromJson(const geojson::Value* node, tree::TreeParameters& p,
-                        const std::string& ctx, std::string* error) {
+                        int sourceVersion, const std::string& ctx,
+                        std::string* error) {
     if (!node || !node->isObject()) {
         if (error) *error = ctx + " must be an object";
         return false;
     }
+    p.materials = BotanicalMaterialBinding{};
     int species = 0, ageStage = 0, generationLod = 0, crownShape = 0,
         crownDistribution = 0, taperFunction = 0;
     if (!requireInt(*node, "species", species, ctx, error) ||
@@ -733,6 +893,12 @@ bool parametersFromJson(const geojson::Value* node, tree::TreeParameters& p,
     p.crownShape = static_cast<tree::CrownShape>(crownShape);
     p.crownDistribution = static_cast<tree::AttractorDistribution>(crownDistribution);
     p.taperFunction = static_cast<tree::TaperFunction>(taperFunction);
+    if (sourceVersion == TreeDocument::kFormatVersion) {
+        if (!materialsFromJson(documentJsonMember(*node, "materials"),
+                               ctx + ".materials", p.materials, error)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -757,6 +923,10 @@ bool TreeDocument::validate(std::string* error) const {
         if (base == -1) continue; // optional family-slot sentinel
         if (base < 0 || static_cast<uint32_t>(base) >= kProceduralTextureBaseCount)
             return fail("placementMaterials base index out of range");
+    }
+    if (!validateMaterialBindingWithPath(parameters.materials,
+                                         "tree.parameters.materials", error)) {
+        return false;
     }
     if (foliagePath.empty()) return fail("foliage reference is empty");
     if (!hasFoliage) return fail("referenced foliage document is not loaded");
@@ -1020,21 +1190,28 @@ bool TreeDocument::deserialize(const std::string& json, std::string* error) {
         if (error) *error = "unrecognized tree format";
         return false;
     }
-    double version = kFormatVersion;
+    int effectiveVersion = kLegacyImplicitFormatVersion;
     if (const geojson::Value* v = documentJsonMember(root, "version")) {
-        if (!documentJsonIsFiniteNumber(*v) || std::floor(v->number) != v->number ||
-            v->number < 1.0) {
+        if (!documentJsonIsFiniteNumber(*v) ||
+            std::floor(v->number) != v->number || v->number < 1.0) {
             if (error) *error = "tree version is invalid";
             return false;
         }
-        version = v->number;
-    }
-    if (version > kFormatVersion) {
-        if (error) *error = "tree version " +
-                            std::to_string(static_cast<int>(version)) +
-                            " is newer than supported (max " +
-                            std::to_string(kFormatVersion) + ")";
-        return false;
+        if (v->number > static_cast<double>(kFormatVersion)) {
+            std::string versionText;
+            if (v->number <= static_cast<double>(std::numeric_limits<int>::max())) {
+                versionText = std::to_string(static_cast<int>(v->number));
+            } else {
+                std::ostringstream text;
+                text << v->number;
+                versionText = text.str();
+            }
+            if (error) *error = "tree version " + versionText +
+                                " is newer than supported (max " +
+                                std::to_string(kFormatVersion) + ")";
+            return false;
+        }
+        effectiveVersion = static_cast<int>(v->number);
     }
     TreeDocument loaded;
     if (const geojson::Value* meta = documentJsonMember(root, "metadata");
@@ -1082,7 +1259,8 @@ bool TreeDocument::deserialize(const std::string& json, std::string* error) {
         model && model->type == geojson::Value::Type::String)
         loaded.modelPath = model->string;
     if (!parametersFromJson(documentJsonMember(root, "parameters"),
-                            loaded.parameters, "tree.parameters", error))
+                            loaded.parameters, effectiveVersion,
+                            "tree.parameters", error))
         return false;
     const geojson::Value* skeleton = documentJsonMember(root, "skeleton");
     if (!skeleton || !skeleton->isObject()) {
@@ -1275,11 +1453,13 @@ bool TreeDocument::deserialize(const std::string& json, std::string* error) {
             loaded.detailSegments.push_back(d);
         }
     }
+    loaded.formatVersion = kFormatVersion;
     *this = std::move(loaded);
     return true;
 }
 
 bool TreeDocument::saveToFile(const std::string& path, std::string* error) const {
+    if (!validate(error)) return false;
     try {
         const std::filesystem::path p(path);
         if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());

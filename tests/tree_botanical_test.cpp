@@ -687,9 +687,11 @@ void testDocumentsAndExport() {
     const std::string serialized = source.serialize();
     std::string error;
     check(round.deserialize(serialized, &error),
-          "TreeDocument v2 deserializes: " + error);
+          "TreeDocument v3 deserializes: " + error);
     check(round.serialize() == serialized,
-          "TreeDocument v2 canonical round-trip");
+          "TreeDocument v3 canonical round-trip");
+    check(round.parameters.materials == source.parameters.materials,
+          "TreeDocument v3 preserves semantic binding");
     check(round.roots.size() == source.roots.size() &&
               round.features.size() == source.features.size() &&
               round.cavities.size() == source.cavities.size() &&
@@ -831,8 +833,9 @@ void testDocumentsAndExport() {
                   migrated.detailSegments.empty() &&
                   migrated.parameters.season == tree::TreeSeason::Summer &&
                   !migrated.parameters.rootsEnabled &&
-                  migrated.parameters.barkType == tree::BarkType::Fissured,
-              "v1 tree loads with neutral botanical defaults");
+                  migrated.parameters.barkType == tree::BarkType::Fissured &&
+                  migrated.parameters.materials.empty(),
+              "v1 tree loads with neutral botanical defaults and empty binding");
         migrated.hasFoliage = true;
         migrated.foliage = source.foliage;
         check(migrated.validate(&error),

@@ -18,16 +18,17 @@ namespace tree {
 class TreeHandler;
 }
 
-// Versioned `.vktree` authored tree document (format "vulkan-tree", v2; v1
-// documents load transparently with neutral botanical defaults). A tree asset
-// stores its typed growth/botanical parameters (foliage externalised to a
-// referenced `.vkfoliage`), the authored skeleton/root/feature/cavity snapshot
-// exported from the Tree Lab (so scenes load it without re-simulating space
-// colonization or botanical passes), optional rendered `.vkmodel` reference and
-// impostor metadata.
+// Versioned `.vktree` authored tree document (format "vulkan-tree", v3; v1/v2
+// documents load transparently with neutral defaults and an empty semantic
+// material binding). A tree asset stores its typed growth/botanical parameters
+// (foliage externalised to a referenced `.vkfoliage`, semantic six-slot
+// `parameters.materials` inline in v3), the authored skeleton/root/feature/
+// cavity snapshot exported from the Tree Lab (so scenes load it without
+// re-simulating space colonization or botanical passes), optional rendered
+// `.vkmodel` reference and impostor metadata.
 class TreeDocument {
 public:
-    static constexpr int kFormatVersion = 2;
+    static constexpr int kFormatVersion = 3;
     static constexpr const char* kFormatIdentifier = "vulkan-tree";
     static constexpr const char* kExtension = ".vktree";
 
