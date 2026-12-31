@@ -239,8 +239,13 @@ CPU tests pass (gardens 162 checks, agriculture 276 checks; 0 failures) and
 RC=139 flat split-shading smoke failure recorded in `logs/civilization-validation/`
 is superseded by the current shader baseline (`OctreeRaymarchShadeFlat.frag.spv`
 1,591,668 B, SHA-256 `1773ae3f...`), which compiles and renders cleanly in
-Maximum mode; the full audit, per-scenario captures and widget controls are
-documented in `docs/civilization_labs_runtime_validation_closure.tex`.
+Maximum mode with the documented RADV flat compatibility environment
+(`VULKAN_DISABLE_PROCEDURAL_SHADING=1 VULKAN_DISPLACEMENT=0`); the full audit,
+per-scenario captures, device-loss and geometry-resolution corrections and
+widget controls are documented in
+`docs/civilization_labs_runtime_validation_closure.tex`. The closure pass also
+fixed missing `.vkmodel` impostor metadata and SDF minimum-cell/ground-slab
+resolution aliasing in the lab scene builders.
 
 ## Interactive Historical Agriculture Lab and runtime closure
 

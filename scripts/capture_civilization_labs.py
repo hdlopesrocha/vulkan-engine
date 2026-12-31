@@ -802,16 +802,30 @@ def run_live_tests(out: Path, xdisplay: str, port: int, timeout: float,
         env_extra["VULKAN_DISPLACEMENT"] = "0"
     server = AgentServer(out, xdisplay, port + 1, "live-server.log", env_extra)
     titles = {}
+    live_scenes = {}
     for k in ("architecture", "religious", "gardens", "agriculture"):
         doc = json.loads((ROOT / LABS[k]["scene"]).read_text())
-        titles[k] = doc.get("presentation", {}).get("displayName") or doc.get("sceneName", "")
+        key = LABS[k]["key"]
+        entries = doc.get("sceneConfiguration", {}).get(key, {}).get("entries", [])
+        if entries:
+            doc["sceneConfiguration"][key]["entries"] = entries[:1]
+        title = f"Live {k.capitalize()} Lab"
+        doc.setdefault("metadata", {})["name"] = title
+        doc["sceneName"] = title
+        doc.setdefault("presentation", {})["displayName"] = title
+        scenes_dir = out / "scenes"
+        scenes_dir.mkdir(parents=True, exist_ok=True)
+        live_path = scenes_dir / f"live__{k}.vkscene"
+        live_path.write_text(json.dumps(doc, indent=2) + "\n")
+        titles[k] = title
+        live_scenes[k] = live_path
     try:
         print("[live] starting Maximum agent server ...", flush=True)
         server.start(timeout=max(timeout, 1800.0))
         for kind in ("architecture", "religious", "gardens", "agriculture"):
             slug = f"live-regeneration-{kind}"
             print(f"[live] {kind} ...", flush=True)
-            scene_path = ROOT / LABS[kind]["scene"]
+            scene_path = live_scenes[kind]
             title = titles[kind]
             png_path = out / "captures" / kind / f"{slug}.png"
             log_path = out / "logs" / f"{slug}.log"
@@ -820,7 +834,7 @@ def run_live_tests(out: Path, xdisplay: str, port: int, timeout: float,
                 "kind": kind,
                 "slug": slug,
                 "title": f"Live widget/controller regeneration ({kind})",
-                "scene": LABS[kind]["scene"],
+                "scene": str(live_scenes[kind].relative_to(ROOT)),
                 "command": [str(APP), f"--serve={port+1}", "--headless", "--local"],
                 "env": {k: server.env[k] for k in sorted(server.env)},
                 "capturedUtc": utc_now(),
@@ -935,36 +949,35 @@ def main() -> int:
             print("[live] running live regeneration tests ...", flush=True)
             live_results = run_live_tests(out, xdisplay, 8131, args.timeout,
                                           args.flat_shading_compat)
-        if not args.skip_captures:
-            manifest_path = out / "manifest.json"
-            if manifest_path.exists():
-                manifest = json.loads(manifest_path.read_text())
-                manifest.update({
-                    "app": str(APP),
-                    "appSha256": sha256_file(APP),
-                    "gitHead": subprocess.check_output(
-                        ["git", "rev-parse", "HEAD"], cwd=str(ROOT),
-                        text=True).strip(),
-                    "createdUtc": manifest.get("createdUtc", utc_now()),
-                    "environment": environment,
-                    "compatibility": ("VULKAN_DISABLE_PROCEDURAL_SHADING=1 "
-                                      "VULKAN_DISPLACEMENT=0"
-                                      if args.flat_shading_compat else None),
-                })
-                if live_results:
-                    manifest["liveRegeneration"] = live_results
-                manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-                if not args.only and not args.lab:
-                    for kind in LABS:
-                        subset = [e for e in manifest["scenarios"] if e["kind"] == kind]
-                        if subset:
-                            (out / f"manifest-{kind}.json").write_text(json.dumps({
-                                "format": "civilization-labs-validation-manifest",
-                                "version": 1, "kind": kind, "quality": "maximum",
-                                "resolution": "1280x720",
-                                "compatibility": manifest.get("compatibility"),
-                                "scenarios": subset,
-                            }, indent=2) + "\n")
+        manifest_path = out / "manifest.json"
+        if manifest_path.exists():
+            manifest = json.loads(manifest_path.read_text())
+            manifest.update({
+                "app": str(APP),
+                "appSha256": sha256_file(APP),
+                "gitHead": subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=str(ROOT),
+                    text=True).strip(),
+                "createdUtc": manifest.get("createdUtc", utc_now()),
+                "environment": environment,
+                "compatibility": ("VULKAN_DISABLE_PROCEDURAL_SHADING=1 "
+                                  "VULKAN_DISPLACEMENT=0"
+                                  if args.flat_shading_compat else None),
+            })
+            if live_results:
+                manifest["liveRegeneration"] = live_results
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+            if not args.only and not args.lab:
+                for kind in LABS:
+                    subset = [e for e in manifest["scenarios"] if e["kind"] == kind]
+                    if subset:
+                        (out / f"manifest-{kind}.json").write_text(json.dumps({
+                            "format": "civilization-labs-validation-manifest",
+                            "version": 1, "kind": kind, "quality": "maximum",
+                            "resolution": "1280x720",
+                            "compatibility": manifest.get("compatibility"),
+                            "scenarios": subset,
+                        }, indent=2) + "\n")
         all_results = results + live_results
         failed = [e for e in all_results if not e["passed"]]
         print(f"[capture] total={len(all_results)} "
