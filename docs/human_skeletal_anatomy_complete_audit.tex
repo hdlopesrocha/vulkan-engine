@@ -1,0 +1,1969 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{A}{>{\raggedright\arraybackslash}p{2.55cm}}
+\newcolumntype{B}{>{\raggedright\arraybackslash}p{2.05cm}}
+\newcolumntype{C}{>{\raggedright\arraybackslash}p{1.35cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\crit}{\textbf{\textcolor{red!75!black}{CRITICAL}}}
+\newcommand{\high}{\textbf{\textcolor{orange!90!black}{HIGH}}}
+\newcommand{\med}{\textbf{\textcolor{blue!70!black}{MEDIUM}}}
+\newcommand{\low}{\textbf{\textcolor{green!50!black}{LOW}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Human Skeletal Anatomy Audit and\\
+Reconstruction Plan}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Human Skeletal Anatomy Audit and Reconstruction Plan}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+\label{sec:exec}
+
+This document is the TASK 01 \emph{investigation and technical specification
+only}. No source, shader, configuration, test or existing report was modified
+for this audit, and no build, Vulkan application run, GPU capture batch or new
+screenshot/log was produced. The sole repository deliverable is this file.
+All implementation claims below were re-verified against the actual files at
+inspected master HEAD \code{bc85b9d54a873caa62594aadd85cd42a1a784803}
+(31 December 2026); comments were not treated as evidence of rendered shape.
+The working tree also contained unrelated concurrent edits
+(\fpath{src/app/controllers/RaymarchBuildResult.hpp} and generated handbook
+charts) which were left untouched. TASK 09 (lower limbs and feet) was
+in progress concurrently: at the inspected snapshot no Task 09 files
+(\code{CharacterLowerLimb*} or \code{LowerLimbMotion}) existed yet, and the
+lower-limb block was still the legacy inline primitive code in
+\fpath{src/geometry/character/CharacterSkeletalGeometry.cpp}. Lower-limb
+findings in this report therefore describe that inspected state and must be
+re-checked after TASK 09 is integrated; Tasks 04--08 were already committed
+and are included in the audited HEAD.
+
+\paragraph{Verified current state.}
+The skeleton has complete \emph{semantic} coverage: 237 stable
+\code{CharacterBoneId} values, 180 visualization modes and 209 validation
+cameras. Every major region now has a dedicated builder:
+\code{CharacterShoulderGirdleGeometry}, \code{CharacterVertebralColumnGeometry},
+\code{CharacterThoracicCageGeometry}, \code{CharacterPelvicGirdleGeometry}
+and \code{CharacterUpperLimbGeometry} were added by Tasks 04, 05, 06, 07 and
+08, while the craniofacial shell and the not-yet-reconstructed lower-limb block
+remain inside \code{CharacterSkeletalGeometry::build()}. The latest archived
+Task 08 benchmark/build reports 282 upper-limb primitives, 1778 skeletal
+primitives, 5152 full-anatomy primitives, 108\,736 packed GPU words
+(1\,739\,776\,B), maximum sampled Lipschitz slope 0.962786, and zero CPU/GPU
+packed parity error; the historical 5\,500-primitive and 4\,MiB packed-word
+tests still pass, leaving only 348 full-anatomy primitives of headroom before
+the primitive budget is reached.
+
+\paragraph{Central finding.}
+Structure and coverage improved substantially in Tasks 04--08 (dedicated
+landmark APIs, measured articulation helpers, subtractive CSG for glenoid,
+fossae, cavities, sternal notches and long-bone grooves, and many new
+regression tests). However, the available Maximum-quality screenshots show that
+\emph{anatomical recognisability is still not achieved across the skeleton}:
+\begin{itemize}
+  \item \textbf{Skull:} unchanged additive-only assembly of a large smooth
+    ellipsoid calvarium, ellipsoid/box/capsule plates, maxillary box slabs,
+    rod zygomatic arches and a capsule mandible. There is \emph{no subtractive
+    CSG primitive in the entire skull block} (lines 222--692 of
+    \code{CharacterSkeletalGeometry.cpp}); no render of the current skull was
+    found anywhere under \code{logs/}. Orbits, piriform aperture, nasal cavity,
+    temporal fossae and foramen magnum are absent or only accidental gaps;
+    \code{CharacterSkullFrame}'s orbital and nasal anchors are computed but not
+    consumed by the skull authoring code.
+  \item \textbf{Scapula and shoulder girdle:} Task 04 added a 7-station
+    S-curved clavicle, a 6-station swept scapular body with borders/spine/
+    acromion/coracoid, 14 subtractive cuts (glenoid bowl, fossae, notches) and
+    86 bilateral primitives. Existing renders still read as a rounded
+    rectangular paddle with circular cookie-cutter depressions, a bulbous stick
+    spine, a spherical hollow-ball glenoid with a diamond-shaped capsule rim,
+    and a tapered rod clavicle with white bulb ends. The scapula is not yet a
+    recognisable triangular 3D blade with trabecular-thickness modulation and
+    convincing fossae.
+  \item \textbf{Thoracic cage and spine:} Task 05/06 added regional vertebrae,
+    23 cut-annulus/nucleus discs, a five-segment sacrum with 8 foraminal cuts,
+    24 differentiated ribs with head/neck/tubercle/cartilage and a 29-primitive
+    three-region sternum. Renders still show stacked block ribs/vertebrae,
+    visibly kinked/ribbon-like rib shafts, blue cartilage tubes that appear
+    disconnected at the sternal end, and a block-stacked sternum. Current
+    vertebral screenshots are absent from the inspected workspace even though
+    the Task 05 report lists them.
+  \item \textbf{Pelvis:} Task 07 added 99 primitives, bilateral concave
+    acetabular cuts, open obturator foramina, symphysis and SI discs. Current
+    renders show narrow vertical iliac prongs rather than broad concave
+    wings, hollow-ball/cylinder acetabula, lumpy rim capsules and a blocky
+    sacrum. The builder defines a \code{CurvedPlate} helper but never calls it
+    ((void)curvedPlate); the iliac wing is three swept panels.
+  \item \textbf{Upper limbs and hands:} Task 08 added 282 differentiated
+    primitives with subtracted humeral/radial/ulnar fossae and 56 cartilage
+    pads. Renders still show smooth capsule/pear long bones with lumpy
+    epicondyle/condyle blobs, pebble-like carpal ellipsoids separated by
+    floating white block pads, and uniform capsule-and-bead digits.
+  \item \textbf{Lower limbs and feet:} at inspected HEAD these remain the
+    legacy inline ellipsoid/capsule block (femur only head/neck/trochanters/
+    two capsules/condyle ellipsoids; single-ellipsoid patella; capsule tibia/
+    fibula; seven tarsal ellipsoids; capsule metatarsals/toes; no dedicated
+    landmarks, articulation helper, modes, tests or captures). TASK 09 is
+    already tasked with replacing this region.
+\end{itemize}
+
+\paragraph{Priorities.}
+TASK 02 should reconstruct the skull only (cranial vault, facial skeleton,
+genuine subtractive orbital/nasal/basicranial cavities, mandible, hyoid/
+ossicles, and current-HEAD multi-view Maximum captures), aligned with the
+existing TASK 02 prompt. TASK 02 must also address the skull's single shared
+\code{kSkullBone} cut domain (hard limit 8 cuts per domain) and the full-anatomy
+primitive budget (only 348 primitives remaining). Follow-up tasks after TASK 03
+should then rebuild the scapula/clavicle, vertebral detail, ribs/sternum,
+upper-limb hands, pelvis and lower limbs while preserving all stable IDs,
+hierarchy, landmark APIs, CPU/GPU parity and the SDF-first (no mesh, no
+Marching Cubes/QEF) architecture.
+
+\section{Inspected repository state and evidence conventions}
+\label{sec:state}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{A Y}
+\toprule
+Item & Verified value / path \\
+\midrule
+Inspected master HEAD &
+\code{bc85b9d54a873caa62594aadd85cd42a1a784803}
+(\emph{anatomy: fix Task 08 handbook test row termination}) \\
+Task 04 commit & \code{4365bbe6} (shoulder girdle; builder unchanged after task) \\
+Task 05 commit & \code{872f4c7c} / report \code{538884c1} (vertebral; builder unchanged) \\
+Task 06 commit & \code{fe41e830} / related \code{b1e6aa5a} (thoracic cage) \\
+Task 07 commit & \code{514846cc} / \code{cc010e12} (pelvic girdle; builder unchanged) \\
+Task 08 commit & \code{fde95d66} / report \code{9271a473} (upper limbs/hands) \\
+Worktree unrelated dirt &
+\code{src/app/controllers/RaymarchBuildResult.hpp}; six modified
+\code{docs/handbook/figures/charts/} files. Not touched. \\
+TASK 09 status &
+In progress concurrently; no Task 09 lower-limb source/test files present at
+inspection time; lower limbs still legacy inline block. \\
+Inspected evidence &
+Existing archived PNGs/metadata under \code{logs/human-shoulder-girdle/},
+\code{logs/human-upper-limbs-hands/},
+\code{logs/reports/human-pelvic-girdle/} and
+\code{logs/reports/human-thoracic-cage/}; archived test logs/benchmark JSON;
+existing reports under \code{docs/}. \\
+Missing evidence &
+No PNGs under \code{logs/} for skull, complete skeleton, vertebral column or
+lower limbs; \code{logs/human-vertebral-column/} is absent although the Task
+05 report references it; earlier draft paths under
+\code{logs/human-anatomy-integration/} and
+\code{logs/human-skeleton-cranial-anatomy-upgrade/} do not exist in the
+workspace. \\
+\bottomrule
+\end{tabularx}
+\caption{Inspection snapshot and strict evidence boundary.}
+\end{table}
+
+All statements about current geometry are marked implicitly as either
+\emph{structural} (derived directly from inspected source and archived test
+output) or \emph{visual} (grounded in an exact existing screenshot path in
+Section~\ref{sec:evidence}). No external anatomical reference is used as
+evidence of current implementation. No benchmark or validation result was
+invented: numbers quoted in Sections~\ref{sec:sdf} and~\ref{sec:matrix} come
+from archived Task 04--08 test logs, reports and benchmark JSON and retain
+their scope (CPU construction, packed-word budgets and validation-capture
+render timings --- not a steady-state GPU frame benchmark).
+
+\section{Repository architecture overview (verified)}
+\label{sec:arch}
+
+\subsection{Skeleton, hierarchy, profiles and articulation}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{A l Y}
+\toprule
+Files & Key type(s) & Verified role \\
+\midrule
+\code{src/core/character/CharacterBoneId.hpp/.cpp} &
+\code{CharacterBoneId} &
+237 stable identifiers; 0..17 legacy vertical-slice IDs preserved; appended
+axial, cranial, limb, hand and foot details; keys/display names, left/finger/
+toe/vertebra predicates (\code{kCharacterBoneCount=237} at
+\code{CharacterBoneId.hpp:258}). \\
+\code{SkeletonBone.hpp}, \code{JointConstraint.hpp},
+\code{SkeletonPose.hpp/.cpp} &
+per-bone rest/joint/pose &
+Parent index, rest-local translation/rotation, joint type/limits/stiffness/
+damping/axis; per-instance local rotations/offsets; Euler-degree clamped limits. \\
+\code{CharacterSkeleton.hpp/.cpp} &
+\code{CharacterSkeleton} &
+1078-line rest table; 1.75\,m calibrated hierarchy; \code{neutralOverride}
+for C1--L5 and mandible (lines 866--896); morphology warp; \code{restWorld()},
+\code{evaluateWorld()}, \code{clampPose()}. Skull and mandible are under
+\code{Head}/\code{Skull}; C1 under \code{Neck}; clavicle/scapula under
+\code{Chest}; pelvis components under \code{Pelvis}. \\
+\code{SkeletalMorphology.hpp/.cpp},
+\code{SkeletalProfilePreset.hpp/.cpp} &
+\code{SkeletalMorphology} &
+Bounded robusticity, regional scales, cranial/facial/forehead/brow/chin,
+pelvic inlet/outlet/subpubic/iliac/sacrum, femoral head/neck, asymmetry
+($-1..1$), age, variation seed; metric getters in metres; deterministic
+\code{warpPointForBone} warp. \\
+\code{CharacterAnatomyProfile.hpp/.cpp} &
+\code{CharacterAnatomyProfile} &
+Persists proportions, skeletal, dental, facial, skin, fat, muscle etc;
+\code{anatomyDetail} 0.25--1.0 LOD; JSON validation/content hash. \\
+\code{CharacterShoulderGirdleArticulation.hpp/.cpp},
+\code{CharacterUpperLimbArticulation.hpp/.cpp},
+\code{ShoulderGirdleMotion.hpp}, \code{UpperLimbMotion.hpp} &
+articulation helpers &
+Task 04 saddle/gliding/ball shoulder motion with glenohumeral translation
+alignment; Task 08 elbow/forearm/wrist/finger/thumb motion and \code{grasp()},
+composable with shoulder motion via \code{applyWithShoulder}. No equivalent
+lower-limb motion API exists at inspected HEAD. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Geometry builders, SDF primitives and surface domains}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{A l Y}
+\toprule
+Files & Key type(s) & Verified role \\
+\midrule
+\code{src/geometry/character/CharacterSkeletalGeometry.hpp/.cpp} &
+\code{CharacterSkeletalGeometry::build} &
+1063 lines; 17 legacy joint-core spheres; \emph{skull block lines 222--692};
+delegates vertebral, thoracic, shoulder, pelvic and upper-limb builders
+(lines 694--736); \emph{legacy lower-limb/foot block lines 737--1060}. \\
+\code{CharacterVertebralColumnGeometry.cpp} &
+Task 05 builder &
+810 lines; C1 atlas ring, C2--L5 regional bodies/arches/processes/facets,
+23 cut annulus + nucleus discs, 5-segment sacrum with 8 foramina cuts,
+4-segment coccyx. \\
+\code{CharacterThoracicCageGeometry.cpp} &
+Task 06 builder &
+624 lines; 24 ribs with head/neck/tubercle/shaft segments/costal grooves,
+20 cartilage sweeps, 29-primitive sternum with 3 notch cuts, respiratory
+deformation helper. \\
+\code{CharacterShoulderGirdleGeometry.cpp} &
+Task 04 builder &
+633 lines; bilateral clavicles/scapulae, processes, glenoid cavity cut, fossa/
+notch cuts, SC/AC/GH cartilage; semantic \code{ShoulderPart}. \\
+\code{CharacterPelvicGirdleGeometry.cpp} &
+Task 07 builder &
+599 lines; ilium (3 swept wing panels + crest/borders/cuts), ischium, pubis,
+concave acetabulum/notch cuts, SI/symphysis discs; open obturator foramina;
+semantic \code{PelvicPart}. \\
+\code{CharacterUpperLimbGeometry.cpp} &
+Task 08 builder &
+887 lines; humerus/radius/ulna with grooves/fossa cuts, 8 carpals, 5
+metacarpals, 14 phalanges, 56 cartilage pads, 20 subtractive cuts; semantic
+\code{UpperLimbPart}. \\
+\code{CharacterPrimitive.hpp}, \code{CharacterPrimitiveKind.hpp},
+\code{CharacterSweepSample.hpp}, \code{CharacterSurfaceGroup.hpp},
+\code{CharacterMaterialStyle.hpp} &
+primitive model &
+Six kinds: TaperedCapsule 0, Ellipsoid 1, Sphere 2, RoundedBox 3, SweptTube 4,
+CurvedPlate 5; per-primitive layer/style/bone/region/blend/surfaceGroup/
+surfaceSubId/subtractive; 64 CPU material styles (Bone, Cartilage,
+NucleusPulposus, AlveolarBone, Ligament, etc.); bone group
+\code{100+id}, skull group \code{kSkullBone=3021}. \\
+\code{CharacterSkullFrame.hpp/.cpp} &
+\code{CharacterSkullFrame} &
+45-line implementation derives vault centre, neurocranium/cranial-cavity/brain
+envelopes, orbit centres, nasal aperture centre, mandible pivot/chin and face
+size from skeleton + morphology. Used by dentition and brain; skull block
+uses only \code{center}, \code{neurocranium}, \code{chin},
+\code{mandiblePivot} and scale; orbit/nasal/face anchors are not consumed for
+skull construction. \\
+\code{CharacterSdfModel.hpp/.cpp} &
+CPU SDF model &
+1342 lines; BVH per domain/group; domains keyed by
+\code{(layer, style, surfaceGroup)}; cut cap
+\code{kMaxGpuCsgCutsPerDomain=8} (line 175); subtractive kinds 0--3;
+\code{packGpuWords} and parity evaluation. \\
+\code{shaders/includes/octree/RaymarchDynamicSdf.glsl} &
+GPU SDF mirror &
+1825 lines; matches primitive kinds including \code{rmCharSdCurvedPlate} and
+cut evaluator; reloads style/region/sub-id; nearest-first group BVH and
+ordered primitive BVH; conservative bounds; smooth-min unions and smooth-max
+cuts. \\
+\code{CharacterAnatomyBuilder.cpp} &
+composition root &
+10\,608 lines; \code{buildAll} line 10\,582; \code{buildCompleteSkeletonLayer}
+(line 993) calls \code{CharacterSkeletalGeometry::build} plus dentition and
+brain; adds soft tissue, muscles, tendons, fascia, limbs etc. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Primitive kind semantics.}
+\code{SweptTube} stores ordered stations with position, elliptical
+\code{(width, thickness)}, a reference normal, superelliptic
+\code{profilePower} (2--4) and \code{sweepCapScale}. \code{CurvedPlate} is a
+thin doubly-curved superelliptic plate with normalized convex curvature drops,
+distal taper, rim rounding and profile power; it is used by nails/garments/
+some organs but \emph{not by any current skeletal region} (the pelvic builder
+creates a helper and discards it). Both have explicit CPU/GPU mirrors
+(\code{CharacterSdfModel.cpp} and \code{RaymarchDynamicSdf.glsl}).
+\code{subtractive=true} adds a primitives to a post-union smooth-max cut pass;
+the shader cut evaluator supports ellipsoid, sphere, rounded box and tapered
+capsule only, and at most 8 cuts are packed per composition domain.
+
+\paragraph{Domains, identity and articulation.}
+Separate bones normally own separate \code{(Bone, bone(id))} domains, so
+bones do not smooth-weld across joints; all craniofacial bones are written to
+one shared \code{kSkullBone} smooth domain, while mandible, hyoid and ossicles
+remain separate. Surface groups can smooth-blend internally and are hard-min
+combined across domains. The skeleton hierarchy, joint constraints, morphology
+warp and landmark APIs are independent of primitive authoring; region
+builders author geometry in morphed rest space. Deformation applies bone-delta
+transforms to all primitives owned by a bone, and validation/visualization
+filters operate on layers, styles, bones, regions and \code{surfaceSubId}.
+
+\subsection{Validation, inspection and capture infrastructure}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{A Y}
+\toprule
+System & Verified state at inspected HEAD \\
+\midrule
+Visualization modes &
+180 modes (\code{CharacterVisualizationMode::Count}); region parametrization
+includes \code{skeleton}, \code{skull}, \code{spine}, \code{rib-cage},
+\code{shoulder-girdle}, \code{pelvis}, plus Task 04/05/06/07/08 regional
+modes; controller-only filters/isolation/cross-sections; capture-only env
+controls for shoulder, thoracic, pelvic, upper limb and vertebral parts. \\
+Validation cameras &
+209 views in \code{CharacterAnatomyValidation::cameraViews()}; base 87 views
+preserved; skeletal views include \code{skeleton-head-front/side/
+three-quarter}, \code{skeleton-spine-front/side}, \code{skeleton-ribs-front/
+side}, \code{skeleton-shoulder-front/side/back/three-quarter},
+\code{skeleton-pelvis-front/side}, \code{skeleton-hand-left/right},
+\code{skeleton-foot-left/right}; Task 04--08 regional view families. \\
+Validation scene/project &
+\code{assets/scenes/human-anatomy-validation.vkscene} and
+\code{human-character.vkscene} mirror the 209-view catalogue;
+\code{HumanAnatomyValidationProject} renders a headless PNG frame per
+selected camera; \code{VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation}
+with \code{VULKAN_HUMAN_ANATOMY_MODE}, \code{VULKAN_HUMAN_ANATOMY_VIEWS},
+\code{VULKAN_ANIMATION_OUTPUT} (and capture-only isolation/LOD/motion env). \\
+Tests and archived results &
+\code{human_skeleton_cranial_anatomy_test.cpp} (708 checks),
+\code{human_anatomy_validation_test.cpp} (1795 checks),
+\code{human_shoulder_girdle_test.cpp} (63 checks),
+\code{human_vertebral_column_test.cpp} (47 checks),
+\code{human_thoracic_cage_test.cpp} (59 checks),
+\code{human_pelvic_girdle_test.cpp} (49 checks),
+\code{human_upper_limbs_hands_test.cpp} (55 checks), plus anatomy,
+character, muscular, connective, integumentary, cardiopulmonary, digestive
+suites. Latest Task 08 log: 8108 total checks across 14 suites, 0 failures. \\
+Captured evidence present &
+Task 04: 38 groups / 84 PNGs; Task 06: 21 groups / 58 PNGs; Task 07: 25
+groups / 51 PNGs; Task 08: 40 groups / 101 PNGs; all with 0 scanned
+validation-error lines. Task 05 report claims 19 groups / 53 PNGs, but
+\code{logs/human-vertebral-column/} is absent in this workspace. No skull,
+full bone skeleton or lower-limb screenshots exist under \code{logs/}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Complete skeletal anatomy audit}
+\label{sec:audit-regions}
+
+Each subsection separates the verified implementation, available visual
+evidence, and anatomical deficiencies. Severity is assigned in the matrix in
+Section~\ref{sec:matrix}. Regions whose task-owned captures are absent are
+audited structurally and explicitly marked as lacking visual proof.
+
+\subsection{A. Skull and craniofacial complex (unchanged since cranial baseline)}
+\label{sec:skull}
+
+\paragraph{Implemented inventory.}
+The skull block at \code{CharacterSkeletalGeometry.cpp:222-692} emits
+bone-layer primitives for \code{Skull}, 22 craniofacial bones (frontal,
+bilateral parietal/temporal/zygomatic/maxilla/nasal/lacrimal/palatine/
+inferior nasal concha, occipital, sphenoid, ethmoid, vomer), \code{Mandible},
+\code{Hyoid} and bilateral malleus/incus/stapes. All craniofacial shell
+primitives are forced into \code{kSkullBone=3021}; mandible, hyoid and
+ossicles keep their own bone groups. The block uses only
+\code{ellipsoid}, \code{roundedBox}, \code{TaperedCapsule} and Catmull-Rom
+resampled \code{SweptTube} helpers; \code{grep} confirms \emph{zero
+subtractive primitives in the skull} and no \code{CurvedPlate} use. The test
+suite checks only that all required bone IDs have at least one primitive and
+that a bounding box of frontal/zygomatic/maxilla/sphenoid primitives
+straddles the orbital frame anchor; it does not probe cavities or shape
+(\code{tests/human_skeleton_cranial_anatomy_test.cpp:588-662,1518-1558}).
+
+\paragraph{Vault.}
+A large smooth neurocranium ellipsoid
+($0.500W\times0.400H\times0.490L$, lines 336--339) sits under a basicranium
+ellipsoid and is overlaid by a frontal squama ellipsoid, two large parietal
+ellipsoids ($0.250W\times0.270H\times0.300L$ at $\pm0.205W$, lines 377--385),
+an occipital ellipsoid ($0.330W\times0.320H\times0.070L$) and thin temporal
+squamous ellipsoids. There are no coronal/sagittal/lambdoid/squamosal
+sutures, no thickness/bevel or diploic reading, no frontal/parietal bosses,
+no temporal lines/fossae depression, no external occipital protuberance or
+nuchal lines. The foramen magnum is only an accidental gap between the
+occipital squama, basilar ellipsoid and two condyle ellipsoids --- not a
+carved opening. There is no current-HEAD render of the skull in
+\code{logs/} to verify silhouette beyond code; the previous integration-report
+captures are no longer present in the workspace and cannot be cited as
+current implementation evidence. Structurally the code guarantees a smooth
+ovoid rather than a sculpted calvarium; this is \crit.
+
+\paragraph{Orbits and brow.}
+The frontal bone contributes a glabella ellipsoid and a five-station brow
+sweep whose lateral ends form the zygomatic processes. The comment says ``no
+solid roof plate crosses the socket opening'', but there is no orbital cavity,
+rim loop or conical socket geometry at all: maxilla boxes, sphenoid/ethmoid
+boxes, lacrimal boxes and zygomatic frontal processes merely sit near the
+frame anchor. \code{CharacterSkullFrame::orbitCenterLeft/Right} are computed
+but never used by the skull builder. No superior/inferior orbital fissure,
+optic canal, supraorbital notch/foramen or infraorbital foramen exists. The
+brow reads as a capsule with a glabella bead. Severity \crit.
+
+\paragraph{Zygomatic arch, temporal and mastoid regions.}
+Zygomatic body ellipsoid, frontal-process capsule, four-station sweep arch and
+infraorbital rim capsule are placed alongside temporal capsules for a mastoid
+cone, styloid spike, zygomatic root and petrous ridge (lines 409--436,
+488--516). No temporal fossa is carved; no external acoustic meatus,
+mandibular fossa or articular tubercle exists; the arch is a uniform rod and
+the ``mastoid'' is a capsule rather than a conical pneumatized process; no
+suprameatal crest or stylomastoid foramen relationship. Severity \crit.
+
+\paragraph{Nasal cavity, maxillae and palate.}
+Maxilla bodies are flat-topped rounded boxes
+($0.160W\times0.155H\times0.065L$, lines 527--530) with medial frontal-process
+capsules, four-station alveolar sweeps, canine-eminence ellipsoids and hard
+palate boxes. Nasal bones are capsules; vomer is a box; inferior conchae are
+capsules; ethmoid is two boxes plus lateral boxes; sphenoid has body/lesser-
+wing ellipsoids, greater-wing ellipsoids and pterygoid capsules. There is no
+piriform aperture or nasal cavity, no bony nasal septum framing, no turbinate
+scrolls or meatuses, no maxillary sinus, no incisive or palatine foramina, no
+recognisable pterygoid plates/hamulus, and the midface is box-dominant.
+\code{CharacterSkullFrame::nasalApertureCenter}/face anchors are unused.
+Severity \crit.
+
+\paragraph{Mandible, hyoid and auditory ossicles.}
+Mandible is a separate group built from a chin ellipsoid, a three-station
+mental sweep, four-station hemimandible sweeps (body front--premolar--molar--
+angle), a capsule ramus from angle to pivot, a diagonal coronoid capsule, angle
+ellipsoid and condyle ellipsoid (lines 588--653). It is a U/V-shaped band with
+vertical post-like rami; there is no flattened ramus with masseter/medial
+pterygoid impressions, no mandibular notch distinguishable from a gap between
+two capsules, no condylar neck/head articulation shaping, no coronoid
+triangular process, no mandibular foramen/lingula, mental foramen, oblique
+line, genial tubercles, mylohyoid line, alveolar part/sockets (teeth are a
+separate subsystem), and the condyle is a single ellipsoid. Hyoid is one body
+ellipsoid plus two greater-horn capsules without lesser horns or suspension
+geometry. Six ossicles are single small ellipsoids (stapes rotated ellipsoid)
+rather than stirrup/anvil/hammer forms. Severity \crit for mandible,
+\med/\low{} for ossicle shape detail.
+
+\paragraph{Cranial base and skull--cervical interface.}
+Basicranium is a central ellipsoid; occipital condyles are small ellipsoids
+without atlanto-occipital contact/clearance validation; there is no clivus,
+foramen lacerum/jugular foramen/hypoglossal canal, carotid canal, sella
+turcica or cribriform plate. C1 is generated separately at
+\code{CharacterSkeleton.cpp} rest coordinates; no test verifies condyle--C1
+congruence or brainstem passage. Severity \crit/\high.
+
+\subsection{B. Shoulder girdle (Task 04 implemented; visual recognition still insufficient)}
+\label{sec:shoulder}
+
+\paragraph{Verified implementation.}
+\code{CharacterShoulderGirdleGeometry::build} (633 lines) derives a bilateral
+layout from \code{CharacterShoulderGirdleLandmarks}, which owns over 200 named
+landmark keys (including clavicle endpoints, conoid/trapezoid, scapular
+borders/angles, spine root, acromion stations, coracoid base/bend/tip,
+glenoid centre/frame/rims, SC/AC/GH centres and scapulothoracic contact).
+Measured counts from the archived Task 04 log and JSON: 86 bone-layer
+shoulder primitives (24 clavicle, 62 scapula), 22 cartilage-style primitives,
+14 subtractive cuts (7 per side: glenoid socket, subscapular fossa,
+infraspinous fossa, supraspinous fossa, suprascapular notch, subclavian groove,
+costoclavicular impression), LOD 82/82/86, 451-entry fascia catalogue with
+four new shoulder ligaments, 366 muscle entries with refined rotator-cuff
+origins. Tests verify landmark symmetry, cut count $\le 8$/bone, SDF probes
+inside body and outside fossa/notch, concave glenoid centre opening toward the
+preserved humeral-head sphere, joint gaps, `scapulothoracic` clearance, LOD
+and articulation. None of those probes verifies the \emph{outline} or surface
+proportion.
+
+\paragraph{Clavicle.}
+Seven-station swept chain from sternal end to acromial end with
+$\sin(2\pi t)$ anterior/posterior S offset, variable 7-station width
+(1.28--0.90--1.16) and thickness (1.26--0.66) profiles, sternal and acromial
+end ellipsoids, conoid tubercle, optional trapezoid line ridge, subclavian
+groove cut and costoclavicular impression cut. This is a real structural
+improvement over the previous 5-station constant-radius rod, and the S-bend is
+measured in \code{clavicleSagitta} (\code{clavicleLengthLeft=0.160019\,m},
+sagitta 0.022-scale). In the existing isolated render
+\fpath{logs/human-shoulder-girdle/captures/isolate_clavicle_left/frame_000000.png}
+the bone still reads as a tapered sausage with large white bulbous ends; the
+flattened lateral third, double curvature, costal impression and broader
+sternal facet are not visually legible, and the S-curve is shallow. Severity
+\high{} (shape recognition), not a coverage failure.
+
+\paragraph{Scapula blade, borders and fossae.}
+The body is one 6-station \code{SweptTube} along a curved superoinferior path
+with widths $0.032,0.040,0.042,0.036,0.025,0.011\,$m and thicknesses
+$0.0038$--$0.0052\,$m, plus separate 5/4/4/6-station sweeps for medial,
+lateral, inferior and superior borders, a 3-station spine sweep with an
+ellipsoid root bump, 5-station acromion with acromial-angle ellipsoid, and a
+3-station coracoid with base/tip ellipsoids. Fossa/notch cuts are single
+subtractive ellipsoids. The planform stations approximate a broad plate but
+the sweep width/curvature cannot create the triangular scapula with a sharp
+vertebral border, broad inferior angle, thin translucent central blade and
+thickened lateral border. The rendered evidence is unambiguous:
+\fpath{logs/human-shoulder-girdle/captures/scapular_posterior/frame_000001.png}
+and \fpath{logs/human-shoulder-girdle/captures/isolate_scapula_right/frame_000000.png}
+show a rounded rectangular paddle; the ellipsoid fossa cuts appear as circular
+``cookie-cutter'' depressions with sharp stepped borders, not continuous
+concave fossae bounded by the spine and borders; the spine reads as a
+horizontal bulb-ended rod; the acromion/coracoid read as small knobs; the
+superior border/notch are not distinguishable in the silhouette. Severity
+\crit{} for the scapula blade and fossae. The prompt's required outcome (a
+recognisable 3D bone, not a rounded flat plate) is not met even though the
+structural tests pass.
+
+\paragraph{Glenoid, acromion and coracoid.}
+The glenoid is an outer ellipsoid plus a subtractive ellipsoid centred on the
+unchanged humeral head with 3.2\,mm joint gap, four rim capsules, superior/
+inferior tubercles, cartilage sweep and a four-capsule labrum ring. This is
+structurally a concave socket (test probes the cavity and rim SDF) and the
+glenohumeral centre alignment is preserved. Visually
+\fpath{logs/human-shoulder-girdle/captures/isolate_glenoid_left/frame_000000.png}
+shows a hollow spherical bowl with a diamond/rounded-quadrilateral capsule
+ring and a smooth spherical exterior, not the pear-shaped shallow glenoid
+fossa with a dense peripheral rim, supraglenoid/infraglenoid tubercles and
+scapular neck blending. Acromion is not clearly distinguishable from the
+clavicle end in the complete front render
+(\fpath{logs/human-shoulder-girdle/captures/complete_anterior_posterior/frame_000000.png});
+the AC and SC joints are small white cartilage pads whose silhouettes read as
+rings/floating beads. Severity \high{} for glenoid shape/processes/joint
+surfaces.
+
+\paragraph{Relations and articulation.}
+The SC and AC discs/capsules, GH gap, scapulothoracic approximate gap
+($0.0797\,$m at default profile) and shoulder motion helper are present and
+tested; Task 04 clamps glenoid/humeral-head relation under prescribed motion.
+However, the complete front view
+\fpath{logs/human-shoulder-girdle/captures/complete_anterior_posterior/frame_000000.png}
+shows both scapulae as upright rectangular plates with large circular humeral
+head spheres overlapping their anterior/superior region, clavicles crossing
+upward like rods, and no convincing scapulothoracic curvature against the
+ribs. There is no soft-tissue/capsule contact validation across a real
+anatomical rib surface (the rib cage was rebuilt in Task 06 after Task 04).
+Severity \high{} for integrated shoulder posture and joint surfaces.
+
+\subsection{C. Vertebral column and thorax (Tasks 05 and 06 implemented)}
+\label{sec:spine}
+
+\paragraph{Vertebral column (Task 05).}
+\code{CharacterVertebralColumnGeometry::build} constructs frames along the
+rest C1--L5 chain from skeleton rest centres with regional up hints
+maintaining sagittal curvature. C1 is an anterior/posterior arch ring with
+lateral masses, facets and transverse processes; C2 adds a dens, anterior
+facet, large superior facets; C2--L5 each get a rounded-box body with bevel,
+concave thoracic posterior notch, cervical uncinate lips, L5 wedge, pedicle
+and lamina capsules, transverse processes (cervical closed transverse
+foramina built from four small capsules), facet ellipsoids/capsules,
+mammillary/accessory processes, regional spinous processes (bifid C2--C6,
+long C7, thoracic down-sloping, lumbar blade boxes); thoracic costal facets
+are ellipsoids on the posterolateral body; 23 discs are Cartilage rounded
+boxes with a central subtractive cavity and a NucleusPulposus ellipsoid;
+sacrum uses five tapered segments with anterior body/lateral mass/posterior
+arch boxes enclosing a canal, promontory/alae/auricular ellipsoids, crest and
+cornua capsules, and eight subtractive foraminal cuts (four pairs); coccyx
+uses four ellipsoid segments with cornu capsules. Archived Task 05 log
+confirms 26 vertebral IDs, every mobile vertebra $\ge 9$--10 non-subtractive
+primitives, sacrum 40, coccyx 6, 23 nuclei/annulus cuts, continuous
+C2--L5 canal, 44/44 intervertebral foramina open, cervical transverse foramina
+open, costal facets present, max sampled slope 1.1617 against 1.1633
+tolerance, packed parity 0. The report's 53 Maximum screenshots are not
+present in this workspace, so no current vertebral render can be inspected.
+From code and from the partial skeleton view
+\fpath{logs/human-shoulder-girdle/captures/skeleton_lod_high/frame_000000.png}
+(the blue disc slabs and blocky bodies are visible behind the shoulder
+girdle), bodies remain rectangular rounded boxes rather than concave-ended
+kidney/heart/vertebral-body forms, neural arches are capsule loops rather
+than laminae with cortical plates, spinous/transverse processes are smooth
+capsules/boxes, and sacral segments remain blocky. Severity \high{} for
+vertebral morphology; the canal/foramina structural contract is a genuine
+advance and should be preserved.
+
+\paragraph{Thoracic cage and sternum (Task 06).}
+\code{CharacterThoracicCageGeometry::build} emits 24 individually
+differentiated ribs on 24 rib bone IDs: head bulb + facet, neck capsule,
+tubercle ellipsoid with T1--T10 contact scale, shaft composed of
+\emph{2-station swept-tube segments} (8/6/4 stations at high/medium/low
+detail) each with constant cross-section width/height and one radial normal,
+anterior end cap, optional costal-groove capsule on ribs 3--10, and a
+Cartilage-style costal cartilage sweep on ribs 1--10 (true ribs attach to
+sternal notches, false ribs 8--10 branch from parent cartilage; floating
+11--12 none). Sternum has 29 primitives: manubrium rounded box + shield
+ellipsoid + first-notch facets + three subtractive cuts (jugular centre and
+bilateral clavicular corners), manubriosternal Cartilage disc, four overlapping
+sternebra boxes with optional fusion ridges, twelve lateral costal-notch
+ellipsoids, xiphisternal disc and three-station xiphoid sweep. Respiration
+deformation helper rotates/translates sternum and ribs with bounded asymmetry.
+Archived tests verify true/false/floating classification, 20 cartilages,
+contact probes, radiologic canal preservation, sampled slope 0.9315, parity 0;
+21 groups / 58 PNGs exist. Visual evidence:
+\fpath{logs/reports/human-thoracic-cage/captures/cage_overview/frame_000001.png}
+shows a rib cage silhouette that is recognisably barrel-like, but
+\fpath{logs/reports/human-thoracic-cage/captures/middle_ribs/frame_000000.png}
+and \fpath{logs/reports/human-thoracic-cage/captures/articulations/frame_000000.png}
+show the ribs as faceted ribbon/pipe strips with abrupt angular kinks at
+segment boundaries where each two-station tube ends and rotates; the costal
+cartilages appear as thick pale-blue tubes across the anterior chest, with
+visible junction discontinuities and oversized calibre relative to the bone.
+The sternum view \fpath{logs/reports/human-thoracic-cage/captures/sternum/frame_000000.png}
+shows stacked rounded-box blocks with little shield-like manubrium taper, and
+\fpath{logs/reports/human-thoracic-cage/captures/context/frame_000000.png}
+shows the cage with surrounding structures and the old lower skeleton still
+thin rods. Severity \high{} for ribs/cartilages/sternum; shape recognition is
+improved relative to the old 88-primitive cage but the blade-like rib
+cross-section and smooth curvature are not yet visually convincing.
+
+\subsection{D. Upper limbs and hands (Task 08 implemented)}
+\label{sec:upper}
+
+\paragraph{Verified implementation.}
+\code{CharacterUpperLimbGeometry::build} (887 lines) and
+\code{CharacterUpperLimbLandmarks} (330 named bilateral keys) drive 282
+upper-limb primitives at high detail (268/272/282 low/medium/high LOD), with
+21 primitives per humerus, 14 per radius, 14 per ulna, 32 total carpals, 40
+metacarpals, 112 phalanges, 56 Cartilage-style pads and 20 subtractive cuts.
+Humerus preserves the Task 04 humeral head sphere and glenohumeral relation,
+adds anatomical/surgical neck capsules, greater/lesser tubercles,
+intertubercular-groove cut, 5-station shaft sweep, deltoid tuberosity,
+radial-groove cut, supracondylar ridges, medial/lateral epicondyles,
+capitulum/trochlea ellipsoids, trochlear-groove and coronoid/radial/olecranon
+fossa cuts. Radius has head/fovea/head cartilage, neck, tuberosity, 5-station
+shaft, interosseous border, distal expansion, ulnar-notch cut, styloid and
+radiocarpal cartilage. Ulna has olecranon, trochlear-notch cut, coronoid,
+radial-notch cut, tuberosity, 5-station shaft, interosseous border, distal
+head, styloid and TFCC. Eight carpals are differentiated ellipsoid-based
+bodies (scaphoid + waist + tubercle, lunate, triquetrum, pisiform, trapezium +
+ridge, trapezoid, capitate + head, hamate + hook capsule). Metacarpals and
+14 phalanges use base ellipsoid + 3-station swept shaft + head ellipsoid;
+joint pads are Cartilage rounded boxes. Tests pass 55 checks: identity,
+counts, gaps, SDF/Lipschitz 0.962786, parity 0, LOD, articulation, muscle/
+tendon/fascia attachment integration. Existing Maximum capture set has 40
+groups / 101 PNGs with zero validation errors.
+
+\paragraph{Visual findings.}
+Long bones read much better than capsules in the overview
+\fpath{logs/human-upper-limbs-hands/captures/upper_limbs_ant_post/frame_000000.png}
+but remain smooth tapered shafts; the elbow close-up
+\fpath{logs/human-upper-limbs-hands/captures/elbow_joints/frame_000000.png}
+shows lumpy spherical/ellipsoid epicondyle/condyle clusters, block-like
+trochlea/capitulum and a white rectangular cartilage slab stacked between
+humerus and forearm; the humeral head still appears as a large doubled round
+lobule with the greater/lesser tubercles. In
+\fpath{logs/human-upper-limbs-hands/captures/carpals/frame_000001.png} the
+eight carpals read as separated pebble-spheres/ovoids with a floating
+rectangular white pad above them, not as a tightly articulated proximal/distal
+carpal arch with facets; in
+\fpath{logs/human-upper-limbs-hands/captures/phalanges/frame_000001.png} and
+\fpath{logs/human-upper-limbs-hands/captures/thumb/frame_000000.png} the
+digits are smooth capsule/pear segments with spherical heads and white block
+bands at joints, no distinct bicondylar phalangeal heads/trochleae, palmar
+ridges, ungual tufts or flat metacarpal shafts. Severity \high{} for long-bone
+distal surfaces and hands (recognisable silhouette and identity are present;
+osteological detail is still stylised).
+
+\subsection{E. Pelvis (Task 07 implemented)}
+\label{sec:pelvis}
+
+\paragraph{Verified implementation.}
+\code{CharacterPelvicGirdleGeometry::build} emits 99 pelvic bone-layer
+primitives (98 on six hip bones plus symphyseal anchor) and 5 Cartilage
+primitives, with 4 subtractive cuts (two per ilium: acetabular cup and
+acetabular notch) and open obturator foramina. Ilium: three tapered swept
+wing panels (anterior, posterior and central fans) from wing base to crest
+chords, multi-station crest sweep depending on LOD, ASIS/AIIS/PSIS/PIIS/
+iliac-tubercle ellipsoids, border capsules, optional gluteal ridge capsule,
+auricular ellipsoid + iliac tuberosity ellipsoid, iliac-body capsule, arcuate
+line segments, acetabular outer ellipsoid + cut + notch cut + superior rim
+capsule/ellipsoid. Ischium: body capsule, tuberosity ellipsoid (+detail),
+spine capsule/ellipsoid, ramus capsule, posterior/acetabular rim capsules.
+Pubis: body ellipsoid, Cartilage symphyseal surface box, superior/inferior
+ramus capsules, iliopubic eminence, crest/tubercle/pecten capsules,
+acetabular rim capsules. Sacroiliac Cartilage disc per side and Pelvis
+symphyseal disc. Relief is LOD-dependent (91/91/99 low/medium/high). The
+archived Task 07 test passes 49 checks including open obturator centre/quadrant
+probes, acetabular concavity/rim/tubercle probes, SI/symphysis discs,
+male/female custom profile metrics, sampled slope 0.99506, parity 0. The
+builder has a \code{curvedPlate} helper (lines 154--177) but its call is
+discarded with \code{(void)curvedPlate;} (line 262); no \code{CurvedPlate}
+is emitted.
+
+\paragraph{Visual findings.}
+\fpath{logs/reports/human-pelvic-girdle/captures/cage_anterior_posterior/frame_000000.png}
+and \code{frame_000001.png} show the iliac wings as two narrow upward
+tubes/prongs with knob-like crest ends, not broad flared concave iliac fossae;
+the sacrum is a stack of blocky boxes with small holes and crest lines; the
+pubic region has open obturator rings formed by capsule tubes, and the
+symphysis is a white block. \fpath{logs/reports/human-pelvic-girdle/captures/acetabula/frame_000000.png}
+shows each acetabulum as a hollow sphere/cylinder with a thick capsule rim,
+not a hemispherical lunate articular surface with a posterior/inferior
+acetabular notch; the femoral head context is a sphere joining the cup.
+\fpath{logs/reports/human-pelvic-girdle/captures/isolate_left/frame_000000.png}
+and \code{ilium/frame_000000.png} confirm the ilium reads as a curved stick
+with a club-shaped crest; \fpath{logs/reports/human-pelvic-girdle/captures/sacroiliac_joints/frame_000000.png}
+shows the sacrum as stacked blocks with auricular lumps. Severity \high{} at
+minimum for the whole pelvis: the semantic and open-foramen contract is good,
+but shape recognisability and wing surface area are far from anatomical.
+This is a clear example of structural tests passing while rendered shape
+remains insufficient.
+
+\subsection{F. Lower limbs and feet (legacy code at inspected HEAD; TASK 09 in progress)}
+\label{sec:lower}
+
+\paragraph{Inspected implementation.}
+At HEAD \code{bc85b9d5}, lines 737--1060 of
+\code{CharacterSkeletalGeometry.cpp} emit both lower limbs inline. Femur:
+head sphere/ellipsoid, angled neck capsule, greater/lesser trochanter
+ellipsoids, two shaft capsules, linea aspera capsule, two distal condyle
+ellipsoids and a patellar-surface ellipsoid. Patella: single rotated
+ellipsoid. Tibia: plateau ellipsoid, intercondylar eminence ellipsoid, tibial
+tuberosity ellipsoid, two shaft capsules, medial malleolus ellipsoid and
+distal plafond ellipsoid. Fibula: head ellipsoid, one shaft capsule, lateral
+malleolus ellipsoid. Foot: seven tarsal ellipsoids plus calcaneal tuberosity
+ellipsoid and talar-head ellipsoid, a flat Cartilage ellipsoid at the ankle
+(legacy \code{Left/RightTarsals} anchor), five metatarsals as
+base-ellipsoid + capsule + head-ellipsoid, two hallux sesamoids on the first
+metatarsal, toe phalanges as capsule + ellipsoid chains, and one plantar
+fascia capsule. No lower-limb landmarks, articulation API, inspection filter,
+mode set, dedicated tests or Maximum captures existed at inspection time. The
+archived home/character tests only check broad bone coverage and long-bone
+length bounds. TASK 09 is being implemented concurrently and explicitly
+replaces this region (dedicated \code{CharacterLowerLimb*} builders,
+landmarks, articulation, modes, tests and captures); nevertheless the current
+state must be recorded: it is entirely primitive ellipsoid/capsule geometry.
+Deficiencies: no fovea capitis, anteversion/intertrochanteric crest/
+trochanteric fossa, linea aspera relief, true bicondylar distal femur or
+intercondylar fossa; no patellar base/apex/facets or trochlear groove; no
+tibial plateau concavity, anterior crest/soleal line or fibular notch; no
+fibular styloid/interosseous membrane/syndesmosis; no talar trochlea/neck/
+head facets, sustentaculum tali, navicular tuberosity, cuneiform wedges,
+cuboid groove, fifth-metatarsal tuberosity; no longitudinal/transverse arch
+geometry or per-joint articular surfaces; toe phalanges lack tufts/condyles.
+Severity at inspected HEAD \crit{} for lower limbs/feet, with the explicit
+caveat that TASK 09 is expected to supersede this assessment.
+
+\subsection{Summary of the most serious deficiencies}
+\label{sec:deficiencies}
+
+\begin{enumerate}
+  \item \textbf{Skull remains additive-only and non-cavity based.} There is
+    no subtractive geometry and no curved-plate use in the skull block; the
+    face is dominated by boxes and capsules; orbit/nasal/basicranial anchors
+    are computed but not consumed.
+  \item \textbf{Shared skull cut domain is a hard architectural blocker.}
+    All 22+ craniofacial bone primitives share \code{kSkullBone}; the GPU/CPU
+    SDF caps subtractive cuts at 8 per domain, so placing two orbits, piriform
+    aperture, nasal cavity, foramen magnum, meatuses and mandibular foramen in
+    one domain is impossible without subdividing domains or extending the CSG
+    representation.
+  \item \textbf{Scapula is still a paddle with circular pits.} Structural cut/
+    concavity probes pass, but the silhouette lacks triangular planform,
+    sharp borders, real fossa basins, spine/acromion/coracoid articulation and
+    a pear-shaped glenoid. This is the highest-priority post-cranial region.
+  \item \textbf{Pelvis wings are narrow prongs.} The three swept fan panels
+    do not produce broad concave iliac wings; the acetabulum is a hollow ball
+    with capsule rim rather than a lunate cup.
+  \item \textbf{Rib/cartilage/sternum are segmentation artifacts.} Chaining
+    2-station swept tubes produces angular kinks/ribbon stepping; cartilage
+    tubes are oversized/discontinuous-looking; sternum is stacked boxes.
+  \item \textbf{Hands and distal long bones remain stylised.} Carpals are
+    pebble ellipsoids with block pads; phalanges are capsules with bead heads;
+    elbow/knee condyles are lumpy ellipsoid clusters.
+  \item \textbf{Lower limbs are still the legacy primitive block} at
+    inspected HEAD (TASK 09 pending; must be verified again after integration).
+  \item \textbf{Primitive budget headroom is only 348 primitives} (5152/5500
+    full anatomy) and packed words 108\,736/262\,144; skull/scapula/pelvis
+    reconstruction must reuse primitives, use LOD or explicitly re-baseline
+    the budget with evidence --- it cannot silently add thousands of
+    primitives.
+\end{enumerate}
+
+\section{Geometric quality assessment}
+\label{sec:quality}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{A l Y l}
+\toprule
+Region & Dominant primitives & Key geometric gaps (visual and structural) & Score \\
+\midrule
+Skull/cranium & Ellipsoid vault/plates, boxes, capsules, 4-station sweeps &
+No subtractive orbits/nasal cavity/foramina; box midface; capsule mandible;
+no sutures/temporal fossa/foramen magnum & 1/5 \\
+Shoulder girdle & 7-station swept clavicle; 6-station swept scapular body;
+ellipsoid/capsule processes; subtractive ellipsoid cuts &
+Paddle scapula, circular fossa pits, rod/elevated clavicle with bulb ends,
+hollow-ball glenoid with diamond rim; crude acromion/coracoid and joints & 1.5/5 \\
+Vertebral column & Rounded-box bodies, capsule arches/processes, ellipsoid
+facets, cut discs, 8 sacral cuts &
+Blocky bodies, capsule neural arches, basic spinous/transverse forms;
+sacrum still segmented boxes; no current visual proof & 2.5/5 \\
+Ribs \& sternum & 2-station swept ribbons, cartilage sweeps, stacked sternum
+boxes, 3 cuts &
+Angular stepped ribs, oversized/discontinuous-looking cartilage, block
+sternum, weak sternocostal silhouette & 2/5 \\
+Pelvis & 3 swept wing panels, capsule rims/rami, ellipsoid bodies/cuts &
+Narrow prong ilia, hollow-ball acetabula, stick obturator ring, blocky sacrum &
+1.5/5 \\
+Upper limbs & 5-station swept shafts, ellipsoid epicondyles/condyles,
+groove/fossa cuts, cartilage slabs &
+Lumpy distal joints, slab cartilage, smooth shaft silhouettes, double-lobed
+humeral head & 2.5/5 \\
+Hands & Ellipsoid carpals + ridge/hook capsules, base-sweep-head chains,
+box cartilage pads &
+Pebble carpals with floating pads, capsule/bead phalanges, no carpal arch or
+condylar/tuft detail & 2/5 \\
+Lower limbs & Ellipsoid/capsule chains overlay (legacy inline block; Task 09
+in progress) &
+No femoral neck/trochanter/condyle/tibia plateau/ankle/foot arch/tarsal
+morphology; no tests/modes/captures at HEAD & 1/5 \\
+\bottomrule
+\end{tabularx}
+\caption{Qualitative geometric assessment against adult osteology; scores
+are audit judgements grounded in cited code and existing screenshots, not
+measured anatomical error metrics. Lower limbs are explicitly the inspected
+pre-Task-09 block.}
+\end{table}
+
+\paragraph{Why primitive-based is not automatically wrong.}
+The engine's swept ribs/clavicles and subtractive glenoid/sternal cuts show
+that analytic SDF composition can express curved organic bones; the problem is
+not ``primitives'' but the \emph{choice and composition}: nearly all bone
+volumes are convex low-curvature ellipsoids/capsules/rounded boxes with small
+smooth-union radii, thin plates are written as ellipsoid slabs or swept prisms,
+and concave/fossa features are either omitted or carved by single ellipsoid
+stamps. A realistic skeleton needs:
+\begin{enumerate}
+  \item \textbf{Variable-thickness curved plates / shells} (\code{CurvedPlate}
+    or a bone-specific plate implicit with negative Gaussian curvature,
+    border thickening and variable thickness): cranial squamae, scapular
+    blade, iliac wing, sternum, orbital roof/floor, mandibular ramus.
+  \item \textbf{Longer, denser, twist-aware swept profiles} with superelliptic
+    cross-sections and frame transport (or oriented per-segment blend) for
+    ribs, clavicles, long-bone shafts, iliac crest, zygomatic arch, mandible.
+  \item \textbf{Genuine subtractive cavities} where anatomically important:
+    orbits/nasal aperture/nasal cavity/foramen magnum/meatuses, temporal
+    fossae, glenoid pear-shaped cavity, vertebral canal/foramina, sacral
+    foramina/canal, obturator foramen, acetabular lunate surface/notch,
+    intercondylar notch, long-bone fossae/grooves.
+  \item \textbf{Sculpted articular ends} (condyles, capitulum/trochlea, tibial
+    plateau, talar trochlea, glenoid, lunate acetabulum, patellar facets,
+    phalangeal trochleae/ungual tufts) rather than end spheres.
+  \item \textbf{Selective, anatomically motivated smooth unions} within a bone
+    and hard/seam-controlled boundaries between bones; do not smooth-weld
+    joints to fix gaps.
+  \item \textbf{Bilateral mirroring with controlled asymmetry} driven by
+    \code{SkeletalMorphology::asymmetry}; preserve landmark symmetry contracts.
+\end{enumerate}
+
+\section{SDF architecture and performance assessment}
+\label{sec:sdf}
+
+\subsection{Feasibility of required geometric operations}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{A l Y}
+\toprule
+Operation & Verified support & Feasibility / required work \\
+\midrule
+Custom bone SDF functions &
+6 fixed kinds CPU+GPU; no per-bone shader function &
+Composition of existing kinds is preferred first. A new kind or custom
+implicit needs synchronized CPU \code{CharacterSdfModel.cpp}, GPU
+\code{RaymarchDynamicSdf.glsl}, packing structs, bounds/Lipschitz helpers,
+and parity tests; avoid if existing kinds plus sub-domains suffice. \\
+Thin curved plates &
+\code{CurvedPlate} kind 5 exists with CPU/GPU parity and conservative factor
+0.90; currently unused in skeletal code &
+Ready for cranial/scapular/iliac/sternal plates, but current plate has one
+convex curvature convention, fixed taper profile and limited thickness
+variation; may need a variable-thickness / saddle-curvature extension or a
+bone-plate implicit. Must verify normal stability at 1--3\,mm thickness. \\
+Subtractive cavities / foramina &
+\code{subtractive=true}; smooth-max after additive domain union; 8 cuts per
+\code{(layer,style,group)} domain; cut evaluator supports kinds 0--3 only &
+Good for orbital/nasal/glenoid/acetabular/sternal openings within per-domain
+budget. \emph{Fatal constraint for skull:} all craniofacial bones share
+\code{kSkullBone}, so only 8 cuts total are available there. Split skull into
+anatomical sub-domains (or extend cut budget/representation) in a deliberate
+design before authoring cavities; a separate surface group changes hard
+boundaries between bones. Swept/plate cuts are unsupported. \\
+Curved ridges / processes &
+\code{SweptTube} with superellipse 2--4, per-station radii/normal, cap scale &
+Suitable for zygomatic arch, scapular spine, borders, mandibular body/ramus,
+clavicle, ribs, iliac crest. Current use often has too few stations or
+constant radii; increase station count and vary widths/thickness/normals. \\
+Variable thickness &
+Per-station sweep radii; \code{CurvedPlate} taper/thickness profile &
+Supported; current clavicle/ribs/scapula use mild variation, but plate-like
+bones and long-bone shafts need authored profiles rather than two capsules. \\
+Meaningful smooth unions &
+Per-primitive \code{blendRadius} within domain, polynomial smooth min;
+hard min across domains &
+Supported; keep blends small near foramina/articular rims; choose group
+granularity per bone/region carefully; do not blend across joints. \\
+Bone-specific surface identity &
+\code{bone}, \code{region}, \code{style}, \code{surfaceSubId};
+winning domain/primitive returns style/region/sub-id &
+Preserved if cut primitives stay in the same domain and additive identity
+primitives keep ownership; filters/tests rely on this. Any new sub-domains
+must keep bone identity tags and filtering. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Conservative Lipschitz bounds, normals and raymarch stability}
+
+\code{CharacterSdfModel::build} creates BVHs per domain and group; conservative
+\code{cullSlopeFor}/\code{minFieldValueFor}/bound radius feed CPU traversal and
+the packed GPU group/primitive BVH. GPU bounds use conservative box-distance
+lower bounds; subtraction is smooth-max of negated coils after the additive
+union, with the shader rejecting cuts outside their bound sphere. Any new
+subtractive feature must keep cut bounds and blend margins conservative; the
+hard cap of 8 cuts/domain is silently truncating extra cuts
+(\code{std::min(..., kMaxGpuCsgCutsPerDomain)}), which is a correctness risk
+if authoring exceeds 8. Character raymarch precision is
+\code{epsilon=max(3.5e-5,t*2e-6)}, step $0.85d$; tetrahedral gradient epsilon
+$8e-5$ (per shader API docs). Therefore millimetre-scale features and very
+thin plates require well-conditioned analytic distances; preferred minimum
+cortical thickness in current authoring is roughly $2$--$3\,$mm, and sharp
+foramina/steps must be tested for normal stability and probe slopes rather
+than hidden with shading. Tetrahedral normals and hard minimum across
+domains can produce seams at bone boundaries; this is acceptable at joints but
+must not happen inside a single bone.
+
+\subsection{Measured construction and packed-field budget}
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{A r r Y}
+\toprule
+Metric (Task 08 master benchmark) & Value & Budget / limit & Source/scope \\
+\midrule
+Skeletal primitives & 1778 & -- & Task 08 benchmark JSON \\
+Full-anatomy primitives & 5152 & 5500 test bound (348 headroom) &
+\code{human_skeleton_cranial_anatomy_test.cpp} contract; archived Task 08 \\
+Upper-limb primitives (high) & 282 (268/272/282 LOD) & -- & Task 08 \\
+Skeletal SDF domains / groups & 339 / 216 & -- & Task 08 benchmark JSON \\
+Skeletal primitive/group BVH nodes & 1023 / 677 & factor-2 tree sizes & Task 08 \\
+Skeletal packed words / bytes & 22\,618 / 361\,888 & -- & 7 vec4/primitive + segments etc \\
+Full packed words / bytes & 108\,736 / 1\,739\,776 & 262\,144 words = 4\,MiB &
+41.5\% of budget used (153\,408 words free) \\
+Geometry build median & 1.161\,ms & -- & 3 interleaved runs; host load caveat \\
+Full-anatomy build median & 32.534\,ms & -- & same benchmark \\
+Skeletal / full SDF model build & 1.490 / 8.597\,ms & -- & same benchmark \\
+Full GPU word pack & 0.400\,ms & -- & same benchmark \\
+Max sampled Lipschitz slope & 0.962786 (bones) & 1.15 test limit &
+Task 08 test log (Task 05/06 grids 1.1617/0.9315 under their own grids) \\
+CPU/packed-GPU parity error & 0 & exact in tests & Task 08 test log \\
+Capture lastRender P50/P95 & 6.022 / 7.549\,ms & not a GPU frame benchmark &
+92 samples from validation capture logs; task 08 metadata \\
+Capture process max RSS & 580\,524\,kB median & host process measurement &
+Task 08 capture metrics; not GPU device memory \\
+\bottomrule
+\end{tabularx}
+\caption{Measured current costs (archived Task 08 benchmark/capture evidence).
+Values are construction/packing and validation-capture timings, not a
+steady-state GPU frame-time benchmark. No new measurements were run for this
+audit.}
+\end{table}
+
+\paragraph{Performance implications for reconstruction.}
+Preserving real-time behavior means keeping the analytic SDF, BVH pruning and
+packed word budget intact. With only 348 full-anatomy primitives of headroom,
+a skull reconstruction that adds 200--500 primitives (including cuts and
+domains) will approach or exceed the 5\,500 test bound unless:
+(i) old skull/duplicated legacy primitives are replaced and count-neutral or
+net-small; (ii) LOD reduces optional detail in full-character scenes (the
+validation cameras run at default detail 1.0, so acceptance captures still
+need high detail); or (iii) the project explicitly re-baselines the budget
+with measured evidence and reports the change (not assumed in this audit).
+Additional domains also increase group BVH nodes and packed words; each cut
+is a primitive record packed after the additive domain and evaluated per
+sample inside that domain. A shared skull domain with many additive plates
+can already be costly per raymarch sample; splitting into 4--8 sub-domains
+(neurocranium, orbits/nasal, maxilla/palate, mandible etc) is likely
+necessary for cavities and may slightly increase group traversal cost.
+Explicit scaling estimates (labelled assumptions, not measurements): moving
+from 86 shoulder + 99 pelvic + 357 thoracic + ~670 vertebral + 282 upper limbs
+toward anatomically richer versions could plausibly add ~1\,000--2\,500
+primitives overall, exceeding the current full-anatomy budget unless older
+primitives are retired, LOD is used, or budget limits are renegotiated with
+fresh benchmark data. GPU cut budget, BVH stack depth (16), 2\,048 dynamic
+body limit and \code{cutStart < 65536} packing limit must be re-checked in
+Tasks 08--10.
+
+\section{Visual evidence, capture status and reference requirements}
+\label{sec:evidence}
+
+\subsection{Available capture infrastructure}
+
+The headless validation path uses
+\code{VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation} with
+\code{assets/scenes/human-anatomy-validation.vkscene},
+\code{VULKAN_HUMAN_ANATOMY_MODE=<mode key>},
+\code{VULKAN_HUMAN_ANATOMY_VIEWS=<comma-separated camera keys>},
+\code{VULKAN_HUMAN_ANATOMY_PROFILE=custom|male|female} and
+\code{VULKAN_ANIMATION_OUTPUT=<dir>}. The validation project builds a clean
+one-frame-per-view PNG sequence and writes \code{manifest.json},
+\code{frame\_000000.png},\dots, plus \code{config.txt}, \code{render.log},
+\code{status.txt}, \code{time.txt} in the Task capture harnesses. The
+reproducible pattern (from archived Task 04--08 scripts) is:
+\begin{lstlisting}
+cd /home/hdlrocha/vulkan-engine/bin
+VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 \
+VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation \
+VULKAN_HUMAN_ANATOMY_PROFILE=custom \
+VULKAN_HUMAN_ANATOMY_MODE=<mode-key> \
+VULKAN_HUMAN_ANATOMY_VIEWS=<camera-key-1,camera-key-2,...> \
+VULKAN_ANIMATION_OUTPUT=<output-dir> ./app
+\end{lstlisting}
+Capture-only overrides include
+\code{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE}, \code{..._SHOULDER_SIDE},
+\code{..._SHOULDER_CROSS_SECTION}, \code{..._SHOULDER_MOTION},
+\code{VULKAN_HUMAN_ANATOMY_THORAX_ISOLATE}, \code{..._THORACIC_SIDE},
+\code{VULKAN_HUMAN_ANATOMY_PELVIS_ISOLATE}, \code{..._PELVIC_SIDE},
+\code{VULKAN_HUMAN_ANATOMY_UPPER_LIMB_ISOLATE}, \code{..._SIDE},
+\code{..._DIGIT}, \code{..._ELBOW_CROSS_SECTION},
+\code{..._WRIST_CROSS_SECTION}, \code{..._CARPAL_TUNNEL},
+\code{..._MOTION}, \code{..._DETAIL}, \code{VULKAN_HUMAN_ANATOMY_DETAIL},
+and \code{VULKAN_HUMAN_ANATOMY_VERTEBRA_ISOLATE}. The existing validation
+camera keys include \code{skeleton-head-front}, \code{skeleton-head-side},
+\code{skeleton-head-three-quarter}, \code{skeleton-spine-front/side},
+\code{skeleton-ribs-front/side}, \code{skeleton-shoulder-front/side/back/
+three-quarter}, \code{skeleton-pelvis-front/side},
+\code{skeleton-hand-left/right}, \code{skeleton-foot-left/right}, generic
+\code{front/back/left/right/three-quarter}, and the Task 04--08 regional
+views. No dedicated skull posterior/superior/inferior or base cameras exist
+in the 209-view catalogue at inspected HEAD.
+
+\paragraph{Current screenshot status.}
+\begin{table}[h!]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{A l Y}
+\toprule
+Required view & Status at inspected HEAD & Exact existing paths / limitation \\
+\midrule
+Complete skeleton anterior / posterior / lateral / three-quarter (bone only) &
+No current full-skeleton bone views &
+Only partial contexts exist:
+\fpath{logs/human-shoulder-girdle/captures/skeleton_lod_high/frame_000000.png}
+(upper skeleton in shoulder framing),
+\fpath{logs/reports/human-thoracic-cage/captures/context/frame_000000.png}
+(thoracic context); skin-only full-body contexts:
+\fpath{logs/human-upper-limbs-hands/captures/fullbody_context/frame_000000.png},
+\fpath{logs/reports/human-pelvic-girdle/captures/complete_human_context/frame_000000.png}.
+Need a new capture batch. \\
+Skull multiple views (front/side/three-quarter/posterior/superior/inferior/base) &
+Absent (no current skull PNG) &
+No \code{logs/.../*skull*} image exists. Earlier draft paths
+\code{logs/human-anatomy-integration/after/...} and
+\code{logs/human-skeleton-cranial-anatomy-upgrade/validation/...} are not
+present. Code-only audit; current render required. \\
+Shoulder girdle anterior / posterior & Available (Task 04) &
+\fpath{logs/human-shoulder-girdle/captures/complete_anterior_posterior/frame_000000.png}
+(anterior), \code{frame_000001.png} (posterior); also
+\code{complete_lateral_oblique/} five views. Captured at Task 04 commit
+\code{4365bbe6}; shoulder builder unchanged at HEAD. \\
+Individual scapula anterior / posterior / lateral &
+Partially available &
+Right scapula isolated posterior + right-lateral:
+\fpath{logs/human-shoulder-girdle/captures/isolate_scapula_right/frame_000000.png},
+\code{frame_000001.png} (views \code{shoulder-girdle-posterior},
+\code{shoulder-girdle-right-lateral}, env
+\code{...SHOULDER_ISOLATE=scapula.right}); scapular anterior/posterior
+modes: \code{scapular_anterior/frame_000000..1.png},
+\code{scapular_posterior/frame_000000..1.png}; dedicated isolated anterior
+scapula and true lateral-only scapula close-up not isolated in a separate
+single-scapula capture (anterior mode still includes humeral head). \\
+Vertebral column + rib cage &
+Ribs yes; vertebral images absent &
+Thoracic evidence full (\code{logs/reports/human-thoracic-cage/captures/}):
+\code{cage_overview/frame_000000..1.png} (anterior/posterior/lateral/oblique),
+\code{middle_ribs}, \code{sternum}, \code{costal_cartilages},
+\code{articulations}, \code{isolate_rib*}, \code{resp_*}. Task 05 report lists
+53 vertebral PNGs but \code{logs/human-vertebral-column/} is absent here;
+only partial spine visibility inside \fpath{logs/human-shoulder-girdle/captures/skeleton_lod_high/frame_000000.png}. \\
+Hands / feet & Hands yes (Task 08); feet absent &
+Hands: \code{logs/human-upper-limbs-hands/captures/} (101 PNGs) including
+\code{upper_limbs_ant_post}, \code{isolate_hand?} no, \code{carpals},
+\code{metacarpals}, \code{phalanges}, \code{thumb}, \code{upper-limb-...}
+views, \code{fullbody_context}. Feet: no PNG under \code{logs/}; legacy
+\code{skeleton-foot-left/right} camera exists but never captured in the
+available tasks. \\
+Pelvis + lower limbs & Pelvis yes; lower limbs absent &
+Pelvis: \code{logs/reports/human-pelvic-girdle/captures/} (51 PNGs) including
+\code{cage_anterior_posterior}, \code{cage_lateral_oblique},
+\code{inlet_outlet_*}, \code{acetabula}, \code{obturator_foramina},
+\code{isolate_*}, \code{complete_human_context} (skin context);
+\code{proximal_femoral_context} shows a little proximal femur. Full lower
+limbs/feet not captured; lower limb builder is legacy pre-Task-09. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Actual project screenshots (existing evidence only)}
+
+The following are genuine archived Maximum-quality Vulkan PNGs from the
+current Task 04--08 implementation lineage (exact paths cited; not rendered
+anew for this audit, and not external references). Task 04/06/07/08 capture
+metadata record the exact task commits and 0 validation errors; audit
+inspection confirms the files exist and are placed below as evidence of
+observed geometry.
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.84\textwidth]{logs/human-shoulder-girdle/captures/isolate_scapula_right/frame_000000.png}
+\caption{Task 04 isolated right scapula posterior view (Maximum).
+Observed: rounded rectangular blade, circular cookie-cutter fossa depressions,
+bulb-ended spine ridge, and blocky border silhouette rather than a triangular
+3D scapula. Source:
+\fpath{logs/human-shoulder-girdle/captures/isolate_scapula_right/frame_000000.png}.}
+\label{fig:scapula}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.84\textwidth]{logs/human-shoulder-girdle/captures/isolate_glenoid_left/frame_000000.png}
+\caption{Task 04 isolated left glenoid close-up (Maximum): subtractive
+ellipsoid produces a hollow spherical bowl with a four-capsule diamond rim
+and smooth spherical exterior; not a pear-shaped glenoid cavity. Source:
+\fpath{logs/human-shoulder-girdle/captures/isolate_glenoid_left/frame_000000.png}.}
+\label{fig:glenoid}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.84\textwidth]{logs/human-upper-limbs-hands/captures/carpals/frame_000001.png}
+\caption{Task 08 carpal close-up (Maximum): individual carpal ellipsoids with
+a floating rectangular white cartilage pad; pebble-like rows rather than a
+tightly articulated carpal arch. Source:
+\fpath{logs/human-upper-limbs-hands/captures/carpals/frame_000001.png}.}
+\label{fig:carpals}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.84\textwidth]{logs/reports/human-thoracic-cage/captures/cage_overview/frame_000001.png}
+\caption{Task 06 thoracic cage overview, second scheduled view (Maximum): ribs
+are recognisable in count but read as faceted ribbon strips with visible
+segment kinks, and the sternum/vertebral stack is block-like. Source:
+\fpath{logs/reports/human-thoracic-cage/captures/cage_overview/frame_000001.png}.}
+\label{fig:thorax}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.84\textwidth]{logs/reports/human-pelvic-girdle/captures/cage_anterior_posterior/frame_000001.png}
+\caption{Task 07 pelvic girdle view (Maximum): iliac wings read as narrow
+upward prongs with club ends rather than broad concave wings; acetabula read
+as hollow spheres with capsule rims; sacrum is block-segmented. Source:
+\fpath{logs/reports/human-pelvic-girdle/captures/cage_anterior_posterior/frame_000001.png}.}
+\label{fig:pelvis}
+\end{figure}
+
+\subsection{Reproducible procedure for missing current-HEAD views}
+
+The following procedure is \emph{documented, not executed here} because this
+task forbids builds, app runs and screenshot/log creation. Before any
+reconstruction acceptance, run it under the project's build/GPU lock with
+\code{make -j8 debug} (agent build, Maximum graphics mode) and save outputs
+under a new task folder such as \code{logs/human-skeleton-audit-baseline/}:
+\begin{enumerate}
+  \item Build debug (\code{make -j8 debug}); confirm zero warnings in
+    \code{logs/build.log}; do not redirect output manually.
+  \item \code{cd bin}; for each group below create a subdirectory and run the
+    exact env block from Section~\ref{sec:evidence} with
+    \code{timeout 300 /usr/bin/time -v -o ...} and
+    \code{VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1}.
+  \item \textbf{Complete skeleton}: mode \code{skeleton}, views
+    \code{front,back,left,three-quarter} (existing generic cameras; confirm
+    framing includes vertex and feet), plus optional
+    \code{skeleton-lod} with \code{VULKAN_HUMAN_ANATOMY_DETAIL=0.25} and
+    \code{1.0}. If generic cameras crop, add a dedicated framed full-skeleton
+    camera in \code{CharacterAnatomyValidation.cpp} as part of the
+    implementation task.
+  \item \textbf{Skull}: mode \code{skull}, views
+    \code{skeleton-head-front,skeleton-head-side,skeleton-head-three-quarter}
+    plus \code{closeup-face} if useful; posterior/superior/inferior/base and
+    orbital/nasal/zygomatic/mandible close-ups must be added to the camera
+    catalogue in the skull task (preserve indices 0..208) or captured through
+    the agent server \code{/render} on
+    \code{human-anatomy-validation.vkscene} with documented camera poses.
+    Include \code{skull-brain} context to verify cranial-cavity fit.
+  \item \textbf{Shoulder/scapulae}: mode \code{shoulder-girdle-complete},
+    views \code{shoulder-girdle-anterior,shoulder-girdle-posterior,
+    shoulder-girdle-left-lateral,shoulder-girdle-right-lateral,
+    shoulder-girdle-oblique,shoulder-scapular-posterior-closeup,
+    shoulder-glenoid-closeup}; repeat with
+    \code{VULKAN_HUMAN_ANATOMY_SHOULDER_ISOLATE=scapula.left/right} for
+    isolated scapula posterior/lateral, and use \code{scapular-anterior} mode
+    or a new isolated anterior camera for anterior blade/fossa proof.
+  \item \textbf{Vertebral + rib cage}: mode \code{vertebral-context} and
+    \code{thoracic-cage}, views \code{vertebral-column-posterior/anterior,
+    vertebral-context-posterior, thoracic-cage-anterior/posterior/lateral/
+    oblique, thoracic-mid-ribs, thoracic-sternum-anterior}, plus isolated
+    single-vertebra/rib groups matching Task 05/06 scripts.
+  \item \textbf{Hands/feet}: mode \code{upper-limbs-complete} views
+    \code{upper-limb-palm,upper-limb-dorsal-hand,upper-limb-finger-joints,
+    upper-limb-thumb}; mode \code{foot} or \code{skeleton} views
+    \code{skeleton-foot-left,skeleton-foot-right,closeup-foot-left,
+    closeup-foot-right} for the lower-limb task (after Task 09 integration).
+  \item \textbf{Pelvis + lower limbs}: mode \code{pelvic-girdle} views
+    \code{pelvic-girdle-anterior,posterior,lateral,superior,inferior} plus
+    \code{skeleton-pelvis-front/side}; lower limbs need a dedicated mode/view
+    family once TASK 09 lands.
+  \item Verify every \code{render.log} contains
+    \code{graphics quality preset: maximum (source=env)}, every PNG is
+    non-empty, \code{manifest.json} reports
+    \code{completedFrames == totalEntries}, and
+    \code{grep -nE "Validation Error|VUID-|device lost"} returns nothing; then
+    inspect the PNGs visually and record findings, not just file existence.
+\end{enumerate}
+No new render was produced for this audit; this is the documented limitation
+and repeatable recipe for the next implementation task.
+
+\subsection{Anatomical reference sources and licensing}
+
+No external reference image was used as current-implementation evidence.
+For future reconstruction, prefer public-domain or clearly permissive
+anatomical references and keep licence/provenance records outside the
+renderer:
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{A l Y}
+\toprule
+Source & Licence / conditions & Suitable use \\
+\midrule
+Gray's Anatomy (1918, public-domain edition) & Public domain in most
+jurisdictions & Classic osteology descriptions/plates for landmark naming;
+verify jurisdiction and record provenance. \\
+OpenStax \emph{Anatomy and Physiology} 2e & CC BY 4.0 (attribution; reuse and
+adaptation allowed with credit) & Labelled bone/landmark checklists and
+proportion/description cross-checks. \\
+Wikimedia Commons anatomy plates / NIH public-domain images & Per-file
+licence: Public Domain, CC0, CC BY or CC BY-SA; check each file and attribution
+requirement & Visual comparison notes; do not copy NC/SA-restricted images
+into the engine without licence review. \\
+BodyParts3D / Anatomography (DBCLS) & CC BY-SA 2.1 Japan (attribution +
+share-alike) & Surface/landmark reference only if share-alike terms compatible
+with intended derived assets. \\
+Visible Human Project (U.S. NLM) & NLM terms/public-domain-adjacent dataset
+terms; verify current terms & Cross-sectional/proportion reference; not direct
+mesh/primitive copy. \\
+KenHub, AnatomyTOOL, TeachMeAnatomy & Typically CC BY-NC-SA or proprietary
+terms & Terminology/study reference only; NC/SA restrictions usually
+incompatible with shipping derivative assets. \\
+NIH 3D Print Exchange / museum scan collections & Dataset-specific licences &
+Check each item; useful only as measurement/landmark reference when licence
+allows. \\
+\bottomrule
+\end{tabularx}
+\caption{Reference licensing summary for future work; no reference asset is
+embedded in this report.}
+\end{table}
+Recommendation: author original analytic SDF geometry from textual osteology
+and metric anthropometric tables
+(\code{SkeletalMorphology}, published cranial/pelvic/limb dimensions), use
+references to define landmark checklists and acceptance renders, and never
+embed restricted images as runtime assets.
+
+\section{Anatomical quality matrix}
+\label{sec:matrix}
+
+Severity legend: \crit{} prevents anatomical recognition or breaks a core
+anatomical function; \high{} visibly wrong form/proportion/connection in
+standard views; \med{} recognisable but simplified/incomplete; \low{} fine
+detail only. Dependencies refer to T1--T10 in Section~\ref{sec:roadmap}.
+``Visual'' means an existing archived screenshot was inspected; ``structural
+only'' means no current screenshot exists in the workspace.
+
+\begin{small}
+\begin{longtable}{A A l C A l}
+\caption{Complete regional anatomical quality matrix. Implementation
+entries were verified against cited source at HEAD \code{bc85b9d5}; visual
+claims use only existing screenshots in Section~\ref{sec:evidence}.}\\
+\toprule
+Region & Existing implementation & Approach & Severity & Deficiencies /
+recommended reconstruction & Evidence / deps \\
+\midrule
+\endfirsthead
+\multicolumn{6}{l}{\textbf{Table~\ref{tab:matrix} continued}}\\
+\toprule
+Region & Existing implementation & Approach & Severity & Deficiencies /
+recommended reconstruction & Evidence / deps \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+
+Skull vault &
+\code{CharacterSkeletalGeometry.cpp:320-407}; \code{CharacterSkullFrame} &
+Unifying ellipsoid + large ellipsoid plates &
+\crit &
+Additive-only, no sutures/thickness/temporal fossae/foramen magnum; sculpt
+curved plates, thickness/bevel, basicranium cutouts; T1 &
+No current skull PNG; structural only; T1 \\
+Orbits \& brow &
+lines 341-373, 438-481 &
+Brow sweep + boxes/capsules near frame anchor &
+\crit &
+No open conical orbits/rims/roof/floor/fissures/canals; frame orbital anchors
+unused; T1 &
+No current PNG; T1 \\
+Nasal/maxilla/palate &
+lines 483-586 &
+Contiguous boxes + capsule sweeps + cheek ellipsoids &
+\crit &
+No piriform aperture/nasal cavity/conchae/sinus/foramina; box midface; use
+curved maxilla + subtractive nasal cavity/palate; T1 &
+No current PNG; T1 \\
+Zygomatic/temporal/mastoid &
+lines 409-436, 488-516 &
+Capsules + 4-station rod arch &
+\crit &
+Discontinuous rod arch, no temporal fossa/EAM/mastoid process/mandibular
+fossa/styloid detail; curved swept arch + subtractive meatus/fossa; T1 &
+No current PNG; T1 \\
+Mandible/hyoid/ossicles &
+lines 588-691 &
+Sweeps + capsules + ellipsoids; separate groups &
+\crit &
+V-shaped thin band, no ramus surface/notch/condylar neck/foramina/alveolar
+part; hyoid/ossicles basic; rebuild mandible, refine hyoid/ossicles; T1 &
+No current PNG; T1 \\
+Cranial base / C1 fit &
+lines 326-330, 387-407; C1 in Task05 builder &
+Central ellipsoid + condensed occipital ellipsoids &
+\crit &
+No foramen magnum/clivus/foramina/condylar congruence; add subtractive base
+and skull--C1 alignment test; T1/T3 &
+No current PNG; T1+T3 \\
+Clavicle &
+\code{CharacterShoulderGirdleGeometry.cpp:147-220}; 7-station sweep &
+Variable swept S-curve + end ellipsoids + 2 cuts per side &
+\high &
+Still rod/sausage with bulb ends, shallow S-bend, flattened lateral end not
+legible; strengthen profile/orientation/ends; T2 &
+\code{isolate_clavicle_left/frame_000000.png}; Task04; T2 \\
+Scapular blade/fossae/borders &
+\code{...Geometry.cpp:222-314}; 6-station swept body +
+border/spine sweeps + 4-5 cut ellipsoids &
+Swept body + additive borders + subtractive fossa stamps &
+\crit &
+Rounded rectangular paddle; circular cookie-cutter fossa pits; borders/spine
+rods; no triangular planform/sharp borders/concave fossae; rebuild as thin
+curved plate + border thickening + true spine/fossa relief; T2 &
+\code{scapular_posterior/frame_000001.png},
+\code{isolate_scapula_right/frame_000000.png}; T2 \\
+Glenoid/acromion/coracoid &
+\code{...Geometry.cpp:316-474}; outer ellipsoid + cut ellipsoid + rim
+capsules + rim/coracoid/acromion sweeps &
+Subtractive bowl + capsule ring + swept processes &
+\high &
+Hollow spherical bowl with diamond capsule rim; pear-shaped glenoid/fossa
+surface, neck blending, acromion overhang, hook coracoid silhouette not
+achieved; T2 &
+\code{isolate_glenoid_left/frame_000000.png}; \code{complete_anterior_posterior/frame_000000.png}; T2 \\
+C1--C7 &
+\code{CharacterVertebralColumnGeometry.cpp:236-520}; C1 ring, bodies/arches/
+processes/facets &
+Rounded boxes + capsule arches + ellipsoid facets &
+\high &
+Block bodies, capsule arches, stub processes, limited uncinate/foraminal
+surface quality; sculpt regional bodies/arches; preserve open canal; T3 &
+No current vertebral PNG; partial \code{skeleton_lod_high}; T3 \\
+T1--T12 / L1--L5 &
+\code{...Geometry.cpp:300-570} &
+Rounded boxes + capsules + facet ellipsoids &
+\high &
+Domino/rounded-box bodies, minimal kyphotic body concavity/heart shape,
+capsule spinous/transverse; T3 &
+No current PNG; T3 \\
+Sacroiliac / sacrum \& coccyx &
+\code{...Geometry.cpp:573-808} (sacrum/coccyx part) &
+5 segment boxes + alae/auricular ellipsoids + 8 foramina cuts + 4 ellipsoid
+coccyx segments &
+\high &
+Block-segmented sacrum with lumpy auricular surfaces; cuts present; refine
+fused triangular surface/crests/canal/hiatus; T3 &
+Visible in pelvis \code{cage_anterior_posterior/frame_000000.png}; structural tests; T3 \\
+Discs \& ligaments &
+\code{...Geometry.cpp:573-655} + catalogue &
+Annulus rounded box with central cut + nucleus ellipsoid; swept ligaments &
+\med &
+No lamellar/endplate detail; flat horizontal boxes; preserve cut nucleus and
+tight spacing; T3 &
+Structural tests only; T3 \\
+Ribs \& costal cartilages &
+\code{CharacterThoracicCageGeometry.cpp:120-260}; 304 rib + 20 cartilage &
+2-station swept-tube segments (8/6/4 stations); Cartilage sweeps &
+\high &
+Faceted stepped ribbon/pipe ribs with segment kinks; thick
+discontinuous-looking cartilage; individual/case geometry present; replace
+segmented shafts with continuous twist-consistent swept blade + refine
+cartilage joins; T4 &
+\code{cage_overview}, \code{middle_ribs}, \code{articulations},
+\code{costal_cartilages}; T4 \\
+Sternum &
+\code{...Geometry.cpp:260-395}; 29 primitives, 3 notch cuts, discs &
+Boxes + shield ellipsoid + cut ellipsoids + swept xiphoid &
+\high/\med &
+Stacked block sternebrae, little shield/manubrium curvature and facet relief;
+preserve cuts/discs; sculpt thin plate sternum; T4 &
+\code{sternum/frame_000000.png}; T4 \\
+Humerus/radius/ulna &
+\code{CharacterUpperLimbGeometry.cpp:150-520}; 21/14/14 per side &
+5-station swept shafts + ellipsoid ends/epicondyles + cuts + cartilage &
+\high &
+Lumpy condyle/epicondyle clusters, slab joint pads, smooth shaft silhouette,
+double-lobed humeral head; sculpt shafts/condyles/articular surfaces; T5 &
+\code{upper_limbs_ant_post}, \code{elbow_joints}; T5 \\
+Carpals/metacarpals/phalanges &
+\code{...Geometry.cpp:520-773}; 8/5/14 claims, box joint pads &
+Ellipsoids + 3-station sweeps + box cartilage pads &
+\high &
+Pebble carpals with floating white pads, capsule/bead digits, no carpal arch/
+metacarpal shafts/phalangeal condyles/tufts; make faceted carpal plates and
+shaped rays; T5 &
+\code{carpals/frame_000001.png}, \code{phalanges/frame_000001.png},
+\code{thumb/frame_000000.png}; T5 \\
+Pelvis ilium/ischium/pubis &
+\code{CharacterPelvicGirdleGeometry.cpp:178-512}; 99 primitives &
+3 swept wing panels + capsules + ellipsoid cuts; unused CurvedPlate helper &
+\high &
+Narrow prong ilia, capsule/stick obturator ring, lumpy SI; implement broad
+concave wing plate + crest/spines + true lunate acetabulum/ischial spine;
+T6 &
+\code{cage_anterior_posterior/frame_000000.png},
+\code{isolate_left/frame_000000.png}; T6 \\
+Acetabulum/obturator/SIJ &
+\code{...Geometry.cpp:320-512}; cut ellipsoids + open foramen +
+SI/symphysis discs &
+Subtractive cup + capsule rim; open rami ring; cartilage discs &
+\high &
+Hollow spherical cup + capsule rim, not lunate/notch; open foramen passes
+probe; refine cup/rim/acetabular notch and wing continuity; T6 &
+\code{acetabula/frame_000000.png}, \code{sacroiliac_joints}, structural
+tests; T6 \\
+Lower limbs/feet (femur/patella/tibia/fibula/tarsals/rays) &
+\code{CharacterSkeletalGeometry.cpp:737-1060} (legacy inline block; TASK 09 in
+progress) &
+Ellipsoid/capsule/helper chains; no dedicated landmarks/articulation/tests &
+\crit &
+All absent osteological form: fovea/anteverted neck/trochanters/condyles/
+patellar facets/tibial plateaus/malleoli/talar-calcaneal form/arches; T7
+(Task 09 planned) &
+No current PNG; structural only; T7 after T9 audit \\
+Pose / articulation / deformation &
+\code{CharacterSkeleton.cpp}, \code{CharacterAnatomyDeformer.cpp}, Task 04/08
+articulation helpers &
+Rigid bone-delta transforms + clamped joint limits; analytical helpers &
+\high/\med &
+No generalized contact/self-intersection checks for all joints, no lower-limb
+articulation helper at HEAD, skull/mandible joint fit primitive; add joint
+gaps/contact/self-collision sweep and skin/muscle clearance; T9 &
+Structural/tests; T9 \\
+CPU/GPU SDF parity \& performance &
+\code{CharacterSdfModel.cpp}, \code{RaymarchDynamicSdf.glsl}, tests &
+6 SDF kinds + 8 cuts/domain + domain/group BVH + packed words &
+\med &
+Headroom only 348 full primitives; skull all in one cut domain; no steady-state
+GPU benchmark; add cut-domain design, Lipschitz/parity tests, measured GPU
+frame time; T10 &
+Archived Task08 benchmark/test; T10 \\
+\end{longtable}
+\end{small}
+\label{tab:matrix}
+
+\section{Dependency-aware reconstruction roadmap}
+\label{sec:roadmap}
+
+The order below follows the required ten-task programme. T1 is the next
+implementation task (TASK 02); T2--T7 are anatomical refinements of regions
+whose first-pass structural implementations exist (T2--T6) or are being
+delivered concurrently (T7 supersedes/succeeds TASK 09). T8--T10 integrate,
+articulate and budget the whole skeleton for later muscle/tendon/fascia/skin
+layers. Every task must preserve stable IDs, hierarchy, profile serialization,
+landmark APIs, CPU/GPU parity, validation cleanliness, and must produce fresh
+Maximum-quality captures plus measured evidence.
+
+\subsection{T1 --- Cranial / skull reconstruction (TASK 02)}
+Expected changes: rewrite the skull block
+(\code{CharacterSkeletalGeometry.cpp:222-692}; or extract a dedicated
+\code{CharacterCraniofacialGeometry} if it keeps ownership boundaries clean)
+using a deliberate sub-domain plan for the shared \code{kSkullBone} cut
+limit; sculpted curved cranial vault/frontal/parietal/temporal/occipital
+squamae with variable thickness and suture ridges; genuine subtractive
+orbits with roofs/floors/medial/lateral rims and optic/fissure recesses;
+nasal bones/bridge, piriform aperture, nasal cavity/septum/conchae, maxilla/
+zygoma/arch/infraorbital rim; sphenoid/ethmoid/palatine/vomer/basicranium,
+true foramen magnum and occipital condyles aligned to C1; mandible with
+flattened ramus, angle, condylar neck/head, coronoid, mandibular notch,
+foramina, alveolar region, mental protuberance; hyoid/ossicles refined.
+Affected systems: skull geometry, skull frame usage, SDF cut/domain budget
+and packing, dentition/brain fit, visualization skull modes, validation
+cameras (add posterior/superior/inferior/base/close-ups while preserving
+0..208 indices), tests and benchmark. Dependencies: none; establish fresh
+current-HEAD capture baseline first. Tests: preserve 708-check skeleton suite;
+add explicit SDF ray/sign probes for orbit/nasal/foramen magnum/cranial-base
+openings, rim/plate continuity, skull-bone IDs, mandible articulation, normals/
+Lipschitz/parity and primitive/word budget. Visual acceptance: anterior,
+posterior, left/right lateral, three-quarter, superior, inferior and close-ups
+on \code{human-anatomy-validation.vkscene} show a recognisable adult skull
+with open orbits, piriform aperture, continuous zygomatic arches, sculpted
+vault/basicranium, distinct mandible and no detached floating plates.
+
+\subsection{T2 --- Scapulae and clavicles}
+Expected changes: replace the scapular 6-station paddle and ellipsoid cuts
+with a thin triangular curved plate (thicker lateral border/inferior angle,
+thin central blade, sharp medial border), continuous concave supraspinous/
+infraspinous/subscapular fossae with spine ridge, superior/inferior angles,
+suprascapular notch, overhanging acromion with articular facet and hook
+coracoid; rebuild glenoid as a pear-shaped shallow cavity with rim/labrum and
+neck blending; honour \code{clavicleLengthScale}, strengthen S-curve, flatten
+lateral third, shape sternal/acromial ends and surface landmarks; revisit
+SC/AC/GH joint pads/clearances and scapulothoracic relation against the new
+rib surface. Affected systems: \code{CharacterShoulderGirdleGeometry},
+landmarks, articulation, shoulder filters/modes/views, shoulder/muscle/fascia
+attachments, skeleton tests/bench. Dependencies: T1 conventions (sub-domain/
+cut/LOD/group strategy); T4 rib surface for scapulothoracic contact. Tests:
+existing 63-check suite plus curvature/aspect probes, sharp border/fossa
+geometry probes, glenoid pear-shape/cavity/rim probes, AC/SC/GH contact and
+motion limits, LOD identity, parity/Lipschitz. Visual acceptance: isolated
+right/left scapula anterior/posterior/lateral and bilateral front/back/3/4
+show a triangular 3D blade with visible fossae/spine/acromion/coracoid and a
+concave glenoid seating the humeral head; clavicles show a clear S-curve and
+flattened ends.
+
+\subsection{T3 --- Vertebral column, sacrum and coccyx}
+Expected changes: refine C1--L5 bodies to concave-ended regional forms
+(heart/vertebral body silhouettes), lamina/pedicle arches into cortical plates
+while preserving open canal/foramina; refine facets/uncinate/mammillary/
+transverse/spinous processes; V-bone sacrum as a fused triangular bone with
+smooth promontory/ala/auricular crest surfaces; keep/refine 8 foraminal cuts,
+canal, hiatus/cornua, coccyx segments; preserve 23 disc cut annulus/nucleus
+and ligament attachments. Affected systems: \code{CharacterVertebralColumnGeometry},
+vertebral modes/views/isolation, landmarks used by muscles/fascia, skeleton
+tests/bench. Dependencies: T1 cranial base/C1 fit; T6 sacrum/SIJ context.
+Tests: canal/foramina/transverse foramina/costal facets/SIJ congruence,
+regional shape/proportion probes, disc/spacing/LOD, parity/Lipschitz.
+Visual acceptance: anterior/posterior/lateral/oblique + single-level
+close-ups show non-blocky regional vertebrae, open canal and foramina, a
+convincing triangular sacrum and coccyx; no floating/detached elements.
+
+\subsection{T4 --- Rib cage and sternum}
+Expected changes: replace segmented 2-station ribbon tubes with smooth
+continuous swept rib blades with twist-consistent normals, flattened
+superelliptic section, costal groove, head/neck/tubercle/angle articulations
+preserved; rebuild costal cartilages as continuous tapered curved bars that
+meet sternal notches/costal margin without gaps; sculpt sternum as thin
+curved shield plate with manubrium/body/xiphoid, jugular/clavicular/costal
+notches and sensible angle; preserve respiratory deformation and
+attachment points. Affected systems: thoracic builder, rib/cage modes/views,
+cardiovascular/pulmonary and muscle attachment tests, landmark APIs.
+Dependencies: T3 thoracic costal facets; T2/T6 shoulder/pelvis context.
+Tests: 24 differentiated ribs, true/false/floating/cartilage counts, contact/
+margin probes, canal preservation, breathing deformation, parity/Lipschitz.
+Visual acceptance: anterior/posterior/lateral/oblique, isolated rib levels,
+costal cartilages and sternum close-up show smooth blade-like ribs,
+continuous meaty costal margin, genuinely sternal-seated rib ends and a
+sculpted sternum.
+
+\subsection{T5 --- Upper limbs and hands}
+Expected changes: refine humeral/radial/ulnar shafts to differentiated
+cortical profiles (triangular/diaphyseal concavity, crests/interosseous
+borders), sculpt capitulum/trochlea/epicondyles/condyles and olecranon/
+coronoid/radial notches without slab pads; carpal bones as tightly
+interlocking faceted bodies with scaphoid waist/tubercle, lunate crescent,
+triquetrum/pisiform, trapezium saddle, capitate head, hamate hook; metacarpals
+with bordered shafts/condyles and transverse/palmar arch; phalanges with
+bicondylar heads/trochleae/base facets and ungual tufts; preserve Task 04
+humeral head and articulation/landmark contracts. Affected systems: upper
+limb builder/landmarks/articulation, hand/finger modes/views, nail/tendon/
+muscle attachments, tests/bench. Dependencies: T2 glenoid/humeral head
+contact; T4 thorax/shoulder rest context. Tests: 330 landmarks, identity/L/R,
+joint gaps, flexion/pronation/grasp ranges, muscle/tendon/fascia endpoint
+probes, parity/Lipschitz/LOD. Visual acceptance: isolated humerus/forearm,
+elbow/wrist close-ups, hand palm/dorsal/thumb/finger joints show sculpted
+articular ends, carpal arch, non-floating cartilage and distinguishable
+phalangeal condyles/tufts.
+
+\subsection{T6 --- Pelvis}
+Expected changes: implement broad flared concave iliac wing as actual thin
+curved plate/fan with variable thickness, iliac fossa/gluteal surfaces,
+S-shaped crest, ASIS/AIIS/PSIS/PIIS, iliac tubercle/auricular surface; turn
+acetabulum into hemispherical lunate articular cup with posterior/inferior
+notch and labrum/rim; refine ischium spine/notches/tuberosity, pubis rami/
+crest/tubercle/pecten/symphysis; preserve/open obturator foramina; refine
+sacrum/SIJ congruence and male/female morphology; remove unused helper paths.
+Affected systems: pelvic builder, modes/views/isolation, sacrum/SIJ, pelvic
+floor/gluteal/adductor attachments, profile metrics/tests. Dependencies: T3
+sacrum; T7 femoral-head relationship. Tests: inlet/outlet/pelvic width sex
+profiles, open obturator probes, acetabular cup/rim/notch, SI/symphysis
+contact, attachment endpoints, parity/Lipschitz/LOD. Visual acceptance:
+anterior/posterior/lateral/superior/inferior pelvis and isolated hip bones
+show broad concave wings, S-crest, lunate acetabula and open obturator
+foramina; no prong-like ilia or hollow-ball cups.
+
+\subsection{T7 --- Lower limbs and feet (post-TASK-09 refinement)}
+Expected changes: verify and integrate TASK 09's lower-limb reconstruction
+(landmarks, articulation, femur/trochanters/condyles/patella/tibia/fibula/
+tarsals/metatarsals/phalanges, arches, ligaments/muscles/tendons); address any
+remaining primitive/visual deficiencies found by fresh captures (e.g.\
+tarsal/arch shape, joint surfaces, foot arches, heel/talar form, distal
+tufts), preserve pelvis/acetabular alignment and gait/skin/shoe fits.
+Affected systems: lower-limb builder/landmarks/articulation, foot/gait/skin/
+shoe/muscle/tendon/fascia integration, modes/views, tests/bench. Dependencies:
+T6 acetabulum; TASK 09 concurrent deliverables; T3/T5 integration conventions.
+Tests: TASK 09 inventory/joint/contact/arch/articulation/regression suite plus
+all existing human tests, parity/Lipschitz/LOD/profiles. Visual acceptance:
+complete lower limbs anterior/posterior/lateral/medial, hip/knee/ankle
+close-ups, foot dorsal/plantar/medial/lateral and isolated tarsals/
+metatarsals/phalanges show sculpted long bones, patellar/trochlear and
+tibiofemoral surfaces, talar/calcaneal heel, arches and differentiated toes;
+full standing skeleton pelvis-to-feet reads correctly.
+
+\subsection{T8 --- Full skeletal integration}
+Expected changes: unify all areas under one coherent full-skeleton builder
+and shared coordinate/domain/LOD conventions; fix proportions/alignment:
+skull--C1--column, rib cage/sternum with shoulder/scapula, pelvis/SIJ/hips,
+limb chains and foot placement; resolve any duplicated legacy anchor/
+placeholder fragments; align all muscle/tendon/fascia attachment landmarks to
+refined surfaces; ensure stable filtering/visualization mode semantics and
+male/female/custom profiles. Affected systems: all region builders,
+\code{CharacterAnatomyBuilder}, deformer, geometry library, landmark
+catalogues, validation scene JSON/view catalogue, tests and reports.
+Dependencies: T1--T7. Tests: full skeleton/cranial/anatomy/validation/
+character/muscle/connective/integumentary/cardiopulmonary/digestive suites;
+profile/asymmetry/serialization; joint-gap/alignment probes; determinism,
+parity/Lipschitz, primitive/word budgets. Visual acceptance: complete skeleton
+anterior/posterior/lateral/three-quarter in custom/male/female plus regional
+context views show coherent proportions, connected joints, no floating or
+intersecting bones, and preserved skin/muscle cutaway context.
+
+\subsection{T9 --- Articulation and deformation}
+Expected changes: verify rigid bone-delta transforms and cut/primitive
+ownership for every new region; add/maintain articulation helpers for all
+joints (atlanto-occipital/axial, vertebral, costovertebral, sternocostal,
+SC/AC/GH, elbow/radioulnar/wrist/digits, SI/symphysis, hip/knee/ankle/foot/
+digits) with bounded ranges and no invalid transformations; add joint-contact/
+self-intersection/clearance checks across neutral and pose presets; ensure
+skin/muscle/fascia layers deform without bone poke-through and maintain
+attachment coherence. Affected systems: \code{CharacterSkeleton},
+\code{CharacterAnatomyDeformer}, articulation helpers, pose/gait/animation
+integration, tests and reports. Dependencies: T8. Tests: pose sweeps with
+contact/penetration/NaN/orientation assertions; skin/muscle clearance probes;
+existing locomotion/walk/gait validation; visual cutaways. Visual acceptance:
+neutral plus arms-raised/elbow/wrist/grasp, squat/sit/stride/foot articulation
+poses show no detached fragments, joint gaps stay plausible and no skin/muscle
+poke-through.
+
+\subsection{T10 --- Performance and CPU/GPU consistency}
+Expected changes: rebalance surface-group/domain and cut counts after
+reconstruction; ensure every new primitive/cut has conservative bounds,
+Lipschitz and normals; verify packed-word layout and CPU/GPU parity; measure
+construction, pack, memory and GPU frame cost; add/refresh benchmarks and
+document any budget re-baseline with real measurements. Affected systems:
+\code{CharacterSdfModel}, GPU packing/shaders, tests/benchmark harnesses,
+reports/handbook. Dependencies: T9. Tests: parity probes on every new shape/
+cut, conservative BVH containment, sampled Lipschitz with documented grids,
+determinism, budget limits, zero validation errors and warning-free debug
+build. Visual acceptance: Maximum-quality captures retain silhouette/detail
+without raymarch artifacts/normal noise; measured costs stay within the
+agreed real-time envelope with explicit headroom analysis.
+
+\paragraph{Muscle/skin readiness.}
+Each regional task must keep or deliberately re-anchor
+\code{MuscleCatalogue} (366 entries), \code{TendonCatalogue} (150),
+\code{FasciaCatalogue} (463 at Task 08) and \code{SkinParameters} landmarks
+to the refined bony surfaces; SDF cut cavities must remain accessible to
+muscle/tendon/fascia geometry (no accidental smooth-weld), and skin
+envelopes/nail frames must still clear the skeleton in all profiles and poses.
+Full anatomical muscle/skin reconstruction is a later task, but the skeleton
+must expose anatomically meaningful origins/insertions, joint axes and clean
+surface topology to make that work feasible.
+
+\section{Acceptance criteria}
+\label{sec:acceptance}
+
+\begin{enumerate}
+  \item \textbf{Functional and semantic preservation.} All 237
+    \code{CharacterBoneId} values/keys/indices/parents remain stable; all
+    existing suites pass; 180 modes and 209 cameras retain original ordering
+    and serialization; male/female/custom profiles and asymmetry work.
+  \item \textbf{Anatomical recognition.} Fresh Maximum-quality captures from
+    the required views show recognisable region anatomy: skull with open
+    orbits, piriform aperture/nasal cavity, zygomatic arches, foramen magnum,
+    condyles and sculpted mandible; triangular 3D scapulae with fossae,
+    spine/acromion/coracoid and concave pear-shaped glenoid; S-curved
+    flattened-ended clavicles; clean vertebral bodies/arches with open canals
+    and foramina; smooth blade ribs with continuous cartilage and sculpted
+    sternum; pelvic wings/acetabula/foramina; sculpted long bones/hands/feet.
+  \item \textbf{Structural geometry tests, not just counts.} Each task adds
+    SDF sign/ray probes at cavities, plates, rims, foramina and joint surfaces
+    (positive outside bone inside cavity, negative inside cortex, expected gap
+    sizes), silhouette/proportion checks where feasible, and negative tests
+    for floating fragments/unintended welding across bone domains.
+  \item \textbf{SDF-first and numerical safety.} No triangle mesh, Marching
+    Cubes, Surface Nets, Dual Contouring or QEF; all shapes stay analytic
+    primitives/implicit functions; conservative bounds and sampled Lipschitz
+    thresholds hold; normals finite/stable; CPU/GPU packed parity exact on
+    probes; cuts remain within per-domain limits with explicit design.
+  \item \textbf{Validation and screenshot provenance.} Every reported capture
+    is a genuine Maximum-quality Vulkan PNG with recorded config/log/manifest
+    and zero validation/VUID/device-lost errors; reference images are never
+    presented as engine evidence; derived plates are labelled derived.
+  \item \textbf{Build and documentation.} \code{make -j8 debug} with zero
+    new warnings; affected folder README/API, specs and handbook chapters
+    updated; reports include measured results, limitations and exact paths;
+    commit hygiene follows repository rules.
+  \item \textbf{Performance and budgets.} CPU construction/pack timings and
+    primitive/word/BVH counts measured before/after; tests' 5\,500-primitive
+    and 4\,MiB bounds respected or explicitly re-baselined with
+    justification and documentation; no unmeasured performance claims;
+    real-time rendering preserved.
+  \item \textbf{Skin/muscle readiness.} Existing muscle/tendon/fascia/skin
+    integration tests pass; new bone surfaces do not cause skin poke-through
+    in neutral/posed cutaways and landmarks remain coherent.
+\end{enumerate}
+
+\section{Outstanding risks and limitations}
+\label{sec:risks}
+
+\begin{enumerate}
+  \item \textbf{No current-HEAD visual baseline for skull/full skeleton/
+    vertebrae/lower limbs.} This audit is code-only for those regions; the
+    first step of every reconstruction task must capture fresh Maximum views
+    (and inspect them) before/after.
+  \item \textbf{Hard 8-cut-per-domain cap and shared skull group.} At present
+    all skull shell primitives share \code{kSkullBone}; either subdivide
+    domains (with careful bone identity/filtering) or extend the CSG cut
+    representation in synchronized CPU/GPU code; silently exceeding 8 cuts
+    truncates geometry.
+  \item \textbf{Thin-feature stability and raymarch precision.} Plates at
+    ~1--3\,mm, sharp grooves/foramina and smooth-max cuts risk normal noise/
+    step artifacts at epsilon $3.5\times10^{-5}$ / gradient $8\times10^{-5}$;
+    test slopes/normals explicitly and keep cortical minima justified.
+  \item \textbf{Primitive/word budget pressure.} Only 348 full-anatomy
+    primitives and 2.45\,MB packed-word headroom remain; richer skull/limbs
+    can exceed the measured budget unless old placeholders are retired, LOD
+    is used or limits are re-baselined with evidence.
+  \item \textbf{Domain granularity trade-off.} Blending bones inside one group
+    can weld joints or erase boundaries; splitting every tiny detail into a
+    domain inflates group BVH/domain cost and can break surface continuity.
+  \item \textbf{Landmark and soft-tissue cascade.} Moving bony surfaces
+    changes muscle/tendon/fascia attachments, skin envelope and nails; every
+    region task must update/re-validate those systems and profile warps.
+  \item \textbf{Morphology/profiles.} New cuts/plates must follow the same
+    skeleton warp; male/female/custom presets and asymmetry must not create
+    detached parts or break cavity clearance.
+  \item \textbf{Concurrent TASK 09 changes.} Lower-limb code may change after
+    this audit; re-inspect diff, tests, captures and integration before acting
+    on lower-limb findings. Do not touch other agents' files.
+  \item \textbf{GPU performance evidence gap.} No steady-state GPU frame-time
+    benchmark was run for this audit; CPU construction/packing and capture
+    `lastRender` timings are the only measured values. T10 must add
+    comparable GPU timings with explicit scene/profile/LOD/resolution.
+\end{enumerate}
+
+\section{Recommended TASK 02 scope}
+\label{sec:task02}
+
+TASK 02 should implement \textbf{T1 (cranial/skull reconstruction) only},
+matching the existing TASK 02 prompt, with this audit-informed scope:
+\begin{enumerate}
+  \item First run the documented baseline capture procedure (Section
+    \ref{sec:evidence}) for current skull views and record exact PNG paths;
+    do not rely on absent old captures or reference plates as proof.
+  \item Preserve \code{CharacterSkullFrame} semantics (and actually consume
+    its orbit/nasal/mandible anchors where appropriate), all 28 skull/face/
+    hyoid/ossicle IDs and keys, separate mandible/hyoid/ossicle groups, and
+    the SDF-first CPU/GPU architecture (no meshes/Marching Cubes/QEF).
+  \item Design the skull cut/domain plan before authoring: the single
+    \code{kSkullBone} domain cannot host more than 8 cuts. Either create
+    meaningful anatomical sub-domains that keep per-bone identity/filters
+    working, or extend the cut system in a controlled CPU/GPU-compatible way;
+    keep smooth unions selective and boundaries between bones clear.
+  \item Replace the additive ellipsoid/box/rod skull block with a coherent
+    sculpted adult skull: curved calvarial plates (frontal/parietal/temporal/
+    occipital) with thickness/bevel and suture relief, frontal/glabella/brow;
+    genuine deep orbital cavities with rims/walls; nasal bones, piriform
+    aperture, nasal cavity/septum/conchae, maxillae/alveolar arch/hard palate;
+    zygomatic body/continuous arch; sphenoid/ethmoid/vomer/palatine/
+    basicranium with foramen magnum/occipital condyles; mandible with flat
+    ramus, angle, condyle/coronoid/notch, foramina, chin/alveolar region;
+    refined hyoid/ossicles.
+  \item Use \code{CurvedPlate}/variable-thickness sweeps/subtractive CSG
+    within the verified limits; add cavity/rim/foramen/continuity probes to
+    tests; measure Lipschitz/normals/parity and primitive/word counts; stay
+    within or explicitly document the established budget.
+  \item Produce fresh Maximum-quality screenshots at least anterior,
+    posterior, left/right lateral, three-quarter, superior, inferior, orbital/
+    nasal/zygomatic/mandible close-ups and skull+cervical context; inspect
+    them and report remaining defects honestly. Write
+    \code{docs/human_skull_anatomical_reconstruction.tex} (not this file) with
+    required author block/pdftauthor, and keep all captures/logs under
+    \code{logs/human-skull-reconstruction/}.
+\end{enumerate}
+Do not reconstruct scapulae, other bones, muscles or skin in TASK 02, and do
+not start TASK 03.
+
+\section{Source file, report and evidence index}
+\label{sec:index}
+
+\paragraph{Core and geometry sources inspected (current HEAD).}
+\fpath{src/core/character/CharacterBoneId.hpp/.cpp};
+\fpath{CharacterSkeleton.hpp/.cpp}; \fpath{SkeletonBone.hpp};
+\fpath{SkeletonPose.hpp/.cpp}; \fpath{JointConstraint.hpp};
+\fpath{SkeletalMorphology.hpp/.cpp}; \fpath{CharacterAnatomyProfile.hpp/.cpp};
+\fpath{CharacterSkullFrame.hpp/.cpp};
+\fpath{CharacterShoulderGirdleLandmarks.hpp/.cpp},
+\fpath{CharacterShoulderGirdleArticulation.hpp/.cpp},
+\fpath{CharacterShoulderGirdleGeometry.hpp/.cpp},
+\fpath{CharacterShoulderInspectionFilter.hpp/.cpp};
+\fpath{CharacterVertebralColumnGeometry.hpp/.cpp},
+\fpath{CharacterVertebralInspectionFilter.hpp/.cpp};
+\fpath{CharacterThoracicCageLandmarks.hpp/.cpp},
+\fpath{CharacterThoracicCageGeometry.hpp/.cpp},
+\fpath{CharacterThoracicInspectionFilter.hpp/.cpp};
+\fpath{CharacterPelvicGirdleLandmarks.hpp/.cpp},
+\fpath{CharacterPelvicGirdleGeometry.hpp/.cpp},
+\fpath{CharacterPelvicInspectionFilter.hpp/.cpp};
+\fpath{CharacterUpperLimbLandmarks.hpp/.cpp},
+\fpath{CharacterUpperLimbArticulation.hpp/.cpp},
+\fpath{CharacterUpperLimbGeometry.hpp/.cpp},
+\fpath{CharacterUpperLimbInspectionFilter.hpp/.cpp};
+\fpath{CharacterSkeletalGeometry.hpp/.cpp};
+\fpath{CharacterPrimitive.hpp}, \fpath{CharacterPrimitiveKind.hpp},
+\fpath{CharacterSweepSample.hpp}, \fpath{CharacterSurfaceGroup.hpp},
+\fpath{CharacterMaterialStyle.hpp}, \fpath{CharacterSkullFrame.hpp/.cpp};
+\fpath{CharacterAnatomyBuilder.cpp}; \fpath{CharacterAnatomyDeformer.cpp};
+\fpath{CharacterGeometryLibrary.cpp}; \fpath{CharacterSdfModel.hpp/.cpp};
+\fpath{CharacterSdfGpuPrimitive.hpp}, \fpath{CharacterSdfGpuGroup.hpp},
+\fpath{CharacterSdfGpuBvhNode.hpp}, \fpath{CharacterSdfGpuSweepSegment.hpp};
+\fpath{src/core/character/CharacterAnatomyValidation.hpp/.cpp};
+\fpath{CharacterVisualizationMode.hpp/.cpp};
+\fpath{src/world/characters/HumanAnatomyValidationProject.hpp/.cpp};
+\fpath{src/app/controllers/HumanCharacterStudioController.cpp};
+\fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl};
+\fpath{shaders/includes/octree/README.md}, \fpath{API.md};
+\fpath{docs/specs/human-skeletal-cranial-anatomy.md},
+\fpath{docs/specs/human-anatomy-validation.md}.
+
+\paragraph{Tests and archived results inspected.}
+\fpath{tests/human_skeleton_cranial_anatomy_test.cpp},
+\fpath{tests/human_anatomy_validation_test.cpp},
+\fpath{tests/human_anatomy_test.cpp}, \fpath{tests/human_character_test.cpp},
+\fpath{tests/human_shoulder_girdle_test.cpp},
+\fpath{tests/human_vertebral_column_test.cpp},
+\fpath{tests/human_thoracic_cage_test.cpp},
+\fpath{tests/human_pelvic_girdle_test.cpp},
+\fpath{tests/human_upper_limbs_hands_test.cpp};
+logs: \fpath{logs/human-shoulder-girdle/tests/},
+\fpath{logs/human-upper-limbs-hands/tests/},
+\fpath{logs/reports/human-pelvic-girdle/tests/},
+\fpath{logs/reports/human-thoracic-cage/tests/};
+benchmark/capture metrics:
+\fpath{logs/human-upper-limbs-hands/tools/bench_runs/new_1..3.json},
+\fpath{logs/human-upper-limbs-hands/capture_metrics.json},
+\fpath{logs/human-shoulder-girdle/capture_metrics.json},
+\fpath{logs/reports/human-thoracic-cage/capture_metrics.json},
+\fpath{logs/reports/human-pelvic-girdle/capture_metrics.json};
+reports read:
+\fpath{docs/human_skeleton_cranial_anatomy_upgrade.tex},
+\fpath{docs/human_anatomy_integration_reconstruction.tex},
+\fpath{docs/human_shoulder_girdle_anatomical_reconstruction.tex},
+\fpath{docs/human_vertebral_column_anatomical_reconstruction.tex},
+\fpath{docs/human_thoracic_cage_anatomical_reconstruction.tex},
+\fpath{docs/human_pelvic_girdle_anatomical_reconstruction.tex},
+\fpath{docs/human_upper_limbs_hands_anatomical_reconstruction.tex}.
+
+\paragraph{Existing genuine screenshots used in this report (exact paths).}
+\begin{itemize}
+\item \fpath{logs/human-shoulder-girdle/captures/isolate_scapula_right/frame_000000.png}
+  (isolated right scapula posterior, Task 04 Maximum capture).
+\item \fpath{logs/human-shoulder-girdle/captures/isolate_glenoid_left/frame_000000.png}
+  (isolated left glenoid, Task 04 Maximum capture).
+\item \fpath{logs/human-shoulder-girdle/captures/complete_anterior_posterior/frame_000000.png}
+  and \code{frame_000001.png} (bilateral shoulder anterior/posterior).
+\item \fpath{logs/human-shoulder-girdle/captures/isolate_clavicle_left/frame_000000.png}
+  (isolated left clavicle).
+\item \fpath{logs/human-shoulder-girdle/captures/scapular_posterior/frame_000001.png},
+  \fpath{.../scapular_anterior/frame_000000.png},
+  \fpath{.../skeleton_lod_high/frame_000000.png}.
+\item \fpath{logs/human-upper-limbs-hands/captures/carpals/frame_000001.png},
+  \fpath{.../elbow_joints/frame_000000.png},
+  \fpath{.../phalanges/frame_000001.png},
+  \fpath{.../thumb/frame_000000.png},
+  \fpath{.../upper_limbs_ant_post/frame_000000.png}.
+\item \fpath{logs/reports/human-thoracic-cage/captures/cage_overview/frame_000001.png},
+  \fpath{.../middle_ribs/frame_000000.png},
+  \fpath{.../sternum/frame_000000.png},
+  \fpath{.../costal_cartilages/frame_000000.png},
+  \fpath{.../articulations/frame_000000.png},
+  \fpath{.../context/frame_000000.png}.
+\item \fpath{logs/reports/human-pelvic-girdle/captures/cage_anterior_posterior/frame_000000.png}
+  and \code{frame_000001.png}, \fpath{.../acetabula/frame_000000.png},
+  \fpath{.../isolate_left/frame_000000.png},
+  \fpath{.../sacroiliac_joints/frame_000000.png},
+  \fpath{.../complete_human_context/frame_000000.png} (skin context).
+\item \fpath{logs/human-upper-limbs-hands/captures/fullbody_context/frame_000000.png}
+  (skin-only full-body context).
+\end{itemize}
+All other visual-claim references in the text point to these existing paths;
+paths from the older draft that are absent in the workspace were deliberately
+removed and are documented as missing rather than cited as evidence.
+
+\end{document}

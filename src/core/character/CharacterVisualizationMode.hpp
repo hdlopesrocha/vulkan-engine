@@ -201,6 +201,28 @@ enum class CharacterVisualizationMode : uint32_t {
     UpperLimbLandmarks,
     UpperLimbArticulation,
     UpperLimbLodComparison,
+    // Task 09 lower limb and foot inspection modes.
+    LowerLimbsComplete,
+    LowerLimbLeft,
+    LowerLimbRight,
+    Femora,
+    PatellaeKnees,
+    TibiaeFibulae,
+    AnkleJoints,
+    TarsalBones,
+    Metatarsals,
+    PhalangesToes,
+    HipJoints,
+    KneeJoints,
+    AnkleArticulation,
+    FootArches,
+    FootPlantar,
+    FootDorsal,
+    LowerLimbLigamentsFascia,
+    LowerLimbMuscleAttachments,
+    LowerLimbTendons,
+    LowerLimbLodComparison,
+    LowerLimbCrossSection,
     Count
 };
 
@@ -224,6 +246,7 @@ bool characterVisualizationIsThoracicMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsPelvicMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsShoulderMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsUpperLimbMode(CharacterVisualizationMode mode);
+bool characterVisualizationIsLowerLimbMode(CharacterVisualizationMode mode);
 uint32_t characterVisualizationSkinInspectionMode(
     CharacterVisualizationMode mode);
 inline bool characterVisualizationShowsLayer(CharacterVisualizationMode mode,

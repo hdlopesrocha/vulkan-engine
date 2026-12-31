@@ -15,6 +15,7 @@
 #include "src/core/character/CharacterPelvicGirdleLandmarks.hpp"
 #include "src/core/character/CharacterShoulderGirdleLandmarks.hpp"
 #include "src/core/character/CharacterUpperLimbLandmarks.hpp"
+#include "src/core/character/CharacterLowerLimbLandmarks.hpp"
 
 namespace {
 
@@ -1461,6 +1462,139 @@ void refineUpperLimbAttachments(
     }
 }
 
+
+void refineLowerLimbAttachments(
+    std::vector<MuscleDefinition>& out,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    const CharacterLowerLimbLandmarks::Layout& layout) {
+    const auto sideFor = [&](const std::string& id)
+        -> const CharacterLowerLimbLandmarks::Side& {
+        const bool right = id.size() >= 7u &&
+            id.compare(id.size() - 6u, 6u, ".right") == 0;
+        return layout.sides[right ? 1u : 0u];
+    };
+    const auto snap = [&](MuscleDefinition& m, const glm::vec3* newOrigin,
+                          const glm::vec3* newInsertion) {
+        const glm::vec3 oldOrigin = glm::vec3(
+            restWorld[static_cast<size_t>(m.originBone)] *
+            glm::vec4(m.originLocal, 1.0f));
+        const glm::vec3 oldInsertion = glm::vec3(
+            restWorld[static_cast<size_t>(m.insertionBone)] *
+            glm::vec4(m.insertionLocal, 1.0f));
+        const glm::vec3 origin = newOrigin ? *newOrigin : oldOrigin;
+        const glm::vec3 insertion = newInsertion ? *newInsertion : oldInsertion;
+        if (newOrigin) {
+            m.originLocal = glm::vec3(
+                glm::inverse(restWorld[static_cast<size_t>(m.originBone)]) *
+                glm::vec4(origin, 1.0f));
+        }
+        if (newInsertion) {
+            m.insertionLocal = glm::vec3(
+                glm::inverse(restWorld[static_cast<size_t>(m.insertionBone)]) *
+                glm::vec4(insertion, 1.0f));
+        }
+        if (m.restPath.size() < 2u) return;
+        const size_t n = m.restPath.size();
+        for (size_t i = 0; i < n; ++i) {
+            const float t = static_cast<float>(i) /
+                            static_cast<float>(n - 1u);
+            m.restPath[i] += (1.0f - t) * (origin - oldOrigin) +
+                             t * (insertion - oldInsertion);
+        }
+        m.restPath.front() = origin;
+        m.restPath.back() = insertion;
+        const size_t mid = n / 2u;
+        glm::vec3 tangent = m.restPath[std::min(mid + 1u, n - 1u)] -
+                            m.restPath[mid > 0u ? mid - 1u : 0u];
+        if (glm::length(tangent) < 1.0e-5f)
+            tangent = insertion - origin;
+        tangent = glm::length(tangent) > 1.0e-5f
+            ? glm::normalize(tangent) : glm::vec3(0.0f, 1.0f, 0.0f);
+        m.fiberDirection = tangent;
+        if (m.fiberAngleDeg > 0.5f) {
+            const float sideSign = pathSideSign(m.id);
+            glm::vec3 lateral = glm::cross(
+                tangent, glm::vec3(0.0f, 0.0f, 1.0f));
+            if (glm::length(lateral) < 1.0e-4f)
+                lateral = glm::cross(tangent, glm::vec3(0.0f, 1.0f, 0.0f));
+            if (glm::length(lateral) > 1.0e-4f) {
+                lateral = glm::normalize(lateral) * sideSign;
+                const float angle = glm::radians(m.fiberAngleDeg);
+                m.fiberDirection = glm::normalize(
+                    std::cos(angle) * tangent + std::sin(angle) * lateral);
+            }
+        }
+    };
+    for (MuscleDefinition& m : out) {
+        const std::string baseId = muscleBaseId(m.id);
+        const auto& s = sideFor(m.id);
+        if (baseId == "gluteus_maximus") snap(m, &s.gluteusMaximusOrigin, &s.gluteusMaximusInsertion);
+        else if (baseId == "gluteus_medius") snap(m, &s.gluteusMediusOrigin, &s.gluteusMediusInsertion);
+        else if (baseId == "gluteus_minimus") snap(m, &s.gluteusMinimusOrigin, &s.gluteusMinimusInsertion);
+        else if (baseId == "tensor_fasciae_latae") snap(m, &s.tensorFasciaeLataeOrigin, &s.tensorFasciaeLataeInsertion);
+        else if (baseId == "iliopsoas" || baseId == "psoas_major" || baseId == "iliacus") snap(m, &s.iliopsoasOrigin, &s.iliopsoasInsertion);
+        else if (baseId == "piriformis") snap(m, &s.piriformisOrigin, &s.piriformisInsertion);
+        else if (baseId == "obturator_internus") snap(m, &s.obturatorInternusOrigin, &s.obturatorInternusInsertion);
+        else if (baseId == "obturator_externus") snap(m, &s.obturatorExternusOrigin, &s.obturatorExternusInsertion);
+        else if (baseId == "gemellus_superior") snap(m, &s.superiorGemellusOrigin, &s.superiorGemellusInsertion);
+        else if (baseId == "gemellus_inferior") snap(m, &s.inferiorGemellusOrigin, &s.inferiorGemellusInsertion);
+        else if (baseId == "quadratus_femoris") snap(m, &s.quadratusFemorisOrigin, &s.quadratusFemorisInsertion);
+        else if (baseId == "rectus_femoris") snap(m, &s.rectusFemorisOrigin, &s.rectusFemorisInsertion);
+        else if (baseId == "vastus_lateralis") snap(m, &s.vastusLateralisOrigin, &s.vastusLateralisInsertion);
+        else if (baseId == "vastus_medialis") snap(m, &s.vastusMedialisOrigin, &s.vastusMedialisInsertion);
+        else if (baseId == "vastus_intermedius") snap(m, &s.vastusIntermediusOrigin, &s.vastusIntermediusInsertion);
+        else if (baseId == "sartorius") {
+            snap(m, &s.sartoriusOrigin, &s.sartoriusInsertion);
+            if (m.restPath.size() >= 3u) {
+                const size_t n = m.restPath.size();
+                for (size_t i = 1u; i + 1u < n; ++i) {
+                    const float t = static_cast<float>(i) /
+                        static_cast<float>(n - 1u);
+                    const float bow = std::sin(t * glm::pi<float>());
+                    m.restPath[i] = glm::mix(s.sartoriusOrigin,
+                                             s.sartoriusInsertion, t) +
+                        glm::vec3(s.sx * 0.030f * layout.base * bow,
+                                  0.0f, 0.025f * layout.base * bow);
+                }
+            }
+        }
+        else if (baseId == "gracilis") snap(m, &s.gracilisOrigin, &s.gracilisInsertion);
+        else if (baseId == "pectineus") snap(m, &s.pectineusOrigin, &s.pectineusInsertion);
+        else if (baseId == "adductor_longus") snap(m, &s.adductorLongusOrigin, &s.adductorLongusInsertion);
+        else if (baseId == "adductor_brevis") snap(m, &s.adductorBrevisOrigin, &s.adductorBrevisInsertion);
+        else if (baseId == "adductor_magnus") snap(m, &s.adductorMagnusOrigin, &s.adductorMagnusInsertion);
+        else if (baseId == "biceps_femoris" || baseId == "biceps_femoris_long_head") snap(m, &s.bicepsFemorisLongOrigin, &s.bicepsFemorisLongInsertion);
+        else if (baseId == "biceps_femoris_short_head") snap(m, &s.bicepsFemorisShortOrigin, &s.bicepsFemorisShortInsertion);
+        else if (baseId == "semitendinosus") snap(m, &s.semitendinosusOrigin, &s.semitendinosusInsertion);
+        else if (baseId == "semimembranosus") snap(m, &s.semimembranosusOrigin, &s.semimembranosusInsertion);
+        else if (baseId == "popliteus") snap(m, &s.popliteusOrigin, &s.popliteusInsertion);
+        else if (baseId == "tibialis_anterior") snap(m, &s.tibialisAnteriorOrigin, &s.tibialisAnteriorInsertion);
+        else if (baseId == "extensor_hallucis_longus") snap(m, &s.extensorHallucisLongusOrigin, &s.extensorHallucisLongusInsertion);
+        else if (baseId == "extensor_digitorum_longus") snap(m, &s.extensorDigitorumLongusOrigin, &s.extensorDigitorumLongusInsertion);
+        else if (baseId == "peroneus_longus") snap(m, &s.fibularisLongusOrigin, &s.fibularisLongusInsertion);
+        else if (baseId == "peroneus_brevis") snap(m, &s.fibularisBrevisOrigin, &s.fibularisBrevisInsertion);
+        else if (baseId == "gastrocnemius_medialis") snap(m, &s.gastrocnemiusMedialisOrigin, &s.gastrocnemiusMedialisInsertion);
+        else if (baseId == "gastrocnemius_lateralis") snap(m, &s.gastrocnemiusLateralisOrigin, &s.gastrocnemiusLateralisInsertion);
+        else if (baseId == "soleus") snap(m, &s.soleusOrigin, &s.soleusInsertion);
+        else if (baseId == "plantaris") snap(m, &s.plantarisOrigin, &s.plantarisInsertion);
+        else if (baseId == "tibialis_posterior") snap(m, &s.tibialisPosteriorOrigin, &s.tibialisPosteriorInsertion);
+        else if (baseId == "flexor_hallucis_longus") snap(m, &s.flexorHallucisLongusOrigin, &s.flexorHallucisLongusInsertion);
+        else if (baseId == "flexor_digitorum_longus") snap(m, &s.flexorDigitorumLongusOrigin, &s.flexorDigitorumLongusInsertion);
+        else if (baseId == "extensor_digitorum_brevis") snap(m, &s.extensorDigitorumBrevisOrigin, &s.extensorDigitorumBrevisInsertion);
+        else if (baseId == "extensor_hallucis_brevis") snap(m, &s.extensorHallucisBrevisOrigin, &s.extensorHallucisBrevisInsertion);
+        else if (baseId == "abductor_hallucis") snap(m, &s.abductorHallucisOrigin, &s.abductorHallucisInsertion);
+        else if (baseId == "flexor_digitorum_brevis") snap(m, &s.flexorDigitorumBrevisOrigin, &s.flexorDigitorumBrevisInsertion);
+        else if (baseId == "abductor_digiti_minimi_pedis") snap(m, &s.abductorDigitiMinimiOrigin, &s.abductorDigitiMinimiInsertion);
+        else if (baseId == "quadratus_plantae") snap(m, &s.quadratusPlantaeOrigin, &s.quadratusPlantaeInsertion);
+        else if (baseId == "lumbricals_pedis") snap(m, &s.lumbricalsOrigin, &s.lumbricalsInsertion);
+        else if (baseId == "plantar_interossei") snap(m, &s.plantarInterosseiOrigin, &s.plantarInterosseiInsertion);
+        else if (baseId == "dorsal_interossei_pedis") snap(m, &s.dorsalInterosseiOrigin, &s.dorsalInterosseiInsertion);
+        else if (baseId == "flexor_hallucis_brevis") snap(m, &s.flexorHallucisBrevisOrigin, &s.flexorHallucisBrevisInsertion);
+        else if (baseId == "adductor_hallucis") snap(m, &s.adductorHallucisOrigin, &s.adductorHallucisInsertion);
+        else if (baseId == "flexor_digiti_minimi_brevis_pedis") snap(m, &s.flexorDigitiMinimiBrevisOrigin, &s.flexorDigitiMinimiBrevisInsertion);
+    }
+}
+
 }  // namespace
 
 std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
@@ -2425,6 +2559,9 @@ std::vector<MuscleDefinition> MuscleCatalogue::createDefaultHuman() {
             skeleton, CharacterAnatomyProfile::defaultHuman()));
     refineUpperLimbAttachments(out, restWorld,
         CharacterUpperLimbLandmarks::build(
+            skeleton, CharacterAnatomyProfile::defaultHuman()));
+    refineLowerLimbAttachments(out, restWorld,
+        CharacterLowerLimbLandmarks::build(
             skeleton, CharacterAnatomyProfile::defaultHuman()));
     return out;
 }

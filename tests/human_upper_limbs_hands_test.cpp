@@ -1014,7 +1014,7 @@ int main() {
 
     const auto fascia = FasciaCatalogue::createDefaultHuman();
     std::string fasciaError;
-    check(fascia.size() == 463u &&
+    check(fascia.size() == 491u &&
               FasciaCatalogue::validate(fascia, &fasciaError),
           "fascia/ligament catalogue grows to 463 entries and validates: " +
               fasciaError);
@@ -1070,10 +1070,10 @@ int main() {
           "(carpal tunnel bounded between radial/ulnar landmarks)");
 
     // ── Visualization modes, filters and validation views ───────────────
-    check(kCharacterVisualizationModeCount == 180u &&
-              static_cast<uint32_t>(CharacterVisualizationMode::Count) == 180u,
+    check(kCharacterVisualizationModeCount == 201u &&
+              static_cast<uint32_t>(CharacterVisualizationMode::Count) == 201u,
           "visualization mode catalogue appends 22 upper-limb modes "
-          "(158 -> 180 total)");
+          "(158 -> 180 -> 201 total)");
     std::set<std::string> modeKeys;
     bool modeRoundTrip = true;
     for (size_t i = 0; i < kCharacterVisualizationModeCount; ++i) {
@@ -1121,7 +1121,7 @@ int main() {
             CharacterVisualizationMode::PelvicGirdle))
         upperModeFlags = false;
     check(modeRoundTrip && upperModeFlags,
-          "all 180 modes round-trip through unique keys; 22 upper-limb modes "
+          "all 201 modes round-trip through unique keys; 22 upper-limb modes "
           "are identified without affecting existing modes");
 
     const auto visuals = CharacterAnatomyBuilder::buildAll(skeleton, profile);
@@ -1247,7 +1247,7 @@ int main() {
         "upper-limb-wrist-closeup", "upper-limb-carpal-tunnel",
         "upper-limb-palm", "upper-limb-dorsal-hand", "upper-limb-thumb",
         "upper-limb-finger-joints", "upper-limb-context"};
-    bool viewsOk = views.size() == 209u;
+    bool viewsOk = views.size() == 224u;
     for (size_t i = 0; i < 15u; ++i) {
         const std::string key = requiredViews[i];
         const auto* cam = CharacterAnatomyValidation::findCamera(key.c_str());
@@ -1260,7 +1260,7 @@ int main() {
     }
     check(viewsOk,
           "validation camera catalogue appends 15 upper-limb views "
-          "(194 -> 209 total) with valid framing");
+          "(194 -> 209 -> 224 total) with valid framing");
 
     std::cout << "[UpperLimbBenchmark] upperPrimitives=" << upper.size()
               << " lod=" << lodCounts[0] << "/" << lodCounts[1] << "/"

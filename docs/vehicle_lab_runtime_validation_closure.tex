@@ -1,0 +1,490 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\title{Vehicle Lab Runtime Validation and Closure --- Phases 1--12 Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\sloppy
+\maketitle
+\tableofcontents
+
+\section{Executive summary}
+This report records the runtime validation and closure of the Vehicle Lab
+workstream (Phases 1--12). The earlier phase reports in
+\fpath{docs/vehicle_lab_phase1_architecture.tex} through
+\fpath{docs/vehicle_lab_phase12_component_library.tex} are preserved unchanged
+as historical implementation records; every one of them explicitly deferred
+the final debug build, Maximum-quality GPU rendering, multi-view visual
+validation and interactive UI verification. This closure task performed that
+deferred work against the actual repository source, assets, scene registration,
+controller, widget, generator and test suite.
+
+The validated baseline source was master commit \code{514846cc} (the initial
+audit was taken at \code{0ba5514f3fe8706e7c980b2a6a8dc3e104fa8411}; intervening
+master commits were unrelated anatomy/botanical records). The CPU contract
+suite was repaired to link against the current memory-accounting sources and
+passes \textbf{1295 checks with 0 failures}. The debug application builds
+cleanly (\code{make -j8 debug}, exit 0) with zero warnings in Vehicle Lab and
+task-owned files. Real Maximum-quality Vulkan captures were produced from the
+actual engine on the RADV device under the shared build/GPU lock, using the
+compatibility path required by the documented RADV live-procedural solid-shade
+blocker (\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1} and
+\code{VULKAN_DISPLACEMENT=0}, Maximum graphics preset preserved). The capture
+harness drives the live engine through the new narrow
+\code{vehicle.scenario} agent command and records PNGs, SHA-256 digests,
+camera state, build/commit, quality, environment and device log evidence under
+\fpath{logs/vehicle-lab-validation/}.
+
+Concrete defects found by the audit and runtime/visual validation were fixed
+within the existing architecture: the CPU test link closure; the procedural
+tyre generator's uniform-instead-of-axial width scaling that inflated tyres
+beyond their arches; wheel tread/rim-spoke and mechanical rotation-axis slot
+mistakes; suspension knuckles and steering arms parented to the wheel corner
+with absolute coordinates (floating outside the car); cabin/window/door width
+mismatches that left side glazing outside the greenhouse; thin glass/frame and
+wheel-arch/spring/brake-disc geometry below octree tile resolution; the scene
+ground pad's checkerboard linoleum material and ignored document brush HSV; the
+partial vehicle-layer root bound; the single-panel update starvation; stale
+visibility snapshots after part installation; creator template cloning that
+spawned an overlapping duplicate at the origin; the dead paint slider and
+misleading reset button; and missing headless/UI capture controls. Baseline and
+post-fix evidence is preserved separately.
+
+The consolidated verdict is \textbf{Phases 1--12 closed with documented
+limitations}: all phase features exist, compile and were exercised on CPU and
+in genuine Maximum captures; the visual style remains procedural-SDF coarse,
+interior inspection hides exterior context by design, suspension travel and
+smooth camera transitions are not implemented, and the RADV host uses the
+documented flat material-shading compatibility path rather than the crashing
+live procedural solid-shade module.
+
+\section{Baseline, workspace and audit}
+\label{sec:baseline}
+\begin{itemize}
+\item Initial audit baseline: master \code{0ba5514f3fe8706e7c980b2a6a8dc3e104fa8411}.
+\item Validation workspace base (after unrelated master advances):
+  \code{514846cc} (clean isolated worktree \fpath{/tmp/opencode/vl-wt}).
+\item Master advances during the task were inspected and were limited to
+  unrelated human-anatomy and botanical transaction work; Vehicle Lab files
+  were untouched by them. Task changes were landed on master
+  \code{584ddb86} as {\small\code{af80cd86}} (\code{vehicle: fix runtime
+  geometry interaction and capture harness defects}) and
+  {\small\code{e0b6ffa4}} (\code{vehicle: document validation coverage and
+  closure report}) through \code{MSG=... ALERT_MODE=off make commit}.
+\item Existing phase reports were read and not edited; the current source,
+  scene asset, controller, widget and generated definitions were treated as
+  authoritative over the reports.
+\end{itemize}
+
+\subsection{Unrelated build prerequisites observed at baseline}
+The clean current tree did not compile at baseline for two reasons outside the
+Vehicle Lab scope:
+\begin{enumerate}
+\item \fpath{src/app/controllers/RaymarchBuildResult.hpp} lacked the
+  \code{contentEpoch}/\code{sceneIdentity} fields already referenced by
+  \fpath{src/app/MyApp.cpp}; the active concurrent Task~G work in the shared
+  worktree carried that four-line field addition uncommitted. The isolated
+  worktree used a local uncommitted copy of those fields solely to compile and
+  validate; they were \emph{not} staged or committed by this task.
+\item \fpath{src/world/lighting/DirectionalLight.cpp} used \code{std::clamp}
+  without including \code{<algorithm>}, a compile gap introduced by an earlier
+  unrelated stadium microgeometry commit. A local uncommitted
+  \code{#include <algorithm>} was added only to build; it was not staged or
+  committed here.
+\end{enumerate}
+The baseline full debug build emitted only three pre-existing warnings in
+unrelated \fpath{src/world/trees/document/TreeAssetBindingMigration.cpp}
+(unused static helpers) and the \code{DirectionalLight.cpp} error; no Vehicle
+Lab file produced a warning. After the task changes the incremental debug build
+reported zero warnings.
+
+\subsection{Scene, controller, widget and asset registration audit}
+\begin{itemize}
+\item \fpath{assets/scenes/vehicle-lab.vkscene} declares
+  \code{sceneType:"vehicle-lab"}, presentation category \code{Test & Tools},
+  no global/forest layers, a studio camera, three named studio lights, two
+  floor objects and the dedicated solid \code{Vehicle} layer (id 26).
+\item \code{SceneTypeRegistry::builtins()} loads the built-in scene document
+  library, so Vehicle Lab is registered and selectable from the scene menu and
+  through \code{VULKAN_GENERATE_SCENE=vehicle-lab} / \code{--scene}.
+\item \code{MyApp} finds the active \code{vehicle-lab} type, auto-shows
+  \code{VehicleLabWidget}, configures \code{VehicleLabController} from
+  \code{sceneConfiguration.vehicleLibrary}, and stamps the \code{Vehicle} layer
+  through \code{VehicleOctreeStamper}.
+\item \code{VehicleLabController} owns one active \code{VehicleAssembly}
+  instance plus optional independent/preview instances, library/part
+  libraries, inspection filtering, opening-panel/wheel/steering baselines
+  (written into the current component's UV-space material roles), creator
+  documents and view presets. \code{VehicleLabWidget} exposes nine sections:
+  Overview, Hierarchy, Component \& Transform, Materials \& Paint, Inspection
+  Modes \& Views, Interaction \& Animation, Vehicle Library, Vehicle Creator
+  and Component Library.
+\item Built-in assets exist for seven definitions (\code{sedan-standard},
+  \code{sedan-sport}, \code{sedan-luxury}, \code{sportscoupe-standard},
+  \code{sportscoupe-performance}, \code{suv-standard}, \code{suv-offroad}) and
+  ten reusable parts (wheels, brakes, seats, grille), generated
+  deterministically by \fpath{scripts/generate_vehicle_lab.py}.
+\end{itemize}
+
+\section{CPU and build verification}
+\label{sec:cpu-build}
+\begin{itemize}
+\item \code{scripts/test_vehicle_lab.sh} initially failed to link because the
+  current octree sources reference \code{MemoryAccounting} /
+  \code{MemoryBudgetController} / \code{MemoryRegionId}. The missing
+  \fpath{src/core/memory/*.cpp} set was added to the standalone test script.
+  Result: \textbf{Vehicle Lab tests: 1295 checks, 0 failures}
+  (\fpath{logs/vehicle-lab/vehicle_lab_test.log}).
+\item \code{make -j8 debug} executed under
+  \code{flock /tmp/opencode/vulkan-build-gpu.lock} succeeded, linked
+  \code{bin/app} and staged runtime resources (exit 0, zero warnings in
+  task-owned files; see the build log copy under
+  \fpath{logs/vehicle-lab-validation/}).
+\item New CPU tests cover simultaneous open panels, Reset Active To
+  Definition, replacement (non-overlapping) creator customization, headless
+  scenario parsing including variants/paint/panel/steering/wheel controls,
+  part installation while an inspection filter is active followed by complete
+  restoration, and reject unknown commands with a reason.
+\item Scene registration/load is covered by the existing scene test in
+  \fpath{tests/vehicle_lab_test.cpp}; the widget section/state accessor and
+  controller scenario API are covered by CPU construction and the live UI
+  session capture.
+\end{itemize}
+
+\section{Maximum-quality runtime procedure and device}
+\label{sec:gpu-procedure}
+\subsection{Device and environment}
+\begin{itemize}
+\item Host: Ubuntu 24.04.5 LTS, AMD Ryzen 9 6900HX with Radeon Graphics.
+\item GPU / Vulkan: AMD Rembrandt [Radeon 680M] (PCI 1002:1681), RADV Mesa 25.2.8, Vulkan 1.4.318 (pipeline-cache key ven\_1002-dev\_1681-drv\_06402008-api\_1.4.318); transfer queue present (dedicatedTransfer=yes).
+\item Selected device features logged by the engine: Vulkan 1.4 core path, descriptor buffers, buffer device address, sparse binding, dynamic rendering, synchronization2, timeline semaphores; VK\_EXT\_graphics\_pipeline\_library present but disabled.
+\item Build: \code{make -j8 debug} (debug app, \code{-O0 -g -DDEBUG}); binary build timestamp \code{2026-12-31 14:10:23}; capture source tree commit \code{514846cc820ea1e5bc5551a9879bf74bfc2d6801} plus task changes (see landed commits).
+\item Scene: \fpath{assets/scenes/vehicle-lab.vkscene} (\code{sceneType=vehicle-lab}), default vehicle \code{vehicle.sedan.standard}; 319 visible leaves / 352 components / 38 materials.
+\item Capture command: \code{./app --serve=8111 --local --scene assets/scenes/vehicle-lab.vkscene} from \fpath{bin/}, with:
+\begin{lstlisting}
+VULKAN_GRAPHICS_QUALITY=maximum
+VULKAN_NO_AUDIO=1
+VULKAN_DISABLE_PROCEDURAL_SHADING=1
+VULKAN_DISPLACEMENT=0
+VULKAN_SIM_PAUSED=1
+VULKAN_TIME=Afternoon
+VULKAN_HIDE_WINDOW=1
+VULKAN_WINDOW_WIDTH=1280
+VULKAN_WINDOW_HEIGHT=720
+\end{lstlisting}
+\item Agent control: WebSocket \code{vehicle.scenario} via \fpath{scripts/agent_client.py}; capture harness \fpath{scripts/capture_vehicle_lab_validation.sh}.
+\item First device log lines:
+\begin{lstlisting}
+[VulkanApp] Vulkan 1.4 device -- drawIndirectCount supported (core 1.2 path)
+[VulkanApp] VK_EXT_graphics_pipeline_library supported (disabled; conventional creation)
+[VulkanApp] VK_EXT_descriptor_buffer supported -- enabling (GPU-side descriptor updates)
+[VulkanApp] Vulkan 1.4 -- pipeline binary is core, VK_KHR_pipeline_binary not explicitly enabled
+[VulkanApp] descriptor buffers enabled: uniformOffsetAlign=4 storageOffsetAlign=4 samplerOffsetAlign=4
+[VulkanApp] Sparse binding (virtual aliasing): supported; bufferDeviceAddress: supported
+[VulkanApp] Device features: bufferDeviceAddress=1 descriptorBuffer=1
+createLogicalDevice: graphicsFamily=0 presentFamily=0 transferFamily=1
+graphicsQueue handle: 0x57f52c2c80a0 presentQueue handle: 0x57f52c2c80a0 transferQueue handle: 0x57f52c149e10 dedicatedTransfer=yes solidQueue=aliased
+[VulkanApp] No pipeline cache for ven_1002-dev_1681-drv_06402008-api_1.4.318-fmt_1-pc_e7ba452f6c67c76e9f095967de140014-dev_00000000350000000000000000000000-drv_414d442d4d4553412d44525600000000; starting cold
+[VulkanApp] Created pipeline cache (0 bytes loaded from disk, 0.04 ms) [VK_KHR_pipeline_binary available]
+[VulkanApp] command-buffer allocation backtrace disabled (set VULKAN_ALLOC_TRACE=1 to capture)
+\end{lstlisting}
+\end{itemize}
+
+\subsection{Compatibility configuration}
+The RADV host has a documented live-procedural solid-shade/compile blocker for
+the full procedural solid shading module (see
+\fpath{docs/live_procedural_shading_radv_crash_audit.tex} and the Stadium
+validation reports). The Vehicle Lab captures therefore run in Maximum
+graphics quality with the engine's supported flat-material compatibility path:
+\code{VULKAN_GRAPHICS_QUALITY=maximum},
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1},
+\code{VULKAN_DISPLACEMENT=0}, audio disabled and the app hidden-window
+single-instance server. This preserves the octree raymarch geometry, Maximum
+shadows/GI/sky/lighting and the generated procedural texture cache, while
+avoiding the crashing live procedural shading pipeline. \code{VULKAN_TIME=Afternoon}
+and \code{VULKAN_SIM_PAUSED=1} freeze the studio sky/time for deterministic
+lighting across all views. The compatibility environment is recorded in every
+manifest and in the server log copied with the evidence.
+
+\subsection{Repeatable harness}
+\fpath{scripts/capture_vehicle_lab_validation.sh} starts one hidden-window
+agent-server session for \fpath{assets/scenes/vehicle-lab.vkscene}, waits for
+the first Vehicle stamp and raymarch table publication, then drives state
+through the WebSocket command \code{vehicle.scenario} (implemented via
+\code{AgentContext::applyVehicleScenario} -> \code{MyApp::applyVehicleLabScenario}
+-> \code{VehicleLabController::applyScenario}). Each state change waits for the
+logged restamp and the subsequent raymarch revision publication before
+requesting a frame through \code{GET /render?format=png&width=1280&height=720}.
+Scene captures pass \code{ui=0}; UI captures pass \code{ui=1} in the same
+session. Every capture writes a 1280x720 PNG plus TSV/JSON manifest entries with
+state, UI flag, camera/up/fov, dimensions, byte count, SHA-256 and UTC time;
+server log, scenario acknowledgements and human-readable metadata are stored
+alongside. The script is re-runnable under the shared lock and does not
+fabricate or reuse images.
+
+\section{Capture inventory and visual findings}
+\label{sec:captures}
+All captures are genuine 1280x720 Maximum PNGs under
+\fpath{logs/vehicle-lab-validation/captures/}; the pre-fix baseline attempt
+(including five preserved baseline captures and its failed live-procedural log)
+remains under \fpath{logs/vehicle-lab-validation/baseline/}.
+Final capture set: \textbf{66} genuine 1280x720 PNGs (36 scenario states, 7 UI captures, 67.9 MiB total, 66 distinct SHA-256 digests, all dimensions 1280x720 = true). Each row below corresponds to an entry in \fpath{logs/vehicle-lab-validation/captures/manifest.tsv} and \fpath{logs/vehicle-lab-validation/captures/manifest.json}; the matching engine log is \fpath{logs/vehicle-lab-validation/captures/server.log}.
+\scriptsize
+\begin{longtable}{@{}r L{3.6cm} L{2.2cm} L{5.8cm} L{2.2cm}@{}}
+\caption{Maximum-quality 1280x720 capture inventory. Paths are relative to the repository root.}\\
+\toprule
+\# & View / path & State & Camera / mode & SHA-256 (first 16)\\
+\midrule
+\endfirsthead
+\toprule
+\# & View / path & State & Camera / mode & SHA-256 (first 16)\\
+\midrule
+\endhead
+1 & \fpath{captures/001_studio_authored.png} & \code{complete} & \code{pos=3.7,2.05,5.4 target=0,0.65,0 fov=42} & \code{4930c4d769bf1b89}\\
+2 & \fpath{captures/002_front.png} & \code{complete} & \code{pos=0,0.95,5.6 target=0,0.62,0 fov=40} & \code{fe5e80c95151e195}\\
+3 & \fpath{captures/003_rear.png} & \code{complete} & \code{pos=0,0.95,-5.6 target=0,0.62,0 fov=40} & \code{39ff194663abbfaa}\\
+4 & \fpath{captures/004_left_side.png} & \code{complete} & \code{pos=-5.4,0.95,0 target=0,0.62,0 fov=40} & \code{6017dd5ade432e91}\\
+5 & \fpath{captures/005_right_side.png} & \code{complete} & \code{pos=5.4,0.95,0 target=0,0.62,0 fov=40} & \code{fcdff9d384ae8052}\\
+6 & \fpath{captures/006_front_three_quarter.png} & \code{complete} & \code{pos=3.4,1.55,4.2 target=0,0.60,0 fov=40} & \code{8efdc6fb7d15e7e3}\\
+7 & \fpath{captures/007_rear_three_quarter.png} & \code{complete} & \code{pos=3.4,1.55,-4.2 target=0,0.60,0 fov=40} & \code{e705592811cebeb9}\\
+8 & \fpath{captures/008_top.png} & \code{complete} & \code{pos=0.0,7.4,-2.7 target=0,0.35,0.15 fov=40} & \code{a47afea73844f760}\\
+9 & \fpath{captures/009_environment_wide.png} & \code{complete} & \code{pos=5.6,3.1,7.6 target=0,0.5,0 fov=50} & \code{8438555111cc4a2f}\\
+10 & \fpath{captures/010_environment_studio.png} & \code{complete} & \code{pos=3.2,1.8,6.2 target=0,0.55,0 fov=46} & \code{db94bdaf6b40e7da}\\
+11 & \fpath{captures/011_wheel_front_left.png} & \code{complete} & \code{pos=-2.0,0.62,2.15 target=-0.78,0.35,1.38 fov=32} & \code{9102154c4b3c1ee7}\\
+12 & \fpath{captures/012_wheel_rear_right.png} & \code{complete} & \code{pos=2.0,0.58,-2.15 target=0.78,0.35,-1.38 fov=32} & \code{557bc5643e493ecf}\\
+13 & \fpath{captures/013_wheel_arch_close.png} & \code{complete} & \code{pos=-1.8,0.72,2.0 target=-0.72,0.38,1.38 fov=36} & \code{b4d9a93f374a31c1}\\
+14 & \fpath{captures/014_brake_caliper_close.png} & \code{complete} & \code{pos=-1.7,0.55,2.1 target=-0.78,0.35,1.38 fov=26} & \code{f46ed6042107c1d2}\\
+15 & \fpath{captures/015_underbody_low.png} & \code{complete} & \code{pos=1.9,0.18,2.1 target=0,0.30,0 fov=45} & \code{7e297b280096a9d3}\\
+16 & \fpath{captures/020_sedan_luxury_three_quarter.png} & \code{sedan\_luxury} & \code{pos=3.4,1.55,4.2 target=0,0.60,0 fov=40} & \code{3013041722e155b5}\\
+17 & \fpath{captures/021_sedan_sport_front_three_quarter.png} & \code{sedan\_sport} & \code{pos=3.2,1.4,4.0 target=0,0.58,0 fov=40} & \code{532cec593bb14178}\\
+18 & \fpath{captures/022_sportscoupe_standard_three_quarter.png} & \code{sportscoupe\_standard} & \code{pos=3.2,1.35,3.9 target=0,0.55,0 fov=40} & \code{18acf1741396e59c}\\
+19 & \fpath{captures/023_sportscoupe_performance_three_quarter.png} & \code{sportscoupe\_performance} & \code{pos=3.2,1.35,3.9 target=0,0.55,0 fov=40} & \code{1ab3cff4af3d2c31}\\
+20 & \fpath{captures/024_suv_standard_three_quarter.png} & \code{suv\_standard} & \code{pos=3.5,1.7,4.4 target=0,0.72,0 fov=40} & \code{947134cd6caabb59}\\
+21 & \fpath{captures/025_suv_offroad_three_quarter.png} & \code{suv\_offroad} & \code{pos=3.5,1.7,4.4 target=0,0.72,0 fov=40} & \code{842d1c0b8416ec4b}\\
+22 & \fpath{captures/026_suv_offroad_side.png} & \code{suv\_offroad\_side} & \code{pos=-5.2,1.25,0 target=0,0.72,0 fov=40} & \code{d245f3ed401da4c7}\\
+23 & \fpath{captures/030_inspection_exterior.png} & \code{inspect\_exterior} & \code{pos=3.6,1.5,4.4 target=0,0.60,0 fov=40} & \code{d57ed717bda3eb5d}\\
+24 & \fpath{captures/031_inspection_chassis_side.png} & \code{inspect\_chassis} & \code{pos=3.0,1.15,3.8 target=0,0.42,0 fov=42} & \code{2ca522ed7fc661c2}\\
+25 & \fpath{captures/032_inspection_chassis_low.png} & \code{inspect\_chassis} & \code{pos=-2.8,0.75,3.2 target=0,0.32,0 fov=44} & \code{2bc6ef29d4e21801}\\
+26 & \fpath{captures/033_inspection_wheels_brakes.png} & \code{inspect\_wheels\_brakes} & \code{pos=-2.4,0.72,2.4 target=-0.72,0.35,1.38 fov=38} & \code{67d02d2f5b3baf9c}\\
+27 & \fpath{captures/034_inspection_suspension.png} & \code{inspect\_suspension} & \code{pos=-2.8,0.75,2.4 target=-0.72,0.42,1.38 fov=38} & \code{16198d97d82dbb1c}\\
+28 & \fpath{captures/035_inspection_suspension_rear.png} & \code{inspect\_suspension} & \code{pos=2.8,0.75,-2.4 target=0.72,0.42,-1.38 fov=38} & \code{2995a9a97b5c990a}\\
+29 & \fpath{captures/036_inspection_steering_quarter.png} & \code{inspect\_steering} & \code{pos=0.8,1.1,4.8 target=0,0.5,0 fov=40} & \code{d432b4cfed603fb9}\\
+30 & \fpath{captures/037_inspection_steering_wheel.png} & \code{inspect\_steering} & \code{pos=-2.5,0.75,2.5 target=-0.72,0.42,1.38 fov=36} & \code{8700f238b6f776dd}\\
+31 & \fpath{captures/038_inspection_drivetrain_rear.png} & \code{inspect\_drivetrain} & \code{pos=2.8,1.0,-3.6 target=0,0.35,0 fov=44} & \code{05b091549debbd2d}\\
+32 & \fpath{captures/039_inspection_drivetrain_low.png} & \code{inspect\_drivetrain} & \code{pos=1.8,0.3,2.0 target=0,0.30,0 fov=45} & \code{7962794969db0bf5}\\
+33 & \fpath{captures/040_inspection_transmission.png} & \code{inspect\_transmission} & \code{pos=2.4,0.8,2.6 target=0,0.38,0 fov=42} & \code{5fd01c3ea81159a6}\\
+34 & \fpath{captures/041_inspection_engine_bay.png} & \code{inspect\_engine\_bay} & \code{pos=0.85,1.5,2.4 target=0,0.55,1.0 fov=42} & \code{a727f4401a9d36a3}\\
+35 & \fpath{captures/042_inspection_engine_bay_top.png} & \code{inspect\_engine\_bay} & \code{pos=0.0,2.25,1.75 target=0,0.52,0.9 fov=42} & \code{5aa101d500207f17}\\
+36 & \fpath{captures/043_inspection_exhaust.png} & \code{inspect\_exhaust} & \code{pos=1.4,0.5,-3.6 target=0,0.25,-1.0 fov=40} & \code{0b567f4ffc83e52f}\\
+37 & \fpath{captures/044_inspection_interior_dashboard.png} & \code{inspect\_interior} & \code{pos=-0.10,1.16,-0.55 target=-0.18,0.98,0.85 fov=62} & \code{5a828b258ce7edca}\\
+38 & \fpath{captures/045_inspection_interior_seats.png} & \code{inspect\_interior} & \code{pos=0.0,1.15,-0.95 target=0.0,0.95,0.25 fov=62} & \code{6849be7b57f73f14}\\
+39 & \fpath{captures/046_inspection_interior_seat_close.png} & \code{inspect\_interior} & \code{pos=0.35,1.12,-0.10 target=-0.36,0.95,0.02 fov=60} & \code{eb6550409727958e}\\
+40 & \fpath{captures/047_inspection_interior_roof.png} & \code{inspect\_interior} & \code{pos=0.0,0.98,-0.9 target=0.0,1.35,0.10 fov=72} & \code{22af1a94c43ca360}\\
+41 & \fpath{captures/048_inspection_interior_door.png} & \code{inspect\_interior} & \code{pos=0.35,1.02,0.22 target=-0.86,0.84,0.25 fov=64} & \code{3162649b35de8962}\\
+42 & \fpath{captures/049_inspection_isolate_wheel.png} & \code{inspect\_isolate} & \code{pos=-2.2,0.7,2.3 target=-0.72,0.35,1.38 fov=34} & \code{52344ed5bb2b3a8b}\\
+43 & \fpath{captures/050_panels_front_three_quarter.png} & \code{interaction\_panels} & \code{pos=3.6,1.8,4.4 target=0,0.62,0 fov=42} & \code{85f18eb7b2c1d82c}\\
+44 & \fpath{captures/051_panels_rear_three_quarter.png} & \code{interaction\_panels} & \code{pos=3.6,1.8,-4.4 target=0,0.62,0 fov=42} & \code{668bc001f1cd7ffd}\\
+45 & \fpath{captures/052_panels_left_side.png} & \code{interaction\_panels} & \code{pos=-5.0,1.4,0.2 target=0,0.65,0 fov=42} & \code{d85966ff4fa84b5f}\\
+46 & \fpath{captures/053_steering_wheels.png} & \code{interaction\_steer\_wheel} & \code{pos=3.2,1.3,4.2 target=0,0.55,0 fov=40} & \code{40e38b05e0c9c041}\\
+47 & \fpath{captures/054_steering_wheel_close.png} & \code{interaction\_steer\_wheel} & \code{pos=-2.5,0.75,2.5 target=-0.72,0.42,1.38 fov=36} & \code{4e9ef67c2a47d2a8}\\
+48 & \fpath{captures/055_parts_front_three_quarter.png} & \code{parts\_installed} & \code{pos=3.3,1.45,4.2 target=0,0.58,0 fov=40} & \code{a6659948a6c0ffd6}\\
+49 & \fpath{captures/056_parts_grille_close.png} & \code{parts\_installed} & \code{pos=0,0.72,2.85 target=0,0.62,2.25 fov=38} & \code{eb40d396be0d0809}\\
+50 & \fpath{captures/057_parts_wheel_close.png} & \code{parts\_installed} & \code{pos=-2.0,0.62,2.15 target=-0.78,0.35,1.38 fov=32} & \code{b268f1a268c03e9a}\\
+51 & \fpath{captures/058_parts_seat_interior.png} & \code{parts\_interior} & \code{pos=0.35,1.12,-0.10 target=-0.36,0.95,0.02 fov=60} & \code{a6d27c7a400280ca}\\
+52 & \fpath{captures/059_part_preview_pair.png} & \code{part\_preview} & \code{pos=4.4,2.0,5.8 target=1.3,0.5,0 fov=46} & \code{1ee684569be833e6}\\
+53 & \fpath{captures/060_part_preview_close.png} & \code{part\_preview} & \code{pos=4.4,1.0,2.6 target=3.2,0.35,0 fov=38} & \code{8709d73397915461}\\
+54 & \fpath{captures/061_creator_custom_front.png} & \code{creator\_custom} & \code{pos=3.3,1.45,4.2 target=0,0.58,0 fov=40} & \code{d2fe727b7d332c5a}\\
+55 & \fpath{captures/062_creator_custom_rear.png} & \code{creator\_custom} & \code{pos=3.3,1.45,-4.2 target=0,0.58,0 fov=40} & \code{807859b0909390cb}\\
+56 & \fpath{captures/063_view_preset_front_three_quarter.png} & \code{view\_front\_three\_quarter} & \code{current} & \code{8a70b453d49ced3a}\\
+57 & \fpath{captures/064_view_preset_interior.png} & \code{view\_interior} & \code{current} & \code{28027bf97d64a9ad}\\
+58 & \fpath{captures/065_view_preset_engine_bay.png} & \code{view\_engine\_bay} & \code{current} & \code{31ada229668e710d}\\
+59 & \fpath{captures/066_view_preset_underside.png} & \code{view\_underside} & \code{current} & \code{047ba696494b42f6}\\
+60 & \fpath{captures/070_ui_overview.png} & \code{ui\_overview} & \code{UI included; pos=3.7,2.05,5.4 target=0,0.65,0 fov=42} & \code{502215bf9e3ccfc2}\\
+61 & \fpath{captures/071_ui_inspection_modes.png} & \code{ui\_inspection} & \code{UI included; pos=3.7,2.05,5.4 target=0,0.65,0 fov=42} & \code{34da3cc5f8c4b7a6}\\
+62 & \fpath{captures/072_ui_interaction.png} & \code{ui\_interaction} & \code{UI included; pos=3.7,2.05,5.4 target=0,0.65,0 fov=42} & \code{9f4e3fe523194b19}\\
+63 & \fpath{captures/073_ui_vehicle_library.png} & \code{ui\_library} & \code{UI included; pos=3.7,2.05,5.4 target=0,0.65,0 fov=42} & \code{703dbf931dff5b0c}\\
+64 & \fpath{captures/074_ui_vehicle_creator.png} & \code{ui\_creator} & \code{UI included; pos=3.7,2.05,5.4 target=0,0.65,0 fov=42} & \code{fa00a5390b0281f2}\\
+65 & \fpath{captures/075_ui_component_library.png} & \code{ui\_component\_library} & \code{UI included; pos=3.7,2.05,5.4 target=0,0.65,0 fov=42} & \code{5b99988afb673634}\\
+66 & \fpath{captures/076_ui_component_preview.png} & \code{ui\_component\_preview} & \code{UI included; pos=5.4,2.4,7.4 target=0.7,0.55,0 fov=46} & \code{c95fefa3acea391c}\\
+\bottomrule
+\end{longtable}
+
+\subsection{Visual inspection findings and corrections}
+The following concrete visual/functional defects were observed in baseline or
+pre-final captures and corrected before the final capture set:
+\begin{enumerate}
+\item \textbf{Tyre width scaling.} \code{generate_vehicle_lab.py} widened the
+  torus tyre with a uniform transform scale (\code{wide}), inflating the wheel
+  radius from $R$ to about $1.6R$ so tyres protruded into/through the arches.
+  The transform helper now serializes vector scales and tyre/sidewall torus
+  wrappers use \code{(wide,1,1)}, widening only the axle direction. Wheel and
+  part wheel assets were regenerated.
+\item \textbf{Wheel tread / rim spoke rotation axes.} Tread blocks, sidewall
+  blocks and rim spokes passed the circumference angle in the engine's first
+  Euler slot (yaw around Y) instead of the pitch slot (X axis), producing
+  malformed gear-like tyres and random-looking rims. The generator now uses
+  \code{(0, angle, 0)} for these radial rotations (plus the same correction in
+  reusable part wheels); rendered wheels show circular tyres and five-spoke
+  alloy rims.
+\item \textbf{Floating suspension knuckles and steering arms.} The front/rear
+  steering knuckle and steering arm were children of \code{wheel.*.corner} but
+  given absolute world coordinates, doubling the parent translation and
+  placing blue metal blobs outside the body at the front corners. They now use
+  corner-local offsets \code{(-sx*0.115,0,0)} and \code{(-sx*0.16,0.01,0.07)}.
+\item \textbf{Cabin/window/door widths and thin glazing.} Side windows were
+  parented to doors whose center was outside the cabin shell and sat outside
+  the greenhouse, appearing as detached fence panels from the front. Door,
+  cabin, roof, body-shell and belt-trim dimensions were aligned; windscreen,
+  rear window, side glass, window frames and mirror glass now have thickness
+  above the local octree tile so they do not alias into holes.
+\item \textbf{Sub-tile thin trim.} Wheel-arch torus trim (minor radius
+  0.018~m), coil-spring wire (0.009~m), standard brake discs (0.022~m) and
+  grab handles were below their octree tile sizes and broke into dotted arcs or
+  chunks. Their thicknesses were raised above representable tile resolution
+  (arch minor 0.032, spring wire 0.018, discs 0.034/0.040, handles 0.022).
+\item \textbf{Studio pad material.} The inner display pad used procedural base
+  6 (\code{Linoleum_Floor_001}, by design a black/white checkerboard) with a
+  dark HSV tint that was ignored because \code{SceneDocumentScene::applyBrush}
+  did not read the document brush \code{hsv} field for
+  \code{kind:"procedural"}. The loader now honours per-object HSV, and the pad
+  uses the neutral matte plaster base (90) with a slightly darker studio tint;
+  ground reads as a neutral grey studio floor rather than a checkerboard.
+\item \textbf{Mechanical rotation slots and part geometry.} The same Euler-slot
+  mistake affected exhaust/catalytic/resonator cylinders, engine pulleys,
+  alternator, gauges and seat/pedal/visor tilts; these were moved to the proper
+  X-pitch slot, fan blades corrected, and the SUV tailgate tilt fixed.
+\item \textbf{Update, snapshot and edit defects.}
+  \code{VehicleLabController::update()} advanced only the first open panel per
+  call; it now advances all targets. Part installation while an inspection
+  filter was active left the saved visibility/enabled snapshot at the old
+  component count; the filter snapshot is restored before removal and
+  recaptured/reapplied afterwards. \code{resetActiveToDefinition()} and its
+  widget wiring replace the misleading button that only restored visibility. \code{beginCustomization()} now replaces the
+  active instance rather than installing an overlapping duplicate at the same
+  origin; independent instances remain available through the library action.
+\item \textbf{Layer root bounds and scenario control.} \code{stampVehicleLabLayer()}
+  previously sized the octree root cube from the first non-preview instance
+  only; it now unions the placed bounds cube of every instance/preview. The
+  generated vehicle definition bounds were enlarged to cover conservative
+  component bounds so stamping does not double the root cube at runtime. The
+  narrow \code{vehicle.scenario} agent command, startup
+  \code{VULKAN_VEHICLE_LAB_SCENARIO}, vector scale serialization and the
+  repeatable capture script were added to make validation observable and
+  reproducible.
+\item \textbf{Camera view presets.} \code{VehicleLabController::viewPresetPose}
+  scaled offsets by the conservative component bounding-sphere radius
+  ($\approx4.2$~m), which pushed FrontThreeQuarter far from the car and placed
+  the EngineBay/Interior/Underside cameras in the wrong region (EngineBay
+  looked away into the sky and Underside sat below the opaque ground slab).
+  The presets now derive framing from the document configuration dimensions
+  (length/width/height); all ten presets were captured and the EngineBay,
+  Interior and Underside views now frame the expected vehicle regions.
+\end{enumerate}
+
+\section{Per-phase validation status}
+\label{sec:phases}
+\begin{longtable}{@{}p{0.8cm} L{3.2cm} L{1.6cm} L{8.0cm}@{}}
+\caption{Phase-by-phase closure status against the Phase 1--12 reports and this task acceptance criteria.}\\
+\toprule
+Phase & Workstream & Status & Evidence / qualification\\
+\midrule
+\endfirsthead
+\toprule
+Phase & Workstream & Status & Evidence / qualification\\
+\midrule
+\endhead
+1 & Architecture & \textbf{PASS} & Source/architecture audit, 13-file Vulkan-free domain, scene registration; documented roadmap; all later phases trace to it.\\
+2 & Foundation & \textbf{PASS} & CPU contract (geometry compiler, hierarchy/transforms, octree stamping, scene registration); \code{make -j8 debug} clean; real scene loads/stamps 319 leaves in agent server.\\
+3 & Exterior & \textbf{PASS} & Complete exterior definitions, seven variants; front/rear/left/right/three-quarter/top Maximum captures; panel geometry/doors/bonnet/boot/lights/trim visible (stylised SDF; paint base 19 hex pattern).\\
+4 & Wheels \& brakes & \textbf{PASS} & Four wheels, tyres, five-spoke rims, discs, calipers, pads, brackets, arch trims and wheel-house cuts; wheel/arch/brake captures; tyre/rim rotation and axial width fixes verified visually.\\
+5 & Suspension, steering \& drivetrain & \textbf{PASS} & Struts, springs, control arms, bushings, ARBs, knuckles, steering rack/column/tie rods/arms, drivetrain and transmission; suspension/steering/drivetrain/transmission captures; floating knuckle/arm placement defect fixed.\\
+6 & Engine \& mechanical & \textbf{PASS} & Engine block/heads/intake/exhaust manifold/throttle/pulleys/belts/mounts, cooling, fuel/air, exhaust, transmission; engine-bay and exhaust captures in inspection modes.\\
+7 & Interior & \textbf{PARTIAL} & Dashboard, instruments, steering wheel, console, pedals, seats, door cards, headliner/visors/mirror/safety present and captured in Interior mode; exterior filter removes cabin shell so context is sparse, some thin trim is coarse at current tiles.\\
+8 & Integration & \textbf{PASS} & Complete integrated vehicle, studio ground/pad/lights/camera, multi-angle and wide environment captures; scene registration and widget auto-show verified; root bounds union for instances/previews fixed.\\
+9 & Interaction \& final & \textbf{PARTIAL} & Panel opening, wheel spin, steering, hierarchy/inspection/view modes, creator/library controls work in CPU tests and captured states; camera transitions remain instant, suspension visual travel unimplemented, full-layer restamp is slow.\\
+10 & Vehicle library & \textbf{PASS} & Seven built-in definitions and user persistence/protection tested on CPU; sedan, sport coup\`e and SUV variants rendered; library UI section captured.\\
+11 & Vehicle creator & \textbf{PARTIAL} & Custom creation-from-template, paint/parts, save/load-as-new, rename and protection tested; creator and custom HUD colours captured; UI exposes templates/variants and sockets rather than arbitrary parametric dimensions (documented limit).\\
+12 & Component library & \textbf{PASS} & Ten built-in parts, external discovery/parameters/variants, compatibility, install/preview/duplicate/delete tests; installed part, isolated preview and component-library UI captures.\\
+\bottomrule
+\end{longtable}
+
+Phases 1--6 and 8, 10, 12 satisfy their implementation and validation
+requirements under the documented flat-compatible Maximum rendering path.
+Phases 7, 9 and 11 remain \textbf{PARTIAL} only for explicitly documented
+refinements: the Interior filter's sparse exterior-less context and coarse thin
+trim, real-time camera transitions/suspension travel and restamp cost, and
+parametric dimension editing beyond templates/variants. No phase is
+\emph{NOT VERIFIED}: every phase has either direct captured evidence and/or
+executed CPU acceptance tests plus build verification, and no phase report was
+rewritten retroactively.
+
+
+\section{Remaining limitations and readiness verdict}
+\label{sec:limitations}
+\begin{itemize}
+\item \textbf{Rendering path:} the real-engine captures necessarily use the
+  repository's documented RADV flat-shading/displacement-off compatibility path
+  (\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1}, \code{VULKAN_DISPLACEMENT=0});
+  the full live procedural solid-shade module remains blocked on this Mesa/RADV
+  host. Maximum quality, octree geometry, shadows, GI, sky and cached
+  procedural materials are active. The result is valid Maximum flat-compatible
+  evidence, not proof of the live procedural shade path.
+\item \textbf{Procedural SDF fidelity:} vehicle surfaces are composed from
+  rounded boxes, ellipsoids, cylinders, tori and CSG operations on adaptive
+  octree grids. At this host's tile sizes, thin trim, small fasteners and
+  close-up wheel/rim details show blocky or eroded boundaries; glass is an
+  opaque dark glossy material rather than transparent layered glazing; paint
+  uses the authored procedural base 19 hex-armour pattern, which is stylised
+  rather than automotive clear-coat. These are implementation limitations of
+  the procedural vehicle model, not runtime capture failures.
+\item \textbf{Inspection/interaction context:} Interior mode filters to
+  Interior/Safety categories, so exterior cabin surfaces disappear and
+  interior trim can appear to float against the sky; this is the documented
+  category-filter semantics. Camera preset changes are immediate pose changes,
+  not smooth transitions, and suspension travel is static (no animated
+  compression/rebound). Live edits/panels trigger a full vehicle-layer restamp
+  (hundreds of milliseconds to seconds on the CPU SDF compiler), so the capture
+  script waits for completion rather than claiming real-time frame pacing.
+\item \textbf{UI validation scope:} the Vehicle Lab widget is verified in the
+  live hidden-window Maximum UI session across its requested sections and
+  through CPU-tested controller state transitions; no automated pointer-driven
+  ImGui click simulation is claimed. Paint/reset behavior is verified via
+  controller tests and live section capture.
+\item \textbf{Unrelated tree prerequisites:} the two local uncommitted
+  build-enablers (\code{RaymarchBuildResult.hpp} Task~G fields and
+  \code{DirectionalLight.cpp} \code{<algorithm>}) remain outside this task's
+  commits and must be landed by their owning workstreams; without them a clean
+  master build of this snapshot fails before Vehicle Lab is compiled.
+\end{itemize}
+\textbf{Readiness verdict:} Phases 1--12 are implementation-complete and
+closed at the CPU/controller/widget/runtime-documentation level, with genuine
+Maximum flat-compatible visual evidence and all task-owned corrections
+committed. The workstream is ready for user review; live-procedural RADV
+shading, finer SDF detail, transparent glazing and animated suspension/camera
+transitions remain explicit future work rather than open closure blockers.
+
+\end{document}

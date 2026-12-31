@@ -10,11 +10,14 @@
 #include "src/geometry/character/CharacterShoulderInspectionFilter.hpp"
 #include "src/geometry/character/CharacterUpperLimbInspectionFilter.hpp"
 #include "src/geometry/character/CharacterUpperLimbGeometry.hpp"
+#include "src/geometry/character/CharacterLowerLimbGeometry.hpp"
+#include "src/geometry/character/CharacterLowerLimbInspectionFilter.hpp"
 #include "src/geometry/character/CharacterShoulderGirdleGeometry.hpp"
 #include "src/geometry/character/CharacterIntersectionDetector.hpp"
 #include "src/core/character/BiomechanicalPoseSolver.hpp"
 #include "src/core/character/CharacterShoulderGirdleArticulation.hpp"
 #include "src/core/character/CharacterUpperLimbArticulation.hpp"
+#include "src/core/character/CharacterLowerLimbArticulation.hpp"
 #include "src/geometry/character/CharacterSkinGpuSidecar.hpp"
 #include "src/geometry/character/CharacterSdfPackedField.hpp"
 #include "src/geometry/character/CharacterSdfQueryStats.hpp"
@@ -436,7 +439,15 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                               int isolatedUpperLimbDigit = -1,
                               bool upperLimbElbowCrossSection = false,
                               bool upperLimbWristCrossSection = false,
-                              bool upperLimbCarpalTunnel = false) {
+                              bool upperLimbCarpalTunnel = false,
+                              int isolatedLowerLimbBone = -1,
+                              int isolatedLowerLimbRegion = 0,
+                              int isolatedLowerLimbSide = 0,
+                              int isolatedLowerLimbDigit = -1,
+                              bool lowerLimbHipCrossSection = false,
+                              bool lowerLimbKneeCrossSection = false,
+                              bool lowerLimbAnkleCrossSection = false,
+                              bool lowerLimbFootCrossSection = false) {
     if (!instance.initialized()) return false;
     const uint64_t layerMask =
         (profile.effectiveLayerMask() | extraLayerMask) &
@@ -629,6 +640,83 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                         break;
                     case 9:
                         match = CharacterUpperLimbGeometry::isElbowJointPart(
+                            prim);
+                        break;
+                    default:
+                        break;
+                }
+                if (!match) continue;
+            }
+        }
+        const bool lowerLimbMode = characterVisualizationIsLowerLimbMode(mode);
+        if (lowerLimbMode &&
+            !characterLowerLimbPrimitiveAllowed(mode, prim))
+            continue;
+        if (lowerLimbMode &&
+            (isolatedLowerLimbBone >= 0 || isolatedLowerLimbRegion != 0 ||
+             isolatedLowerLimbSide != 0 || isolatedLowerLimbDigit >= 0)) {
+            if (prim.layer != AnatomicalLayer::Bone) continue;
+            if (isolatedLowerLimbBone >= 0 &&
+                static_cast<int>(prim.bone) != isolatedLowerLimbBone)
+                continue;
+            if (isolatedLowerLimbSide != 0 &&
+                characterLowerLimbBoneSide(prim.bone) !=
+                    isolatedLowerLimbSide)
+                continue;
+            if (isolatedLowerLimbDigit >= 0 &&
+                characterFootDigit(prim.bone) != isolatedLowerLimbDigit)
+                continue;
+            if (isolatedLowerLimbRegion != 0) {
+                bool match = false;
+                switch (isolatedLowerLimbRegion) {
+                    case 1:
+                        match = CharacterLowerLimbGeometry::isFemurPrimitive(
+                            prim);
+                        break;
+                    case 2:
+                        match = CharacterLowerLimbGeometry::isPatellaPrimitive(
+                            prim);
+                        break;
+                    case 3:
+                        match = CharacterLowerLimbGeometry::isTibiaPrimitive(
+                            prim);
+                        break;
+                    case 4:
+                        match = CharacterLowerLimbGeometry::isFibulaPrimitive(
+                            prim);
+                        break;
+                    case 5:
+                        match = CharacterLowerLimbGeometry::isTarsalPrimitive(
+                            prim);
+                        break;
+                    case 6:
+                        match = CharacterLowerLimbGeometry::
+                            isMetatarsalPrimitive(prim);
+                        break;
+                    case 7:
+                        match = CharacterLowerLimbGeometry::
+                            isFootPhalanxPrimitive(prim);
+                        break;
+                    case 8:
+                        match = CharacterLowerLimbGeometry::
+                            isTarsalPrimitive(prim) ||
+                            CharacterLowerLimbGeometry::
+                            isMetatarsalPrimitive(prim) ||
+                            CharacterLowerLimbGeometry::
+                            isFootPhalanxPrimitive(prim);
+                        break;
+                    case 9:
+                        match = CharacterLowerLimbGeometry::isHipJointPart(
+                            prim);
+                        break;
+                    case 10:
+                        match = CharacterLowerLimbGeometry::isKneeJointPart(
+                            prim) ||
+                            CharacterLowerLimbGeometry::
+                            isPatellaPrimitive(prim);
+                        break;
+                    case 11:
+                        match = CharacterLowerLimbGeometry::isAnkleJointPart(
                             prim);
                         break;
                     default:
@@ -1287,6 +1375,160 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
                 cutaway.radii = {0.030f * statureScale,
                                  0.065f * statureScale,
                                  0.075f * statureScale};
+                cutaway.bevel = 0.0015f;
+                cutaway.style = CharacterMaterialStyle::Bone;
+                cutaway.layer = AnatomicalLayer::Bone;
+                cutaway.bone = bone;
+                cutaway.region = characterRegionForBone(bone);
+                cutaway.blendRadius = 0.0012f;
+                cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                    static_cast<uint32_t>(bone));
+                cutaway.subtractive = true;
+                visible.push_back(cutaway);
+            }
+        }
+    }
+    // Capture-only Task 09 lower-limb cross-sections.
+    if (lowerLimbHipCrossSection &&
+        (mode == CharacterVisualizationMode::HipJoints ||
+         mode == CharacterVisualizationMode::LowerLimbCrossSection)) {
+        const auto restWorld = instance.skeleton().restWorld();
+        for (CharacterBoneId bone : {CharacterBoneId::LeftFemur,
+                                     CharacterBoneId::RightFemur,
+                                     CharacterBoneId::LeftIlium,
+                                     CharacterBoneId::RightIlium}) {
+            const int side = characterLowerLimbBoneSide(bone);
+            const int hipSide = side != 0 ? side : characterHipBoneSide(bone);
+            const float sx = hipSide > 0 ? 1.0f : -1.0f;
+            const CharacterBoneId hipBone = hipSide > 0
+                ? CharacterBoneId::LeftHip : CharacterBoneId::RightHip;
+            const glm::vec3 hipPos = glm::vec3(
+                restWorld[static_cast<size_t>(hipBone)][3]);
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+            cutaway.center = hipPos +
+                glm::vec3(sx * 0.036f * statureScale, 0.002f * statureScale,
+                          0.0f);
+            cutaway.radii = {0.032f * statureScale, 0.065f * statureScale,
+                             0.060f * statureScale};
+            cutaway.bevel = 0.0015f;
+            cutaway.style = CharacterMaterialStyle::Bone;
+            cutaway.layer = AnatomicalLayer::Bone;
+            cutaway.bone = bone;
+            cutaway.region = characterRegionForBone(bone);
+            cutaway.blendRadius = 0.0012f;
+            cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                static_cast<uint32_t>(bone));
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
+    }
+    if (lowerLimbKneeCrossSection &&
+        (mode == CharacterVisualizationMode::KneeJoints ||
+         mode == CharacterVisualizationMode::LowerLimbCrossSection)) {
+        const auto restWorld = instance.skeleton().restWorld();
+        for (CharacterBoneId bone : {CharacterBoneId::LeftFemur,
+                                     CharacterBoneId::LeftTibia,
+                                     CharacterBoneId::LeftFibula,
+                                     CharacterBoneId::LeftPatella,
+                                     CharacterBoneId::RightFemur,
+                                     CharacterBoneId::RightTibia,
+                                     CharacterBoneId::RightFibula,
+                                     CharacterBoneId::RightPatella}) {
+            const bool left = characterLowerLimbBoneSide(bone) > 0;
+            const float sx = left ? 1.0f : -1.0f;
+            const CharacterBoneId kneeBone = left
+                ? CharacterBoneId::LeftKnee : CharacterBoneId::RightKnee;
+            const glm::vec3 kneePos = glm::vec3(
+                restWorld[static_cast<size_t>(kneeBone)][3]);
+            CharacterPrimitive cutaway;
+            cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+            cutaway.center = kneePos +
+                glm::vec3(sx * 0.034f * statureScale, 0.002f * statureScale,
+                          0.0f);
+            cutaway.radii = {0.030f * statureScale, 0.085f * statureScale,
+                             0.075f * statureScale};
+            cutaway.bevel = 0.0015f;
+            cutaway.style = CharacterMaterialStyle::Bone;
+            cutaway.layer = AnatomicalLayer::Bone;
+            cutaway.bone = bone;
+            cutaway.region = characterRegionForBone(bone);
+            cutaway.blendRadius = 0.0012f;
+            cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                static_cast<uint32_t>(bone));
+            cutaway.subtractive = true;
+            visible.push_back(cutaway);
+        }
+    }
+    if (lowerLimbAnkleCrossSection &&
+        (mode == CharacterVisualizationMode::AnkleJoints ||
+         mode == CharacterVisualizationMode::LowerLimbCrossSection)) {
+        const auto restWorld = instance.skeleton().restWorld();
+        for (int side = 0; side < 2; ++side) {
+            const bool left = side == 0;
+            const float sx = left ? 1.0f : -1.0f;
+            const CharacterBoneId ankleBone = left
+                ? CharacterBoneId::LeftAnkle : CharacterBoneId::RightAnkle;
+            const glm::vec3 anklePos = glm::vec3(
+                restWorld[static_cast<size_t>(ankleBone)][3]);
+            const std::array<CharacterBoneId, 4> bones = {
+                left ? CharacterBoneId::LeftTibia : CharacterBoneId::RightTibia,
+                left ? CharacterBoneId::LeftFibula : CharacterBoneId::RightFibula,
+                left ? CharacterBoneId::LeftTalus : CharacterBoneId::RightTalus,
+                left ? CharacterBoneId::LeftCalcaneus : CharacterBoneId::RightCalcaneus};
+            for (CharacterBoneId bone : bones) {
+                CharacterPrimitive cutaway;
+                cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+                cutaway.center = anklePos +
+                    glm::vec3(sx * 0.030f * statureScale,
+                              -0.010f * statureScale, 0.0f);
+                cutaway.radii = {0.028f * statureScale,
+                                 0.065f * statureScale,
+                                 0.070f * statureScale};
+                cutaway.bevel = 0.0015f;
+                cutaway.style = CharacterMaterialStyle::Bone;
+                cutaway.layer = AnatomicalLayer::Bone;
+                cutaway.bone = bone;
+                cutaway.region = characterRegionForBone(bone);
+                cutaway.blendRadius = 0.0012f;
+                cutaway.surfaceGroup = CharacterSurfaceGroupId::bone(
+                    static_cast<uint32_t>(bone));
+                cutaway.subtractive = true;
+                visible.push_back(cutaway);
+            }
+        }
+    }
+    if (lowerLimbFootCrossSection &&
+        (mode == CharacterVisualizationMode::FootArches ||
+         mode == CharacterVisualizationMode::LowerLimbCrossSection)) {
+        const auto restWorld = instance.skeleton().restWorld();
+        for (int side = 0; side < 2; ++side) {
+            const bool left = side == 0;
+            const float sx = left ? 1.0f : -1.0f;
+            const CharacterBoneId ankleBone = left
+                ? CharacterBoneId::LeftAnkle : CharacterBoneId::RightAnkle;
+            const glm::vec3 anklePos = glm::vec3(
+                restWorld[static_cast<size_t>(ankleBone)][3]);
+            for (int i = 0; i < 7; ++i) {
+                CharacterBoneId bone = CharacterBoneId::Root;
+                switch (i) {
+                    case 0: bone = left ? CharacterBoneId::LeftTalus : CharacterBoneId::RightTalus; break;
+                    case 1: bone = left ? CharacterBoneId::LeftCalcaneus : CharacterBoneId::RightCalcaneus; break;
+                    case 2: bone = left ? CharacterBoneId::LeftNavicular : CharacterBoneId::RightNavicular; break;
+                    case 3: bone = left ? CharacterBoneId::LeftCuboid : CharacterBoneId::RightCuboid; break;
+                    case 4: bone = left ? CharacterBoneId::LeftMedialCuneiform : CharacterBoneId::RightMedialCuneiform; break;
+                    case 5: bone = left ? CharacterBoneId::LeftIntermediateCuneiform : CharacterBoneId::RightIntermediateCuneiform; break;
+                    case 6: bone = left ? CharacterBoneId::LeftLateralCuneiform : CharacterBoneId::RightLateralCuneiform; break;
+                    default: break;
+                }
+                CharacterPrimitive cutaway;
+                cutaway.kind = CharacterPrimitiveKind::RoundedBox;
+                cutaway.center = anklePos +
+                    glm::vec3(sx * (0.055f + 0.010f * static_cast<float>(i)) * statureScale,
+                              -0.025f * statureScale, 0.0f);
+                cutaway.radii = {0.004f * statureScale,
+                                 0.035f * statureScale,
+                                 0.070f * statureScale};
                 cutaway.bevel = 0.0015f;
                 cutaway.style = CharacterMaterialStyle::Bone;
                 cutaway.layer = AnatomicalLayer::Bone;
@@ -2339,6 +2581,301 @@ bool HumanCharacterStudioController::configure(const SceneDocument* document) {
                   << upperLimbElbowCrossSection_ << " wristCross="
                   << upperLimbWristCrossSection_ << " carpalTunnel="
                   << upperLimbCarpalTunnel_ << std::endl;
+    }
+    // ── Task 09 capture-only lower-limb isolation/cross-section/LOD/motion ─
+    isolatedLowerLimbBone_ = -1;
+    isolatedLowerLimbRegion_ = 0;
+    isolatedLowerLimbSide_ = 0;
+    isolatedLowerLimbDigit_ = -1;
+    lowerLimbHipCrossSection_ = false;
+    lowerLimbKneeCrossSection_ = false;
+    lowerLimbAnkleCrossSection_ = false;
+    lowerLimbFootCrossSection_ = false;
+    hasLowerLimbMotion_ = false;
+    const auto parseLowerSideToken = [](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token == "left" || token == ".left" || token == "_left" ||
+            token == "-left" || token == "l")
+            return 1;
+        if (token == "right" || token == ".right" || token == "_right" ||
+            token == "-right" || token == "r")
+            return -1;
+        return 0;
+    };
+    const auto parseLowerDigitToken = [](const std::string& token) {
+        if (token == "hallux" || token == "big-toe" || token == "toe1" ||
+            token == "toe-1" || token == "digit1" || token == "digit-1" ||
+            token == "1" || token == "1st")
+            return 0;
+        if (token == "toe2" || token == "toe-2" || token == "digit2" ||
+            token == "digit-2" || token == "2" || token == "2nd")
+            return 1;
+        if (token == "toe3" || token == "toe-3" || token == "digit3" ||
+            token == "digit-3" || token == "3" || token == "3rd")
+            return 2;
+        if (token == "toe4" || token == "toe-4" || token == "digit4" ||
+            token == "digit-4" || token == "4" || token == "4th")
+            return 3;
+        if (token == "toe5" || token == "toe-5" || token == "digit5" ||
+            token == "digit-5" || token == "5" || token == "5th" ||
+            token == "little-toe")
+            return 4;
+        return -1;
+    };
+    const auto applyLowerLimbIsolateToken = [&](std::string token) {
+        std::transform(token.begin(), token.end(), token.begin(),
+                       [](unsigned char c) {
+                           return static_cast<char>(std::tolower(c));
+                       });
+        if (token.empty()) return;
+        const int sideOnly = parseLowerSideToken(token);
+        if (sideOnly != 0) {
+            isolatedLowerLimbSide_ = sideOnly;
+            return;
+        }
+        int side = 0;
+        std::string baseToken = token;
+        for (const char* prefix : {"left-", "left_"}) {
+            if (baseToken.rfind(prefix, 0) == 0) {
+                side = 1;
+                baseToken = baseToken.substr(std::string(prefix).size());
+                break;
+            }
+        }
+        if (side == 0) {
+            for (const char* prefix : {"right-", "right_"}) {
+                if (baseToken.rfind(prefix, 0) == 0) {
+                    side = -1;
+                    baseToken = baseToken.substr(std::string(prefix).size());
+                    break;
+                }
+            }
+        }
+        const size_t dot = baseToken.rfind('.');
+        if (dot != std::string::npos && dot + 1 < baseToken.size()) {
+            const int s = parseLowerSideToken(baseToken.substr(dot));
+            if (s != 0) {
+                side = s;
+                baseToken = baseToken.substr(0, dot);
+            }
+        }
+        const int digit = parseLowerDigitToken(baseToken);
+        if (digit >= 0) {
+            isolatedLowerLimbDigit_ = digit;
+            if (side != 0) isolatedLowerLimbSide_ = side;
+            return;
+        }
+        int region = 0;
+        if (baseToken == "femur") region = 1;
+        else if (baseToken == "patella") region = 2;
+        else if (baseToken == "tibia") region = 3;
+        else if (baseToken == "fibula") region = 4;
+        else if (baseToken == "tarsal" || baseToken == "tarsals" ||
+                 baseToken == "carpals" || baseToken == "tarsus") region = 5;
+        else if (baseToken == "metatarsal" || baseToken == "metatarsals")
+            region = 6;
+        else if (baseToken == "phalanx" || baseToken == "phalanges" ||
+                 baseToken == "toes" || baseToken == "toe") region = 7;
+        else if (baseToken == "foot" || baseToken == "feet") region = 8;
+        else if (baseToken == "hip") region = 9;
+        else if (baseToken == "knee") region = 10;
+        else if (baseToken == "ankle") region = 11;
+        if (region != 0) {
+            isolatedLowerLimbRegion_ = region;
+            if (side != 0) isolatedLowerLimbSide_ = side;
+            return;
+        }
+        CharacterBoneId bone = CharacterBoneId::Root;
+        bool found = characterBoneFromKey(token.c_str(), bone);
+        if (!found) found = characterBoneFromKey(baseToken.c_str(), bone);
+        if (!found) {
+            for (size_t i = 0; i < kCharacterBoneCount; ++i) {
+                const auto candidate = static_cast<CharacterBoneId>(i);
+                if (!characterBoneIsLowerLimbBone(candidate)) continue;
+                std::string display = characterBoneDisplayName(candidate);
+                std::transform(display.begin(), display.end(), display.begin(),
+                               [](unsigned char c) {
+                                   return static_cast<char>(std::tolower(c));
+                               });
+                if (display == baseToken) {
+                    bone = candidate;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found && characterBoneIsLowerLimbBone(bone)) {
+            isolatedLowerLimbBone_ = static_cast<int>(bone);
+            if (side != 0) isolatedLowerLimbSide_ = side;
+        }
+    };
+    if (const char* lowerEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ISOLATE");
+        lowerEnv && *lowerEnv) {
+        std::string value(lowerEnv);
+        size_t startPos = 0;
+        while (startPos <= value.size()) {
+            const size_t comma = value.find(',', startPos);
+            const std::string token = value.substr(
+                startPos, comma == std::string::npos
+                               ? std::string::npos
+                               : comma - startPos);
+            applyLowerLimbIsolateToken(token);
+            if (comma == std::string::npos) break;
+            startPos = comma + 1;
+        }
+    }
+    if (const char* lowerSideEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_LOWER_LIMB_SIDE");
+        lowerSideEnv && *lowerSideEnv) {
+        applyLowerLimbIsolateToken(lowerSideEnv);
+    }
+    if (const char* lowerDigitEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_LOWER_LIMB_DIGIT");
+        lowerDigitEnv && *lowerDigitEnv) {
+        applyLowerLimbIsolateToken(lowerDigitEnv);
+    }
+    if (const char* env = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_LOWER_LIMB_HIP_CROSS_SECTION");
+        env && *env && std::atoi(env) != 0) {
+        lowerLimbHipCrossSection_ = true;
+    }
+    if (const char* env = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_LOWER_LIMB_KNEE_CROSS_SECTION");
+        env && *env && std::atoi(env) != 0) {
+        lowerLimbKneeCrossSection_ = true;
+    }
+    if (const char* env = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_LOWER_LIMB_ANKLE_CROSS_SECTION");
+        env && *env && std::atoi(env) != 0) {
+        lowerLimbAnkleCrossSection_ = true;
+    }
+    if (const char* env = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_LOWER_LIMB_FOOT_CROSS_SECTION");
+        env && *env && std::atoi(env) != 0) {
+        lowerLimbFootCrossSection_ = true;
+    }
+    if (const char* lowerDetailEnv = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_LOWER_LIMB_DETAIL");
+        lowerDetailEnv && *lowerDetailEnv) {
+        const float detail = std::clamp(
+            static_cast<float>(std::atof(lowerDetailEnv)), 0.25f, 1.0f);
+        if (std::abs(detail - editProfile_.anatomyDetail) > 1.0e-4f) {
+            editProfile_.anatomyDetail = detail;
+            std::string profileError;
+            if (!character_.setAnatomyProfile(editProfile_, &profileError,
+                                              kAllCharacterRegionsMask)) {
+                std::cerr << "[HumanCharacter] lower-limb detail override "
+                             "failed: " << profileError << std::endl;
+            }
+        }
+    }
+    if (const char* env = std::getenv(
+            "VULKAN_HUMAN_ANATOMY_LOWER_LIMB_MOTION");
+        env && *env) {
+        LowerLimbMotion motion;
+        std::string tokens(env);
+        size_t start = 0;
+        bool any = false;
+        while (start <= tokens.size()) {
+            const size_t end = tokens.find_first_of(",+", start);
+            std::string token = tokens.substr(
+                start, end == std::string::npos ? std::string::npos
+                                                : end - start);
+            std::transform(token.begin(), token.end(), token.begin(),
+                           [](unsigned char c) {
+                               return static_cast<char>(std::tolower(c));
+                           });
+            if (token == "hip-flexion") {
+                motion.hipFlexionDeg = 55.0f; any = true;
+            } else if (token == "hip-extension") {
+                motion.hipFlexionDeg = -20.0f; any = true;
+            } else if (token == "hip-abduction") {
+                motion.hipAbductionDeg = 30.0f; any = true;
+            } else if (token == "hip-adduction") {
+                motion.hipAbductionDeg = -15.0f; any = true;
+            } else if (token == "hip-rotation") {
+                motion.hipRotationDeg = 25.0f; any = true;
+            } else if (token == "knee-flexion") {
+                motion.kneeFlexionDeg = 65.0f; any = true;
+            } else if (token == "knee-extension") {
+                motion.kneeFlexionDeg = 0.0f; any = true;
+            } else if (token == "tibial-rotation") {
+                motion.tibialRotationDeg = 10.0f; any = true;
+            } else if (token == "ankle-dorsiflexion") {
+                motion.ankleDorsiflexionDeg = 20.0f; any = true;
+            } else if (token == "ankle-plantarflexion") {
+                motion.ankleDorsiflexionDeg = -30.0f; any = true;
+            } else if (token == "foot-inversion") {
+                motion.footInversionDeg = 20.0f; any = true;
+            } else if (token == "foot-eversion") {
+                motion.footInversionDeg = -15.0f; any = true;
+            } else if (token == "foot-abduction") {
+                motion.footAbductionDeg = 15.0f; any = true;
+            } else if (token == "foot-adduction") {
+                motion.footAbductionDeg = -12.0f; any = true;
+            } else if (token == "toe-flexion") {
+                motion.toeFlexionDeg = {30.0f, 30.0f, 30.0f, 30.0f, 30.0f};
+                any = true;
+            } else if (token == "toe-extension") {
+                motion.toeFlexionDeg = {-15.0f, -15.0f, -15.0f, -15.0f, -15.0f};
+                any = true;
+            } else if (token == "hallux-flexion") {
+                motion.halluxFlexionDeg = 35.0f; any = true;
+            } else if (token == "standing") {
+                motion = LowerLimbMotion::standing(); any = true;
+            } else if (token == "walking") {
+                motion = LowerLimbMotion::walking(0.25f, true); any = true;
+            } else if (token == "squat") {
+                motion = LowerLimbMotion::squat(); any = true;
+            } else if (token == "sit") {
+                motion = LowerLimbMotion::sit(); any = true;
+            } else if (token == "toe-off") {
+                motion = LowerLimbMotion::toeOff(); any = true;
+            } else if (token == "heel-contact") {
+                motion = LowerLimbMotion::heelContact(); any = true;
+            } else if (token == "foot-placement") {
+                motion = LowerLimbMotion::footPlacement(); any = true;
+            } else if (token == "single-leg" || token == "single-leg-support") {
+                motion = LowerLimbMotion::singleLegSupport(); any = true;
+            } else if (token == "combined") {
+                motion = LowerLimbMotion::footPlacement();
+                motion.hipFlexionDeg = 35.0f;
+                motion.kneeFlexionDeg = 40.0f;
+                motion.ankleDorsiflexionDeg = 15.0f;
+                motion.footInversionDeg = 10.0f;
+                motion.toeFlexionDeg = {20.0f, 20.0f, 20.0f, 20.0f, 20.0f};
+                any = true;
+            }
+            if (end == std::string::npos) break;
+            start = end + 1;
+        }
+        if (any) {
+            lowerLimbMotion_ = motion;
+            hasLowerLimbMotion_ = true;
+            character_.pose() = CharacterLowerLimbArticulation::apply(
+                character_.skeleton(), character_.anatomyProfile(),
+                character_.pose(), motion, true, true);
+            std::cout << "[HumanCharacter] lower-limb motion applied: "
+                      << env << std::endl;
+        }
+    }
+    if (isolatedLowerLimbBone_ >= 0 || isolatedLowerLimbRegion_ != 0 ||
+        isolatedLowerLimbSide_ != 0 || isolatedLowerLimbDigit_ >= 0 ||
+        lowerLimbHipCrossSection_ || lowerLimbKneeCrossSection_ ||
+        lowerLimbAnkleCrossSection_ || lowerLimbFootCrossSection_) {
+        std::cout << "[HumanCharacter] isolated lower limb bone="
+                  << isolatedLowerLimbBone_ << " region="
+                  << isolatedLowerLimbRegion_ << " side="
+                  << isolatedLowerLimbSide_ << " digit="
+                  << isolatedLowerLimbDigit_ << " hipCross="
+                  << lowerLimbHipCrossSection_ << " kneeCross="
+                  << lowerLimbKneeCrossSection_ << " ankleCross="
+                  << lowerLimbAnkleCrossSection_ << " footCross="
+                  << lowerLimbFootCrossSection_ << std::endl;
     }
     bool cardioEnvApplied = false;
     if (const char* phaseEnv = std::getenv(
@@ -5614,6 +6151,11 @@ bool HumanCharacterStudioController::applyPosePreset(PosePreset preset) {
             character_.skeleton(), character_.anatomyProfile(),
             character_.pose(), upperLimbMotion_, true, true);
     }
+    if (hasLowerLimbMotion_) {
+        character_.pose() = CharacterLowerLimbArticulation::apply(
+            character_.skeleton(), character_.anatomyProfile(),
+            character_.pose(), lowerLimbMotion_, true, true);
+    }
     jawOpen_ = editProfile_.face.jawOpen;
     leftEyeBlink_ = editProfile_.face.blinkLeft;
     rightEyeBlink_ = editProfile_.face.blinkRight;
@@ -5738,7 +6280,13 @@ void HumanCharacterStudioController::rebuildBodies() {
                              isolatedUpperLimbSide_, isolatedUpperLimbDigit_,
                              upperLimbElbowCrossSection_,
                              upperLimbWristCrossSection_,
-                             upperLimbCarpalTunnel_);
+                             upperLimbCarpalTunnel_,
+                             isolatedLowerLimbBone_, isolatedLowerLimbRegion_,
+                             isolatedLowerLimbSide_, isolatedLowerLimbDigit_,
+                             lowerLimbHipCrossSection_,
+                             lowerLimbKneeCrossSection_,
+                             lowerLimbAnkleCrossSection_,
+                             lowerLimbFootCrossSection_);
     const CharacterSdfModel& model = primaryInfo.model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;

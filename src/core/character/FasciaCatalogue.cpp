@@ -14,6 +14,7 @@
 #include "src/core/character/CharacterPelvicGirdleLandmarks.hpp"
 #include "src/core/character/CharacterShoulderGirdleLandmarks.hpp"
 #include "src/core/character/CharacterUpperLimbLandmarks.hpp"
+#include "src/core/character/CharacterLowerLimbLandmarks.hpp"
 
 namespace {
 
@@ -1014,6 +1015,305 @@ void refineUpperLimbFascia(
         }
     }
 }
+
+void refineLowerLimbFascia(
+    std::vector<FasciaDefinition>& out,
+    const std::array<glm::mat4, kCharacterBoneCount>& restWorld,
+    const CharacterLowerLimbLandmarks::Layout& layout) {
+    const auto sideFor = [&](const std::string& id)
+        -> const CharacterLowerLimbLandmarks::Side& {
+        const bool right = id.size() >= 7u &&
+            id.compare(id.size() - 6u, 6u, ".right") == 0;
+        return layout.sides[right ? 1u : 0u];
+    };
+    const auto setPath = [&](FasciaDefinition& d, const glm::vec3& A,
+                             const glm::vec3& B,
+                             const std::vector<glm::vec3>& guides) {
+        d.pointALocal = toBoneLocal(restWorld, d.boneA, A);
+        d.pointBLocal = toBoneLocal(restWorld, d.boneB, B);
+        d.restPath.clear();
+        d.restPath.push_back(A);
+        for (const auto& g : guides) d.restPath.push_back(g);
+        d.restPath.push_back(B);
+    };
+    const float b = layout.base;
+    for (FasciaDefinition& d : out) {
+        const std::string prefix = "fascia.";
+        if (d.id.rfind(prefix, 0) != 0) continue;
+        std::string baseId = d.id.substr(prefix.size());
+        if (baseId.size() > 5u &&
+            baseId.compare(baseId.size() - 5u, 5u, ".left") == 0)
+            baseId = baseId.substr(0, baseId.size() - 5u);
+        else if (baseId.size() > 6u &&
+                 baseId.compare(baseId.size() - 6u, 6u, ".right") == 0)
+            baseId = baseId.substr(0, baseId.size() - 6u);
+        const auto& s = sideFor(d.id);
+        const float sx = s.sx;
+        if (baseId == "iliofemoral_ligament") {
+            const glm::vec3 A = s.iliofemoralOrigin;
+            const glm::vec3 B = s.iliofemoralInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.45f) + glm::vec3(sx * 0.006f * b, 0.0f, 0.008f * b),
+                              glm::mix(A, B, 0.78f) + glm::vec3(sx * 0.003f * b, 0.0f, 0.004f * b)});
+            d.width = 0.0160f; d.thickness = 0.0028f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "pubofemoral_ligament") {
+            const glm::vec3 A = s.pubofemoralOrigin;
+            const glm::vec3 B = s.pubofemoralInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) + glm::vec3(0.0f, 0.0f, 0.007f * b)});
+            d.width = 0.0140f; d.thickness = 0.0024f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "ischiofemoral_ligament") {
+            const glm::vec3 A = s.ischiofemoralOrigin;
+            const glm::vec3 B = s.ischiofemoralInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) + glm::vec3(-sx * 0.004f * b, 0.0f, -0.006f * b)});
+            d.width = 0.0150f; d.thickness = 0.0024f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "ligamentum_teres_femur") {
+            const glm::vec3 A = s.ligamentumTeresInsertion;
+            const glm::vec3 B = s.ligamentumTeresOrigin;
+            setPath(d, A, B, {glm::mix(A, B, 0.55f)});
+            d.width = 0.0080f; d.thickness = 0.0016f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "transverse_acetabular_ligament") {
+            const glm::vec3 A = s.ligamentumTeresInsertion;
+            const glm::vec3 B = s.acetabularLabrumCenter;
+            setPath(d, A, B, {s.hipCapsuleCenter});
+            d.width = 0.0090f; d.thickness = 0.0020f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "hip_capsule") {
+            const glm::vec3 A = s.iliofemoralOrigin;
+            const glm::vec3 B = s.iliofemoralInsertion;
+            setPath(d, A, B, {s.hipCapsuleCenter, s.ischiofemoralOrigin,
+                              s.intertrochantericCrestEnd});
+            d.width = 0.0360f; d.thickness = 0.0026f; d.geometryKind = "capsule";
+        } else if (baseId == "patellar_ligament") {
+            const glm::vec3 A = s.patellarLigamentOrigin;
+            const glm::vec3 B = s.patellarLigamentInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.5f) + glm::vec3(0.0f, 0.0f, 0.003f * b)});
+            d.width = 0.0240f; d.thickness = 0.0030f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "anterior_cruciate_ligament") {
+            const glm::vec3 A = s.aclOrigin;
+            const glm::vec3 B = s.aclInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.5f)});
+            d.width = 0.0100f; d.thickness = 0.0022f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "posterior_cruciate_ligament") {
+            const glm::vec3 A = s.pclOrigin;
+            const glm::vec3 B = s.pclInsertion;
+            setPath(d, A, B, {glm::mix(A, B, 0.5f)});
+            d.width = 0.0110f; d.thickness = 0.0024f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "medial_collateral_ligament") {
+            setPath(d, s.mclOrigin, s.mclInsertion,
+                    {glm::mix(s.mclOrigin, s.mclInsertion, 0.5f) +
+                     glm::vec3(-sx * 0.004f * b, 0.0f, 0.002f * b)});
+            d.width = 0.0110f; d.thickness = 0.0022f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "lateral_collateral_ligament") {
+            setPath(d, s.lclOrigin, s.lclInsertion,
+                    {glm::mix(s.lclOrigin, s.lclInsertion, 0.5f) +
+                     glm::vec3(sx * 0.004f * b, 0.0f, 0.0f)});
+            d.width = 0.0090f; d.thickness = 0.0020f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "medial_patellar_retinaculum") {
+            setPath(d, s.medialRetinaculumStart, s.medialRetinaculumEnd,
+                    {glm::mix(s.medialRetinaculumStart, s.medialRetinaculumEnd, 0.5f) +
+                     glm::vec3(0.0f, 0.0f, 0.004f * b)});
+            d.width = 0.0180f; d.thickness = 0.0018f; d.geometryKind = "retinaculum";
+        } else if (baseId == "lateral_patellar_retinaculum") {
+            setPath(d, s.lateralRetinaculumStart, s.lateralRetinaculumEnd,
+                    {glm::mix(s.lateralRetinaculumStart, s.lateralRetinaculumEnd, 0.5f) +
+                     glm::vec3(0.0f, 0.0f, 0.004f * b)});
+            d.width = 0.0180f; d.thickness = 0.0018f; d.geometryKind = "retinaculum";
+        } else if (baseId == "oblique_popliteal_ligament") {
+            setPath(d, s.semimembranosusInsertion, s.lateralCondyle,
+                    {glm::mix(s.semimembranosusInsertion, s.lateralCondyle, 0.5f) +
+                     glm::vec3(0.0f, 0.0f, -0.008f * b)});
+            d.width = 0.0160f; d.thickness = 0.0020f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "arcuate_popliteal_ligament") {
+            setPath(d, s.fibularApex, s.lateralEpicondyle,
+                    {glm::mix(s.fibularApex, s.lateralEpicondyle, 0.5f) +
+                     glm::vec3(0.0f, 0.0f, -0.006f * b)});
+            d.width = 0.0140f; d.thickness = 0.0018f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "transverse_knee_ligament") {
+            setPath(d, s.medialMeniscusAnteriorRoot, s.lateralMeniscusAnteriorRoot,
+                    {glm::mix(s.medialMeniscusAnteriorRoot, s.lateralMeniscusAnteriorRoot, 0.5f)});
+            d.width = 0.0100f; d.thickness = 0.0015f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "medial_meniscus_anterior_attachment") {
+            setPath(d, s.medialMeniscusCenter, s.medialMeniscusAnteriorRoot, {glm::mix(s.medialMeniscusCenter, s.medialMeniscusAnteriorRoot, 0.5f)});
+            d.width = 0.0080f; d.thickness = 0.0014f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "medial_meniscus_posterior_attachment") {
+            setPath(d, s.medialMeniscusCenter, s.medialMeniscusPosteriorRoot, {glm::mix(s.medialMeniscusCenter, s.medialMeniscusPosteriorRoot, 0.5f)});
+            d.width = 0.0080f; d.thickness = 0.0014f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "lateral_meniscus_anterior_attachment") {
+            setPath(d, s.lateralMeniscusCenter, s.lateralMeniscusAnteriorRoot, {glm::mix(s.lateralMeniscusCenter, s.lateralMeniscusAnteriorRoot, 0.5f)});
+            d.width = 0.0080f; d.thickness = 0.0014f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "lateral_meniscus_posterior_attachment") {
+            setPath(d, s.lateralMeniscusCenter, s.lateralMeniscusPosteriorRoot, {glm::mix(s.lateralMeniscusCenter, s.lateralMeniscusPosteriorRoot, 0.5f)});
+            d.width = 0.0080f; d.thickness = 0.0014f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "meniscofemoral_ligament") {
+            setPath(d, s.lateralMeniscusPosteriorRoot, s.medialCondyle,
+                    {glm::mix(s.lateralMeniscusPosteriorRoot, s.medialCondyle, 0.5f)});
+            d.width = 0.0080f; d.thickness = 0.0014f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "knee_capsule") {
+            setPath(d, s.kneeCapsuleCenter + glm::vec3(-sx * 0.024f * b, 0.0f, 0.0f),
+                    s.kneeCapsuleCenter + glm::vec3(sx * 0.024f * b, 0.0f, 0.0f),
+                    {s.kneeCapsuleCenter + glm::vec3(0.0f, 0.0f, 0.022f * b),
+                     s.kneeCapsuleCenter + glm::vec3(0.0f, 0.0f, -0.020f * b)});
+            d.width = 0.0360f; d.thickness = 0.0022f; d.geometryKind = "capsule";
+        } else if (baseId == "tibionavicular_ligament") {
+            setPath(d, s.deltoidOrigin, s.deltoidNavicularInsertion,
+                    {glm::mix(s.deltoidOrigin, s.deltoidNavicularInsertion, 0.5f) +
+                     glm::vec3(0.0f, -0.006f * b, 0.004f * b)});
+            d.width = 0.0100f; d.thickness = 0.0018f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "tibiocalcaneal_ligament") {
+            setPath(d, s.deltoidOrigin, s.deltoidCalcanealInsertion,
+                    {glm::mix(s.deltoidOrigin, s.deltoidCalcanealInsertion, 0.5f) +
+                     glm::vec3(-sx * 0.004f * b, 0.0f, 0.0f)});
+            d.width = 0.0100f; d.thickness = 0.0018f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "anterior_tibiotalar_ligament") {
+            setPath(d, s.medialMalleolus + glm::vec3(0.0f, -0.002f * b, 0.006f * b),
+                    s.talusNeck + glm::vec3(-sx * 0.004f * b, 0.002f * b, 0.0f),
+                    {glm::mix(s.medialMalleolus, s.talusNeck, 0.5f) + glm::vec3(0.0f, 0.0f, 0.002f * b)});
+            d.width = 0.0090f; d.thickness = 0.0016f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "posterior_tibiotalar_ligament") {
+            setPath(d, s.medialMalleolus + glm::vec3(0.0f, -0.002f * b, -0.006f * b),
+                    s.talusPosteriorFacet,
+                    {glm::mix(s.medialMalleolus, s.talusPosteriorFacet, 0.5f) + glm::vec3(0.0f, 0.0f, -0.004f * b)});
+            d.width = 0.0090f; d.thickness = 0.0016f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "anterior_talofibular_ligament") {
+            setPath(d, s.atflOrigin, s.atflInsertion,
+                    {glm::mix(s.atflOrigin, s.atflInsertion, 0.5f) + glm::vec3(0.0f, 0.0f, 0.002f * b)});
+            d.width = 0.0080f; d.thickness = 0.0016f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "posterior_talofibular_ligament") {
+            setPath(d, s.ptflOrigin, s.ptflInsertion,
+                    {glm::mix(s.ptflOrigin, s.ptflInsertion, 0.5f) + glm::vec3(0.0f, 0.0f, -0.002f * b)});
+            d.width = 0.0080f; d.thickness = 0.0016f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "calcaneofibular_ligament") {
+            setPath(d, s.cflOrigin, s.cflInsertion,
+                    {glm::mix(s.cflOrigin, s.cflInsertion, 0.5f) + glm::vec3(sx * 0.002f * b, 0.0f, 0.0f)});
+            d.width = 0.0080f; d.thickness = 0.0016f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "anterior_tibiofibular_syndesmosis") {
+            setPath(d, s.syndesmosisAnteriorOrigin, s.syndesmosisAnteriorInsertion,
+                    {glm::mix(s.syndesmosisAnteriorOrigin, s.syndesmosisAnteriorInsertion, 0.5f)});
+            d.width = 0.0120f; d.thickness = 0.0020f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "posterior_tibiofibular_syndesmosis") {
+            setPath(d, s.syndesmosisPosteriorOrigin, s.syndesmosisPosteriorInsertion,
+                    {glm::mix(s.syndesmosisPosteriorOrigin, s.syndesmosisPosteriorInsertion, 0.5f)});
+            d.width = 0.0120f; d.thickness = 0.0020f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "interosseous_membrane_leg") {
+            setPath(d, s.interosseousMembraneDistal + glm::vec3(0.0f, 0.0f, -0.006f * b),
+                    s.interosseousMembraneMid + glm::vec3(0.0f, 0.0f, -0.004f * b),
+                    {glm::mix(s.interosseousMembraneDistal, s.interosseousMembraneMid, 0.5f) +
+                     glm::vec3(-sx * 0.004f * b, 0.0f, 0.0f)});
+            d.width = 0.0220f; d.thickness = 0.0014f; d.geometryKind = "membrane";
+        } else if (baseId == "spring_ligament") {
+            setPath(d, s.springOrigin, s.springInsertion,
+                    {glm::mix(s.springOrigin, s.springInsertion, 0.5f) +
+                     glm::vec3(0.0f, -0.006f * b, 0.0f)});
+            d.width = 0.0140f; d.thickness = 0.0018f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "long_plantar_ligament") {
+            setPath(d, s.longPlantarOrigin, s.longPlantarInsertion,
+                    {glm::mix(s.longPlantarOrigin, s.longPlantarInsertion, 0.55f) +
+                     glm::vec3(0.0f, -0.004f * b, 0.0f)});
+            d.width = 0.0140f; d.thickness = 0.0018f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "short_plantar_ligament") {
+            setPath(d, s.shortPlantarOrigin, s.shortPlantarInsertion,
+                    {glm::mix(s.shortPlantarOrigin, s.shortPlantarInsertion, 0.5f) +
+                     glm::vec3(0.0f, -0.002f * b, 0.0f)});
+            d.width = 0.0130f; d.thickness = 0.0016f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "talocalcaneal_interosseous_ligament") {
+            setPath(d, s.talusCalcanealFacet, s.calcanealPosteriorFacet,
+                    {glm::mix(s.talusCalcanealFacet, s.calcanealPosteriorFacet, 0.5f)});
+            d.width = 0.0100f; d.thickness = 0.0016f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "dorsal_talonavicular_ligament") {
+            setPath(d, s.talusHead, s.navicularProximalFacet,
+                    {glm::mix(s.talusHead, s.navicularProximalFacet, 0.5f) +
+                     glm::vec3(0.0f, 0.004f * b, 0.0f)});
+            d.width = 0.0100f; d.thickness = 0.0014f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "dorsal_calcaneocuboid_ligament") {
+            setPath(d, s.calcanealCuboidFacet, s.cuboidBody,
+                    {glm::mix(s.calcanealCuboidFacet, s.cuboidBody, 0.5f) +
+                     glm::vec3(0.0f, 0.004f * b, 0.0f)});
+            d.width = 0.0100f; d.thickness = 0.0014f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "lisfranc_ligament") {
+            setPath(d, s.medialCuneiformDistalFacet, s.metatarsalBases[1],
+                    {glm::mix(s.medialCuneiformDistalFacet, s.metatarsalBases[1], 0.5f) +
+                     glm::vec3(0.0f, -0.002f * b, 0.002f * b)});
+            d.width = 0.0080f; d.thickness = 0.0014f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "plantar_tarsometatarsal_ligament") {
+            setPath(d, s.cuboidPlantarRidge, s.metatarsalBases[4],
+                    {glm::mix(s.cuboidPlantarRidge, s.metatarsalBases[4], 0.5f) +
+                     glm::vec3(0.0f, -0.002f * b, 0.0f)});
+            d.width = 0.0100f; d.thickness = 0.0014f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "deep_transverse_metatarsal_ligament") {
+            setPath(d, s.metatarsalHeads[1], s.metatarsalHeads[2],
+                    {glm::mix(s.metatarsalHeads[1], s.metatarsalHeads[2], 0.5f) +
+                     glm::vec3(0.0f, -0.004f * b, 0.0f)});
+            d.width = 0.0080f; d.thickness = 0.0012f; d.geometryKind = "ligament_bundle";
+        } else if (baseId == "metatarsophalangeal_capsule") {
+            setPath(d, s.mtpCenters[2] + glm::vec3(0.0f, 0.0f, -0.003f * b),
+                    s.mtpCenters[2] + glm::vec3(sx * 0.006f * b, 0.0f, 0.0f),
+                    {s.mtpCenters[2] + glm::vec3(sx * 0.004f * b, 0.0f, 0.004f * b)});
+            d.width = 0.0120f; d.thickness = 0.0014f; d.geometryKind = "capsule";
+        } else if (baseId == "interphalangeal_capsule") {
+            setPath(d, s.pipCenters[2] + glm::vec3(0.0f, 0.0f, -0.002f * b),
+                    s.pipCenters[2] + glm::vec3(sx * 0.004f * b, 0.0f, 0.0f),
+                    {s.pipCenters[2] + glm::vec3(0.0f, 0.0f, 0.003f * b)});
+            d.width = 0.0080f; d.thickness = 0.0012f; d.geometryKind = "capsule";
+        } else if (baseId == "ankle_capsule") {
+            setPath(d, s.medialMalleolus + glm::vec3(0.0f, -0.004f * b, 0.0f),
+                    s.lateralMalleolus + glm::vec3(0.0f, -0.004f * b, 0.0f),
+                    {s.talocruralCenter + glm::vec3(0.0f, 0.0f, 0.016f * b),
+                     s.talocruralCenter + glm::vec3(0.0f, 0.0f, -0.016f * b)});
+            d.width = 0.0260f; d.thickness = 0.0020f; d.geometryKind = "capsule";
+        } else if (baseId == "plantar_aponeurosis") {
+            setPath(d, s.plantarAponeurosisOrigin, s.plantarAponeurosisInsertion,
+                    {glm::mix(s.plantarAponeurosisOrigin, s.plantarAponeurosisInsertion, 0.35f) +
+                     glm::vec3(0.0f, -0.005f * b, 0.0f),
+                     glm::mix(s.plantarAponeurosisOrigin, s.plantarAponeurosisInsertion, 0.72f) +
+                     glm::vec3(0.0f, -0.002f * b, 0.0f)});
+            d.width = 0.0340f; d.thickness = 0.0016f; d.geometryKind = "aponeurosis";
+        } else if (baseId == "superficial_fascia_thigh") {
+            setPath(d, s.hipJoint + glm::vec3(sx * 0.020f * b, -0.030f * b, 0.0f),
+                    s.kneeCenter + glm::vec3(sx * 0.022f * b, 0.030f * b, 0.0f),
+                    {glm::mix(s.hipJoint, s.kneeCenter, 0.5f) + glm::vec3(sx * 0.028f * b, 0.0f, 0.006f * b)});
+            d.width = 0.0500f; d.thickness = 0.0014f; d.geometryKind = "sheet";
+        } else if (baseId == "fascia_lata") {
+            setPath(d, s.tensorFasciaeLataeOrigin, s.tensorFasciaeLataeInsertion,
+                    {glm::mix(s.hipJoint, s.kneeCenter, 0.35f) + glm::vec3(sx * 0.030f * b, 0.0f, 0.0f),
+                     glm::mix(s.hipJoint, s.kneeCenter, 0.72f) + glm::vec3(sx * 0.026f * b, 0.0f, 0.004f * b)});
+            d.width = 0.0300f; d.thickness = 0.0018f; d.geometryKind = "sheet";
+        } else if (baseId == "lateral_thigh_septum") {
+            setPath(d, s.greaterTrochanter, s.lateralEpicondyle,
+                    {glm::mix(s.greaterTrochanter, s.lateralEpicondyle, 0.5f) + glm::vec3(sx * 0.010f * b, 0.0f, 0.0f)});
+            d.width = 0.0160f; d.thickness = 0.0016f; d.geometryKind = "septum";
+        } else if (baseId == "gluteal_aponeurosis") {
+            setPath(d, s.gluteusMaximusOrigin, s.gluteusMaximusInsertion,
+                    {glm::mix(s.gluteusMaximusOrigin, s.gluteusMaximusInsertion, 0.5f) +
+                     glm::vec3(0.0f, 0.0f, -0.006f * b)});
+            d.width = 0.0400f; d.thickness = 0.0016f; d.geometryKind = "aponeurosis";
+        } else if (baseId == "tendon_sheath_achilles") {
+            setPath(d, glm::mix(s.soleusOrigin, s.soleusInsertion, 0.55f) + glm::vec3(0.0f, 0.0f, -0.010f * b),
+                    s.calcanealTuberosity + glm::vec3(0.0f, 0.006f * b, -0.004f * b),
+                    {s.calcanealTuberosity + glm::vec3(0.0f, 0.020f * b, -0.014f * b)});
+            d.width = 0.0160f; d.thickness = 0.0040f; d.geometryKind = "sheath";
+        } else if (baseId == "superior_extensor_retinaculum_leg") {
+            setPath(d, s.tibialShaft[4] + glm::vec3(0.0f, 0.0f, 0.010f * b),
+                    s.fibularShaft[4] + glm::vec3(0.0f, 0.0f, 0.010f * b),
+                    {s.distalTibiofibularSyndesmosis + glm::vec3(0.0f, 0.0f, 0.014f * b)});
+            d.width = 0.0180f; d.thickness = 0.0020f; d.geometryKind = "retinaculum";
+        } else if (baseId == "inferior_extensor_retinaculum_leg") {
+            setPath(d, s.medialMalleolus + glm::vec3(0.0f, 0.0f, 0.012f * b),
+                    s.calcanealCuboidFacet + glm::vec3(0.0f, 0.0f, 0.012f * b),
+                    {s.dorsalFootCenter + glm::vec3(0.0f, 0.006f * b, 0.0f)});
+            d.width = 0.0180f; d.thickness = 0.0020f; d.geometryKind = "retinaculum";
+        } else if (baseId == "flexor_retinaculum_leg") {
+            setPath(d, s.medialMalleolus + glm::vec3(0.0f, -0.014f * b, -0.006f * b),
+                    s.calcanealTuberosityMedial + glm::vec3(0.0f, 0.004f * b, 0.004f * b),
+                    {s.sustentaculumTali + glm::vec3(0.0f, -0.004f * b, 0.0f)});
+            d.width = 0.0180f; d.thickness = 0.0020f; d.geometryKind = "retinaculum";
+        } else if (baseId == "fibular_retinaculum") {
+            setPath(d, s.lateralMalleolusTip,
+                    s.calcanealTuberosityLateral + glm::vec3(0.0f, 0.006f * b, 0.004f * b),
+                    {glm::mix(s.lateralMalleolusTip, s.calcanealTuberosityLateral, 0.5f) +
+                     glm::vec3(sx * 0.002f * b, 0.0f, 0.0f)});
+            d.width = 0.0140f; d.thickness = 0.0018f; d.geometryKind = "retinaculum";
+        }
+    }
+}
+
 
 }  // namespace
 
@@ -2680,10 +2980,134 @@ std::vector<FasciaDefinition> FasciaCatalogue::createDefaultHuman() {
         {{0.2120f, 0.7920f, 0.0045f}}, 0.0016f, 0.0100f, 1.35f,
         true, "Ligament", "ligament_bundle", "carpometacarpal joint",
         "forearm_extensor_carpi_radialis_longus", 0.12f);
+    const auto lowerLimbLayout = CharacterLowerLimbLandmarks::build(
+        skeleton, CharacterAnatomyProfile::defaultHuman());
+    {
+        const auto& ls = lowerLimbLayout.sides[0];
+        const float inv = 1.0f / CharacterSkeleton::statureScale();
+        const auto ds = [&](const glm::vec3& p) { return p * inv; };
+        addStructureBilateralExplicit(out, "anterior_cruciate_ligament",
+            "Anterior Cruciate Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg,
+            restWorld, CharacterBoneId::LeftTibia, ds(ls.aclOrigin),
+            CharacterBoneId::LeftFemur, ds(ls.aclInsertion),
+            {ds(glm::mix(ls.aclOrigin, ls.aclInsertion, 0.5f))},
+            0.0022f, 0.0100f, 1.65f, true, "Ligament", "ligament_bundle",
+            "intercondylar knee", "rectus_femoris;popliteus", 0.12f);
+        addStructureBilateralExplicit(out, "posterior_cruciate_ligament",
+            "Posterior Cruciate Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg,
+            restWorld, CharacterBoneId::LeftTibia, ds(ls.pclOrigin),
+            CharacterBoneId::LeftFemur, ds(ls.pclInsertion),
+            {ds(glm::mix(ls.pclOrigin, ls.pclInsertion, 0.5f))},
+            0.0024f, 0.0110f, 1.65f, true, "Ligament", "ligament_bundle",
+            "intercondylar knee", "popliteus;semimembranosus", 0.12f);
+        addStructureBilateralExplicit(out, "medial_collateral_ligament",
+            "Medial Collateral Ligament",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg,
+            restWorld, CharacterBoneId::LeftFemur, ds(ls.mclOrigin),
+            CharacterBoneId::LeftTibia, ds(ls.mclInsertion),
+            {ds(glm::mix(ls.mclOrigin, ls.mclInsertion, 0.5f) +
+                glm::vec3(-ls.sx * 0.004f * ls.sx, 0.0f, 0.002f))},
+            0.0022f, 0.0110f, 1.55f, true, "Ligament", "ligament_bundle",
+            "medial knee", "sartorius;gracilis;semitendinosus", 0.12f);
+        addStructureBilateralExplicit(out, "lateral_collateral_ligament",
+            "Lateral Collateral Ligament (Fibular Collateral)",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg,
+            restWorld, CharacterBoneId::LeftFemur, ds(ls.lclOrigin),
+            CharacterBoneId::LeftFibula, ds(ls.lclInsertion),
+            {ds(glm::mix(ls.lclOrigin, ls.lclInsertion, 0.5f) +
+                glm::vec3(ls.sx * 0.004f, 0.0f, 0.0f))},
+            0.0020f, 0.0090f, 1.55f, true, "Ligament", "ligament_bundle",
+            "lateral knee", "biceps_femoris", 0.12f);
+        addStructureBilateralExplicit(out, "medial_patellar_retinaculum",
+            "Medial Patellar Retinaculum",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg,
+            restWorld, CharacterBoneId::LeftPatella, ds(ls.medialRetinaculumStart),
+            CharacterBoneId::LeftTibia, ds(ls.medialRetinaculumEnd),
+            {ds(glm::mix(ls.medialRetinaculumStart, ls.medialRetinaculumEnd, 0.5f) +
+                glm::vec3(0.0f, 0.0f, 0.004f))},
+            0.0018f, 0.0180f, 1.45f, true, "Retinaculum", "retinaculum",
+            "patellofemoral joint", "vastus_medialis", 0.12f);
+        addStructureBilateralExplicit(out, "lateral_patellar_retinaculum",
+            "Lateral Patellar Retinaculum",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg,
+            restWorld, CharacterBoneId::LeftPatella, ds(ls.lateralRetinaculumStart),
+            CharacterBoneId::LeftTibia, ds(ls.lateralRetinaculumEnd),
+            {ds(glm::mix(ls.lateralRetinaculumStart, ls.lateralRetinaculumEnd, 0.5f) +
+                glm::vec3(0.0f, 0.0f, 0.004f))},
+            0.0018f, 0.0180f, 1.45f, true, "Retinaculum", "retinaculum",
+            "patellofemoral joint", "vastus_lateralis", 0.12f);
+        addStructureBilateralExplicit(out, "medial_meniscus_posterior_attachment",
+            "Medial Meniscus Posterior Attachment",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg,
+            restWorld, CharacterBoneId::LeftTibia, ds(ls.medialMeniscusCenter),
+            CharacterBoneId::LeftTibia, ds(ls.medialMeniscusPosteriorRoot),
+            {ds(glm::mix(ls.medialMeniscusCenter, ls.medialMeniscusPosteriorRoot, 0.5f))},
+            0.0014f, 0.0080f, 1.35f, true, "Ligament", "ligament_bundle",
+            "knee meniscus", "semimembranosus", 0.12f);
+        addStructureBilateralExplicit(out, "lateral_meniscus_posterior_attachment",
+            "Lateral Meniscus Posterior Attachment",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg,
+            restWorld, CharacterBoneId::LeftTibia, ds(ls.lateralMeniscusCenter),
+            CharacterBoneId::LeftTibia, ds(ls.lateralMeniscusPosteriorRoot),
+            {ds(glm::mix(ls.lateralMeniscusCenter, ls.lateralMeniscusPosteriorRoot, 0.5f))},
+            0.0014f, 0.0080f, 1.35f, true, "Ligament", "ligament_bundle",
+            "knee meniscus", "popliteus", 0.12f);
+        addStructureBilateralExplicit(out, "metatarsophalangeal_capsule",
+            "Metatarsophalangeal Joint Capsule",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFootToes,
+            restWorld, CharacterBoneId::LeftMetatarsal3, ds(ls.mtpCenters[2]),
+            CharacterBoneId::LeftToe3Proximal, ds(ls.pipCenters[2]),
+            {ds(glm::mix(ls.mtpCenters[2], ls.pipCenters[2], 0.5f))},
+            0.0014f, 0.0120f, 1.35f, true, "JointCapsule", "capsule",
+            "forefoot", "lumbricals_pedis;plantar_interossei", 0.12f);
+        addStructureBilateralExplicit(out, "interphalangeal_capsule",
+            "Interphalangeal Joint Capsule",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFootToes,
+            restWorld, CharacterBoneId::LeftToe3Proximal, ds(ls.pipCenters[2]),
+            CharacterBoneId::LeftToe3Middle, ds(ls.dipCenters[2]),
+            {ds(glm::mix(ls.pipCenters[2], ls.dipCenters[2], 0.5f))},
+            0.0012f, 0.0080f, 1.30f, true, "JointCapsule", "capsule",
+            "forefoot", "flexor_digitorum_brevis", 0.12f);
+        addStructureBilateralExplicit(out, "superior_extensor_retinaculum_leg",
+            "Superior Extensor Retinaculum of Leg",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftLowerLeg,
+            restWorld, CharacterBoneId::LeftTibia, ds(ls.tibialShaft[4]),
+            CharacterBoneId::LeftFibula, ds(ls.fibularShaft[4]),
+            {ds(ls.distalTibiofibularSyndesmosis)},
+            0.0020f, 0.0180f, 1.45f, true, "Retinaculum", "retinaculum",
+            "anterior ankle compartment", "tibialis_anterior;extensor_digitorum_longus", 0.12f);
+        addStructureBilateralExplicit(out, "inferior_extensor_retinaculum_leg",
+            "Inferior Extensor Retinaculum of Leg",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot,
+            restWorld, CharacterBoneId::LeftTibia, ds(ls.medialMalleolus),
+            CharacterBoneId::LeftCalcaneus, ds(ls.calcanealCuboidFacet),
+            {ds(ls.dorsalFootCenter)},
+            0.0020f, 0.0180f, 1.45f, true, "Retinaculum", "retinaculum",
+            "dorsal ankle compartment", "tibialis_anterior;extensor_digitorum_longus", 0.12f);
+        addStructureBilateralExplicit(out, "flexor_retinaculum_leg",
+            "Flexor Retinaculum of Leg",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot,
+            restWorld, CharacterBoneId::LeftTibia, ds(ls.medialMalleolus),
+            CharacterBoneId::LeftCalcaneus, ds(ls.calcanealTuberosityMedial),
+            {ds(ls.sustentaculumTali)},
+            0.0020f, 0.0180f, 1.50f, true, "Retinaculum", "retinaculum",
+            "tarsal tunnel", "tibialis_posterior;flexor_hallucis_longus;flexor_digitorum_longus", 0.12f);
+        addStructureBilateralExplicit(out, "fibular_retinaculum",
+            "Superior Fibular Retinaculum",
+            AnatomicalLayer::LigamentCapsule, CharacterRegion::LeftFoot,
+            restWorld, CharacterBoneId::LeftFibula, ds(ls.lateralMalleolusTip),
+            CharacterBoneId::LeftCalcaneus, ds(ls.calcanealTuberosityLateral),
+            {ds(glm::mix(ls.lateralMalleolusTip, ls.calcanealTuberosityLateral, 0.5f))},
+            0.0018f, 0.0140f, 1.45f, true, "Retinaculum", "retinaculum",
+            "lateral ankle compartment", "peroneus_longus;peroneus_brevis", 0.12f);
+    }
     refineShoulderGirdleFascia(out, restWorld, shoulderLayout);
     const auto upperLimbLayout = CharacterUpperLimbLandmarks::build(
         skeleton, CharacterAnatomyProfile::defaultHuman());
     refineUpperLimbFascia(out, restWorld, upperLimbLayout);
+    refineLowerLimbFascia(out, restWorld, lowerLimbLayout);
     return out;
 }
 

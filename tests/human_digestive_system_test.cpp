@@ -176,9 +176,9 @@ static void testCatalogueConnectivityAndSchema() {
           "biliary hepatic/cystic/common bile duct connections to ampulla/duodenum, pancreatic ducts, and appendiceal connection");
 
     check(static_cast<uint32_t>(AnatomicalLayer::Count) == 62u &&
-              static_cast<uint32_t>(CharacterVisualizationMode::Count) == 180u &&
+              static_cast<uint32_t>(CharacterVisualizationMode::Count) == 201u &&
               kCharacterMaterialStyleCount == 64u,
-          "schema counts: 62 anatomical layers, 180 modes, 64 material styles");
+          "schema counts: 62 anatomical layers, 201 modes, 64 material styles");
     bool layerKeys = true;
     std::set<std::string> lkeys;
     for (size_t i = 0; i < kAnatomicalLayerCount; ++i) {

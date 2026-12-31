@@ -689,6 +689,44 @@ void testInspectionAndInteraction(const geojson::Value& sceneConfig) {
     }
     check(glm::length(frontCorner->rotationDeg) < 0.05f,
           "repeated steering has no cumulative drift");
+
+    // All panels advance in one update call (no single-panel starvation).
+    controller.resetInteractions();
+    check(controller.setPanelTarget(
+              VehicleLabController::OpenablePanel::DriverDoor, true) &&
+              controller.setPanelTarget(
+                  VehicleLabController::OpenablePanel::Bonnet, true),
+          "multiple panel targets set");
+    controller.update(0.1f);
+    check(controller.panelOpen(VehicleLabController::OpenablePanel::DriverDoor) >
+              0.0f &&
+              controller.panelOpen(VehicleLabController::OpenablePanel::Bonnet) >
+                  0.0f,
+          "all open panels animate in the same update");
+    controller.resetInteractions();
+
+    // Reset Active To Definition restores transforms, paint and interactions.
+    const int doorIndex = controller.activeAssembly()->findComponentIndex(
+        "exterior.door.front-left");
+    const glm::vec3 doorBase =
+        controller.activeAssembly()->component(doorIndex)->position;
+    const glm::vec3 paintBase =
+        controller.activeAssembly()->material("paint.body")->hsv;
+    controller.setPosition(static_cast<size_t>(doorIndex),
+                           doorBase + glm::vec3(0.25f, 0.0f, 0.0f));
+    controller.setPaintHsv(glm::vec3(300.0f, 0.8f, 0.6f));
+    controller.setSteerDeg(15.0f);
+    check(controller.resetActiveToDefinition(),
+          "reset active to definition succeeds");
+    check(glm::length(controller.activeAssembly()
+                          ->component(doorIndex)
+                          ->position -
+                      doorBase) < 1.0e-5f,
+          "reset restores component transform");
+    checkNear(controller.activeAssembly()->material("paint.body")->hsv.x,
+              paintBase.x, 1.0e-4f, "reset restores paint hue");
+    checkNear(controller.steerDeg(), 0.0f, 1.0e-5f,
+              "reset clears steering interaction");
 }
 
 void testCreatorPartsAndInstances(const geojson::Value& sceneConfig,
@@ -746,9 +784,12 @@ void testCreatorPartsAndInstances(const geojson::Value& sceneConfig,
           "preview cleared restores instance list");
 
     // Creator: custom copy independent of built-in, save/load persistence.
+    const size_t instancesBeforeCreator = controller.instanceCount();
     check(controller.beginCustomization("vehicle.sedan.standard",
                                         "My Custom Sedan", &error),
           "custom vehicle created from template: " + error);
+    check(controller.instanceCount() == instancesBeforeCreator,
+          "custom creation replaces the active instance instead of overlapping");
     check(controller.activeInstance()->assembly.definitionId().rfind(
               "vehicle.user.", 0) == 0,
           "custom vehicle has user id");
@@ -899,6 +940,59 @@ void testCreatorPartsAndInstances(const geojson::Value& sceneConfig,
           "deleted user vehicle removed");
 }
 
+void testScenarioControl(const geojson::Value& sceneConfig) {
+    std::string error;
+    VehicleLabController controller;
+    check(controller.configure(sceneConfig),
+          "controller configures for scenario control: " + controller.error());
+    int widgetSection = -1;
+    check(controller.applyScenario(
+              "inspection=EngineBay;steer=12;wheel=45;panel=driver-door=0.5;"
+              "paint=120,0.5,0.4;widgetsection=6",
+              &error, &widgetSection),
+          "headless scenario applies: " + error);
+    check(controller.inspectionMode() ==
+              VehicleLabController::InspectionMode::EngineBay,
+          "scenario selects inspection mode");
+    checkNear(controller.steerDeg(), 12.0f, 1.0e-4f,
+              "scenario sets steering angle");
+    checkNear(controller.wheelRotationDeg(), 45.0f, 1.0e-4f,
+              "scenario sets wheel rotation");
+    checkNear(controller.panelOpen(
+                  VehicleLabController::OpenablePanel::DriverDoor),
+              0.5f, 1.0e-4f, "scenario opens panel immediately");
+    checkNear(controller.activeAssembly()->material("paint.body")->hsv.x,
+              120.0f, 1.0e-3f, "scenario sets paint HSV");
+    check(widgetSection == 6, "scenario reports widget section");
+    check(controller.applyScenario("vehicle=vehicle.sedan.sport;reset;resetdef",
+                                   &error),
+          "scenario switches vehicle and resets: " + error);
+    check(controller.activeAssembly()->variant() == "Sport",
+          "scenario loads library variant");
+    check(controller.inspectionMode() ==
+              VehicleLabController::InspectionMode::Complete,
+          "scenario reset returns to complete vehicle");
+    check(!controller.applyScenario("bogus=1", &error) && !error.empty(),
+          "unknown scenario command rejected with reason");
+
+    // Part installation while an inspection filter is active keeps the saved
+    // visibility snapshot aligned and restores the complete vehicle cleanly.
+    controller.setInspectionMode(
+        VehicleLabController::InspectionMode::Interior);
+    check(controller.applyPartToMatchingSockets("wheel.performance19", "",
+                                                &error),
+          "part installs during inspection mode: " + error);
+    controller.restoreCompleteVehicle();
+    check(controller.activeAssembly()->componentById(
+              "wheel.fl.wheel.performance19.tyre") != nullptr,
+          "installed part survives inspection restore");
+    check(controller.activeAssembly()->effectiveVisible(
+              "wheel.fl.wheel.performance19.tyre"),
+          "inspection restore makes installed part visible");
+    check(controller.activeAssembly()->effectiveVisible("engine.block"),
+          "inspection restore shows unrelated systems");
+}
+
 void testOctreeStamping() {
     // Small inline vehicle with coarse tiles for fast CPU stamping; verifies
     // that the existing octree apply path and material brushes receive the
@@ -1022,6 +1116,7 @@ int main() {
     testConfigurationDifferences();
     testInspectionAndInteraction(*config);
     testCreatorPartsAndInstances(*config, tempRoot.string());
+    testScenarioControl(*config);
     testOctreeStamping();
 
     if (std::getenv("VEHICLE_TEST_FULL_STAMP") != nullptr) {

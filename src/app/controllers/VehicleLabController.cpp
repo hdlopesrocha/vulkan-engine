@@ -1,10 +1,13 @@
 #include "src/app/controllers/VehicleLabController.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <limits>
 #include <set>
+#include <sstream>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -39,6 +42,60 @@ glm::vec3 eulerFromQuat(const glm::quat& q) {
 bool hasTag(const VehicleComponent& component, const std::string& tag) {
     return std::find(component.tags.begin(), component.tags.end(), tag) !=
            component.tags.end();
+}
+
+std::string trim(const std::string& text) {
+    size_t begin = 0;
+    size_t end = text.size();
+    while (begin < end &&
+           std::isspace(static_cast<unsigned char>(text[begin])))
+        ++begin;
+    while (end > begin &&
+           std::isspace(static_cast<unsigned char>(text[end - 1])))
+        --end;
+    return text.substr(begin, end - begin);
+}
+
+std::string normalizedName(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    for (unsigned char c : text) {
+        if (std::isalnum(c)) out.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return out;
+}
+
+bool parseFloat(const std::string& text, float& out) {
+    const std::string value = trim(text);
+    if (value.empty()) return false;
+    char* end = nullptr;
+    const float result = std::strtof(value.c_str(), &end);
+    if (!end || *end != '\0' || !std::isfinite(result)) return false;
+    out = result;
+    return true;
+}
+
+std::vector<std::string> splitChar(const std::string& text, char delimiter) {
+    std::vector<std::string> out;
+    size_t start = 0;
+    while (start <= text.size()) {
+        const size_t pos = text.find(delimiter, start);
+        out.push_back(text.substr(
+            start, pos == std::string::npos ? std::string::npos : pos - start));
+        if (pos == std::string::npos) break;
+        start = pos + 1;
+    }
+    return out;
+}
+
+bool parseFloatCsv(const std::string& text, std::vector<float>& out) {
+    out.clear();
+    for (const std::string& token : splitChar(text, ',')) {
+        float value = 0.0f;
+        if (!parseFloat(token, value)) return false;
+        out.push_back(value);
+    }
+    return !out.empty();
 }
 
 bool extractSocket(const geojson::Value& config, const std::string& socket,
@@ -636,6 +693,27 @@ void VehicleLabController::restoreCompleteVehicle() {
     ++revision_;
 }
 
+bool VehicleLabController::resetActiveToDefinition() {
+    Instance* active = activeInstance();
+    if (!active || !active->assembly.resetToDefinition()) return false;
+    active->label = active->assembly.name();
+    active->savedVisibility.clear();
+    active->savedEnabled.clear();
+    active->hasSavedVisibility = false;
+    active->panelOpen.fill(0.0f);
+    active->panelTarget.fill(0.0f);
+    active->wheelRotationDeg = 0.0f;
+    active->steerDeg = 0.0f;
+    captureBaseTransforms(*active);
+    selectFirstLeaf();
+    if (inspectionMode_ != InspectionMode::Complete) {
+        ensureSavedVisibility(*active);
+        applyInspectionFilter(*active);
+    }
+    ++revision_;
+    return true;
+}
+
 const char* VehicleLabController::inspectionModeName(InspectionMode mode) {
     switch (mode) {
         case InspectionMode::Complete: return "Complete Vehicle";
@@ -653,6 +731,69 @@ const char* VehicleLabController::inspectionModeName(InspectionMode mode) {
         case InspectionMode::Count: break;
     }
     return "Complete Vehicle";
+}
+
+bool VehicleLabController::inspectionModeFromName(const std::string& name,
+                                                  InspectionMode& out) {
+    const std::string key = normalizedName(name);
+    if (key.empty()) return false;
+    for (int i = 0; i < static_cast<int>(InspectionMode::Count); ++i) {
+        const auto mode = static_cast<InspectionMode>(i);
+        if (key == normalizedName(inspectionModeName(mode)) ||
+            key == std::to_string(i)) {
+            out = mode;
+            return true;
+        }
+    }
+    if (key == "completevehicle" || key == "all" || key == "full") {
+        out = InspectionMode::Complete;
+        return true;
+    }
+    if (key == "engine" || key == "enginecompartment" || key == "enginebay") {
+        out = InspectionMode::EngineBay;
+        return true;
+    }
+    if (key == "wheels" || key == "wheelsandbrakes" || key == "brakes") {
+        out = InspectionMode::WheelsBrakes;
+        return true;
+    }
+    if (key == "isolate" || key == "isolateselected") {
+        out = InspectionMode::IsolateSelected;
+        return true;
+    }
+    return false;
+}
+
+bool VehicleLabController::openablePanelFromName(const std::string& name,
+                                                 OpenablePanel& out) {
+    const std::string key = normalizedName(name);
+    if (key.empty()) return false;
+    if (key == "driverdoor" || key == "frontleftdoor" || key == "0") {
+        out = OpenablePanel::DriverDoor;
+        return true;
+    }
+    if (key == "passengerdoor" || key == "frontrightdoor" || key == "1") {
+        out = OpenablePanel::PassengerDoor;
+        return true;
+    }
+    if (key == "rearleftdoor" || key == "2") {
+        out = OpenablePanel::RearLeftDoor;
+        return true;
+    }
+    if (key == "rearrightdoor" || key == "3") {
+        out = OpenablePanel::RearRightDoor;
+        return true;
+    }
+    if (key == "bonnet" || key == "hood" || key == "4") {
+        out = OpenablePanel::Bonnet;
+        return true;
+    }
+    if (key == "boot" || key == "bootlid" || key == "tailgate" ||
+        key == "trunk" || key == "5") {
+        out = OpenablePanel::BootLid;
+        return true;
+    }
+    return false;
 }
 
 bool VehicleLabController::setPanelTarget(OpenablePanel panel, bool open) {
@@ -759,7 +900,6 @@ bool VehicleLabController::update(float deltaTimeSeconds) {
                                    ? std::min(target, current + step)
                                    : std::max(target, current - step);
         changed = true;
-        break; // one panel per call keeps per-frame restamp bounded
     }
     if (changed) {
         applyInteraction(*active);
@@ -819,8 +959,31 @@ bool VehicleLabController::beginCustomization(
     copy.variant = "Custom";
     auto definition =
         std::make_shared<const VehicleDocument>(std::move(copy));
-    installInstance(definition, glm::vec3(0.0f), 0.0f, definition->name);
-    activeInstance_ = instances_.size() - 1;
+    if (instances_.empty()) {
+        installInstance(definition, glm::vec3(0.0f), 0.0f, definition->name);
+        activeInstance_ = instances_.size() - 1;
+    } else {
+        // Replace the active instance rather than adding a second vehicle at
+        // the same origin; the built-in template remains untouched in the
+        // library and can be added independently afterwards.
+        Instance& active = instances_[activeInstance_];
+        active.definition = definition;
+        active.assembly = VehicleAssembly(definition);
+        active.label = definition->name;
+        active.savedVisibility.clear();
+        active.savedEnabled.clear();
+        active.hasSavedVisibility = false;
+        active.panelOpen.fill(0.0f);
+        active.panelTarget.fill(0.0f);
+        active.wheelRotationDeg = 0.0f;
+        active.steerDeg = 0.0f;
+        captureBaseTransforms(active);
+        selectFirstLeaf();
+        if (inspectionMode_ != InspectionMode::Complete) {
+            ensureSavedVisibility(active);
+            applyInspectionFilter(active);
+        }
+    }
     ++revision_;
     return true;
 }
@@ -995,6 +1158,13 @@ bool VehicleLabController::applyPart(const std::string& partId,
         if (error) *error = instantiateError;
         return false;
     }
+    // Restore the un-filtered visibility snapshot before changing component
+    // counts so the snapshot stays aligned with the assembly indices.
+    if (inspectionMode_ != InspectionMode::Complete &&
+        active->hasSavedVisibility) {
+        active->assembly.restoreVisibility(active->savedVisibility);
+        active->assembly.restoreEnabled(active->savedEnabled);
+    }
     active->assembly.removeComponentsInSlot(socket);
     for (const VehicleMaterial& material : materials) {
         if (!active->assembly.material(material.name)) {
@@ -1003,9 +1173,16 @@ bool VehicleLabController::applyPart(const std::string& partId,
         }
     }
     active->assembly.appendComponents(std::move(components));
+    active->savedVisibility.clear();
+    active->savedEnabled.clear();
+    active->hasSavedVisibility = false;
     captureBaseTransforms(*active);
     applyInteraction(*active);
     selectFirstLeaf();
+    if (inspectionMode_ != InspectionMode::Complete) {
+        ensureSavedVisibility(*active);
+        applyInspectionFilter(*active);
+    }
     ++revision_;
     return true;
 }
@@ -1174,52 +1351,100 @@ const char* VehicleLabController::viewPresetName(ViewPreset preset) {
     return "Front";
 }
 
+bool VehicleLabController::viewPresetFromName(const std::string& name,
+                                              ViewPreset& out) {
+    const std::string key = normalizedName(name);
+    if (key.empty()) return false;
+    for (int i = 0; i < static_cast<int>(ViewPreset::Count); ++i) {
+        const auto preset = static_cast<ViewPreset>(i);
+        if (key == normalizedName(viewPresetName(preset)) ||
+            key == std::to_string(i)) {
+            out = preset;
+            return true;
+        }
+    }
+    if (key == "left") {
+        out = ViewPreset::Left;
+        return true;
+    }
+    if (key == "right") {
+        out = ViewPreset::Right;
+        return true;
+    }
+    if (key == "front3q" || key == "front3quarter" || key == "3qfront") {
+        out = ViewPreset::FrontThreeQuarter;
+        return true;
+    }
+    if (key == "rear3q" || key == "rear3quarter" || key == "3qrear") {
+        out = ViewPreset::RearThreeQuarter;
+        return true;
+    }
+    if (key == "engine" || key == "enginecompartment" || key == "enginebay") {
+        out = ViewPreset::EngineBay;
+        return true;
+    }
+    return false;
+}
+
 bool VehicleLabController::viewPresetPose(ViewPreset preset, glm::vec3& position,
                                           glm::vec3& target) const {
     const Instance* active = activeInstance();
     if (!active) return false;
-    glm::vec3 center(0.0f);
-    float radius = 1.0f;
-    if (!vehicleBounds(center, radius)) {
-        center = glm::vec3(0.0f, 0.7f, 0.0f);
-        radius = 1.5f;
-    }
-    const float r = std::max(radius, 0.5f);
+    float length = 4.6f;
+    float width = 1.8f;
+    float height = 1.5f;
+    (void)VehicleCompatibility::configNumber(active->assembly.configuration(),
+                                             "length", length);
+    (void)VehicleCompatibility::configNumber(active->assembly.configuration(),
+                                             "width", width);
+    (void)VehicleCompatibility::configNumber(active->assembly.configuration(),
+                                             "height", height);
+    if (!(length > 0.5f)) length = 4.6f;
+    if (!(width > 0.5f)) width = 1.8f;
+    if (!(height > 0.5f)) height = 1.5f;
+    const glm::vec3 center(0.0f, height * 0.45f, 0.0f);
     glm::vec3 localPosition = center;
     glm::vec3 localTarget = center;
     switch (preset) {
         case ViewPreset::Front:
-            localPosition = center + glm::vec3(0.0f, 0.25f * r, 2.6f * r);
+            localPosition = center + glm::vec3(0.0f, height * 0.12f,
+                                               length * 0.95f);
             break;
         case ViewPreset::Rear:
-            localPosition = center + glm::vec3(0.0f, 0.25f * r, -2.6f * r);
+            localPosition = center + glm::vec3(0.0f, height * 0.12f,
+                                               -length * 0.95f);
             break;
         case ViewPreset::Left:
-            localPosition = center + glm::vec3(-2.7f * r, 0.25f * r, 0.0f);
+            localPosition = center + glm::vec3(-length * 1.0f,
+                                               height * 0.12f, 0.0f);
             break;
         case ViewPreset::Right:
-            localPosition = center + glm::vec3(2.7f * r, 0.25f * r, 0.0f);
+            localPosition = center + glm::vec3(length * 1.0f,
+                                               height * 0.12f, 0.0f);
             break;
         case ViewPreset::Top:
-            localPosition = center + glm::vec3(0.0f, 2.8f * r, 0.05f * r);
+            localPosition = glm::vec3(0.0f, height * 4.8f, -length * 0.55f);
+            localTarget = glm::vec3(0.0f, height * 0.22f, length * 0.12f);
             break;
         case ViewPreset::FrontThreeQuarter:
-            localPosition = center + glm::vec3(1.9f * r, 0.9f * r, 2.1f * r);
+            localPosition = center +
+                glm::vec3(width * 1.65f, height * 0.72f, length * 0.86f);
             break;
         case ViewPreset::RearThreeQuarter:
-            localPosition = center + glm::vec3(1.9f * r, 0.9f * r, -2.1f * r);
+            localPosition = center +
+                glm::vec3(width * 1.65f, height * 0.72f, -length * 0.86f);
             break;
         case ViewPreset::Interior:
-            localPosition = center + glm::vec3(0.0f, 0.22f * r, -0.15f * r);
-            localTarget = center + glm::vec3(0.0f, 0.18f * r, 1.4f * r);
+            localPosition = glm::vec3(0.0f, height * 0.78f, -0.42f);
+            localTarget = glm::vec3(0.0f, height * 0.62f, 1.05f);
             break;
         case ViewPreset::EngineBay:
-            localPosition = center + glm::vec3(0.0f, 0.55f * r, 0.9f * r);
-            localTarget = center + glm::vec3(0.0f, -0.05f * r, 1.15f * r);
+            localPosition = glm::vec3(0.35f, height * 1.35f, length * 0.52f);
+            localTarget = glm::vec3(0.0f, height * 0.42f, length * 0.18f);
             break;
         case ViewPreset::Underside:
-            localPosition = center + glm::vec3(1.2f * r, -0.9f * r, 1.0f * r);
-            localTarget = center + glm::vec3(0.0f, -0.15f * r, 0.0f);
+            localPosition = glm::vec3(width * 0.9f, 0.17f, length * 0.45f);
+            localTarget = glm::vec3(0.0f, height * 0.22f, 0.0f);
             break;
         case ViewPreset::Count:
             break;
@@ -1230,5 +1455,142 @@ bool VehicleLabController::viewPresetPose(ViewPreset preset, glm::vec3& position
         glm::rotate(glm::mat4(1.0f), yawRad, glm::vec3(0.0f, 1.0f, 0.0f));
     position = glm::vec3(placement * glm::vec4(localPosition, 1.0f));
     target = glm::vec3(placement * glm::vec4(localTarget, 1.0f));
+    return true;
+}
+
+bool VehicleLabController::applyScenario(const std::string& scenario,
+                                         std::string* error,
+                                         int* widgetSection) {
+    auto fail = [&](const std::string& message) {
+        if (error) *error = message;
+        return false;
+    };
+    for (const std::string& rawItem : splitChar(scenario, ';')) {
+        const std::string item = trim(rawItem);
+        if (item.empty()) continue;
+        const size_t equals = item.find('=');
+        const std::string key = normalizedName(item.substr(0, equals));
+        const std::string value =
+            equals == std::string::npos ? std::string() : trim(item.substr(equals + 1));
+        if (key == "widgetsection") {
+            float section = 0.0f;
+            if (!parseFloat(value, section)) return fail("invalid widget section");
+            if (widgetSection)
+                *widgetSection = std::clamp(static_cast<int>(std::lround(section)), 0, 8);
+            continue;
+        }
+        if (key == "view") continue; // app shell applies camera presets
+        std::string commandError;
+        if (key == "vehicle") {
+            if (!loadVehicleIntoActive(value, &commandError))
+                return fail("vehicle=" + value + ": " + commandError);
+        } else if (key == "instance") {
+            const size_t at = value.find('@');
+            const std::string id = at == std::string::npos ? value : value.substr(0, at);
+            glm::vec3 placement(0.0f);
+            float yaw = 0.0f;
+            if (at != std::string::npos) {
+                std::vector<float> numbers;
+                if (!parseFloatCsv(value.substr(at + 1), numbers) ||
+                    (numbers.size() != 3 && numbers.size() != 4))
+                    return fail("instance placement must be x,y,z[,yaw]");
+                placement = glm::vec3(numbers[0], numbers[1], numbers[2]);
+                if (numbers.size() == 4) yaw = numbers[3];
+            }
+            if (!addInstanceFromLibrary(id, placement, yaw, &commandError))
+                return fail("instance=" + value + ": " + commandError);
+        } else if (key == "active") {
+            float index = 0.0f;
+            if (!parseFloat(value, index) || index < 0.0f ||
+                !setActiveInstance(static_cast<size_t>(index)))
+                return fail("invalid active instance: " + value);
+        } else if (key == "placement") {
+            std::vector<float> numbers;
+            if (!parseFloatCsv(value, numbers) || numbers.size() != 4)
+                return fail("placement must be x,y,z,yaw");
+            if (!setActivePlacement(glm::vec3(numbers[0], numbers[1], numbers[2]),
+                                    numbers[3]))
+                return fail("no active instance for placement");
+        } else if (key == "inspection" || key == "mode") {
+            InspectionMode mode = InspectionMode::Complete;
+            if (!inspectionModeFromName(value, mode))
+                return fail("unknown inspection mode: " + value);
+            setInspectionMode(mode);
+        } else if (key == "select") {
+            Instance* active = activeInstance();
+            if (!active) return fail("no active instance for select");
+            const int index = active->assembly.findComponentIndex(value);
+            if (index < 0) return fail("component not found: " + value);
+            select(index);
+        } else if (key == "panel" || key == "panels") {
+            for (const std::string& token : splitChar(value, ',')) {
+                const std::string entry = trim(token);
+                if (entry.empty()) continue;
+                const size_t separator = entry.find('=');
+                const std::string panelText = entry.substr(0, separator);
+                float amount = 1.0f;
+                if (separator != std::string::npos &&
+                    !parseFloat(entry.substr(separator + 1), amount))
+                    return fail("invalid panel amount: " + entry);
+                OpenablePanel panel = OpenablePanel::DriverDoor;
+                if (!openablePanelFromName(panelText, panel))
+                    return fail("unknown panel: " + panelText);
+                if (!setPanelOpenImmediate(panel, amount))
+                    return fail("panel failed: " + panelText);
+            }
+        } else if (key == "wheel") {
+            float degrees = 0.0f;
+            if (!parseFloat(value, degrees)) return fail("invalid wheel angle");
+            setWheelRotationDeg(degrees);
+        } else if (key == "steer") {
+            float degrees = 0.0f;
+            if (!parseFloat(value, degrees)) return fail("invalid steer angle");
+            setSteerDeg(degrees);
+        } else if (key == "paint") {
+            std::vector<float> hsv;
+            if (!parseFloatCsv(value, hsv) || hsv.size() != 3)
+                return fail("paint must be hue,saturation,value");
+            if (!setPaintHsv(glm::vec3(hsv[0], hsv[1], hsv[2])))
+                return fail("paint change failed");
+        } else if (key == "paintbase") {
+            float base = 0.0f;
+            if (!parseFloat(value, base)) return fail("invalid paint base");
+            if (!setPaintBase(static_cast<int>(std::lround(base))))
+                return fail("paint base change failed");
+        } else if (key == "part") {
+            const size_t at = value.find('@');
+            const std::string left = at == std::string::npos ? value : value.substr(0, at);
+            const std::string socket = at == std::string::npos ? std::string() : trim(value.substr(at + 1));
+            const size_t colon = left.find(':');
+            const std::string partId = left.substr(0, colon);
+            const std::string variant = colon == std::string::npos ? std::string() : left.substr(colon + 1);
+            if (socket.empty() || normalizedName(socket) == "all" ||
+                normalizedName(socket) == "matching") {
+                if (!applyPartToMatchingSockets(partId, variant, &commandError))
+                    return fail("part=" + value + ": " + commandError);
+            } else if (!applyPart(partId, variant, socket, &commandError)) {
+                return fail("part=" + value + ": " + commandError);
+            }
+        } else if (key == "preview") {
+            const size_t colon = value.find(':');
+            const std::string partId = value.substr(0, colon);
+            const std::string variant = colon == std::string::npos ? std::string() : value.substr(colon + 1);
+            if (!previewPart(partId, variant, &commandError))
+                return fail("preview=" + value + ": " + commandError);
+        } else if (key == "clearpreview") {
+            clearPartPreview();
+        } else if (key == "creator") {
+            if (!beginCustomization(value, "Captured Custom Vehicle", &commandError))
+                return fail("creator=" + value + ": " + commandError);
+        } else if (key == "reset") {
+            restoreCompleteVehicle();
+        } else if (key == "resetdef") {
+            if (!resetActiveToDefinition())
+                return fail("resetdef failed");
+        } else {
+            return fail("unknown scenario command: " + key);
+        }
+    }
+    if (error) error->clear();
     return true;
 }

@@ -150,11 +150,11 @@
         "simplifier": 0.02,
         "brush": {
           "kind": "procedural",
-          "base": 6,
+          "base": 90,
           "hsv": [
             0.0,
             0.04,
-            0.24
+            0.3
           ]
         },
         "label": "vehicle-lab-display-pad"

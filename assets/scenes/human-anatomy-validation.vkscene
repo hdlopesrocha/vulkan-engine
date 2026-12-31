@@ -3879,6 +3879,261 @@
           "fovDeg": 36.0,
           "focusRegion": "left-upper-arm",
           "closeUp": true
+        },
+        {
+          "key": "lower-limbs-anterior",
+          "displayName": "Complete Lower Limbs Anterior",
+          "position": [
+            0.0,
+            0.5,
+            1.02
+          ],
+          "target": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "fovDeg": 42.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limbs-posterior",
+          "displayName": "Complete Lower Limbs Posterior",
+          "position": [
+            0.0,
+            0.5,
+            -1.02
+          ],
+          "target": [
+            0.0,
+            0.5,
+            0.0
+          ],
+          "fovDeg": 42.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limbs-left-lateral",
+          "displayName": "Lower Limbs Left Lateral",
+          "position": [
+            0.95,
+            0.5,
+            0.05
+          ],
+          "target": [
+            0.0,
+            0.45,
+            0.0
+          ],
+          "fovDeg": 40.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limbs-medial",
+          "displayName": "Lower Limb Medial View",
+          "position": [
+            0.005,
+            0.45,
+            0.1
+          ],
+          "target": [
+            0.095,
+            0.45,
+            0.0
+          ],
+          "fovDeg": 40.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limbs-superior",
+          "displayName": "Lower Limbs Superior",
+          "position": [
+            0.0,
+            1.2,
+            0.05
+          ],
+          "target": [
+            0.0,
+            0.35,
+            0.0
+          ],
+          "fovDeg": 42.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limbs-inferior",
+          "displayName": "Lower Limbs Inferior",
+          "position": [
+            0.0,
+            0.05,
+            0.05
+          ],
+          "target": [
+            0.0,
+            0.4,
+            0.0
+          ],
+          "fovDeg": 45.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limbs-oblique",
+          "displayName": "Lower Limbs Oblique",
+          "position": [
+            0.5,
+            0.62,
+            0.75
+          ],
+          "target": [
+            0.02,
+            0.42,
+            0.0
+          ],
+          "fovDeg": 38.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limb-hip-closeup",
+          "displayName": "Hip Joint Close-Up",
+          "position": [
+            0.45,
+            1.05,
+            0.45
+          ],
+          "target": [
+            0.085,
+            0.94,
+            0.0
+          ],
+          "fovDeg": 26.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limb-knee-closeup",
+          "displayName": "Knee and Patella Close-Up",
+          "position": [
+            0.42,
+            0.55,
+            0.42
+          ],
+          "target": [
+            0.09,
+            0.51,
+            0.02
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-lower-leg",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limb-ankle-closeup",
+          "displayName": "Ankle Mortise Close-Up",
+          "position": [
+            0.35,
+            0.2,
+            0.32
+          ],
+          "target": [
+            0.09,
+            0.075,
+            0.0
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-foot",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limb-foot-plantar",
+          "displayName": "Plantar Foot View",
+          "position": [
+            0.11,
+            0.05,
+            0.2
+          ],
+          "target": [
+            0.09,
+            0.02,
+            0.03
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "left-foot",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limb-foot-dorsal",
+          "displayName": "Dorsal Foot View",
+          "position": [
+            0.08,
+            0.3,
+            0.1
+          ],
+          "target": [
+            0.09,
+            0.04,
+            0.04
+          ],
+          "fovDeg": 28.0,
+          "focusRegion": "left-foot",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limb-foot-arch",
+          "displayName": "Medial Longitudinal Arch View",
+          "position": [
+            -0.15,
+            0.14,
+            0.1
+          ],
+          "target": [
+            0.09,
+            0.04,
+            0.04
+          ],
+          "fovDeg": 30.0,
+          "focusRegion": "left-foot",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limb-toes-closeup",
+          "displayName": "Toes and Metatarsophalangeal Joints Close-Up",
+          "position": [
+            0.22,
+            0.12,
+            0.28
+          ],
+          "target": [
+            0.09,
+            0.03,
+            0.07
+          ],
+          "fovDeg": 24.0,
+          "focusRegion": "left-foot-toes",
+          "closeUp": true
+        },
+        {
+          "key": "lower-limb-context",
+          "displayName": "Lower Limbs with Pelvic and Torso Context",
+          "position": [
+            0.55,
+            0.8,
+            0.85
+          ],
+          "target": [
+            0.0,
+            0.45,
+            0.0
+          ],
+          "fovDeg": 40.0,
+          "focusRegion": "left-thigh",
+          "closeUp": true
         }
       ]
     }

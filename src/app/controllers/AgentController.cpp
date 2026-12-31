@@ -568,6 +568,7 @@ std::string AgentController::execute(const std::string& payload,
             "mixer.set", "mixer.list",
             "debug.set", "debug.list",
             "text.state", "text.set", "text.clear",
+            "vehicle.scenario",
             "render",
         };
         agentjson::Value commands = agentjson::Value::array();
@@ -1187,6 +1188,20 @@ std::string AgentController::execute(const std::string& payload,
     if (name == "brush.clearHistory") {
         ctx_.brushUndo.clear();
         out["cleared"] = agentjson::Value(true);
+        return agentjson::dump(out);
+    }
+
+    // ── Vehicle Lab headless scenario control ─────────────────────────────
+    if (name == "vehicle.scenario") {
+        if (!ctx_.applyVehicleScenario)
+            return error("Vehicle Lab scenario control unavailable");
+        const std::string scenario =
+            command.getString("scenario", command.getString("value", ""));
+        if (scenario.empty()) return error("scenario must not be empty");
+        std::string scenarioError;
+        if (!ctx_.applyVehicleScenario(scenario, scenarioError))
+            return error("vehicle scenario failed: " + scenarioError);
+        out["scenario"] = agentjson::Value(scenario);
         return agentjson::dump(out);
     }
 

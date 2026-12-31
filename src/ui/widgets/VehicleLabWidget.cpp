@@ -41,6 +41,10 @@ VehicleLabWidget::VehicleLabWidget(VehicleLabController* controller,
     open_ = false;
 }
 
+void VehicleLabWidget::setSection(int section) {
+    section_ = std::clamp(section, 0, 8);
+}
+
 void VehicleLabWidget::render() {
     WindowGuard guard("Vehicle Lab", &openFlag());
     if (!guard.visible()) return;
@@ -282,14 +286,15 @@ void VehicleLabWidget::renderMaterials() {
     }
     ImGui::Text("Paint role: %s", paint->name.c_str());
     glm::vec3 hsv = paint->hsv;
-    if (ImGui::SliderFloat3("Body Paint HSV", &hsv.x, 0.0f, 360.0f, "%.1f")) {
-        // Hue uses degrees; saturation/value are unit ranges.
-    }
-    hsv.x = std::clamp(hsv.x, 0.0f, 360.0f);
-    hsv.y = std::clamp(hsv.y, 0.0f, 1.0f);
-    hsv.z = std::clamp(hsv.z, 0.0f, 1.0f);
-    if (ImGui::DragFloat3("Paint HSV (deg/0-1)", &hsv.x, 0.5f, 0.0f, 360.0f,
-                          "%.2f")) {
+    bool paintChanged = false;
+    paintChanged |= ImGui::SliderFloat("Paint Hue (deg)", &hsv.x, 0.0f, 360.0f,
+                                       "%.1f");
+    paintChanged |= ImGui::SliderFloat("Paint Saturation", &hsv.y, 0.0f, 1.0f,
+                                       "%.2f");
+    paintChanged |= ImGui::SliderFloat("Paint Value", &hsv.z, 0.0f, 1.0f,
+                                       "%.2f");
+    if (paintChanged) {
+        hsv.x = std::clamp(hsv.x, 0.0f, 360.0f);
         hsv.y = std::clamp(hsv.y, 0.0f, 1.0f);
         hsv.z = std::clamp(hsv.z, 0.0f, 1.0f);
         controller_->setPaintHsv(hsv);
@@ -505,8 +510,11 @@ void VehicleLabWidget::renderLibrary() {
         controller_->restoreCompleteVehicle();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Reset Active To Definition"))
-        controller_->restoreCompleteVehicle();
+    if (ImGui::Button("Reset Active To Definition")) {
+        status_ = controller_->resetActiveToDefinition()
+                      ? "Reset active vehicle to its definition."
+                      : "Reset failed: no active definition.";
+    }
 }
 
 void VehicleLabWidget::renderCreator() {
@@ -566,9 +574,9 @@ void VehicleLabWidget::renderCreator() {
     ImGui::Text("Saved User Vehicles: %zu   Built-in Vehicles: %zu",
                 controller_->vehicleLibrary().userDefinitions().size(),
                 controller_->vehicleLibrary().builtinDefinitions().size());
-    if (ImGui::Button("Restore Complete Vehicle Configuration")) {
+    if (ImGui::Button("Restore Complete Vehicle Visibility & Interactions")) {
         controller_->restoreCompleteVehicle();
-        status_ = "Restored complete vehicle, visibility and interactions.";
+        status_ = "Restored complete vehicle visibility and interactions.";
     }
 }
 

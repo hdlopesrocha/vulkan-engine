@@ -269,6 +269,27 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::UpperLimbLandmarks: return "upper-limb-landmarks";
         case CharacterVisualizationMode::UpperLimbArticulation: return "upper-limb-articulation";
         case CharacterVisualizationMode::UpperLimbLodComparison: return "upper-limb-lod-comparison";
+        case CharacterVisualizationMode::LowerLimbsComplete: return "lower-limbs-complete";
+        case CharacterVisualizationMode::LowerLimbLeft: return "left-lower-limb";
+        case CharacterVisualizationMode::LowerLimbRight: return "right-lower-limb";
+        case CharacterVisualizationMode::Femora: return "femora";
+        case CharacterVisualizationMode::PatellaeKnees: return "patellae-knees";
+        case CharacterVisualizationMode::TibiaeFibulae: return "tibiae-fibulae";
+        case CharacterVisualizationMode::AnkleJoints: return "ankle-joints";
+        case CharacterVisualizationMode::TarsalBones: return "tarsal-bones";
+        case CharacterVisualizationMode::Metatarsals: return "metatarsals";
+        case CharacterVisualizationMode::PhalangesToes: return "phalanges-toes";
+        case CharacterVisualizationMode::HipJoints: return "hip-joints";
+        case CharacterVisualizationMode::KneeJoints: return "knee-joints";
+        case CharacterVisualizationMode::AnkleArticulation: return "ankle-articulation";
+        case CharacterVisualizationMode::FootArches: return "foot-arches";
+        case CharacterVisualizationMode::FootPlantar: return "foot-plantar";
+        case CharacterVisualizationMode::FootDorsal: return "foot-dorsal";
+        case CharacterVisualizationMode::LowerLimbLigamentsFascia: return "lower-limb-ligaments-fascia";
+        case CharacterVisualizationMode::LowerLimbMuscleAttachments: return "lower-limb-muscle-attachments";
+        case CharacterVisualizationMode::LowerLimbTendons: return "lower-limb-tendons";
+        case CharacterVisualizationMode::LowerLimbLodComparison: return "lower-limb-lod-comparison";
+        case CharacterVisualizationMode::LowerLimbCrossSection: return "lower-limb-cross-section";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -592,6 +613,39 @@ const char* characterVisualizationModeDisplayName(
             return "Upper Limb Articulation";
         case CharacterVisualizationMode::UpperLimbLodComparison:
             return "Upper Limb LOD Comparison";
+        case CharacterVisualizationMode::LowerLimbsComplete:
+            return "Complete Lower Limbs";
+        case CharacterVisualizationMode::LowerLimbLeft:
+            return "Left Lower Limb";
+        case CharacterVisualizationMode::LowerLimbRight:
+            return "Right Lower Limb";
+        case CharacterVisualizationMode::Femora: return "Femora";
+        case CharacterVisualizationMode::PatellaeKnees:
+            return "Patellae and Knee Joints";
+        case CharacterVisualizationMode::TibiaeFibulae:
+            return "Tibiae and Fibulae";
+        case CharacterVisualizationMode::AnkleJoints: return "Ankle Joints";
+        case CharacterVisualizationMode::TarsalBones: return "Tarsal Bones";
+        case CharacterVisualizationMode::Metatarsals: return "Metatarsals";
+        case CharacterVisualizationMode::PhalangesToes:
+            return "Phalanges and Toes";
+        case CharacterVisualizationMode::HipJoints: return "Hip Joints";
+        case CharacterVisualizationMode::KneeJoints: return "Knee Joints";
+        case CharacterVisualizationMode::AnkleArticulation:
+            return "Ankle Articulation";
+        case CharacterVisualizationMode::FootArches: return "Foot Arches";
+        case CharacterVisualizationMode::FootPlantar: return "Plantar Foot";
+        case CharacterVisualizationMode::FootDorsal: return "Dorsal Foot";
+        case CharacterVisualizationMode::LowerLimbLigamentsFascia:
+            return "Lower Limb Ligaments and Fascia";
+        case CharacterVisualizationMode::LowerLimbMuscleAttachments:
+            return "Lower Limb Muscle Attachments";
+        case CharacterVisualizationMode::LowerLimbTendons:
+            return "Lower Limb Tendons";
+        case CharacterVisualizationMode::LowerLimbLodComparison:
+            return "Lower Limb LOD Comparison";
+        case CharacterVisualizationMode::LowerLimbCrossSection:
+            return "Lower Limb Cross-Section";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -1104,6 +1158,45 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
                    anatomicalLayerBit(AnatomicalLayer::Tendon) |
                    anatomicalLayerBit(AnatomicalLayer::LigamentCapsule) |
                    anatomicalLayerBit(AnatomicalLayer::FasciaDeep);
+        case CharacterVisualizationMode::LowerLimbsComplete:
+        case CharacterVisualizationMode::LowerLimbLeft:
+        case CharacterVisualizationMode::LowerLimbRight:
+        case CharacterVisualizationMode::Femora:
+        case CharacterVisualizationMode::PatellaeKnees:
+        case CharacterVisualizationMode::TibiaeFibulae:
+        case CharacterVisualizationMode::AnkleJoints:
+        case CharacterVisualizationMode::TarsalBones:
+        case CharacterVisualizationMode::Metatarsals:
+        case CharacterVisualizationMode::PhalangesToes:
+        case CharacterVisualizationMode::HipJoints:
+        case CharacterVisualizationMode::KneeJoints:
+        case CharacterVisualizationMode::AnkleArticulation:
+        case CharacterVisualizationMode::LowerLimbLodComparison:
+        case CharacterVisualizationMode::LowerLimbCrossSection:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule);
+        case CharacterVisualizationMode::FootArches:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaDeep);
+        case CharacterVisualizationMode::FootPlantar:
+        case CharacterVisualizationMode::FootDorsal:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::Tendon) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaDeep);
+        case CharacterVisualizationMode::LowerLimbLigamentsFascia:
+            return anatomicalLayerBit(AnatomicalLayer::LigamentCapsule) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaDeep) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaSuperficial);
+        case CharacterVisualizationMode::LowerLimbMuscleAttachments:
+            return anatomicalLayerBit(AnatomicalLayer::Bone) |
+                   anatomicalLayerBit(AnatomicalLayer::Muscle) |
+                   anatomicalLayerBit(AnatomicalLayer::Tendon);
+        case CharacterVisualizationMode::LowerLimbTendons:
+            return anatomicalLayerBit(AnatomicalLayer::Tendon) |
+                   anatomicalLayerBit(AnatomicalLayer::LigamentCapsule) |
+                   anatomicalLayerBit(AnatomicalLayer::FasciaDeep);
         case CharacterVisualizationMode::Count: break;
     }
     return kSurfaceMask;
@@ -1113,6 +1206,7 @@ bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,
                                        uint32_t boneId) {
     if (characterVisualizationIsShoulderMode(mode)) return true;
     if (characterVisualizationIsUpperLimbMode(mode)) return true;
+    if (characterVisualizationIsLowerLimbMode(mode)) return true;
     const auto bone = static_cast<CharacterBoneId>(boneId);
     switch (mode) {
         case CharacterVisualizationMode::Skull:
@@ -1412,6 +1506,35 @@ bool characterVisualizationIsUpperLimbMode(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::UpperLimbLandmarks:
         case CharacterVisualizationMode::UpperLimbArticulation:
         case CharacterVisualizationMode::UpperLimbLodComparison:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool characterVisualizationIsLowerLimbMode(CharacterVisualizationMode mode) {
+    switch (mode) {
+        case CharacterVisualizationMode::LowerLimbsComplete:
+        case CharacterVisualizationMode::LowerLimbLeft:
+        case CharacterVisualizationMode::LowerLimbRight:
+        case CharacterVisualizationMode::Femora:
+        case CharacterVisualizationMode::PatellaeKnees:
+        case CharacterVisualizationMode::TibiaeFibulae:
+        case CharacterVisualizationMode::AnkleJoints:
+        case CharacterVisualizationMode::TarsalBones:
+        case CharacterVisualizationMode::Metatarsals:
+        case CharacterVisualizationMode::PhalangesToes:
+        case CharacterVisualizationMode::HipJoints:
+        case CharacterVisualizationMode::KneeJoints:
+        case CharacterVisualizationMode::AnkleArticulation:
+        case CharacterVisualizationMode::FootArches:
+        case CharacterVisualizationMode::FootPlantar:
+        case CharacterVisualizationMode::FootDorsal:
+        case CharacterVisualizationMode::LowerLimbLigamentsFascia:
+        case CharacterVisualizationMode::LowerLimbMuscleAttachments:
+        case CharacterVisualizationMode::LowerLimbTendons:
+        case CharacterVisualizationMode::LowerLimbLodComparison:
+        case CharacterVisualizationMode::LowerLimbCrossSection:
             return true;
         default:
             return false;

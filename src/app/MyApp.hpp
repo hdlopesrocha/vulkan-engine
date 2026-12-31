@@ -849,6 +849,7 @@ public:
     bool civilizationLabAutotestApplied_ = false;
     bool civilizationLabAutoViewApplied_ = false;
     bool vehicleLabAutoShown_ = false;
+    bool vehicleLabScenarioApplied_ = false;
     const SceneDocument* vehicleLabStampedDocument_ = nullptr;
     const SceneDocument* vehicleLabConfiguredDocument_ = nullptr;
     uint64_t vehicleLabStampedRevision_ = 0;
@@ -3500,6 +3501,10 @@ public:
                     return captureFrameImage(params, out.bytes, out.contentType,
                                              out.width, out.height, error, 20000);
                 },
+                .applyVehicleScenario = [this](const std::string& scenario,
+                                               std::string& error) {
+                    return applyVehicleLabScenario(scenario, &error);
+                },
                 .renderInfo = [this](int& width, int& height, bool& captureAvailable) {
                     width = static_cast<int>(getWidth());
                     height = static_cast<int>(getHeight());
@@ -4576,6 +4581,8 @@ public:
     void applyCivilizationLabView(int mode);
     void focusVehicleLabSelected(const glm::vec3& target, float radius);
     void applyVehicleLabView(const glm::vec3& position, const glm::vec3& target);
+    bool applyVehicleLabScenario(const std::string& scenario,
+                                 std::string* error = nullptr);
     bool stampVehicleLabLayer();
     void syncHumanCharacterValidationState(const SceneDocument* document);
     void applyHumanCharacterValidationCamera();
