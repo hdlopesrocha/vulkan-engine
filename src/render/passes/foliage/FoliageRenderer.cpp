@@ -38,8 +38,8 @@ struct QuadVertex {
 };
 
 void copyBufferToImageLayers(VulkanApp* app, VkBuffer buffer, VkImage image,
-                             VkFormat format, int atlasWidth, int atlasHeight,
-                             int cellWidth, int cellHeight, uint32_t mipLevels) {
+                             VkFormat format, int cellWidth, int cellHeight,
+                             uint32_t mipLevels) {
     app->runSingleTimeCommands([&](VkCommandBuffer cmd) {
         // Every layer starts in UNDEFINED. Transition each base level
         // separately so the layout tracker knows every array layer before
@@ -51,15 +51,18 @@ void copyBufferToImageLayers(VulkanApp* app, VkBuffer buffer, VkImage image,
                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, layer, 1);
         }
 
+        const VkDeviceSize cellBytes =
+            static_cast<VkDeviceSize>(cellWidth) *
+            static_cast<VkDeviceSize>(cellHeight) * 4ull;
         for (int cell = 0; cell < foliage::kLeafTypeCount; ++cell) {
-            const int column = cell % foliage::kAtlasColumns;
-            const int row = cell / foliage::kAtlasColumns;
             VkBufferImageCopy region{};
-            region.bufferOffset =
-                static_cast<VkDeviceSize>(row * cellHeight) *
-                    static_cast<VkDeviceSize>(atlasWidth) * 4ull +
-                static_cast<VkDeviceSize>(column * cellWidth) * 4ull;
-            region.bufferRowLength = static_cast<uint32_t>(atlasWidth);
+            region.bufferOffset = static_cast<VkDeviceSize>(cell) * cellBytes;
+            // Cells are staged contiguously per atlas layer: the source
+            // footprint is exactly cellWidth * cellHeight texels and cannot
+            // span into the neighbouring VMA allocation (the previous
+            // rowLength=atlasWidth sub-rect copy made validation conservatively
+            // overlap the adjacent image allocation in VkDeviceMemory).
+            region.bufferRowLength = static_cast<uint32_t>(cellWidth);
             region.bufferImageHeight = static_cast<uint32_t>(cellHeight);
             region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
             region.imageSubresource.mipLevel = 0;
@@ -271,8 +274,11 @@ bool FoliageRenderer::loadAtlas(VulkanApp* app, const char* path, VkFormat forma
         previewHeight_ = previewHeight;
     }
 
-    const VkDeviceSize imageSize =
-        static_cast<VkDeviceSize>(width) * static_cast<VkDeviceSize>(height) * 4ull;
+    const uint32_t layers = static_cast<uint32_t>(foliage::kLeafTypeCount);
+    const VkDeviceSize cellBytes =
+        static_cast<VkDeviceSize>(cellWidth) *
+        static_cast<VkDeviceSize>(cellHeight) * 4ull;
+    const VkDeviceSize imageSize = cellBytes * static_cast<VkDeviceSize>(layers);
     Buffer staging = app->createBuffer(
         imageSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -283,12 +289,26 @@ bool FoliageRenderer::loadAtlas(VulkanApp* app, const char* path, VkFormat forma
                   << " staging allocation failed\n";
         return false;
     }
-    std::memcpy(staging.mappedData, pixels, static_cast<std::size_t>(imageSize));
+    auto* dst = static_cast<std::uint8_t*>(staging.mappedData);
+    for (int cell = 0; cell < foliage::kLeafTypeCount; ++cell) {
+        const int column = cell % foliage::kAtlasColumns;
+        const int row = cell / foliage::kAtlasColumns;
+        std::uint8_t* layerDst = dst + static_cast<std::size_t>(cell) * cellBytes;
+        for (int y = 0; y < cellHeight; ++y) {
+            const std::size_t srcOffset =
+                (static_cast<std::size_t>(row * cellHeight + y) *
+                     static_cast<std::size_t>(width) +
+                 static_cast<std::size_t>(column * cellWidth)) * 4ull;
+            std::memcpy(layerDst + static_cast<std::size_t>(y) *
+                                       static_cast<std::size_t>(cellWidth) * 4ull,
+                        pixels + srcOffset,
+                        static_cast<std::size_t>(cellWidth) * 4ull);
+        }
+    }
     stbi_image_free(pixels);
 
     const uint32_t mipLevels = 1u + static_cast<uint32_t>(
         std::floor(std::log2(static_cast<float>(std::max(cellWidth, cellHeight)))));
-    const uint32_t layers = static_cast<uint32_t>(foliage::kLeafTypeCount);
 
     VkImageCreateInfo imageInfo{};
     imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -317,8 +337,8 @@ bool FoliageRenderer::loadAtlas(VulkanApp* app, const char* path, VkFormat forma
     app->resources.setImageArrayLayers(out.image, layers);
     out.mipLevels = mipLevels;
 
-    copyBufferToImageLayers(app, staging.buffer, out.image, format, width, height,
-                            cellWidth, cellHeight, mipLevels);
+    copyBufferToImageLayers(app, staging.buffer, out.image, format, cellWidth,
+                            cellHeight, mipLevels);
     app->destroyBuffer(staging);
 
     VkImageViewCreateInfo viewInfo{};

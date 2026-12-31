@@ -64,6 +64,9 @@ public:
     // Defers a `.vkscene` scene document (builder recipe) or a legacy
     // binary `.scene` bundle load into the active tab.
     void requestLoadFile(std::string path);
+    // Rebuilds the active tab from an edited in-memory scene document of the
+    // same type, keeping the live camera (live laboratory recipe regeneration).
+    void requestReplaceDocument(std::shared_ptr<const SceneDocument> document);
     // Rebuilds the active Test tab with the selected shape. Ignored for other
     // scene types; deferred while content is busy.
     void requestTestShape(TestShape shape);

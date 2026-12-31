@@ -333,6 +333,10 @@ Scene id / display & Builder/component & Content and data source & Flags\\
 \code{surface-water-weather} / Surface Water Weather & \code{SceneDocumentScene} & Thunderstorm/surface-water validation scene: flat base, inclined slab, steep slope, carved concave bowl, valley drainage channel, multiple material slots and reflective props across chunks/LODs. & editable, no forest \\
 \code{water-environments} / Water Environments & \code{SceneDocumentScene} + \code{WaterEnvironmentsScene} & 72 authored objects across nine water environments (sandy beach, rocky coast, calm mountain lake, open ocean, rough sea, river rocks, estuary, sheltered lagoon, waterfall/rapids) with nine camera views (\code{VULKAN\_WATER\_ENV\_VIEW=0..8}) and suggested profile overrides. & editable, no forest \\
 \code{procedural-texture-lab} / Procedural Texture Lab & \code{SceneDocumentScene} & Independent lab document with viewer shape, reserved lab brush and GPU procedural graph/texture composition. & isolated document \\
+\code{architecture-lab} / Architecture Lab & \code{ArchitectureLabScene} & Five-entry deterministic residential architecture comparison (Minho, Trás-os-Montes, Alentejo, Algarve, Madeira) generated through \code{ResidentialBuildingGenerator} into one merged \code{ModelDocument}; side-by-side entries, ground slab; interactive controls in the Architecture Lab panel/controller. & editable, no forest \\
+\code{religious-architecture-lab} / Religious Architecture Lab & \code{ReligiousLabScene} & Portuguese Romanesque/Baroque, French Gothic cathedral and Byzantine church comparison generated through \code{ReligiousBuildingGenerator} and merged into one SDF plan; interactive structural/nave/decoration controls and exterior/interior views. & editable, no forest \\
+\code{garden-lab} / Historical Gardens Lab & \code{GardenLabScene} & Nine historical garden comparisons (Roman peristyle, medieval cloister, Islamic courtyard, Portuguese Renaissance/Baroque/estate, French formal, English landscape, Mediterranean terraced) with water/planting/terrace records and merged SDF model; interactive layout/slope/water/planting/season controls. & editable, no forest \\
+\code{agriculture-lab} / Historical Agriculture Lab & \code{AgricultureLabScene} & Nine rural landscape comparisons (Douro vineyard, Minho mixed, Trás-os-Montes olive/cereal, Alentejo montado, Algarve orchard, Ribatejo estate, open-field, Roman estate, Portuguese farm) with parcels/plantings/irrigation/livestock/buildings and merged SDF model; interactive crop/layout/irrigation/orchard/vineyard/livestock controls. & editable, no forest \\
 \code{surface-effects-lab} / Surface Effects Lab & \code{SurfaceEffectLabSetup} + \code{SceneDocumentScene} objects & 33 reserved material slots (254--286) sharing existing source layers across 5 columns $\times$ 6 effect rows (original, appearance, multi-layer, extra material + Graph overlay, geometric SDF, secondary rays), two comparison boards and a floor; 26 active stacks / 64 layers / 7 geometry layers. & dedicated lab stacks (app store + \file{.scene} V8) \\
 \code{brick-text-cinematic} / Brick Text Cinematic & \code{SceneDocumentScene} & Alpine lake diorama: 8/16 m coarse snow-capped mountain range, rock spires/foothills, grass island with stone plinth (top y=6.1), ten layered conifers (fine-leafed bark trunks/limbs; crowns are 90 scene-authored \code{sceneConfiguration.leafCanopies} SDF leaf-cluster volumes instead of stamped crown spheres; the scene keeps the default Mediterranean \code{weatherProfile} and autotest environment tracks pin the look), sand shoreline, boulders, six high cumulus cloud banks peeking over the mountain shoulders and a 16 m-leaf transparent water slab (top y=0); animated dynamic-SDF brick sign ``v0.5.1'' (glyph \code{1}, 64 cells/128 bodies) is emitted by \code{BrickTextRuntime}. & editable, full Maximum weather/reflection/cloud path \\
 \code{procedural-biome-text} / Procedural Biome Text & \code{SceneDocumentScene} + \code{ProceduralBiomeTextLayout} & Multi-glyph font-SDF word ``procedural'' (42 $\times$ 9.5 $\times$ 2 m) stamped with the reserved Lab brush over a foreground-covering stone slab and four natural rock outcrops (non-displacing simple rock brushes 74/47/48/74; legacy displacement is gated by \code{ubo.displacementEnabled}, and \code{SphereDistanceFunction::getSphere} conservatively bounds anisotropic ellipsoids so rock tips are not clipped); the dedicated 8-entry natural Lab composition (rotated Object mapping, deep biome palettes, tight bands, animated flow) is applied by \code{ProceduralBiomeTextRuntime}. & fixed cinematic hero, global/scene forest none \\
@@ -351,6 +355,21 @@ Scene id / display & Builder/component & Content and data source & Flags\\
 \code{tree-lab-validation} / Tree Lab Validation & \code{TreeLabValidationScene} + \code{BiomeTreeCache} & Loads the selected species' five precomputed stages (Sapling, Young, Mature, Old, Ancient) from the 30-species x 5-stage validation library on five dedicated layers (ids 3-7) with baked impostor/leaf-card assets, a ground slab hidden for root close-ups, and seven camera presets; \code{VULKAN_TREE_VALIDATION_SPECIES/_STAGE/_VIEW/_GROUND} and \code{VULKAN_GENERATE_SCENE=tree-lab-validation}. & editable, no forest \\
 \bottomrule
 \end{longtable}
+
+\paragraph{Civilization lab runtime.}
+The four Civilization lab scenes are documented as date/region-grounded
+procedural architecture and rural-landscape dioramas. \code{CivilizationLabController}
+owns their parsed recipes, comparison-entry management, deterministic
+validation/material/scene-bounds diagnostics and serialization back into a
+copied \code{.vkscene} \code{sceneConfiguration}; each \code{*LabWidget} is available and
+auto-shown only for its matching scene and edits the active recipe without
+tabbed windows. Applying a recipe calls \code{SceneManager::requestReplaceDocument()}
+to rebuild the active tab in place with \code{keepCamera=true}, while
+\code{applyCivilizationLabView()} frames selected/all/exterior/interior poses from
+controller bounds. Maximum 1280x720 validation captures for the 35 required
+scenarios and live-regeneration checks are produced by
+\fpath{scripts/capture_civilization_labs.py} and reported in
+\fpath{docs/civilization_labs_runtime_validation_closure.tex}.
 
 The \code{football-stadium} document is the reference large authored SDF scene
 and the reference application of the model-program engine. It has no dedicated

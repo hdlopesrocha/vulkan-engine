@@ -36,6 +36,7 @@ Application-level controllers and CPU helpers composed by `MyApp`.
 | `BrushPreviewController.cpp` | No brush or `BrushEntry::renderEnabled == false`: zero-radius bounds disable both the preview and the solid PAINT/REMOVE intersection (the sweep state still advances); otherwise streams the selected brush transform/bounds/composite program into the preview renderer. |
 | `BrushPreviewController.hpp` | Streams the selected brush (single primitive or compiled composite) into the |
 | `BrushSdfFactory.cpp` | Parsed-SVG cache for the SVG brush (sdfType 10) and shared `applyBrushWithEffect` path (effect wrapping + triplanar painter using the active scene's `painterScale`, defaulting to 0.01). |
+| `CivilizationLabController.hpp/.cpp` | Vulkan-free recipe owner for the Architecture, Religious Architecture, Historical Gardens and Historical Agriculture labs: parses `sceneConfiguration.*Lab`, exposes editable typed recipes, adds/removes/reset comparison entries, resolves deterministic per-entry validation/material/scene-bounds diagnostics, and writes the synchronized recipe back to a copied scene configuration for live `SceneManager::requestReplaceDocument` rebuilds. |
 | `BrushSdfFactory.hpp` | Vulkan-free helpers shared by the brush preview and the CPU apply path (`loadSvgShapeCached`, `forEachBrushSDF`, `applyBrushWithEffect(..., uvScale)`, bounds helpers). |
 | `BrushUndoHistory.cpp` | cpp source |
 | `BrushUndoHistory.hpp` | Owns the per-layer undo snapshots and event lists. The CPU brush composition |

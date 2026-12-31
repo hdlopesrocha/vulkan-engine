@@ -1107,3 +1107,17 @@ carcasses/12 species/52,042\,kg/609,101\,B in 11.94\,s); disabled parity
 with no insect/wildlife pass). Host wall times are host-dependent; Fibonacci
 and legacy overlapped the CPU benchmark/map builds. \code{make -j8 debug} is
 warning-free.
+
+\paragraph{Civilization labs closure.}
+\fpath{scripts/test_civilization_lab_controller.sh} (252 CPU checks) covers
+\code{CivilizationLabController} recipe parsing, scene-configuration synchronization,
+comparison add/remove/reset and deterministic diagnostics for all four labs;
+\fpath{scripts/test_residential_architecture.sh}, \fpath{test_religious_architecture.sh},
+\fpath{test_historical_gardens.sh}, \fpath{test_historical_agriculture.sh} and
+\fpath{test_history_database.sh} cover the generators/history database.
+\fpath{scripts/capture_civilization_labs.py} runs the production Maximum-quality
+1280x720 app for the 35 required scenarios plus per-lab live-regeneration
+checks and writes logs, PNGs and manifests under
+\fpath{logs/civilization-labs-validation/}. See
+\fpath{docs/civilization_labs_runtime_validation_closure.tex} for the audit,
+per-scenario PASS/PARTIAL/NOT VERIFIED matrix and RADV crash analysis.

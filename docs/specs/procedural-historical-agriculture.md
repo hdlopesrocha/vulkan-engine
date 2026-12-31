@@ -235,16 +235,22 @@ build/GPU window and are recorded separately.
 ## Build/GPU status
 
 CPU tests pass (gardens 162 checks, agriculture 276 checks; 0 failures) and
-`make -j8 debug` linked successfully under the shared build/GPU lock with no
-warnings in this module's sources. The earlier Maximum smoke-run crash in the
-shared `OctreeRaymarchRenderer` split-shading pipeline was fixed by the shared
-RADV-safe shader baseline `af22c5d6` (locked Maximum smoke passes). A fresh
-locked Maximum capture batch for the garden and agriculture labs was queued
-after that fix, but the shared build/GPU lock remained occupied by another
-agent's long weather-validation batch throughout the retry window, so the
-batch did not acquire the lock and no GPU screenshots were produced. No
-captures were fabricated. Interactive ImGui lab controls remain deferred:
-`MyApp.cpp` is currently unmodified, but there is no existing lab-widget
-pattern for these scene kinds and live recipe regeneration would need a new
-SceneManager/SceneContentBuilder refresh path; that cross-cutting UI change
-was avoided while unrelated shared files are in progress.
+`make -j8 debug` builds warning-free under the shared build/GPU lock. The old
+RC=139 flat split-shading smoke failure recorded in `logs/civilization-validation/`
+is superseded by the current shader baseline (`OctreeRaymarchShadeFlat.frag.spv`
+1,591,668 B, SHA-256 `1773ae3f...`), which compiles and renders cleanly in
+Maximum mode; the full audit, per-scenario captures and widget controls are
+documented in `docs/civilization_labs_runtime_validation_closure.tex`.
+
+## Interactive Historical Agriculture Lab and runtime closure
+
+`AgricultureLabWidget` exposes period/region/agricultural tradition/terrain,
+crop multi-selection (empty = historical profile palette), field layout,
+parcel-size scale, crop density, dimensions/slope, irrigation/orchard/vineyard/
+livestock-pasture toggles, preferred orchard trees, season, detail level,
+farm/residential-buildings and boundary flags and seed, with comparison
+entries and live regeneration. `AgriculturalLandscapeConfig` now serializes
+additive `orchardEnabled`/`vineyardEnabled` toggles (default true, preserving
+existing output); `preferredTrees` prioritises orchard tree selection and the
+toggles suppress orchard/vineyard crops/rows. Maximum captures and per-scenario
+verdicts are in `docs/civilization_labs_runtime_validation_closure.tex`.

@@ -30,6 +30,8 @@ geojson::Value AgriculturalLandscapeConfig::toJson() const {
     planjson::setInt(o, "growthMonth", growthMonth);
     planjson::setInt(o, "detailLevel", detailLevel);
     planjson::setBool(o, "includeResidentialBuildings", includeResidentialBuildings);
+    planjson::setBool(o, "orchardEnabled", orchardEnabled);
+    planjson::setBool(o, "vineyardEnabled", vineyardEnabled);
     return o;
 }
 bool AgriculturalLandscapeConfig::fromJson(const geojson::Value& v) {
@@ -58,6 +60,8 @@ bool AgriculturalLandscapeConfig::fromJson(const geojson::Value& v) {
     planjson::readInt(v, "growthMonth", growthMonth);
     planjson::readInt(v, "detailLevel", detailLevel);
     planjson::readBool(v, "includeResidentialBuildings", includeResidentialBuildings);
+    planjson::readBool(v, "orchardEnabled", orchardEnabled);
+    planjson::readBool(v, "vineyardEnabled", vineyardEnabled);
     parcelSizeScale = std::max(0.25f, std::min(4.0f, parcelSizeScale));
     cropDensity = std::max(0.05f, std::min(1.0f, cropDensity));
     if (growthMonth < -1 || growthMonth > 12) growthMonth = -1;

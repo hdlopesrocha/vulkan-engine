@@ -21,7 +21,7 @@ helpers with consistent labels, widths, IDs and tooltips).
 
 | Category | Panels |
 |---|---|
-| Scene & Objects | Camera View, Scene Layers, Test Object Selector, SDF Compression |
+| Scene & Objects | Camera View, Scene Layers, Test Object Selector, SDF Compression, Architecture Lab, Religious Architecture Lab, Historical Gardens Lab, Historical Agriculture Lab (each auto-shown and available only for its matching lab scene) |
 | World & Environment | Weather & Environment (with Environment menu sections), Open World Terrain (available only while the active scene type is `open-world`), Tree Foliage Settings, Tree Generator (procedural tree lab with `.vktree` import/export, `.vkmodel` model export and authored-write callback that notifies the app cache invalidation hook), Grass Settings, Water Droplets |
 | Rendering | Renderer Settings (Grass mode selector `Bladed`/`None`/`SDF Repetition`, **SDF Vegetation** section with SDF Leaves, Patch Size, Grass Height, Coverage, Wind Response, Flowers, Small Plants, Leaf Density and Leaf Wind, plus render/SDF/raycast/mapping controls), Graphics Quality Presets, Render Target Viewer, Raymarch Quality, Impostor Atlas Viewer |
 | Materials & Textures | Texture & Material Editor, Procedural Material Generator (Material Library / Recipes selector with category grouping and Apply Recipe, Continuous 3D Coordinates section, True SDF Displacement section with effective bound readout, disabled-surface-channel note, Displacement & Surface Diagnostics quick views), Procedural Texture Lab (default Plane test shape with left→right rock/sand/water biome bands; selected entry Biome Region drag/slider interval, Size/Center drag inputs, Intensity and Edge Softness sliders), Video Texture Manager, Texture Mixer Editor |

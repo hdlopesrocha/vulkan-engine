@@ -182,6 +182,20 @@ void SceneManager::requestLoadFile(std::string path) {
                                LoadOptions{}};
 }
 
+void SceneManager::requestReplaceDocument(
+    std::shared_ptr<const SceneDocument> document) {
+    if (!document) return;
+    SceneTab& tab = activeTab();
+    // Same-type in-place rebuilds preserve tab.document(); replace it with the
+    // edited document before queueing the deferred load.
+    tab.setDocument(std::move(document));
+    tab.setContentReady(false);
+    LoadOptions options;
+    options.keepCamera = true;
+    pendingLoad_ = PendingLoad{activeIndex_, tab.typeId(), std::string(),
+                               options};
+}
+
 void SceneManager::requestTestShape(TestShape shape) {
     const SceneType* type = activeType();
     if (!effectiveTestShapePicker(type, activeTab().document().get())) return;

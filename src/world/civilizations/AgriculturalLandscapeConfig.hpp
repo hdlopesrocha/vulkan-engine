@@ -32,6 +32,8 @@ struct AgriculturalLandscapeConfig {
     int growthMonth = -1;      // 0 = derive from season
     int detailLevel = 1;
     bool includeResidentialBuildings = true;
+    bool orchardEnabled = true;   // orchard grids and fruit-tree fallbacks
+    bool vineyardEnabled = true;  // vineyard parcels and rows
 
     geojson::Value toJson() const;
     bool fromJson(const geojson::Value& value);

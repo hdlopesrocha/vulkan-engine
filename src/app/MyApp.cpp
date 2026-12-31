@@ -5707,6 +5707,232 @@ void MyApp::syncVehicleLabRuntime(float deltaTimeSeconds) {
     }
 }
 
+bool MyApp::activeSceneIsCivilizationLab() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    if (!type) return false;
+    if (type->id == scene::kArchitectureLabType ||
+        type->id == scene::kReligiousArchitectureLabType ||
+        type->id == scene::kGardenLabType ||
+        type->id == scene::kAgricultureLabType)
+        return true;
+    if (!type->document) return false;
+    return type->document->configObject("architectureLab") != nullptr ||
+           type->document->configObject("religiousLab") != nullptr ||
+           type->document->configObject("gardenLab") != nullptr ||
+           type->document->configObject("agricultureLab") != nullptr;
+}
+
+void MyApp::applyCivilizationLabRecipe() {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return;
+    if (!civilizationLabController_.configured()) return;
+    scene::SceneTab& tab = sceneManager_->activeTab();
+    const std::shared_ptr<const SceneDocument>& current = tab.document();
+    if (!current) return;
+    auto edited = std::make_shared<SceneDocument>(*current);
+    civilizationLabController_.writeConfiguration(edited->sceneConfiguration);
+    sceneManager_->requestReplaceDocument(edited);
+    civilizationLabController_.markApplied();
+    std::cout << "[CivilizationLab] recipe synchronized kind="
+              << civilizationLabController_.kindName()
+              << " entries=" << civilizationLabController_.entryCount()
+              << " revision=" << civilizationLabController_.editRevision()
+              << "; live rebuild requested" << std::endl;
+}
+
+void MyApp::applyCivilizationLabView(int mode) {
+    if (!civilizationLabController_.configured()) return;
+    glm::vec3 lo(0.0f), hi(1.0f);
+    bool ok = false;
+    if (mode == 1)
+        ok = civilizationLabController_.combinedBounds(lo, hi);
+    else
+        ok = civilizationLabController_.selectedBounds(lo, hi);
+    if (!ok) return;
+    const glm::vec3 center = 0.5f * (lo + hi);
+    const glm::vec3 size = glm::max(hi - lo, glm::vec3(0.5f));
+    const float radius = std::max(0.5f * glm::length(size), 1.0f);
+    glm::vec3 position = center;
+    glm::vec3 target = center;
+    if (mode == 3) {
+        // Exterior/interior exploration: stand inside the selected nave near
+        // its west entrance looking toward the apse/altar end.
+        position = glm::vec3(center.x, lo.y + std::clamp(size.y * 0.22f, 1.4f, 3.2f),
+                             lo.z + size.z * 0.16f);
+        target = glm::vec3(center.x, lo.y + std::clamp(size.y * 0.20f, 1.2f, 2.4f),
+                           lo.z + size.z * 0.78f);
+    } else if (mode == 2) {
+        position = center + glm::vec3(-0.85f, 0.45f, -1.25f) * radius * 1.45f;
+        target = center + glm::vec3(0.0f, 0.1f * size.y, 0.0f);
+    } else {
+        position = center + glm::vec3(-0.80f, 0.65f, -1.35f) * radius * 1.55f;
+        target = center;
+    }
+    glm::vec3 delta = target - position;
+    const float length = glm::length(delta);
+    if (length < 1.0e-4f) return;
+    delta /= length;
+    const float yawDeg = glm::degrees(std::atan2(-delta.x, -delta.z));
+    const float pitchDeg =
+        glm::degrees(std::asin(std::clamp(delta.y, -1.0f, 1.0f)));
+    camera.setPose(position, Transformation::getRotation(yawDeg, pitchDeg, 0.0f));
+    std::cout << "[CivilizationLab] camera view mode=" << mode
+              << " pos=" << position.x << "," << position.y << "," << position.z
+              << " target=" << target.x << "," << target.y << "," << target.z
+              << std::endl;
+}
+
+void MyApp::syncCivilizationLabRuntime() {
+    CivilizationLabController::Kind kind = CivilizationLabController::Kind::None;
+    const SceneDocument* document = nullptr;
+    if (sceneManager_ && sceneManager_->tabCount() > 0) {
+        const scene::SceneType* type = sceneManager_->activeType();
+        if (type) {
+            if (type->id == scene::kArchitectureLabType)
+                kind = CivilizationLabController::Kind::Architecture;
+            else if (type->id == scene::kReligiousArchitectureLabType)
+                kind = CivilizationLabController::Kind::Religious;
+            else if (type->id == scene::kGardenLabType)
+                kind = CivilizationLabController::Kind::Gardens;
+            else if (type->id == scene::kAgricultureLabType)
+                kind = CivilizationLabController::Kind::Agriculture;
+            if (type->document) {
+                document = type->document.get();
+                if (const auto& tabDoc = sceneManager_->activeTab().document())
+                    document = tabDoc.get();
+            }
+        }
+    }
+    const bool active = kind != CivilizationLabController::Kind::None;
+    auto setAvailable = [](const std::shared_ptr<Widget>& widget, bool value) {
+        if (widget) widget->setAvailable(value);
+    };
+    setAvailable(architectureLabWidget,
+                 kind == CivilizationLabController::Kind::Architecture);
+    setAvailable(religiousLabWidget,
+                 kind == CivilizationLabController::Kind::Religious);
+    setAvailable(gardenLabWidget,
+                 kind == CivilizationLabController::Kind::Gardens);
+    setAvailable(agricultureLabWidget,
+                 kind == CivilizationLabController::Kind::Agriculture);
+    if (!active || !document) {
+        if (civilizationLabController_.configured())
+            civilizationLabController_.clear();
+        civilizationLabConfiguredDocument_ = nullptr;
+        civilizationLabShownDocument_ = nullptr;
+        civilizationLabAutotestApplied_ = false;
+        civilizationLabAutoViewApplied_ = false;
+        return;
+    }
+    if (!civilizationLabController_.configured() ||
+        civilizationLabConfiguredDocument_ != document) {
+        const size_t previousSelected = civilizationLabController_.selectedIndex();
+        const auto previousKind = civilizationLabController_.kind();
+        if (!civilizationLabController_.configure(document->sceneConfiguration))
+            return;
+        if (previousKind == civilizationLabController_.kind() &&
+            previousSelected < civilizationLabController_.entryCount())
+            civilizationLabController_.setSelectedIndex(previousSelected);
+        if (previousKind != CivilizationLabController::Kind::None &&
+            previousKind != civilizationLabController_.kind()) {
+            // Direct lab-to-lab scene replacement starts a fresh one-shot
+            // autotest cycle for the new lab kind.
+            civilizationLabAutotestApplied_ = false;
+        }
+        civilizationLabConfiguredDocument_ = document;
+        civilizationLabAutoViewApplied_ = false;
+        std::cout << "[CivilizationLab] configured kind="
+                  << civilizationLabController_.kindName()
+                  << " entries=" << civilizationLabController_.entryCount()
+                  << " diagnostics="
+                  << civilizationLabController_.diagnosticCount() << std::endl;
+    }
+    if (civilizationLabShownDocument_ != document) {
+        civilizationLabShownDocument_ = document;
+        std::shared_ptr<Widget> activeWidget;
+        switch (kind) {
+            case CivilizationLabController::Kind::Architecture:
+                activeWidget = architectureLabWidget; break;
+            case CivilizationLabController::Kind::Religious:
+                activeWidget = religiousLabWidget; break;
+            case CivilizationLabController::Kind::Gardens:
+                activeWidget = gardenLabWidget; break;
+            case CivilizationLabController::Kind::Agriculture:
+                activeWidget = agricultureLabWidget; break;
+            default: break;
+        }
+        if (activeWidget) activeWidget->show();
+        for (const auto& other : {std::static_pointer_cast<Widget>(architectureLabWidget),
+                                  std::static_pointer_cast<Widget>(religiousLabWidget),
+                                  std::static_pointer_cast<Widget>(gardenLabWidget),
+                                  std::static_pointer_cast<Widget>(agricultureLabWidget)})
+            if (other && other != activeWidget) other->hide();
+    }
+    if (!civilizationLabAutotestApplied_ && sceneContentReady() &&
+        !sceneContentLoading()) {
+        if (const char* envSeed =
+                std::getenv("VULKAN_CIVILIZATION_LAB_AUTOTEST_SEED")) {
+            const unsigned long long seed =
+                std::strtoull(envSeed, nullptr, 10);
+            bool edited = false;
+            switch (kind) {
+                case CivilizationLabController::Kind::Architecture:
+                    if (auto* r = civilizationLabController_.architecture();
+                        r && !r->entries.empty()) {
+                        r->entries[civilizationLabController_.selectedIndex()].seed = seed;
+                        edited = true;
+                    }
+                    break;
+                case CivilizationLabController::Kind::Religious:
+                    if (auto* r = civilizationLabController_.religious();
+                        r && !r->entries.empty()) {
+                        r->entries[civilizationLabController_.selectedIndex()].seed = seed;
+                        edited = true;
+                    }
+                    break;
+                case CivilizationLabController::Kind::Gardens:
+                    if (auto* r = civilizationLabController_.gardens();
+                        r && !r->entries.empty()) {
+                        r->entries[civilizationLabController_.selectedIndex()].seed = seed;
+                        edited = true;
+                    }
+                    break;
+                case CivilizationLabController::Kind::Agriculture:
+                    if (auto* r = civilizationLabController_.agriculture();
+                        r && !r->entries.empty()) {
+                        r->entries[civilizationLabController_.selectedIndex()].seed = seed;
+                        edited = true;
+                    }
+                    break;
+                default: break;
+            }
+            if (const char* compare =
+                    std::getenv("VULKAN_CIVILIZATION_LAB_AUTOTEST_COMPARE");
+                compare && compare[0] != '0' && compare[0] != '\0')
+                civilizationLabController_.addComparisonEntry();
+            if (edited) {
+                civilizationLabController_.markChanged();
+                civilizationLabController_.refreshDiagnostics();
+                std::cout << "[CivilizationLab] autotest edit kind="
+                          << civilizationLabController_.kindName()
+                          << " seed=" << seed << " entries="
+                          << civilizationLabController_.entryCount()
+                          << std::endl;
+                applyCivilizationLabRecipe();
+            }
+        }
+        civilizationLabAutotestApplied_ = true;
+    }
+    if (!civilizationLabAutoViewApplied_ && sceneContentReady() &&
+        !sceneContentLoading()) {
+        if (const char* viewEnv = std::getenv("VULKAN_CIVILIZATION_LAB_VIEW")) {
+            const int viewMode = std::clamp(std::atoi(viewEnv), 0, 3);
+            applyCivilizationLabView(viewMode);
+            civilizationLabAutoViewApplied_ = true;
+        }
+    }
+}
+
 bool MyApp::activeSceneIsBiomeText() const {
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
     const scene::SceneType* type = sceneManager_->activeType();

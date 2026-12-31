@@ -1,5 +1,6 @@
 #include "src/world/lighting/DirectionalLight.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <istream>
 #include <ostream>

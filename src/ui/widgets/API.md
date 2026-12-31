@@ -134,3 +134,11 @@ Abstract UI-to-controller interface: project/clock/registry access, playback/pre
 - `const std::shared_ptr<InsectEcologyWorld>& insectEcologyWorld() const;`
 - Private `drawInsectEcologyControls(bool&)` and `refreshInsectDebugMap()`;
   cached channel/resolution/map state and sample XZ inspection controls.
+
+### Civilization lab widgets (`ArchitectureLabWidget`, `ReligiousLabWidget`, `GardenLabWidget`, `AgricultureLabWidget`)
+
+- `ArchitectureLabWidget(CivilizationLabController*, RegenerateCallback, CameraCallback)` — Scene-category **Architecture Lab** panel: period/region/style/typology/dimensions/floors/roof type/material & structure flags/detail/seed editing, side-by-side entry list + Add Comparison (+seed)/Remove/Reset, resolved palette + validation diagnostics, manual/Auto apply regeneration and Frame Selected/Frame All views. `RegenerateCallback = std::function<void()>`, `CameraCallback = std::function<void(int)>` (0 selected, 1 all, 2 exterior, 3 interior).
+- `ReligiousLabWidget(...)` — **Religious Architecture Lab**: period/region/tradition/typology/style, structural configuration (towers, nave bays, aisles, transept/choir/dome/monastery/cloister/crypt), nave dimensions, decoration density, material/interior flag, detail/seed, comparison entries, regenerate and Exterior/Interior camera views.
+- `GardenLabWidget(...)` — **Historical Gardens Lab**: period/region/typology/architectural influence/layout style, dimensions/slope, water enable/density, planting density, preferred trees/shrubs/flowers, season/detail/architecture/seed, comparison entries and regenerate/views.
+- `AgricultureLabWidget(...)` — **Historical Agriculture Lab**: period/region/tradition/terrain/field layout/parcel scale/crop density/dimensions/slope, crop multi-selection, orchard/vineyard/livestock/irrigation toggles, preferred orchard trees, season/detail/buildings/boundaries/seed, comparison entries and regenerate/views.
+- All four are registered by `MyApp` as `WidgetCategory::Scene` panels (available/show only for the matching active lab scene), edit `CivilizationLabController`, mark dirty revisions, optionally auto-apply on edit release, and call `MyApp::applyCivilizationLabRecipe()` to replace the active tab's `.vkscene` document and rebuild live with the current camera.

@@ -104,6 +104,11 @@
 #include "src/ui/widgets/ClothesLabWidget.hpp"
 #include "src/ui/widgets/VehicleLabWidget.hpp"
 #include "src/app/controllers/VehicleLabController.hpp"
+#include "src/ui/widgets/ArchitectureLabWidget.hpp"
+#include "src/ui/widgets/ReligiousLabWidget.hpp"
+#include "src/ui/widgets/GardenLabWidget.hpp"
+#include "src/ui/widgets/AgricultureLabWidget.hpp"
+#include "src/app/controllers/CivilizationLabController.hpp"
 #include "src/app/controllers/MiniaudioSpeechAudioBackend.hpp"
 #include "src/app/controllers/MiniaudioMicrophoneCapture.hpp"
 #include "src/render/mapping/SurfaceMappingManager.hpp"
@@ -717,6 +722,10 @@ public:
     std::shared_ptr<HumanCharacterStudioWidget> humanCharacterStudioWidget;
     std::shared_ptr<ClothesLabWidget> clothesLabWidget;
     std::shared_ptr<VehicleLabWidget> vehicleLabWidget;
+    std::shared_ptr<ArchitectureLabWidget> architectureLabWidget;
+    std::shared_ptr<ReligiousLabWidget> religiousLabWidget;
+    std::shared_ptr<GardenLabWidget> gardenLabWidget;
+    std::shared_ptr<AgricultureLabWidget> agricultureLabWidget;
     std::unique_ptr<MiniaudioSpeechAudioBackend> speechAudioBackend_;
     std::unique_ptr<MiniaudioMicrophoneCapture> speechMicrophoneCapture_;
     std::unique_ptr<SurfaceMappingManager> surfaceMappingManager_;
@@ -834,6 +843,11 @@ public:
     float clothesLabLastSceneTime_ = 0.0f;
     bool clothesLabHasSceneTime_ = false;
     VehicleLabController vehicleLabController_;
+    CivilizationLabController civilizationLabController_;
+    const SceneDocument* civilizationLabConfiguredDocument_ = nullptr;
+    const SceneDocument* civilizationLabShownDocument_ = nullptr;
+    bool civilizationLabAutotestApplied_ = false;
+    bool civilizationLabAutoViewApplied_ = false;
     bool vehicleLabAutoShown_ = false;
     const SceneDocument* vehicleLabStampedDocument_ = nullptr;
     const SceneDocument* vehicleLabConfiguredDocument_ = nullptr;
@@ -3605,6 +3619,18 @@ public:
                        kind == "tree-validation") {
                 sceneManager_->requestGenerate(scene::kTreeLabValidationType,
                                                {});
+            } else if (kind == "architecture-lab" || kind == "architecture") {
+                sceneManager_->requestGenerate(scene::kArchitectureLabType, {});
+            } else if (kind == "religious-architecture-lab" ||
+                       kind == "religious-lab" || kind == "religious") {
+                sceneManager_->requestGenerate(
+                    scene::kReligiousArchitectureLabType, {});
+            } else if (kind == "garden-lab" || kind == "gardens" ||
+                       kind == "garden") {
+                sceneManager_->requestGenerate(scene::kGardenLabType, {});
+            } else if (kind == "agriculture-lab" ||
+                       kind == "agriculture") {
+                sceneManager_->requestGenerate(scene::kAgricultureLabType, {});
             }
             std::cout << "[MyApp] headless scene generation requested: "
                       << kind << std::endl;
@@ -3969,6 +3995,23 @@ public:
             });
         vehicleLabWidget->hide();
         vehicleLabWidget->setAvailable(false);
+        auto civilizationRegenerate = [this]() { applyCivilizationLabRecipe(); };
+        auto civilizationCamera = [this](int mode) { applyCivilizationLabView(mode); };
+        architectureLabWidget = std::make_shared<ArchitectureLabWidget>(
+            &civilizationLabController_, civilizationRegenerate, civilizationCamera);
+        religiousLabWidget = std::make_shared<ReligiousLabWidget>(
+            &civilizationLabController_, civilizationRegenerate, civilizationCamera);
+        gardenLabWidget = std::make_shared<GardenLabWidget>(
+            &civilizationLabController_, civilizationRegenerate, civilizationCamera);
+        agricultureLabWidget = std::make_shared<AgricultureLabWidget>(
+            &civilizationLabController_, civilizationRegenerate, civilizationCamera);
+        for (auto& widget : {std::static_pointer_cast<Widget>(architectureLabWidget),
+                             std::static_pointer_cast<Widget>(religiousLabWidget),
+                             std::static_pointer_cast<Widget>(gardenLabWidget),
+                             std::static_pointer_cast<Widget>(agricultureLabWidget)}) {
+            widget->hide();
+            widget->setAvailable(false);
+        }
 
         // Radial menu (input-agnostic overlay, not a Widget subclass)
         radialMenu = std::make_shared<RadialMenu>();
@@ -4013,6 +4056,10 @@ public:
         widgetManager.addWidget(humanCharacterStudioWidget);
         widgetManager.addWidget(clothesLabWidget);
         widgetManager.addWidget(vehicleLabWidget);
+        widgetManager.addWidget(architectureLabWidget);
+        widgetManager.addWidget(religiousLabWidget);
+        widgetManager.addWidget(gardenLabWidget);
+        widgetManager.addWidget(agricultureLabWidget);
     }
 
     void setupInputAndCamera() {
@@ -4523,6 +4570,10 @@ public:
     bool activeSceneIsBiomeText() const;
     void syncCinematicSceneRuntime(float sceneTimeSeconds);
     void syncVehicleLabRuntime(float deltaTimeSeconds);
+    bool activeSceneIsCivilizationLab() const;
+    void syncCivilizationLabRuntime();
+    void applyCivilizationLabRecipe();
+    void applyCivilizationLabView(int mode);
     void focusVehicleLabSelected(const glm::vec3& target, float radius);
     void applyVehicleLabView(const glm::vec3& position, const glm::vec3& target);
     bool stampVehicleLabLayer();
@@ -4843,6 +4894,8 @@ public:
         // Vehicle Lab: configure on scene entry, tick panel animation and
         // re-stamp the dedicated Vehicle layer when component state changed.
         syncVehicleLabRuntime(simDelta);
+        // Civilization Labs: configure recipe editor + live regeneration state.
+        syncCivilizationLabRuntime();
 
         // Agent queue first: camera/scene/layer commands must be applied
         // before input and before this frame's camera-derived state is built.
@@ -7755,6 +7808,17 @@ public:
                             commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kDesertType, scene::LoadOptions{}, true));
                         ImGui::EndMenu();
                     }
+                    if (ImGui::BeginMenu("Civilization Labs")) {
+                        if (ImGui::MenuItem("Architecture Lab"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kArchitectureLabType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Religious Architecture Lab"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kReligiousArchitectureLabType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Historical Gardens Lab"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kGardenLabType, scene::LoadOptions{}, true));
+                        if (ImGui::MenuItem("Historical Agriculture Lab"))
+                            commandManager.queue(std::make_shared<OpenSceneTabCommand>(scene::kAgricultureLabType, scene::LoadOptions{}, true));
+                        ImGui::EndMenu();
+                    }
                     if (ImGui::BeginMenu("Test & Tools")) {
                         if (ImGui::MenuItem("Test Shape")) {
                             scene::LoadOptions options;
@@ -7800,6 +7864,17 @@ public:
                             commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kMadeiraType, scene::LoadOptions{}));
                         if (ImGui::MenuItem("Desert"))
                             commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kDesertType, scene::LoadOptions{}));
+                        ImGui::EndMenu();
+                    }
+                    if (ImGui::BeginMenu("Civilization Labs")) {
+                        if (ImGui::MenuItem("Architecture Lab"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kArchitectureLabType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Religious Architecture Lab"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kReligiousArchitectureLabType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Historical Gardens Lab"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kGardenLabType, scene::LoadOptions{}));
+                        if (ImGui::MenuItem("Historical Agriculture Lab"))
+                            commandManager.queue(std::make_shared<GenerateSceneCommand>(scene::kAgricultureLabType, scene::LoadOptions{}));
                         ImGui::EndMenu();
                     }
                     if (ImGui::BeginMenu("Test & Tools")) {

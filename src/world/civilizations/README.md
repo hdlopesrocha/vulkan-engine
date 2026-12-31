@@ -54,8 +54,14 @@ reused by residential, religious, garden and agricultural generators.
   introduction windows come from `HistoricalDatabase`; regional presets only
   map historical descriptions to reusable dimensions/components.
 - `ArchitectureLabScene.cpp` is wired into `SceneDocumentScene` under
-  `sceneKind: "architecture-lab"`. Interactive widget controls and Maximum
-  GPU captures require the shared build; see the report's validation status.
+  `sceneKind: "architecture-lab"`. Interactive controls for all four labs are
+  provided by `CivilizationLabController` (`src/app/controllers/`) and the four
+  `*LabWidget` panels (`src/ui/widgets/`), registered in `MyApp` under
+  `File > New Scene Tab / Generate Scene > Civilization Labs`; edits sync back
+  into the active `.vkscene` configuration and rebuild the active tab live
+  without restarting. Maximum runtime capture/validation is scripted by
+  `scripts/capture_civilization_labs.py`; see
+  [docs/civilization_labs_runtime_validation_closure.tex](../../../docs/civilization_labs_runtime_validation_closure.tex).
 
 ## Tests
 

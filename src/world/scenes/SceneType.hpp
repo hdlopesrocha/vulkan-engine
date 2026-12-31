@@ -45,6 +45,11 @@ inline constexpr const char* kFootballStadiumHumanWalkType =
     "football-stadium-human-walk";
 inline constexpr const char* kHumanCharacterType = "human-character";
 inline constexpr const char* kVehicleLabType = "vehicle-lab";
+inline constexpr const char* kArchitectureLabType = "architecture-lab";
+inline constexpr const char* kReligiousArchitectureLabType =
+    "religious-architecture-lab";
+inline constexpr const char* kGardenLabType = "garden-lab";
+inline constexpr const char* kAgricultureLabType = "agriculture-lab";
 inline constexpr const char* kVolumetricSunlightType = "volumetric-sunlight";
 inline constexpr const char* kMatrixSphereType = "matrix-sphere";
 inline constexpr const char* kWaterEnvironmentsType = "water-environments";

@@ -73,5 +73,19 @@ Italian Renaissance basilica, Cistercian medieval monastery, plus chapel,
 mosque and synagogue smoke tests, deterministic seed variation and
 `.vkmodel` export checks. Limitations: decorative sculpture, fresco/mosaic
 imagery, exact vault curvature and organ pipes are approximated by SDF
-primitives; interactive ImGui widgets/GPU captures remain deferred to the
-shared build follow-up.
+primitives; interactive controls and Maximum GPU captures are implemented and
+recorded in the closure report.
+
+## Interactive Religious Architecture Lab and runtime closure
+
+`ReligiousLabWidget` exposes period, region, religious tradition, typology,
+style, structural configuration (tower count, nave bays, aisles, transept,
+choir, dome, monastery, cloister, crypt), nave width/length/height, decoration
+density, materials/interior flag, detail level and seed, with comparison
+entries, live regeneration and Exterior/Interior camera views. The widget edits
+`CivilizationLabController`'s recipe, which is written back to a copied
+`SceneDocument` and rebuilt in the same tab through
+`SceneManager::requestReplaceDocument()` (camera preserved). The built-in
+`religious-architecture-lab.vkscene` is selectable from the Civilization Labs
+menus and headless generation aliases. Maximum captures/verdicts are in
+`docs/civilization_labs_runtime_validation_closure.tex`.

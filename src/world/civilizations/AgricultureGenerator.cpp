@@ -54,12 +54,20 @@ public:
         ctx.periodId = design.config.periodId;
         ctx.year = design.resolvedYear;
         ctx.cultureIds = design.config.cultureIds;
-        // Filter historically available crops, honouring system palette and explicit selection.
+        // Filter historically available crops, honouring system palette, explicit
+        // selection and the orchard/vineyard configuration toggles.
         std::map<std::string, const Crop*> accepted;
+        auto isOrchardCrop = [](const Crop& crop) {
+            return crop.id == "apple" || crop.id == "pear" || crop.id == "fig" ||
+                   crop.id == "almond" || crop.id == "carob" ||
+                   crop.id == "citrus-crop";
+        };
         for (const auto& c : db.cropsFor(ctx)) {
             if (c.hardRejected) continue;
             const Crop* crop = db.findCrop(c.id);
             if (!crop) continue;
+            if (!design.config.vineyardEnabled && crop->id == "grapevine") continue;
+            if (!design.config.orchardEnabled && isOrchardCrop(*crop)) continue;
             const bool needsIrrigation = crop->waterNeeds == "high" ||
                                          crop->waterNeeds.rfind("high", 0) == 0;
             if (needsIrrigation && !design.config.irrigationEnabled) continue;
@@ -146,7 +154,15 @@ public:
     std::string pickCereal() { return pick({"wheat", "barley", "rye", "oats", "maize", "millet"}); }
     std::string pickLegume() { return pick({"broad-bean", "peas", "chickpea", "lentils", "vetch"}); }
     std::string pickVegetable() { return pick({"cabbage", "turnip", "onion", "garlic", "broad-bean"}); }
-    std::string pickOrchard() { return pick({"apple", "pear", "fig", "almond", "carob", "citrus-crop"}); }
+    std::string pickOrchard() {
+        if (!d.config.orchardEnabled) return {};
+        for (const auto& id : d.config.preferredTrees)
+            if (available.count(id)) return id;
+        for (const char* id : {"apple", "pear", "fig", "almond", "carob", "citrus-crop"})
+            if (available.count(id)) return id;
+        if (palette.empty()) return {};
+        return palette[rng.rangeInt(0, static_cast<int>(palette.size()) - 1)];
+    }
     std::string pickOlive() { return pick({"olive"}); }
     std::string pickVine() { return pick({"grapevine"}); }
     std::string pickOak() { return pick({"cork-oak", "holm-oak"}); }

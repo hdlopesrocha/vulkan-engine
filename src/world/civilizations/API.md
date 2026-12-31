@@ -151,9 +151,13 @@ validation and lab recipe parsing.
 
 - `AgriculturalLandscapeConfig`: systemId, tradition, regionId, periodId,
   cultureIds, year, seed, terrainType, slopeDeg, width, depth, cropIds,
-  preferredTrees, fieldLayout, parcelSizeScale, cropDensity, irrigationEnabled,
-  livestockEnabled, includeFarmBuildings, includeBoundaries, season,
-  growthMonth, detailLevel, includeResidentialBuildings; JSON codec.
+  preferredTrees (prioritised orchard tree palette), fieldLayout,
+  parcelSizeScale, cropDensity, irrigationEnabled, livestockEnabled,
+  includeFarmBuildings, includeBoundaries, season, growthMonth, detailLevel,
+  includeResidentialBuildings, orchardEnabled (default true),
+  vineyardEnabled (default true); JSON codec. Disabling orchard/vineyard filters
+  their crops from the resolved palette and suppresses orchard grids/vineyard
+  rows without changing default output.
 - `AgriculturalProfile`: system/region/period ids, terrainType/defaultSeason,
   houseStyleId/houseTypologyId, crop/practice/rotation/field-layout/irrigation/
   livestock/rural-typology lists, provenance/warnings, dimension/slope ranges,
@@ -191,6 +195,14 @@ validation and lab recipe parsing.
 - `AgricultureValidator`: `validate(db, config, profile, design, year)`.
 - `AgricultureLabRecipe` (`kSceneKind = "agriculture-lab"`) and
   `AgricultureLabScene` (`SceneContentBuilder`, `error()`, `combinedPlan()`).
+- Interactive lab controls live in `CivilizationLabController`
+  (`src/app/controllers/`) and `ArchitectureLabWidget`,
+  `ReligiousLabWidget`, `GardenLabWidget`, `AgricultureLabWidget`
+  (`src/ui/widgets/`); they edit the active `.vkscene` recipe, resolve CPU
+  diagnostics/deterministic bounds and request a live `SceneManager`
+  document replacement with the camera preserved. Runtime validation evidence
+  and scenarios are in `docs/civilization_labs_runtime_validation_closure.tex`
+  and `scripts/capture_civilization_labs.py`.
 
 ## Test
 
