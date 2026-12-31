@@ -49,8 +49,9 @@ this helper before source-profile checks:
   `Metal_Panels_009.glsl`; 119/120/154 use `Painted_Metal`, 121/157 use
   `Worn_Metal`, 122 uses `Corroded_Metal`.
 - `coating/Category.glsl`: profiles 125/126/128/129--132/134/145/148/155/
-  158--161 select `Stadium_Smooth_Coating.glsl`; profile 151 selects
-  `Plaster_002.glsl`; source profile dispatch is unchanged.
+  158--161 select `Stadium_Smooth_Coating.glsl`; profile 151 keeps the
+  subtype-4 `Linoleum_Floor_001.glsl` recipe and source profile dispatch
+  (including `p.header.x == 92u` for `Plaster_002.glsl`) is unchanged.
 
 Two additional material recipe files are therefore present under `materials/`
 (163 material files, 191 GLSL files including the 14 `Category.glsl` and 14

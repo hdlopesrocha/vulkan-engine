@@ -743,7 +743,7 @@ Materials group generations complete cleanly before the scene build. Memory:
 array allocation 156 layers × 5 maps = 4160 MiB at 1024² (baseline 148 layers
 = 3947 MiB; the 8 extra reserve layers add 213 MiB, while 33 mixer layers are
 reused rather than added), generator scratch = 16 MiB RGBA32F intermediate +
-4 MiB shared preview + 1.8 MiB 64x64x113 thumbnail array; the picker thumbnail
+4 MiB shared preview + 3.95 MiB 64x64x253 thumbnail array; the picker thumbnail
 pass is one compute dispatch on first Test-scene request and after settled
 profile edits (immediately presented as sampled-image ImGui descriptors).
 

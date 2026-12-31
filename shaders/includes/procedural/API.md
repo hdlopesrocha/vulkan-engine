@@ -223,7 +223,9 @@ These helpers are available in full, geometry-only and generator builds.
 stadium material base. Category headers use `proc3StadiumProfileId(p)` for
 explicit stadium dispatch: masonry profile 117 -> `Pavement_006`, metal
 123/124/156 -> `Stadium_Brushed_Metal`, coating 125/126/128/129--132/134/145/
-148/155/158--161 -> `Stadium_Smooth_Coating`, and coating 151 -> `Plaster_002`.
+148/155/158--161 -> `Stadium_Smooth_Coating`; profile 151 keeps subtype-4
+`Linoleum_Floor_001`, and the source `p.header.x == 92u` `Plaster_002`
+dispatch is preserved.
 `ProcGraphCommon.glsl` exposes `PROC_GRAPH_DEFINITION_COUNT = 113`,
 `PROC_GRAPH_ENTRY_COUNT = 8` and `procGraphIndexValid(useEntryGraphs, index)`;
 `ProceduralMaterialScene.glsl` bounds-checks every definition/entry graph

@@ -612,13 +612,14 @@ $[148,156)$, leaving two layers as a paint margin: 156 array layers in total
 at the default $1024^2$ resolution. All 32 distinct variations of the built-in
 Material Groups fit simultaneously. Slots are assigned by base material,
 pinned while referenced by active brushes, and evicted least-recently-used
-only when all 41 slots are full; an evicted base falls back to its loaded
-source layer until regenerated. The generator owns one host-visible 288-byte
+only when all 41 slots are full; an evicted source base falls back to its
+loaded source layer and an evicted dedicated stadium base falls back to cache
+layer 0 until regenerated. The generator owns one host-visible 288-byte
 parameter buffer, one host-coherent scene table of 253 records
-($113\times 288=32{,}544$ bytes), 41 compute descriptor sets (one per slot),
+($253\times 288=72{,}864$ bytes), 41 compute descriptor sets (one per slot),
 a persistent $1024^2$ RGBA32F surface intermediate (16 MiB), one shared
-$1024^2$ RGBA8 preview (4 MiB) and a $64\times64\times113$ RGBA8 lit
-thumbnail array ($\approx 1.8$ MiB).
+$1024^2$ RGBA8 preview (4 MiB) and a $64\times64\times253$ RGBA8 lit
+thumbnail array ($\approx 3.95$ MiB).
 
 \section{GPU-only generator pipeline}
 
@@ -1066,8 +1067,8 @@ material bases 229/230. \code{Proc3Math.glsl} maps material bases to profile
 IDs for category dispatch; two stadium-specific recipes
 (\code{Stadium_Smooth_Coating}, \code{Stadium_Brushed_Metal}) cover glass,
 polymer, paint, fabric, net, lamp, flower, polished/chrome/mirror surfaces,
-while profile 117 uses \code{Pavement_006} and profile 151 uses
-\code{Plaster_002}. \code{Proc3Stadium.glsl} adds material-specific
+while profile 117 uses \code{Pavement_006} and profile 151 keeps the
+subtype-4 \code{Linoleum_Floor_001} floor recipe. \code{Proc3Stadium.glsl} adds material-specific
 microgeometry, geometry-aware weathering packed into the unused
 \code{surfaceRuntime.y/z/w} words, optical clamps and LED emission on the live
 procedural path; it is compiled out of \code{OCTREE_NO_PROCEDURAL_SDF} so the
