@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include "src/world/botanical/BotanicalBarkMaterial.hpp"
+#include "src/world/botanical/BotanicalMaterialCatalog.hpp"
 #include "src/world/trees/TreeParametersValidator.hpp"
 #include "src/world/trees/species/TreeSpeciesRegistry.hpp"
 
@@ -27,6 +29,7 @@ float signedUnit(std::uint64_t seed, std::uint32_t salt) {
 void applyBaseProfile(const TreeSpeciesProfile& profile, TreeParameters& p) {
     p = TreeParameters{};
     p.species = profile.id;
+    p.materials = BotanicalMaterialCatalog::defaultBinding(profile.id);
     p.season = TreeSeason::Summer;
 
     p.trunkInitialHeight = profile.trunk.initialHeight;
@@ -56,7 +59,10 @@ void applyBaseProfile(const TreeSpeciesProfile& profile, TreeParameters& p) {
     p.barkPrimaryColor = profile.bark.primaryColor;
     p.barkSecondaryColor = profile.bark.secondaryColor;
     p.barkMaterialBase = profile.bark.materialBase;
-    p.trunkTwist = std::max(p.trunkTwist, profile.bark.twist * 0.5f);
+    // Apply the species bark profile's morphology contribution once through
+    // the explicit geometry API (twist max); trunkKnotTendency stays governed
+    // by the authoritative TrunkProfile assignment above.
+    BotanicalBarkMaterial::applyMorphologyToTreeParameters(profile.bark, p);
 
     p.crownShape = profile.crown.shape;
     p.crownCenterY = profile.crown.centerY;

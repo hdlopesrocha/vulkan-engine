@@ -24,7 +24,7 @@ editor edits never mutate shared registry data.
 | `TrunkProfile.hpp`, `CrownProfile.hpp`, `BranchingProfile.hpp`, `ThicknessProfile.hpp`, `VariationProfile.hpp` | Focused configuration value types: trunk shape/flare/twist/buttress/damage, crown envelope, branch topology/angles/taper, thickness/taper functions and individual variation strengths (incl. root/bark/damage/feature variation). |
 | `TreeSpeciesProfile.hpp` | Aggregate profile: identity, botanical, trunk, bark, crown, branching, growth, thickness, roots, foliage, features, variation blocks and five age profiles. |
 | `TreeSpeciesRegistry.hpp/.cpp` | Process-lifetime immutable registry with 27 botanical species + 3 generic archetypes (30 profiles), all distinct architectural signatures and species-specific features. |
-| `TreeSpeciesPresets.hpp/.cpp` | Applies profiles/ages/seed/season/intensity into `TreeParameters` snapshots; `treeSpeciesParameters`, `treeSpecimenParameters`, `applyTreeSpeciesProfile`, `applyTreeSpeciesAge`, `applyTreeSpeciesVariation`; sanitizes via `TreeParametersValidator`. |
+| `TreeSpeciesPresets.hpp/.cpp` | Applies profiles/ages/seed/season/intensity into `TreeParameters` snapshots; `treeSpeciesParameters`, `treeSpecimenParameters`, `applyTreeSpeciesProfile`, `applyTreeSpeciesAge`, `applyTreeSpeciesVariation`; assigns deterministic `BotanicalMaterialCatalog::defaultBinding(profile.id)` and applies bark profile morphology once through `BotanicalBarkMaterial::applyMorphologyToTreeParameters()`; legacy `treePresetParameters()` stays empty-binding and sanitization stays via `TreeParametersValidator`. |
 
 ## Profiles, ages and variation
 

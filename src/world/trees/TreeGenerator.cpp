@@ -68,34 +68,26 @@ glm::vec3 rotateAroundAxis(const glm::vec3& v, const glm::vec3& axis,
 bool legacyFoliage(const TreeParameters& p) {
     const FoliageParameters& f = p.foliage;
     const FoliageParameters defaults;
+    // Fast-path selection must depend only on geometry-affecting conditions:
+    // seasonal pruning, placement distribution, orientation/extents and
+    // silhouette. Palette, bump, leaf-morphology metadata, leaf attach angle
+    // and autumnMix are presentation-only and must never choose a different
+    // placement path.
     return p.season == TreeSeason::Summer &&
            f.architecture == FoliageArchitecture::Broadleaf &&
            f.distribution == FoliageDistributionMode::Terminal &&
            f.droop == 0.0f && f.seasonalDrop == 0.0f &&
-           f.autumnMix == 0.0f && p.foliageVariation <= 0.0f &&
-           f.marginSerration == defaults.marginSerration &&
-           f.tipPointedness == defaults.tipPointedness &&
-           f.leafCurvature == defaults.leafCurvature &&
-           f.midribDepth == defaults.midribDepth &&
-           f.veinDensity == defaults.veinDensity &&
-           f.compoundLeaflets == defaults.compoundLeaflets &&
+           p.foliageVariation <= 0.0f &&
            f.innerDensity == defaults.innerDensity &&
            f.outerDensity == defaults.outerDensity &&
            f.sunDensity == defaults.sunDensity &&
            f.shadowDensity == defaults.shadowDensity &&
            f.orientationTilt == defaults.orientationTilt &&
            f.clusterOverlap == defaults.clusterOverlap &&
-           f.leafAttachAngleDeg == defaults.leafAttachAngleDeg &&
            !f.evergreen &&
            f.springDensityScale == defaults.springDensityScale &&
            f.autumnDensityScale == defaults.autumnDensityScale &&
-           f.winterDensityScale == defaults.winterDensityScale &&
-           f.youngColor == defaults.youngColor &&
-           f.oldColor == defaults.oldColor &&
-           f.sunColor == defaults.sunColor &&
-           f.shadowColor == defaults.shadowColor &&
-           f.springColor == defaults.springColor &&
-           f.winterColor == defaults.winterColor;
+           f.winterDensityScale == defaults.winterDensityScale;
 }
 
 float architectureLengthFactor(FoliageArchitecture a) {

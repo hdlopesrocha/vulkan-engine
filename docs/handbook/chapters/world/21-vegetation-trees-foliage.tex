@@ -426,6 +426,39 @@ provides deterministic seeded specimens (including zero variation intensity).
 The existing paper and Cork presets remain unchanged, with Cork metadata
 migrated.
 
+Task~24 separates tree parameter geometry from material and light
+dependencies. \code{TreeParameters} owns a six-string
+\code{BotanicalMaterialBinding materials} (empty by default for legacy
+snapshots; species presets fill the deterministic
+\code{BotanicalMaterialCatalog::defaultBinding(profile.id)} including
+known-but-unavailable identities; legacy \code{treePresetParameters()} stays
+empty; v1/v2 documents do not persist it until document v3). Explicit
+\code{TreeParameters::sameGeometry()}, \code{sameMaterial()} (excluding light)
+and \code{sameLight()} comparisons live in \fpath{TreeParameters.cpp}; full
+\code{operator==} remains complete. \code{treeGenerationConfig()} is retained
+byte-compatible as a legacy mixed hash, while \code{treeGeometryConfig()} and
+\code{treeMaterialConfig()} provide independent domain-tagged/revisioned
+FNV-1a keys (fixed-slot length-prefixed string hashing) covering the audited
+geometry versus material/presentation/light field groups, including dual
+species/age/season and feature type/size properties in both. The foliage
+legacy-path predicate now depends only on geometry-affecting conditions so
+palette, bump and leaf-morphology edits leave skeleton, root, trunk-detail and
+foliage placement geometry invariant. \code{BotanicalBarkMaterial} splits
+appearance-only \code{applyAppearanceToTreeParameters()} (and compatibility
+wrapper \code{applyToTreeParameters()}) from explicit
+\code{applyMorphologyToTreeParameters()}, which species presets call once so
+bark edits can no longer raise trunk twist/knot geometry. The validator accepts
+empty legacy bindings or validates six-slot canonical bindings without
+resolving or rewriting keys. \code{BotanicalPlantBridge} maps exact canonical
+\code{bark.<slug>}, \code{root.<slug>}/\code{root-bark.<slug>} and
+\code{wood.<slug>} layer profiles to their slots while preserving variants,
+leaf/reproductive layers and all legacy indices/enables. \code{TreeWidget}
+refreshes cached preview palette/light data without skeleton regeneration, and
+\code{MyApp} explicitly handles material-only active-TestShape changes through
+a temporary TestShape reload fallback until the deferred cache/material-refresh
+task adds a no-generator restamp path; light-only changes update the emitter
+without a rebuild.
+
 \code{TreeGenerator} now produces parent-indexed branch skeletons with trunk
 clusters/pseudostems, curvature/twist/asymmetry, flare and irregular cross-
 section ribs, buttress/knot trunk-detail capsules, knots, dead and broken
@@ -459,8 +492,10 @@ volumes placed on mature specimens (saplings stay vegetative), with species
 types, colours/sizes/densities, seasons, summer immature fruit development,
 mature autumn fruit and persistent winter cones/fruit where appropriate.
 Generation LOD (Full/Medium/Coarse) reduces skeleton and foliage work
-separately from rendering LOD; \code{treeGenerationConfig()} provides a stable
-explicit-field hash used by the keyed immutable \code{BiomeTreeCache};
+separately from rendering LOD; legacy \code{treeGenerationConfig()} remains
+the mixed explicit-field hash used by the keyed immutable \code{BiomeTreeCache},
+while \code{treeGeometryConfig()} and \code{treeMaterialConfig()} expose the
+separated geometry/material keys for the deferred cache migration;
 \code{BuildSettings} can select species/age per family layer while the default
 nine-layer forest keeps its legacy catalogue. The \code{TreeWidget} adds
 logical sections for Species (30-species selector/botanical info/age/reset),

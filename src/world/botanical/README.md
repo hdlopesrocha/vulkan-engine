@@ -52,6 +52,16 @@ variation data instead of duplicating it.
   `tree::treeSpecimenParameters` for default layers), so the existing
   generator, SDF tree geometry, foliage cards and impostor pipeline remain the
   active renderer while new layers become authoritative incrementally.
+- **Canonical semantic mapping (Task 24):** the bridge starts from the species
+  preset's deterministic `TreeParameters::materials` default binding and maps
+  only exact canonical layer profiles: `bark.<slug>` -> `trunkBark`/`branchBark`,
+  `root.<slug>` -> canonical `root-bark.<slug>` and `root-bark.<slug>` ->
+  `rootBark`, `wood.<slug>` -> `exposedRoot`/`deadwood`/`detailWood`.
+  `leaf.<slug>`, `reproductive.<slug>` and `secondary.<slug>` remain layer
+  concerns, and variant names such as `bark.quercus-suber.alt`,
+  `.corked-aged` or `.peeling` are never stripped/guessed; legacy material
+  indices and enable flags behave exactly as before. Known-but-unavailable
+  canonical identities are preserved and validated as identities, not replaced.
 
 ## Bark and wood generation (Task 13)
 
@@ -67,8 +77,13 @@ variation data instead of duplicating it.
   knots, scars, decay, exposed/cut wood and moisture/damage response.
 - `BotanicalBarkCatalog.hpp/.cpp` owns the seven profiles and wood profiles;
   `BotanicalBarkMaterial.hpp/.cpp` maps them into the existing
-  `ProceduralTextureSettings` and `TreeParameters` without touching topology,
-  roots, foliage or reproductive flags.
+  `ProceduralTextureSettings` and `TreeParameters`. `applyAppearanceToTreeParameters()`
+  (and the source-compatible `applyToTreeParameters()` wrapper) writes only bark
+  material/appearance fields and never `trunkTwist`/`trunkKnotTendency`;
+  `applyMorphologyToTreeParameters()` owns explicit geometry/profile
+  contributions and is invoked once during species preset construction (the
+  tree `BarkProfile` overload applies twist max while the authoritative trunk
+  profile keeps its knot value).
 - `shaders/includes/botanical/BotanicalBark.glsl` and
   `BotanicalWood.glsl` provide the shared GLSL filters invoked from the
   existing bark/wood `Recipe.glsl` builders for material bases 27, 28, 29, 30,

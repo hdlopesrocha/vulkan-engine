@@ -15,6 +15,22 @@ struct TreeGenerationConfig {
     bool operator==(const TreeGenerationConfig&) const = default;
 };
 
+// Explicit schema revisions for the domain-separated geometry/material keys.
+// Bump a revision whenever that key's field set changes intentionally.
+inline constexpr std::uint32_t kTreeGeometryConfigRevision = 1u;
+inline constexpr std::uint32_t kTreeMaterialConfigRevision = 1u;
+
+// Legacy mixed-field hash retained byte-compatible for BiomeTreeCache and
+// existing regression tests until the dedicated cache-migration task.
 TreeGenerationConfig treeGenerationConfig(const TreeParameters& params);
+
+// Geometry-only dependency key: skeleton, roots, trunk details, foliage
+// placement/silhouette, reproductive geometry and meshMinSize. Excludes all
+// material identity/appearance, foliage palettes/bump/morphology and light.
+TreeGenerationConfig treeGeometryConfig(const TreeParameters& params);
+
+// Material/presentation dependency key: semantic binding, bark/foliage/feature
+// material inputs and the five light fields. Excludes pure geometry fields.
+TreeGenerationConfig treeMaterialConfig(const TreeParameters& params);
 
 } // namespace tree

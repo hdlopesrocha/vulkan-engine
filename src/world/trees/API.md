@@ -97,7 +97,7 @@ World-space light emitted from a tree's crown center (disabled by default), buil
 | `FoliageShape` | `FoliageShape.hpp` | `Round = 0`, `Elliptic`, `Lanceolate`, `Lobed`, `Needle`, `Count` | Silhouette of one foliage volume. |
 | `FoliageBump` | `FoliageBump.hpp` | `None = 0`, `Perlin`, `Sine`, `Saw`, `Decay`, `Bell`, `Spikes`, `Count` | Surface displacement function along a rotatable direction. |
 | `FoliageParameters` | `FoliageParameters.hpp` | `bool enabled = true`; `int materialIndex = 3`; placement `float density = 0.60f`, `minDepthFraction = 0.45f`, `size = 0.06f`, `sizeJitter = 0.45f`, `lengthScale = 1.3f`, `widthScale = 1.00f`, `thickness = 0.55f`, `outwardOffset = 0.04f`, `surfaceThreshold = 0.55f`, `int minBranchOrder = 1`, `maxClusters = 180`, `seed = 7`, `bool surfaceOnly = false`; architecture/distribution `FoliageArchitecture architecture = Broadleaf`, `FoliageDistributionMode distribution = Terminal`, `int whorlCount = 5`, `float whorlSpacing = 0.12f`, `alongBranchSpacing = 0.08f`, `clusterRadius = 0.18f`, `int clusterGroupCount = 3`, `orientationVariation = 0.35f`, `droop = 0.0f`, `windResponse = 1.0f`, `seasonalDrop = 0.0f`, `glm::vec3 autumnColor`, `autumnMix = 0.0f`; `FoliageShape shape = Elliptic`; `FoliageBump bump = Perlin`; `float bumpFrequency = 5.0f`, `bumpAmplitude = 0.50f`, `bumpRotationDeg = 0.0f`; palette `primaryColor`, `secondaryColor`, `colorNoiseFrequency = 0.9f`, `colorVariation = 0.60f` | Foliage placement, architecture/distribution, silhouette, bump, palette, seasonal drop/autumn mix and long-term wind response (applied to card stiffness). `enabled` gates leaf generation (default SDF leaf-cluster scene and leaf cards); the tree octree SDF never stamps clusters. `operator==` defaulted. |
-| `TreeParameters` | `TreeParameters.hpp` | Species/age/LOD metadata: `TreeSpeciesId species = GenericBroadleaf`, `TreeAgeStage ageStage = Mature`, `TreeGenerationLod generationLod = Full`; crown: `CrownShape crownShape`, `AttractorDistribution crownDistribution`, `AttractorDistributionParameters distributionParams`, `float crownCenterY=1.30f`, `crownRadiusXZ=0.72f`, `crownRadiusY=0.62f`, `crownFlattenZ=1.0f`, `crownShellThickness=0.30f`, `glm::vec2 crownAsymmetry{}`, `crownEnvelopeVariation=0`, `crownDensityDistribution=0`, `int attractorCount=1000`, `seed=42`; growth: `float influenceRadius=0.42f`, `killRadius=0.16f`, `segmentLength=0.15f`, `upwardBias=0.06f`, `int maxIterations=300`, `maxNodes=1500`, `TreeGrowthParameters growth`, `TreeGrowthEnvironment environment`, `BranchingProfile branching`; trunk extras `trunkInitialHeight`, `trunkCurvature`, `trunkAsymmetry`, `trunkBranchingHeight`, `trunkIrregularity`; taper: `TaperFunction taperFunction`, `rootRadius`, `taper`, `taperRate`, `pipeExponent`, `minRadius`, `std::array<float,8> branchOrderRadiusScale`, `radiusVariation`; variation `individualVariation`, `crownVariation`, `branchVariation`, `foliageVariation`; `FoliageParameters foliage`; `meshMinSize`; light fields `emitLight`, `lightColor`, `lightIntensity`, `lightRange`, `lightGlow` | Complete generator input snapshot; `operator==` defaulted. `lightIntensity` multiplier, `lightRange` cutoff (`0` unlimited), `lightGlow` halo (`0..5`); emission off by default. `sameGeometry()` excludes light-only fields. |
+| `TreeParameters` (`TreeParameters.hpp/.cpp`) | Species/age/season/LOD metadata: `TreeSpeciesId species = GenericBroadleaf`, `TreeAgeStage ageStage = Mature`, `TreeGenerationLod generationLod = Full`, `TreeSeason season = Summer`; crown/distribution/growth/trunk/bark/roots/features/thickness/variation/foliage blocks (all documented in the header); `BotanicalMaterialBinding materials` (six canonical identity strings, empty default = legacy/no binding); `meshMinSize`; light fields `emitLight`, `lightColor`, `lightIntensity`, `lightRange`, `lightGlow`. | Complete generator input snapshot. Defaulted `operator==` includes `materials` and every field. `sameGeometry(other)` compares identity/seed, crown/distribution, growth/environment/branching, trunk/roots/taper/details, variation, foliage placement/silhouette/pruning geometry, feature geometry and `meshMinSize`; excludes binding, bark appearance, foliage material/palette/bump/leaf metadata, feature colours and light. `sameMaterial(other)` compares semantic binding, identity/presentation context, bark material fields, foliage material/palette/bump/leaf metadata and feature presentation (including dual geometry/material fields), excludes light. `sameLight(other)` compares the five light fields independently. `lightIntensity` multiplier, `lightRange` cutoff (`0` unlimited), `lightGlow` halo (`0..5`); emission off by default. |
 | `TreeGenerator::Stats` | `TreeGenerator.hpp` | `int nodes`, `segments`, `attractors`, `acceptedAttractors`, `consumedAttractors`, `aliveAttractors`, `iterations`, `maxDepth`, `maxBranchOrder`, `foliageClusters`; `double generationMs`; `std::size_t geometryMemoryBytes`; `bool capped` | Extended stats reported for UI/caching; `capped` reports hitting `TreeParameters::maxNodes`. |
 | `TreeNode` | `TreeNode.hpp` | `glm::vec3 position`; `float radius`; `int parent = -1`, `depth = 0`, `branchOrder = 0`; `TreeNode()`; `TreeNode(const glm::vec3& pos, float r, int p, int d, int order = 0)` | `parent` indexes `TreeGenerator::nodes`; the root uses -1. |
 | `Attractor` | `Attractor.hpp` | `glm::vec3 position`; `int nearest = 0`; `bool alive = true` | Attractor plus cached nearest node. |
@@ -171,8 +171,16 @@ World-space light emitted from a tree's crown center (disabled by default), buil
   `segmentLengthScale`, `foliageClusterScale`, `maxBranchOrder`);
   `treeGenerationLodSettings(lod)` returns the reduction table.
 - `TreeGenerationConfig` (`TreeGenerationConfig.hpp/.cpp`) `{ uint64_t hash; }`
-  returned by `treeGenerationConfig(const TreeParameters&)` — stable explicit-
-  field FNV-1a configuration hash for cache keys.
+  with three explicit-field FNV-1a functions:
+  `treeGenerationConfig(const TreeParameters&)` — legacy mixed-field hash kept
+  byte-compatible (same offset/prime/field order) for `BiomeTreeCache` and
+  existing regression tests; `treeGeometryConfig(const TreeParameters&)` —
+  geometry-only dependency key with domain tag and
+  `kTreeGeometryConfigRevision = 1`; `treeMaterialConfig(const TreeParameters&)`
+  — material/presentation/light key with separate domain tag,
+  `kTreeMaterialConfigRevision = 1`, fixed-slot length-prefixed byte hashing of
+  the six semantic strings. Geometry and material hashes share no raw struct
+  bytes or padding.
 - `TreeSpatialGrid` (`TreeSpatialGrid.hpp/.cpp`): `reset(boundsMin, boundsMax,
   cellSize)`, `clear()`, `insert(index, position)`,
   `forEachNear(position, radius, fn)`, `hasWithin(position, radius, points)`,
@@ -234,6 +242,11 @@ World-space light emitted from a tree's crown center (disabled by default), buil
 - `TreeParametersValidator` (`TreeParametersValidator.hpp/.cpp`):
   `static bool validate(const TreeParameters&, std::string* error = nullptr)`;
   `static bool sanitize(TreeParameters&, std::string* error = nullptr)`.
+  Validation accepts an empty legacy binding or calls
+  `BotanicalMaterialCatalog::validateBinding()` for a non-empty six-slot
+  binding (canonical grammar, known species, correct organ per slot); it never
+  resolves availability and `sanitize()` never fills, normalizes or rewrites
+  semantic keys.
 - `TreeValidationCameraKind` (`TreeValidationCameraKind.hpp`): `Front = 0`,
   `Side`, `ThreeQuarter`, `TrunkCloseup`, `FoliageCloseup`, `RootCloseup`,
   `CrownSilhouette`, `Count`; `treeValidationCameraKindName()`.
@@ -278,8 +291,11 @@ World-space light emitted from a tree's crown center (disabled by default), buil
   primary/secondary/fine/exposure/buttress/flare/twist/bias; flower/fruit
   enabled/types/colors/sizes/densities/maxFeatures/clusterRadius/
   heightFraction/seasons/persistence/matureStage; `variationIntensity`. All
-  default neutral so legacy snapshots remain compatible; equality, `sameGeometry`
-  and `treeGenerationConfig()` include them.
+  default neutral so legacy snapshots remain compatible; equality includes
+  them, the dependency groups are split between `sameGeometry()`/
+  `treeGeometryConfig()` and `sameMaterial()`/`treeMaterialConfig()`, and light
+  uses `sameLight()`. `materials` defaults empty and is owned one-way via
+  `BotanicalMaterialBinding.hpp` (no catalog include in `TreeParameters.hpp`).
 - `TreeGenerator` adds public vectors `roots`, `features`, `cavities`,
   `detailSegments`; `Stats` adds `rootNodes`, `rootSegments`, `features`,
   `deadBranches`, `brokenBranches`, `cavities`, `trunkDetailSegments`.

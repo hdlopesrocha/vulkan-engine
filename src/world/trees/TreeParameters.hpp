@@ -4,6 +4,7 @@
 
 #include <glm/glm.hpp>
 
+#include "src/world/botanical/BotanicalMaterialBinding.hpp"
 #include "src/world/trees/AttractorDistribution.hpp"
 #include "src/world/trees/AttractorDistributionParameters.hpp"
 #include "src/world/trees/BotanicalFeatureType.hpp"
@@ -151,6 +152,12 @@ struct TreeParameters {
     // ── Foliage ─────────────────────────────────────────────────────────
     FoliageParameters foliage;
 
+    // ── Semantic material identity ──────────────────────────────────────
+    // Six canonical tree-material slots (trunk/branch bark, root bark, exposed
+    // root, deadwood and detail wood). Empty is the explicit legacy/no-binding
+    // state; resolved brush integers and material domains never live here.
+    BotanicalMaterialBinding materials;
+
     // ── Scene stamping ──────────────────────────────────────────────────
     // Octree leaf size in world units. Smaller resolves thin branches, at a
     // steep cost in nodes/mesh work; 2.0 is the visual sweet spot.
@@ -165,18 +172,17 @@ struct TreeParameters {
 
     bool operator==(const TreeParameters&) const = default;
 
-    // True when only the light-emission fields differ, so toggling light
-    // settings never rebuilds the skeleton or restamps the octree.
-    bool sameGeometry(const TreeParameters& other) const {
-        TreeParameters a = *this;
-        TreeParameters b = other;
-        a.emitLight = b.emitLight = false;
-        a.lightColor = b.lightColor = glm::vec3(0.0f);
-        a.lightIntensity = b.lightIntensity = 0.0f;
-        a.lightRange = b.lightRange = 0.0f;
-        a.lightGlow = b.lightGlow = 0.0f;
-        return a == b;
-    }
+    // Explicit dependency-group comparisons (implemented in TreeParameters.cpp
+    // with auditable field lists):
+    //  - sameGeometry: fields that can change generated skeleton, topology,
+    //    radii/roots/details, foliage placement/extents, feature geometry or
+    //    stamped resolution.
+    //  - sameMaterial: semantic binding, bark/foliage/feature material and
+    //    presentation inputs (excluding the five light fields).
+    //  - sameLight: the five crown light-emission fields independently.
+    bool sameGeometry(const TreeParameters& other) const;
+    bool sameMaterial(const TreeParameters& other) const;
+    bool sameLight(const TreeParameters& other) const;
 };
 
 } // namespace tree

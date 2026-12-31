@@ -36,7 +36,7 @@ void BotanicalBarkMaterial::applyToSettings(
     settings.technique = ProceduralCompositionTechnique::SurfaceShift;
 }
 
-void BotanicalBarkMaterial::applyToTreeParameters(
+void BotanicalBarkMaterial::applyAppearanceToTreeParameters(
     const BotanicalBarkProfile& bark, const BotanicalWoodProfile& wood,
     tree::TreeParameters& parameters) {
     parameters.barkMaterialBase = bark.materialBase;
@@ -48,11 +48,6 @@ void BotanicalBarkMaterial::applyToTreeParameters(
     parameters.barkPlateScale = std::clamp(bark.plateScale, 0.2f, 3.0f);
     parameters.barkCorkThickness = std::clamp(bark.corkThickness, 0.0f, 1.0f);
     parameters.barkPeeling = std::clamp(bark.peelAmount, 0.0f, 1.0f);
-    parameters.trunkTwist = std::clamp(std::max(parameters.trunkTwist,
-                                                bark.twist * 0.5f),
-                                       0.0f, 1.5f);
-    parameters.trunkKnotTendency = std::clamp(
-        std::max(parameters.trunkKnotTendency, bark.knotTendency), 0.0f, 1.0f);
     if (bark.model == BotanicalBarkModel::CorkOak)
         parameters.barkType = tree::BarkType::Cork;
     else if (bark.model == BotanicalBarkModel::StrawberryTree)
@@ -70,4 +65,29 @@ void BotanicalBarkMaterial::applyToTreeParameters(
     if (wood.exposedColor.x >= 0.0f)
         parameters.barkPrimaryColor = glm::mix(parameters.barkPrimaryColor,
                                                wood.exposedColor, 0.08f);
+}
+
+void BotanicalBarkMaterial::applyMorphologyToTreeParameters(
+    const BotanicalBarkProfile& bark, tree::TreeParameters& parameters) {
+    parameters.trunkTwist = std::clamp(std::max(parameters.trunkTwist,
+                                                bark.twist * 0.5f),
+                                       0.0f, 1.5f);
+    parameters.trunkKnotTendency = std::clamp(
+        std::max(parameters.trunkKnotTendency, bark.knotTendency), 0.0f, 1.0f);
+}
+
+void BotanicalBarkMaterial::applyMorphologyToTreeParameters(
+    const tree::BarkProfile& bark, tree::TreeParameters& parameters) {
+    // Species presets already assign trunkKnotTendency from the authoritative
+    // TrunkProfile; applying bark.knotTendency here would raise presets such
+    // as banana (trunk 0.08, bark 0.10) and change pre-Task-24 geometry.
+    parameters.trunkTwist = std::clamp(std::max(parameters.trunkTwist,
+                                                bark.twist * 0.5f),
+                                       0.0f, 1.5f);
+}
+
+void BotanicalBarkMaterial::applyToTreeParameters(
+    const BotanicalBarkProfile& bark, const BotanicalWoodProfile& wood,
+    tree::TreeParameters& parameters) {
+    applyAppearanceToTreeParameters(bark, wood, parameters);
 }

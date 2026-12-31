@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "src/geometry/procedural/ProceduralTextureCatalog.hpp"
+#include "src/world/botanical/BotanicalMaterialCatalog.hpp"
 
 namespace tree {
 namespace {
@@ -101,6 +102,14 @@ bool TreeParametersValidator::validate(const TreeParameters& p,
         p.barkMaterialBase < 0 ||
         p.barkMaterialBase >= static_cast<int>(kProceduralTextureBaseCount))
         return fail("bark colour/material base invalid");
+    if (!p.materials.empty()) {
+        std::string bindingError;
+        if (!BotanicalMaterialCatalog::validateBinding(p.materials,
+                                                       &bindingError)) {
+            if (error) *error = "materials: " + bindingError;
+            return false;
+        }
+    }
     if (!finite(p.rootDepth) || p.rootDepth < 0.0f || p.rootDepth > 4.0f ||
         !finite(p.rootSpread) || p.rootSpread < 0.0f ||
         p.rootSpread > 4.0f || !finite(p.rootDensity) ||

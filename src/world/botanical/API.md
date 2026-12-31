@@ -116,8 +116,16 @@
   `decay`, `albedo`, `roughness`, `ao`.
 - `class BotanicalBarkCatalog` — `profiles()`, `find(id)`, `profileFor(id)`,
   `wood(id)`, `woodFor(id)`, `validateAll(error)`.
-- `class BotanicalBarkMaterial` — `applyToSettings(profile, settings)` and
-  `applyToTreeParameters(bark, wood, parameters)` (material-only fields).
+- `class BotanicalBarkMaterial` —
+  `applyToSettings(profile, settings)`;
+  `applyAppearanceToTreeParameters(bark, wood, parameters)` (appearance-only:
+  legacy bark base/colours/roughness/fissure/cork/peel/plate/type, never
+  geometry); `applyMorphologyToTreeParameters(const BotanicalBarkProfile&, TreeParameters&)`
+  (max twist/knot geometry contribution) and
+  `applyMorphologyToTreeParameters(const tree::BarkProfile&, TreeParameters&)`
+  (species profile twist max, authoritative trunk knot preserved);
+  `applyToTreeParameters(bark, wood, parameters)` (appearance-only compatibility
+  wrapper).
 
 ## Leaf morphology and distribution (Task 14)
 
@@ -522,7 +530,13 @@
   — default layers are bit-identical to
   `tree::treeSpecimenParameters(species.legacySpecies, stage, seed, season, variationIntensity)`;
   layer enable/material overrides map to existing `TreeParameters` flags and
-  material indices.
+  material indices. The snapshot inherits the species preset's default
+  `TreeParameters::materials`; exact canonical `bark.<slug>` profiles override
+  `trunkBark`+`branchBark`, `root.<slug>` maps to canonical
+  `root-bark.<slug>` and `root-bark.<slug>` overrides `rootBark`, and
+  `wood.<slug>` overrides `exposedRoot`+`deadwood`+`detailWood`. `leaf.`,
+  `reproductive.` and `secondary.` are not wood slots; noncanonical variants
+  leave the binding unchanged and legacy indices/enables still apply.
 
 ## Semantic material catalog (Tasks 20/22)
 

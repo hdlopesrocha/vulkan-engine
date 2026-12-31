@@ -90,8 +90,12 @@
   — applies scalar and botanical age progression fields with finite bounds.
 - `void applyTreeSpeciesProfile(const TreeSpeciesProfile& profile,
   TreeAgeStage ageStage, TreeParameters& params)` — copies all profile blocks
-  (including bark/roots/features/foliage) and applies the stage and deterministic
-  profile-seed variation; never mutates the profile.
+  (including bark/roots/features/foliage), assigns
+  `BotanicalMaterialCatalog::defaultBinding(profile.id)` into
+  `params.materials`, applies the bark profile's twist morphology once via
+  `BotanicalBarkMaterial::applyMorphologyToTreeParameters(profile.bark, params)`
+  (the authoritative trunk knot assignment is preserved), then applies the stage
+  and deterministic profile-seed variation; never mutates the profile.
 - `void applyTreeSpeciesAge(const TreeSpeciesProfile& profile, float age,
   TreeParameters& params)` — interpolates `age` in [0,4] and applies to a
   snapshot.
