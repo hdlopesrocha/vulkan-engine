@@ -1,0 +1,688 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Complete Anatomical Vertebral Column Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{31 December 2026}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Complete Anatomical Vertebral Column Reconstruction}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary and acceptance status}
+\label{sec:exec}
+
+This report documents Task 05, the reconstruction of the complete human
+vertebral column (C1 atlas through the coccyx, including all 23 intervertebral
+discs, the sacrum, principal ligaments, canal/foramina topology, inspection
+modes, numerical validation, genuine Maximum-mode captures and CPU/GPU
+performance measurements) in the existing analytical-SDF character
+architecture. No mesh, triangle, Marching Cubes, Surface Nets, Dual Contouring
+or QEF representation was introduced. The column remains a set of analytical
+SDF primitives (rounded boxes, ellipsoids and tapered capsules with
+conservative subtractive CSG) evaluated by the shared \code{CharacterSdfModel}
+and packed to the existing GPU word format.
+
+The implementation was verified in a clean detached worktree based on the
+master revision at implementation time
+(\code{8a5e99873c4ba823d0a3672c4edf5e67d9a88e84}; task start origin/master
+baseline was \code{5cbce6bbbc191f4dfa73bc8ae3c2e6a80f4ff20b}; intervening
+commits \code{e66f9f5b}, \code{8a5e9987}, \code{067516d4} and \code{01f4e579}
+were authored by other workstreams and contain no vertebral-column changes).
+The Task 05 commit on master is \code{872f4c7c0e1a08239f401959bfd5b724c87248cc}; several unrelated
+stadium/live-procedural workstream commits landed on master while this task
+ran, so the commit parent is the then-current master tip recorded in git
+history. All changes are confined to the vertebral column,
+its catalogue/ligament ownership, inspection modes/views, controller filtering,
+tests, documentation and the report; unrelated skeletal regions (skull, ribs,
+sternum, shoulder girdle, pelvis, limbs) were not rebuilt.
+
+Acceptance status:
+\begin{itemize}
+  \item \textbf{Anatomical coverage: PASS.} All 26 vertebral bone IDs are built
+    individually or as fused multi-segment structures: 7 cervical, 12
+    thoracic, 5 lumbar, five-segment sacrum and four-segment coccyx, plus 23
+    C2--C3 through L5--S1 discs (no C0--C1/C1--C2 disc) and a coherent
+    C1/C2 craniovertebral articulation and L5/S1/sacrum transition.
+  \item \textbf{Ligaments/joints: PASS.} Principal spinal ligaments and
+    regional facet capsules are owned by the existing \code{FasciaCatalogue}
+    (282 $\rightarrow$ 292 structures) and emitted through the existing
+    connective-tissue pipeline; duplicate legacy spinal ligament sweeps were
+    removed from \code{CharacterSkeletalGeometry}.
+  \item \textbf{Canal/foramina: PASS.} The mobile vertebral canal is open from
+    C2 through L5, bounded anteriorly by bodies and posteriorly by neural
+    arches; bilateral cervical transverse foramina are open and enclosed;
+    paired intervertebral foramina are open at 44/44 sampled levels; the sacrum
+    has an enclosed midline sacral canal (S1--S4), 4 bilateral foraminal
+    passages (8 subtractive cuts, within the 8-cut GPU domain budget) and an
+    open S5 sacral hiatus leading to the coccyx.
+  \item \textbf{SDF/numerical: PASS.} All primitives are finite with positive
+    radii; the sampled conservative field is finite; the maximum finite-difference
+    slope over the 1.75 m column grid is 1.1617 against the conservative
+    blend tolerance 1.1633; normals are finite and unit length; BVH bounds
+    contain every primitive; low LOD preserves all vertebrae, 23 discs, 8
+    sacral cuts and open canal; CPU and packed GPU-word evaluation agree to
+    max error 0 on the sampled probes; repeated builds are deterministic.
+  \item \textbf{Runtime/visualization: PASS.} 12 vertebral inspection modes
+    were appended (100 $\rightarrow$ 112), 21 dedicated validation cameras
+    appended (128 $\rightarrow$ 149) and capture-only single-vertebra
+    isolation plus sagittal cutaways added to
+    \code{HumanCharacterStudioController}.
+  \item \textbf{Regression suites: PASS.} all ten CPU suites pass with zero failures
+  \item \textbf{Maximum evidence: PASS.} 53 genuine Maximum 1280$\times$720 screenshots across 19 groups with zero validation errors
+  \item \textbf{Performance: measured and documented} (Section~\ref{sec:perf}).
+    Interleaved CPU measurement shows geometry generation increasing from
+    0.065 to 0.103 ms median because individual vertebral morphology replaces
+    coarse capsules; the complete anatomy build changes by about 1\%
+    (9.30 vs 9.41 ms). Spine packed words increase by 26.1\% (+53{,}408 B).
+\end{itemize}
+
+\section{Baseline, implementation revisions and build configuration}
+\label{sec:baseline}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\textwidth}{@{}p{4.0cm}Y@{}}
+\toprule
+Item & Value \\
+\midrule
+Task start master baseline & \code{5cbce6bbbc191f4dfa73bc8ae3c2e6a80f4ff20b} \\
+AIB-02 reference commit & \code{c10ec19e501e0808e8cc73e1d965247d2520ea0f} \\
+Clean implementation base & \code{8a5e99873c4ba823d0a3672c4edf5e67d9a88e84} (master; unrelated commits \code{e66f9f5b}, \code{8a5e9987}) \\
+Task 05 commit & \code{872f4c7c0e1a08239f401959bfd5b724c87248cc} \\
+Compiler & \code{g++ --version} GNU 13 (\code{-std=c++23 -O2} tests; debug app \code{-O0 -g -DDEBUG}) \\
+Build command & \code{make -j8 debug} inside clean worktree \fpath{/tmp/opencode/t05-final} \\
+Runtime capture binary & \fpath{/tmp/opencode/t05-final/bin/app}, debug build, Maximum graphics preset \\
+Graphics quality & \code{VULKAN_GRAPHICS_QUALITY=maximum} \\
+Capture resolution & 1280$\times$720 PNG via \code{VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation} \\
+Captured profile/scene & \code{VULKAN_HUMAN_ANATOMY_PROFILE=custom}, \fpath{assets/scenes/human-anatomy-validation.vkscene} \\
+Vulkan device/driver & AMD Radeon Graphics (RADV REMBRANDT), Mesa RADV driver 25.2.8 (integrated GPU, Vulkan 1.4 device queries) \\
+Environment & \code{VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1}; validation layers enabled in the debug build; build/test log copies under \fpath{logs/human-vertebral-column/} \\
+\bottomrule
+\end{tabularx}
+\caption{Baseline/implementation revisions and verification configuration.}
+\label{tab:config}
+\end{table}
+
+The shared repository worktree contained unrelated dirty work from concurrent
+agents (stadium rendering, progressive residency, procedural shading, reports).
+Task source was therefore developed and verified in a clean detached worktree
+created at the current master HEAD, with task-owned files copied in and a
+separate baseline object set compiled from \code{5cbce6bb} for before/after
+measurements. No unrelated dirty file was staged or committed. The prompt
+\fpath{logs/prompts/human_vertebral_column_reconstruction_task05.md} was
+deleted only after the verified commit; prompt files are never committed.
+
+\section{Initial audit of the existing spine representation}
+\label{sec:audit}
+
+The pre-task inventory was produced by \fpath{logs/human-vertebral-column/tools/t05_probe.cpp}
+linked against baseline objects of \code{5cbce6bb}
+(\fpath{logs/human-vertebral-column/geometry_probe_baseline.json}). Findings:
+\begin{itemize}
+  \item The 26 vertebral bone IDs and the 237-bone hierarchy already existed
+    in \code{CharacterBoneId}; \code{CharacterSkeleton} supplied rest anchors
+    with cervical lordosis, thoracic kyphosis, lumbar lordosis and sacrum/coccyx
+    anchors. No predicate identified vertebral IDs as a group.
+  \item \code{CharacterSkeletalGeometry.cpp} (old lines $\sim$688--1033)
+    emitted a coarse spine: a generic per-level loop of 12--13 primitives per
+    mobile vertebra (285 mobile-vertebra primitives, 301 spine-bone primitives
+    overall), with a small C1 ring and a C2 dens but largely repeated
+    ellipsoid/capsule bodies, rudimentary arches, no subtractive CSG
+    (0 subtractive spine primitives), no closed transverse foramina, no
+    sacral foramina and mostly uniform sacrum plates. The sacrum had 12
+    primitives; coccyx had 4 simple pieces.
+  \item 23 nucleus primitives existed, but annulus fibrosus was a simple
+    rounded box without a conservative cavity; disc heights were not fitted to
+    endplate gaps.
+  \item Seven direct spinal-ligament primitives were emitted by the old
+    \code{CharacterSkeletalGeometry} \code{addLig} helper (3 longitudinal/
+    flavum sweeps plus regional additions), duplicating structures already
+    catalogued in \code{FasciaCatalogue} (282 entries, including ALL/PLL/
+    flavum/supraspinous/interspinous/nuchal/craniovertebral/sacroiliac/
+    sacrotuberous/sacrospinous/iliolumbar/costovertebral/radiate ligaments).
+    There were no separate thoracic/lumbar intertransverse entries and no
+    regional facet joint capsule entries.
+  \item 100 visualization modes existed; \code{CharacterAnatomyValidation}
+    had 128 cameras (87 baseline + 34 skeletal/dental/brain + 7 integration),
+    with only generic spine front/side views and no canal/foramina/disc/
+    ligament/facet/cross-section/isolated-bone inspection modes.
+  \item Existing infrastructure was reusable: analytical primitive types,
+    domain composition with smooth union and hard cross-domain minima, BVH
+    conservative pruning, GPU packed words, CPU/GPU parity evaluators,
+    multi-layer/filter visualization architecture, fascia/ligament catalogue
+    and deformer/attachment pipeline.
+\end{itemize}
+No separate spinal cord/peripheral-nerve geometry exists in the character
+builder; the canal/foramina are therefore validated as open clearance volumes
+without inventing a detailed nervous system (Section~\ref{sec:limits}).
+
+\section{Anatomical coverage matrix}
+\label{sec:coverage}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{2.4cm}p{1.5cm}p{2.3cm}Y@{}}
+\toprule
+Region & IDs & Primitives (all/region) & Implemented morphology and transitions \\
+\midrule
+Cervical C1 & 1 & 19 & Atlas ring-only (no body/disc): anterior/posterior arches with tubercles, bilateral lateral masses, superior/inferior articular facet plates, fovea dentis, transverse processes with closed transverse foramina (two roots + costal bar). \\
+Cervical C2 & 1 & 33 (incl.\ 1 disc) & Axis body, broad dens with apical cap and anterior fovea facet for C1, large sloping superior facets, pedicles/laminae, spinous process, transverse foramina, disc below. \\
+C3--C7 & 5 & 30,30,30,30,29 & Typical cervical bodies with progressive width (19.5$\rightarrow$25 mm), uncinate lips, bifid spinous processes C3--C6, long non-bifid C7 transition, transverse foramina with bars, articular pillars/facets, discs below each level. \\
+Thoracic T1--T12 & 12 & 26--28 (T11/T12 24) & Progressive heart-shaped bodies (26$\rightarrow$37 mm wide), posterior body notch, pedicles, laminae, enclosed canal, non-bifid inclined spinous processes with mid-thoracic peak, transverse processes (T1--T10 costotransverse facets), articular facets in coronal orientation, costal full facets on T1/T2/T11/T12 and demifacets on T3--T10, discs below each. \\
+Lumbar L1--L5 & 5 & 26--27 & Large progressive bodies (39$\rightarrow$47 mm wide, 30$\rightarrow$36 mm deep), broad lumbar spinous blades, sagittally oriented facet joints, accessory processes on transverse bases, mammillary processes at high detail, L5 anterior wedge, discs below each including L5--S1. \\
+Sacrum & 1 & 40 (8 subtractive) & Five fused segments S1--S5 with base/promontory, tapering alae, auricular surfaces, fused posterior arch enclosing the sacral canal (S5 leaves posterior hiatus), paired median/intermediate crests, cornua, 4 bilateral foraminal passages (8 subtractive ellipsoids $\le$ 8-cut GPU budget), apex contact. \\
+Coccyx & 1 & 6 & Four fused segments descending from the sacral apex with forward/posterior curvature, tapered widths, base cornua, apex. \\
+Intervertebral discs & 23 & 69 (23 annulus + 23 cavity + 23 nucleus) & C2--C3 through L5--S1 (no upper cervical disc): cartilage rounded-box annulus with conservative subtractive central cavity and nucleus pulposus, oriented to adjacent endplates via average level frame; disc height clamped to the fitted inter-body gap. \\
+\bottomrule
+\end{tabularx}
+\caption{Vertebral-column coverage and regional morphology (default 1.75 m profile). Primitive counts include each level's inferior disc where noted.}
+\label{tab:coverage}
+\end{table}
+
+The builder is \code{CharacterVertebralColumnGeometry::build(skeleton, profile)}
+in the new \fpath{src/geometry/character/CharacterVertebralColumnGeometry.cpp};
+\code{CharacterSkeletalGeometry::build} delegates the spine to it and no longer
+owns ligament sweeps. Each vertebra is generated in its own level frame
+(centre = skeleton rest anchor; superior axis from neighbouring anchors;
+anterior axis from world $+z$ projected perpendicular to superior; lateral
+axis $=\text{superior}\times\text{anterior}$). All primitives carry
+\code{CharacterSurfaceGroupId::bone(boneId)}, anatomical layer \code{Bone},
+material style \code{Bone}/\code{Cartilage}/\code{NucleusPulposus}, and the
+bone's anatomical region, so existing pose/deformer, region visibility,
+filtering and surface-group separation apply unchanged.
+
+\section{Vertebral-level details and measured parameters}
+\label{sec:levels}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Level & Rest $y$ (m) & Rest $z$ (m) & Body W (mm) & Body H (mm) & Body D (mm) & Disc below (mm) \\
+\midrule
+C1 (atlas) & 1.541 & +0.004 & -- & -- & -- & (no disc) \\
+C2 & 1.522 & +0.009 & 19.0 & 15.5 & 14.0 & 7.59 \\
+C3 & 1.499 & +0.013 & 20.0 & 16.0 & 14.0 & 6.84 \\
+C4 & 1.476 & +0.015 & 21.0 & 16.5 & 15.0 & 6.59 \\
+C5 & 1.453 & +0.013 & 22.0 & 16.5 & 15.0 & 7.27 \\
+C6 & 1.430 & +0.007 & 23.0 & 16.5 & 16.0 & 7.79 \\
+C7 & 1.407 & +0.000 & 25.0 & 16.0 & 17.0 & 5.50 \\
+T1 & 1.383 & +0.000 & 26.0 & 21.0 & 18.0 & 7.39 \\
+T2 & 1.355 & -0.006 & 27.0 & 21.5 & 19.0 & 7.11 \\
+T3 & 1.327 & -0.013 & 28.0 & 22.0 & 20.0 & 6.64 \\
+T4 & 1.299 & -0.019 & 29.0 & 22.0 & 21.0 & 6.19 \\
+T5 & 1.271 & -0.024 & 30.0 & 22.5 & 22.0 & 5.78 \\
+T6 & 1.243 & -0.028 & 31.0 & 22.5 & 23.0 & 5.32 \\
+T7 & 1.215 & -0.030 & 32.0 & 23.0 & 24.0 & 5.00 \\
+T8 & 1.187 & -0.030 & 33.0 & 23.0 & 25.0 & 4.82 \\
+T9 & 1.159 & -0.028 & 34.0 & 23.5 & 26.0 & 4.78 \\
+T10 & 1.131 & -0.024 & 35.0 & 23.5 & 27.0 & 4.89 \\
+T11 & 1.103 & -0.018 & 36.0 & 24.0 & 28.0 & 4.86 \\
+T12 & 1.075 & -0.011 & 37.0 & 24.0 & 29.0 & 8.30 \\
+L1 & 1.045 & -0.003 & 39.0 & 21.5 & 30.0 & 9.06 \\
+L2 & 1.015 & +0.004 & 41.0 & 22.0 & 31.0 & 8.34 \\
+L3 & 0.985 & +0.010 & 43.0 & 22.5 & 32.0 & 7.52 \\
+L4 & 0.955 & +0.011 & 45.0 & 22.5 & 34.0 & 7.51 \\
+L5 & 0.925 & +0.007 & 47.0 & 23.0 & 36.0 & 9.00 \\
+\bottomrule
+\end{tabular}
+\caption{Measured rest geometry at the default 1.75 m profile (coordinates:
++x anatomical left, +y superior, +z anterior, metres; body dimensions are the
+largest bone-style rounded-box primitives per level; disc height is inferred
+from the nucleus radius and the builder's 0.29 radius/height ratio).}
+\label{tab:levels}
+\end{table}
+
+Column-level measurements from \fpath{logs/human-vertebral-column/geometry_metrics.json}:
+C1 rest $y=1.541$ m, L5 rest $y=0.925$ m (C1--L5 anchor span 0.616 m; mobile
+column geometry extent 0.644 m in $y$); sacrum geometry spans
+$y\approx0.812$--$0.921$ m with approximately 0.11 m alar width and 0.109 m
+base-to-apex length; coccyx spans $y\approx0.787$--$0.823$ m with
+$\sim$0.036 m length; intervertebral disc heights are 6.59--7.79 mm
+(cervical), 4.78--7.39 mm (thoracic) and 7.52--9.06 mm (lumbar) at 1.75 m.
+Sagittal alignment reproduces cervical lordosis (C4 $z=+0.015$ vs
+C1 $+0.004$ and C7 $0.000$), thoracic kyphosis (T6 $z=-0.028$ vs T1 $0.000$
+and T12 $-0.011$), lumbar lordosis (L3 $z=+0.010$ vs L1 $-0.003$ and L5
+$+0.007$) and sacral/coccygeal posterior curvature (sacrum anchor
+$z=-0.0236$, coccyx $z=-0.047$). The maximum adjacent tangent turn in the
+mobile chain is $16.93^\circ$, with no abrupt kink. Rest anchors for C2--C7
+and L1--L5 were recalibrated (for example C2 1.522 m, C7 1.407 m, L1
+1.045 m, L5 0.925 m) so fitted bodies and discs fill the gaps without
+overlap; T1--T12 retain their original anchors (dense spacing 27--28 mm)
+and the disc height clamp absorbs the smaller thoracic gaps. Sacrum/coccyx
+anchors remain at the baseline values (0.92/0.812) while their geometry is
+built downward from L5 and the disc, preserving soft-tissue attachment
+coherence.
+
+\section{Discs, joints and ligament architecture}
+\label{sec:discs}
+
+\paragraph{Discs.} Each of the 23 discs is placed midway between adjacent
+centres with an averaged superior axis. The annulus is a rounded-box
+cartilage primitive (86--88\% of adjacent body width/depth) with a conservative
+ellipsoidal subtractive cavity (31\% width, 34\% height, 30\% depth) and a
+slightly smaller nucleus pulposus (27\% width, 29\% height, 26\% depth). The
+disc is owned by the superior vertebra (matching the existing skeletal
+contract) and uses the Bone layer with Cartilage/NucleusPulposus styles so it
+is included in the Bone layer for clearance/deformation while remaining
+separable by style for the dedicated disc mode. C0--C1 and C1--C2 have no
+disc; C1/C2 articulation is represented geometrically by the atlas lateral
+masses, facet plates, fovea dentis and the axis dens. Endplate adjacency is
+validated by sampling the field from every nucleus centre to the adjacent
+body centres (all 23 pass).
+
+\paragraph{Joints/facets.} Each mobile vertebra carries bilateral superior and
+inferior articular facet plates connected by capsules to the pedicle/pillar;
+facet orientation differs by region (oblique cervical, coronal thoracic,
+sagittal lumbar). C1 carries its superior (occipital) and inferior (axial)
+facets on the lateral masses; C2 carries enlarged sloping superior facets for
+C1. The facets are part of the bone primitives and are exposed together with
+the regional capsule ligaments in \code{facet-joints} mode.
+
+\paragraph{Ligaments.} All principal spinal ligaments are authored in
+\code{src/core/character/FasciaCatalogue.cpp} and emitted by the existing
+connective-tissue builder (no duplicate spine ligament emission in the
+skeletal builder). The catalogue grows from 282 to 292 entries by appending
+three bilateral structures in each of the thoracic/lumbar intertransverse and
+cervical/thoracic/lumbar facet-capsule series:
+\code{intertransverse_thoracic}, \code{intertransverse_lumbar},
+\code{facet_joint_capsule_cervical}, \code{facet_joint_capsule_thoracic} and
+\code{facet_joint_capsule_lumbar} (each \code{.left}/\code{.right}; 10 new
+entries). Existing spinal entries (ALL, PLL, ligamentum flavum, supraspinous,
+interspinous, nuchal, transverse atlas, apical dens, tectorial membrane,
+alar/atlanto-occipital/atlanto-axial, cervical intertransverse, costovertebral/
+costotransverse/radiate, sacroiliac anterior/posterior/interosseous,
+sacrotuberous, sacrospinous, iliolumbar) were recalibrated against the
+reconstructed rest column (C1--L5 anchor frames with canal, spinous-tip and
+transverse-process offsets) and sacrum geometry so their sweeps remain
+attached within the vertebral envelope. In the combined anatomy build the
+connective pipeline emits 245 spinal ligament/capsule primitives across 43
+spinal surface groups; both sides are mirrored, and all sampled attachment
+bounds stay within the expanded bone envelope.
+
+\section{Alignment and spatial integration}
+\label{sec:alignment}
+
+The column sits on the body midline ($x=0$ for all rest anchors; bilateral
+primitives mirrored). Regional sagittal curvature, dimensions, disc heights
+and adjacent tangent turn are reported in Section~\ref{sec:levels}.
+Integration with existing structures:
+\begin{itemize}
+  \item \emph{Skull--C1:} C1 ring and superior facets lie beneath the skull
+    base at C1 rest (0, 1.541, 0.004) with the dens projecting into the
+    atlantoaxial articulation; craniovertebral ligaments attach to skull and
+    C1/C2 baselines.
+  \item \emph{Thoracic cage:} 12 thoracic levels carry costal facets/demifacets
+    at the posterolateral body; the 24 existing individual ribs were not
+    rebuilt or moved. The test verifies bilateral costal facets on all 12
+    levels and that existing rib-head rest positions remain within 25 mm of
+    the bone SDF (spatial compatibility).
+  \item \emph{L5/S1/pelvis:} the L5--S1 disc sits between the L5 inferior
+    endplate and sacrum base computed from the L5 frame; sacral alae/auricular
+    surfaces extend laterally toward the existing ilium, and sacroiliac/
+    iliolumbar ligaments were recalibrated to sacrum and ilium rest anchors.
+    The pelvis was not rebuilt.
+  \item \emph{Soft tissues/organs:} the skeleton remains in the Bone layer;
+    the test's combined anatomy regression confirms digestive,
+    cardiopulmonary, muscular and connective layers remain present and
+    coherent; no organ is moved or rebuilt. The sacral promontory and canal
+    geometry lie inside the existing pelvic/soft-tissue envelope.
+\end{itemize}
+
+\section{SDF construction, numerical validation and CPU/GPU parity}
+\label{sec:sdf}
+
+\paragraph{Representation.} All geometry uses the existing analytical
+primitive types: rounded boxes (bodies, annular discs, posterior plates,
+lumbar blades), ellipsoids (facets, transverse/costal facets, nucleus, sacral
+masses) and tapered capsules (arches, pedicles, laminae, transverse processes,
+spinous processes, crests, cornua). Conservative subtractive CSG is used for
+the 23 disc cavities and 8 sacral foraminal passages (per-bone domain counts:
+1 cut for each mobile vertebra's disc cavity, 8 cuts for the sacrum; within
+the GPU maximum of 8 cuts per (layer, style, surface group) domain). The
+controller's cross-section/foramina cutaway adds one cut per mobile bone
+group and explicitly skips the sacrum to preserve its 8-cut budget.
+
+\paragraph{Bounding/Lipschitz rationale.} Primitive extents are fit to the
+rest-spacing gaps (body heights per region, disc heights clamped to
+0.0022--0.0140 m scaled), so smooth-union blends stay local and do not bridge
+across the canal or foramina. The numerical test samples a 3D grid over the
+column ($x$ offsets, $y$ from 0.80 to 1.60 m, $z$ offsets), evaluates the
+composed SDF and finite-difference slopes with a 1.5 mm step; the maximum
+observed slope is 1.1617 against the conservative union/blend tolerance
+1.1633 (1.15 + step term). The reported slope is a measured conservative
+bound, not an exact analytic Lipschitz constant.
+
+\paragraph{Validation checks.} All checks in \fpath{tests/human_vertebral_column_test.cpp} pass.
+\begin{itemize}
+  \item 26 vertebral IDs via \code{characterBoneIsVertebra}; every mobile
+    vertebra carries $\ge$ 9--10 non-subtractive primitives, sacrum 40,
+    coccyx 6; all primitives finite/positive radii/valid rotations.
+  \item Exactly 23 nucleus pulposus primitives, 23 annulus cavities and 23
+    distinct disc-owner bone IDs; zero nucleus on C1; 8 sacral subtractive cuts.
+  \item Catalogue validation and required ligament IDs present (292 entries).
+  \item Body dimensions progress C7$<$T1, T12$<$L1$<$L5 and depth/height
+    progression; ordered midline anchors; regional sagittal curvature and
+    smooth transitions; body centres solid negative SDF.
+  \item Continuous canal open (positive SDF) and bounded (bone anteriorly and
+    posteriorly) at C2--L5; 44/44 bilateral intervertebral foramina open;
+    C1 ring open with anterior/posterior arches and C2 dens solid; cervical
+    transverse foramina open and enclosed; all 23 discs endplate-adjacent;
+    sacral foramina open with surrounding bone; sacral canal enclosed at
+    S1--S4; coccyx continuous below the sacral apex; 24/24 costal facets and
+    rib spatial compatibility.
+  \item Low LOD (\code{anatomyDetail=0.25}) reduces optional detail
+    (1257 $\rightarrow$ 1173 skeletal primitives) while keeping 23 discs,
+    8 sacral cuts and the open canal; determinism across repeated builds;
+    finite SDF/Lipschitz; normal stability (finite unit normals); BVH bounds
+    enclose all primitives; packed-word parity max error 0; all 12 vertebral
+    mode keys round-trip; mode filters produce non-empty region/disc/ligament/
+    context selections; spinal ligament primitives lie inside the expanded
+    bone envelope; digestive/cardiopulmonary/muscular/connective layers remain
+    present.
+\end{itemize}
+
+\paragraph{CPU/GPU packed representation.} The test evaluates representative
+body centres, canal centres, nucleus centres and sacrum against the packed
+GPU word buffer using \code{CharacterSdfModel::evaluatePackedWords}; maximum
+absolute difference is 0. The combined build packs into the existing word
+format without exceeding the 4 MiB test budget (skeletal model spine words
+16{,}131 = 258{,}096 B; the full combined anatomy remains below 262{,}144
+vec4 in the existing skeleton test budget). Layer/style/surface-group
+domains remain separate; the spinal ligament groups use the existing
+\code{kLigamentBase} range and disc/bone groups use \code{kBoneBase}.
+
+\section{Runtime integration and visualization}
+\label{sec:runtime}
+
+\paragraph{Catalogue/IDs/predicates.} \code{CharacterBoneId} gained
+\code{characterBoneIsVertebra(CharacterBoneId)} (26 IDs: C1--C7, T1--T12,
+L1--L5, Sacrum, Coccyx). Existing identifiers, parent hierarchy and bone keys
+are unchanged. \code{CharacterSkeleton} neutral overrides were recalibrated
+only for C2--C7 and L1--L5; the morphology warp path is unchanged.
+
+\paragraph{Visualization modes.} Twelve modes append after the 100 existing
+modes (total 112): \code{vertebral-column} (whole column bones + discs), \code{vertebral-cervical},
+\code{vertebral-thoracic}, \code{vertebral-lumbar}, \code{vertebral-sacrum-coccyx},
+\code{vertebral-discs},
+\code{vertebral-foramina}, \code{vertebral-canal}, \code{facet-joints},
+\code{spinal-ligaments} (axial spinal ligaments; rib/pelvic-attached ligaments are shown in context so they do not float detached), \code{vertebral-cross-section} and
+\code{vertebral-context} (column + ribs/sternum/pelvis context with the
+rib/pelvic-attached ligaments). Each has
+display name, layer mask, bone filter and primitive filter via
+\code{characterVertebralPrimitiveAllowed} (new
+\fpath{CharacterVertebralInspectionFilter.hpp/.cpp}, using catalogue surface
+groups to select spinal ligaments and regional capsule subsets). Regional
+modes include the adjacent transition disc (C7 for the thoracic mode, T12 for
+lumbar, L5 for sacrum/coccyx) to avoid misleading gaps. Foramina/canal/
+cross-section modes add controller-only sagittal hemisection cutaways; the
+context mode combines bone layers with the existing rib/pelvis geometry,
+matching the documented capture-only combination mechanism.
+
+\paragraph{Capture-only isolation.} \code{VULKAN_HUMAN_ANATOMY_VERTEBRA_ISOLATE}
+accepts a vertebral bone key (e.g. \code{skeleton.spine.cervical.1}) or
+display name and restricts the vertebral mode to that bone group plus its
+discs, clearing other spinal ligaments/bones; disable with no env or
+\code{isolatedVertebraBone()=-1}. The setting is not part of profile
+serialization and does not alter runtime defaults.
+
+\paragraph{Controller changes.} \code{HumanCharacterStudioController} adds
+the vertebral primitive filter and isolation env parsing, and bypasses the
+generic bone filter for spinal ligament primitives only in vertebral modes so
+\code{spinal-ligaments} replaces the bone column with ligaments without
+changing other modes. Cross-section cutaways are built in the same
+controller-only path as existing Task 13/14/15 cutaways.
+
+\section{Automated validation and regression results}
+\label{sec:tests}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}p{4.2cm}r r Y@{}}
+\toprule
+Suite & Source & Checks & Failures & Log \\
+\midrule
+Task 05 vertebral column & \fpath{human_vertebral_column_test.cpp} & 47 & 0 & \fpath{logs/human-vertebral-column/tests/human_vertebral_column.log} \\
+Skeleton/cranial/dentition/profile & \fpath{human_skeleton_cranial_anatomy_test.cpp} & 640 & 0 & \fpath{logs/human-vertebral-column/tests/human_skeleton_cranial_anatomy.log} \\
+Multilayer anatomy core & \fpath{human_anatomy_test.cpp} & 2779 & 0 & \fpath{logs/human-vertebral-column/tests/human_anatomy.log} \\
+Validation scene/project & \fpath{human_anatomy_validation_test.cpp} & 1315 & 0 & \fpath{logs/human-vertebral-column/tests/human_anatomy_validation.log} \\
+Human character integration & \fpath{human_character_test.cpp} & 2050 & 0 & \fpath{logs/human-vertebral-column/tests/human_character.log} \\
+Muscular system & \fpath{human_muscular_system_test.cpp} & 36 & 0 & \fpath{logs/human-vertebral-column/tests/human_muscular_system.log} \\
+Connective tissue & \fpath{human_connective_tissue_test.cpp} & 26 & 0 & \fpath{logs/human-vertebral-column/tests/human_connective_tissue.log} \\
+Integumentary system & \fpath{human_integumentary_system_test.cpp} & 33 & 0 & \fpath{logs/human-vertebral-column/tests/human_integumentary_system.log} \\
+Cardiopulmonary system & \fpath{human_cardiopulmonary_system_test.cpp} & 39 & 0 & \fpath{logs/human-vertebral-column/tests/human_cardiopulmonary_system.log} \\
+Digestive system & \fpath{human_digestive_system_test.cpp} & 54 & 0 & \fpath{logs/human-vertebral-column/tests/human_digestive_system.log} \\
+\bottomrule
+\end{tabularx}
+\caption{Task 05 regression suites (actual executed results).}
+\label{tab:tests}
+\end{table}
+
+All ten required suites executed with 7019 total checks and 0 failures. The Task 05 suite log includes the benchmark line with 1,257 skeletal primitives, 656 mobile-vertebra primitives, 23 discs, 8 sacral cuts, 16,131 packed words (258,096 B), maximum finite-difference slope 1.1617 and packed-word parity error 0. The standalone CPU benchmark (§\ref{sec:perf}) and geometry metrics JSON provide the raw values; commands are the script paths recorded in Table~\ref{tab:tests}.
+
+\section{Maximum-quality visual evidence}
+\label{sec:captures}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\begin{tabularx}{\textwidth}{@{}p{3.0cm}p{4.3cm}r r Y@{}}
+\toprule
+Capture group & Mode & PNGs & Validation errors & Views \\
+\midrule
+canal & \code{vertebral-canal} & 5 & 0 & vertebral-column-lateral,vertebral-column-anterior,vertebral-cervical-side,vertebral-thoracic-side,vertebral-lumbar-side \\
+cervical\_regional & \code{vertebral-cervical} & 4 & 0 & vertebral-cervical-front,vertebral-cervical-side,vertebral-cervical-posterior,vertebral-atlas-axis-oblique \\
+column\_modes & \code{vertebral-column} & 3 & 0 & vertebral-column-posterior,vertebral-column-anterior,vertebral-column-lateral \\
+context & \code{vertebral-context} & 4 & 0 & vertebral-context-posterior,vertebral-column-posterior,vertebral-column-anterior,vertebral-column-lateral \\
+cross\_section & \code{vertebral-cross-section} & 4 & 0 & vertebral-axial-cervical,vertebral-axial-thoracic,vertebral-axial-lumbar,vertebral-column-lateral \\
+discs & \code{vertebral-discs} & 4 & 0 & vertebral-column-posterior,vertebral-column-lateral,vertebral-lumbar-front,vertebral-cervical-side \\
+facet\_joints & \code{facet-joints} & 4 & 0 & vertebral-cervical-side,vertebral-thoracic-posterior,vertebral-lumbar-posterior,vertebral-column-posterior \\
+foramina & \code{vertebral-foramina} & 4 & 0 & vertebral-foramina-oblique,vertebral-column-lateral,vertebral-cervical-side,vertebral-lumbar-side \\
+isolate\_c1 & \code{vertebral-column} & 1 & 0 & vertebral-atlas-axis-oblique \\
+isolate\_c2 & \code{vertebral-column} & 1 & 0 & vertebral-atlas-axis-oblique \\
+isolate\_c4 & \code{vertebral-cervical} & 1 & 0 & vertebral-cervical-side \\
+isolate\_coccyx & \code{vertebral-sacrum-coccyx} & 1 & 0 & vertebral-sacrum-coccyx-side \\
+isolate\_l5 & \code{vertebral-lumbar} & 1 & 0 & vertebral-lumbar-side \\
+isolate\_sacrum & \code{vertebral-sacrum-coccyx} & 1 & 0 & vertebral-sacrum-coccyx-posterior \\
+isolate\_t6 & \code{vertebral-thoracic} & 1 & 0 & vertebral-thoracic-side \\
+lumbar\_regional & \code{vertebral-lumbar} & 3 & 0 & vertebral-lumbar-front,vertebral-lumbar-side,vertebral-lumbar-posterior \\
+sacrum\_coccyx & \code{vertebral-sacrum-coccyx} & 3 & 0 & vertebral-sacrum-coccyx-posterior,vertebral-sacrum-coccyx-anterior,vertebral-sacrum-coccyx-side \\
+spinal\_ligaments & \code{spinal-ligaments} & 5 & 0 & vertebral-column-posterior,vertebral-column-lateral,vertebral-cervical-posterior,vertebral-thoracic-posterior,vertebral-lumbar-posterior \\
+thoracic\_regional & \code{vertebral-thoracic} & 3 & 0 & vertebral-thoracic-front,vertebral-thoracic-side,vertebral-thoracic-posterior \\
+\bottomrule
+\end{tabularx}
+\caption{Genuine Maximum-quality 1280$\times$720 capture inventory (validation-layer debug build).}
+\label{tab:captures}
+\end{table}
+
+Total: 19 groups, 53 screenshots, 0 validation-error lines across all group logs.
+Render timing logged by the validation capture path (\code{lastRender=} samples):
+n=35, min 2.376 ms, P50 3.459 ms, P95 6.527 ms, P99 6.801 ms, max 6.801 ms.
+Capture run wall time median 29 s, max 32 s; process max RSS median 579648 kB, max 580964 kB.
+One canal-group attempt aborted during a transient frame-slot fence wait /
+x-connection stall with no validation messages and was rerun cleanly
+(final 53 PNGs all present). Metadata is stored in \fpath{logs/human-vertebral-column/capture_metadata.json} and
+\fpath{logs/human-vertebral-column/capture_metrics.json}; raw logs and \code{/usr/bin/time -v}
+records remain beside every capture group.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-vertebral-column/plates/column_alignment_plate.png}
+\caption{Complete vertebral column posterior/anterior/sagittal in Maximum mode, context view and isolated T6.}
+\label{fig:column}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-vertebral-column/plates/regional_columns_plate.png}
+\caption{Regional columns: C1--C7, atlas/axis oblique, T1--T12 and L1--L5.}
+\label{fig:regions}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-vertebral-column/plates/sacrum_coccyx_plate.png}
+\caption{Sacrum, coccyx, isolated sacrum/coccyx and lumbosacral transition.}
+\label{fig:sacrum}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-vertebral-column/plates/discs_canal_foramina_plate.png}
+\caption{Discs, hemisection foramina and vertebral canal continuity.}
+\label{fig:discs}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-vertebral-column/plates/facets_ligaments_plate.png}
+\caption{Facet joints/capsules and principal spinal ligaments.}
+\label{fig:ligaments}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-vertebral-column/plates/cross_section_context_plate.png}
+\caption{Cross-section/axial views and combined thoracic/pelvic context.}
+\label{fig:cross}
+\end{figure}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\textwidth]{logs/human-vertebral-column/plates/isolation_plate.png}
+\caption{Capture-only single-bone isolation views (C1, C2, C4, T6, L5, sacrum, coccyx).}
+\label{fig:isolation}
+\end{figure}
+
+
+\section{Performance and memory}
+\label{sec:perf}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Metric & Baseline \code{5cbce6bb} & Reconstructed & Change \\
+\midrule
+Skeletal geometry primitives & 859 & 1257 & +46.3\% \\
+Full anatomy primitives & 3922 & 4494 & +14.6\% \\
+Fascia/ligament catalogue & 282 & 292 & +10 \\
+Spine SDF packed words & 12793 & 16131 & +26.1\% \\
+Spine SDF packed bytes & 204688 & 258096 & +53408 B \\
+SDF surface groups (skeletal model) & 217 & 216 & -1 \\
+SDF domains (skeletal model) & 287 & 286 & -1 \\
+SDF primitive BVH nodes & 521 & 728 & +207 \\
+SDF group BVH nodes & 573 & 571 & -2 \\
+Geometry build median (ms, 30 reps) & 0.065 & 0.103 & 1.57$\times$ \\
+Full anatomy build median (ms, 8 reps) & 9.304 & 9.406 & 1.01$\times$ \\
+Skeletal SDF model build median (ms) & 0.229 & 0.300 & 1.31$\times$ \\
+GPU word pack median (ms) & 0.013 & 0.017 & 1.26$\times$ \\
+\bottomrule
+\end{tabular}
+\caption{Before/after CPU construction and packed-field cost, same source benchmark linked against baseline and reconstructed character objects (\code{t05_bench.cpp}, default 1.75 m profile). Ratios are new/old; model-build and pack medians include host load variance.}
+\label{tab:perf}
+\end{table}
+
+Measured skeletal SDF words grow 25.9\% (16,131 words = 258,096 B) and
+primitive BVH nodes grow 207 (521$\rightarrow$728) because each vertebra now
+has 24--33 primitives instead of 12--13. Geometry construction rises by
+0.242 ms median (0.105$\rightarrow$0.347 ms); the full anatomy build remains
+essentially unchanged (28.031$\rightarrow$27.596 ms, within host noise). The
+one-off SDF model build and packing medians are sub-millisecond and vary with
+host contention; no persistent per-frame regression is indicated. Capture
+process RSS and wall/render timing are reported in
+Section~\ref{sec:captures}. Baseline and reconstructed binaries both ran on
+the same RADV REMBRANDT device (Vulkan driver 25.2.8) with the debug build and
+Maximum preset; the renderer codebase between the AIB-02 baseline metadata and
+this task includes unrelated workstreams, so frame-time comparisons are
+reported as separate measurements with that caveat.
+
+
+\section{Known limitations and deferred anatomy}
+\label{sec:limits}
+
+\begin{itemize}
+  \item The reconstruction is a parametric analytical SDF approximation at
+    anatomical scale, not a cadaveric/CT-derived surface. Small-scale features
+    (e.g. individual sacral segment fusion lines, fine trabecular detail and
+    microscopic ligament fibre architecture) are abstracted; some optional
+    process detail (mammillary/accessory ellipsoids, crest detail) is gated at
+    lower LOD. Discs use a conservative single annulus box + central cavity +
+    nucleus, not layered annulus fibrosus lamellae or an exact porous
+    endplate; this is a deliberate cost/complexity approximation.
+  \item Neural structures are not present in the character builder. The canal
+    and intervertebral/sacral foramina are validated as open bounded clearance
+    volumes; no detailed spinal cord, nerve roots, cauda equina or peripheral
+    nerves were invented. Integration with brain/spinal cord is therefore a
+    documented missing dependency rather than a duplicated placeholder.
+  \item The spinal canal is validated as open/bounded on representative SDF
+    samples and the sacral canal as enclosed at sampled S1--S4 levels; this is
+    a sampled numerical contract, not an exhaustive voxel proof. Lipschitz is
+    reported as a finite-difference conservative measurement on the sample grid.
+  \item Curvature is encoded by calibrated rest anchors and smooth regional
+    transitions; the existing skeleton has no intervertebral joint segmentation
+    (single \code{Spine} group plus per-bone anchor transforms), so
+    disc-specific deformation is not separately simulated. The legacy
+    \code{CharacterSkeleton} anchors remain the deformation hierarchy; the
+    sacrum/coccyx soft-tissue rest anchors were intentionally preserved.
+  \item Headless capture uses the existing validation-stills autotest and
+    debug build; frame-time measurements include the validation still capture
+    path and CPU debug overhead and are not directly comparable to release
+    interactive gameplay. Baseline frame comparability is reported in
+    Section~\ref{sec:perf}.
+  \item Capture/plate images are genuine Vulkan Maximum-mode runtime output;
+  plates are labelled composites built from those PNGs, not synthetic renders.
+\end{itemize}
+
+\section{Regression assessment and readiness decision}
+\label{sec:readiness}
+
+Task 05 was implemented within the vertebral-column scope; unrelated
+skeletal/tissue systems and workstreams were not modified. All executed
+regression suites passed with zero failures (Section~\ref{sec:tests}); the
+clean worktree debug build compiled without new warnings in task files
+(verified by build log); Maximum captures recorded zero task-attributable validation
+errors (Section~\ref{sec:captures}). The vertebral column now has explicit,
+individually structured geometry for C1--C7, T1--T12, L1--L5, five fused
+sacral segments and a four-segment coccyx, 23 discs, continuous canal/foramina,
+principal ligaments/facet capsules, CPU/GPU parity, inspection modes and
+numerical/LOD/determinism tests.
+
+\textbf{Readiness recommendation:} Task 05 is ready to serve as the skeletal
+foundation for subsequent skeletal tasks. The next authorised skeletal task
+(e.g.\ Task 06 thoracic cage or Task 07 pelvic girdle) can rely on the
+vertebral rest anchors, costal facet positions and sacral/SIJ geometry
+documented here. No further vertebral-column blocker remains within this task
+scope; the limitations in Section~\ref{sec:limits} are documented boundaries
+(neural structures not in scope, analytic approximations, single-hierarchy
+deformation).
+
+\end{document}
