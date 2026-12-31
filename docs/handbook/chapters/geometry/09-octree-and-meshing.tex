@@ -1179,3 +1179,52 @@ through incremental basis accumulation; 312 CPU checks, soft adjacent-level N/N+
 limitations are in \fpath{docs/advanced_sdf_compression.tex} and
 \fpath{docs/specs/sdf_compression.md}.
 \paragraph{Phase 5 residency coordination.} Renderer/world coordination adds a non-blocking CPU gate protocol, pending page-out requests, served-scene refusal, scene-content epochs that reject stale asynchronous raymarch builds, and conservative pointer-cache invalidation while preserving the immutable GPU revision/frame-slot lifetime. Automatic visibility-driven paging remains deferred; see \fpath{docs/reports/renderer_world_chunk_residency_implementation.tex}.
+
+\section{Derived Morton spatial index and traversal ordering (Phase 6B Task A)}
+\label{sec:morton-spatial-index}
+The Vulkan-free module \fpath{src/geometry/octree/morton/} adds a derived
+canonical Morton spatial identity over the existing octree and chunk lattice
+without changing \code{OctreeNode}, \code{ChunkKey}/manifest serialization,
+persistent bytes or the raymarch node record. A \code{MortonCode} stores the
+root-to-leaf octant path as 3-bit digits in \code{CUBE_CORNERS} order
+(\code{(x<<2)|(y<<1)|z}), supporting depth 0--21 in one 64-bit canonical code
+with explicit overflow rejection. \code{MortonLattice} maps non-negative
+local integer coordinates and octree-aligned cubes to canonical codes and back
+to world bounds, handles negative world positions through its root frame and
+implements the same root-doubling geometry as \code{Octree::expand}
+(prepending the old root's child octant while preserving world bounds).
+\code{ChunkMortonMapping} maps signed existing \code{ChunkKey} grid
+coordinates into a centered default lattice window (dyadic levels 0--12 at
+depths 9--21; fixed cells at depth 12) without altering manifest bytes,
+hashes, store paths or headers.
+
+\code{MortonTraversalOrder} is a separate, explicit, session-constant ordering
+over canonical codes: canonical is the default and has no camera input;
+optional default-off fixed cyclic orders are the per-level
+XYZ$\to$YZX$\to$ZXY axis-bit rotation (\code{CyclicDepth}) and the fixed
+face-adjacent octant Gray cycle
+$0\to1\to3\to2\to6\to7\to5\to4\to0$ (\code{CyclicGrayCode}). Both are
+digit bijections that preserve contiguous hierarchical prefix intervals;
+\code{compare}, ordered codes, parent/child interval queries and ordered child
+octants form the hierarchical traversal contract for later scheduler tasks.
+Camera-relative or adaptive rotation is rejected because it breaks stable
+identity and simple prefix ranges; full 3D Hilbert traversal with recursive
+orientation/reversal is deferred (orientation state, prefix/range complexity,
+encode/decode cost and allocator/residency compatibility risks need measured
+locality/jump benchmarks before any future consideration).
+
+The standalone CPU suite (\fpath{scripts/test_morton_spatial_index.sh},
+74,112 checks, 0 failures) covers exhaustive depth-4 and sampled depth-21
+bijections, octant/cube conversion, negative/overflow/depth limits, prefix
+contiguity and child partitioning for canonical and both optional cyclic
+orders, determinism across shuffled insertion order, root expansion for all
+eight octants, Gray-cycle face adjacency and dyadic/fixed manifest mapping with
+unchanged serialization bytes. The benchmark
+(\fpath{scripts/bench_morton_spatial_index.sh}, dense 64$^3$ lattice on the
+recorded host) measured wall-clock encode/decode/ordered-code/interval costs
+and locality trade-offs: spatial Manhattan jumps improved for Gray-code over
+canonical Morton while canonical-array index jumps and page switches increased
+for the cyclic orders; neither cyclic order is enabled by default or assumed
+faster. Raw results and limitations live in
+\fpath{logs/camera-prioritized-morton/task-a/} and
+\fpath{docs/camera_prioritized_morton_task_a_implementation.tex}.

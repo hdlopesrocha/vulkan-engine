@@ -1,6 +1,6 @@
 # `src/geometry/octree/` API
 
-The octree world representation and its CPU build machinery: node storage, SDF apply, simplification, threaded traversal, the offline topology walk and binary serialization. The nested `residency/` module owns native chunk persistence and the bounded parallel pager; its signature-level API is in [`residency/API.md`](residency/API.md).
+The octree world representation and its CPU build machinery: node storage, SDF apply, simplification, threaded traversal, the offline topology walk and binary serialization. The nested `residency/` module owns native chunk persistence and the bounded parallel pager; its signature-level API is in [`residency/API.md`](residency/API.md). The nested `morton/` module owns the Vulkan-free canonical Morton spatial index, hierarchical prefix intervals, world/ChunkKey lattice mapping and optional fixed cyclic traversal orders; its signature-level API is in [`morton/API.md`](morton/API.md).
 
 ## Classes
 
