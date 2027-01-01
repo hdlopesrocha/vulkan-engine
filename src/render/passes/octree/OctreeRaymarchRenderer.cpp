@@ -1,6 +1,7 @@
 #include "src/render/passes/octree/OctreeRaymarchRenderer.hpp"
 
 #include "src/render/passes/octree/ProceduralShadeMode.hpp"
+#include "src/render/passes/octree/TileLocalPrimaryOrder.hpp"
 #include "src/geometry/octree/raymarch/progressive/ProgressiveRaymarchShaderContract.hpp"
 #include "src/geometry/octree/raymarch/progressive/ProgressiveRaymarchTableValidator.hpp"
 
@@ -285,6 +286,61 @@ VkPipeline createTracePipeline(VulkanApp* app, VkPipelineLayout layout,
         return VK_NULL_HANDLE;
     return createTracePipelineFromModule(app, layout, kTraceModulePaths[variant],
                                          shaderVariantName(variant), compileLog);
+}
+
+// Task M7 opt-in tile-local primary traversal pipeline: same fragment module,
+// attachments, depth contract and traversal math as the production trace; only
+// the vertex stage emits one screen-aligned 16x16 tile quad per padded Morton
+// tile instance. The isolated pipeline layout carries the same 72 B push block
+// in both vertex and fragment stages, so the production layout/cache identity
+// is untouched when the env switch is off.
+VkPipeline createTileLocalTracePipeline(VulkanApp* app,
+                                        VkPipelineLayout layout,
+                                        const char* fragPath,
+                                        const char* label,
+                                        bool compileLog) {
+    if (!app || fragPath == nullptr || layout == VK_NULL_HANDLE)
+        return VK_NULL_HANDLE;
+    const char* vertPath = "shaders/renderer/octree/TileLocalTrace.vert.spv";
+    ShaderStage vertStage(app->getOrCreateShaderModule(vertPath),
+                          VK_SHADER_STAGE_VERTEX_BIT);
+    ShaderStage traceStage(app->getOrCreateShaderModule(fragPath),
+                           VK_SHADER_STAGE_FRAGMENT_BIT);
+    if (vertStage.info.module == VK_NULL_HANDLE ||
+        traceStage.info.module == VK_NULL_HANDLE) {
+        std::cerr << "[OctreeRaymarchRenderer] missing "
+                  << (vertStage.info.module == VK_NULL_HANDLE ? vertPath
+                                                              : fragPath)
+                  << "; " << label << " tile-local traversal unavailable "
+                     "(falling back to production fullscreen trace)."
+                  << std::endl;
+        return VK_NULL_HANDLE;
+    }
+    if (compileLog) {
+        std::cout << "[OctreeRaymarchRenderer] compiling tile-local traversal "
+                     "pipeline ("
+                  << label << ")..." << std::endl;
+    }
+    const auto compileStart = std::chrono::steady_clock::now();
+    RendererUtils::FullscreenPipelineOpts traceOpts{};
+    traceOpts.depthTestEnable = true;
+    traceOpts.depthWriteEnable = true;
+    traceOpts.depthCompareOp = VK_COMPARE_OP_LESS;
+    traceOpts.colorFormats.assign(OctreeRaymarchRenderer::HIT_RECORD_ATTACHMENTS,
+                                  OctreeRaymarchRenderer::HIT_RECORD_FORMAT);
+    VkPipeline pipeline = RendererUtils::buildFullscreenPipeline(
+        app->getDevice(), app, OctreeRaymarchRenderer::HIT_RECORD_FORMAT,
+        VK_FORMAT_D32_SFLOAT, layout,
+        { vertStage.info, traceStage.info }, traceOpts,
+        "OctreeRaymarchRenderer: tile-local hit record traversal");
+    vertStage.info.module = VK_NULL_HANDLE;
+    traceStage.info.module = VK_NULL_HANDLE;
+    if (compileLog) {
+        std::cout << "[OctreeRaymarchRenderer] tile-local traversal pipeline="
+                  << pipeline << " (" << label << ", compiled in "
+                  << elapsedMs(compileStart) << " ms)" << std::endl;
+    }
+    return pipeline;
 }
 
 VkPipeline createVirtualTracePipeline(VulkanApp* app, VkPipelineLayout layout,
@@ -603,6 +659,28 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     // below say what the driver spent; this line says on which shader variant.
     // It is FNV-1a over the same six SPIR-V modules the pipelines use, so any
     // shader edit that reaches bin/shaders/ changes it.
+    // Task M7 opt-in tile-local primary ordering (default off). The env switch
+    // only selects an isolated vertex-shader/pipeline path; when unset the
+    // production fullscreen trace pipeline, layouts and cache keys are exactly
+    // as before and no M7 shader module is loaded.
+    tileLocalPrimaryEnabled_ =
+        TileLocalPrimaryOrder::envEnabled(std::getenv("VULKAN_TILE_LOCAL_PRIMARY"));
+    tileLocalPrimaryStatsEnabled_ = TileLocalPrimaryOrder::envEnabled(
+        std::getenv("VULKAN_TILE_LOCAL_PRIMARY_STATS"));
+    if (tileLocalPrimaryEnabled_ || tileLocalPrimaryStatsEnabled_) {
+        std::cout << "[OctreeRaymarchRenderer] tile-local primary prototype "
+                     "enabled="
+                  << (tileLocalPrimaryEnabled_ ? 1 : 0)
+                  << " stats=" << (tileLocalPrimaryStatsEnabled_ ? 1 : 0)
+                  << " tile=" << TileLocalPrimaryOrder::kTileSize << "x"
+                  << TileLocalPrimaryOrder::kTileSize
+                  << " paddedTiles=" << TileLocalPrimaryOrder::kPadDim << "x"
+                  << TileLocalPrimaryOrder::kPadDim
+                  << " instances="
+                  << TileLocalPrimaryOrder::kPaddedInstanceCount
+                  << " maxDim=" << TileLocalPrimaryOrder::kMaxDimension
+                  << " order=tile-morton-xy" << std::endl;
+    }
     {
         uint64_t variantHash = 0;
         const auto modules = fingerprintModules(variantHash);
@@ -1114,6 +1192,28 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
             }
         }
 
+        // Opt-in Task M7 tile-local trace layout: same descriptor sets as the
+        // production trace, with the 72 B push block visible to both vertex and
+        // fragment stages (the tile vertex shader expands gl_InstanceIndex into
+        // tile quads using pc.viewport). Created only when the env switch is
+        // on so the default layout/cache identity is unchanged.
+        if (tileLocalPrimaryEnabled_) {
+            VkPushConstantRange tilePushRange{};
+            tilePushRange.stageFlags =
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+            tilePushRange.offset = 0;
+            tilePushRange.size = kBasePushSize;
+            tileLocalPipelineLayout_ = app->createPipelineLayout(
+                setLayouts.data(), static_cast<uint32_t>(setLayouts.size()),
+                &tilePushRange, 1, 0,
+                "OctreeRaymarchRenderer: tile-local pipelineLayout");
+            if (tileLocalPipelineLayout_ == VK_NULL_HANDLE) {
+                std::cerr << "[OctreeRaymarchRenderer] failed to create the "
+                             "tile-local pipeline layout; falling back to the "
+                             "production fullscreen trace." << std::endl;
+            }
+        }
+
         // Sharing layout for the two shading pipelines: solid shading keeps
         // the live brush params at set 1.
         std::vector<VkDescriptorSetLayout> shadingSetLayouts = {
@@ -1174,6 +1274,37 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
         // compile memory low); procedural variants remain lazy as before.
         if (!buildTracePipeline(app, kShaderVariantFlat, true)) {
             throw std::runtime_error("flat octree shader variant unavailable");
+        }
+        // Task M7 opt-in prototype pipelines (never built with default env).
+        // The stats variant reuses the identical flat trace fragment source
+        // compiled with OCTREE_TRAVERSAL_STATS for both arms; the tile-local
+        // pipeline pairs its fragment module with TileLocalTrace.vert.
+        if (tileLocalPrimaryStatsEnabled_) {
+            statsTracePipeline_ = createTracePipelineFromModule(
+                app, pipelineLayout_,
+                "shaders/renderer/octree/OctreeRaymarchTraceStatsFlat.frag.spv",
+                "flat-stats", true);
+            if (statsTracePipeline_ == VK_NULL_HANDLE) {
+                std::cerr << "[OctreeRaymarchRenderer] traversal stats trace "
+                             "pipeline unavailable; continuing with the "
+                             "production trace module." << std::endl;
+            }
+        }
+        if (tileLocalPrimaryEnabled_ &&
+            tileLocalPipelineLayout_ != VK_NULL_HANDLE) {
+            const char* tileFragPath =
+                tileLocalPrimaryStatsEnabled_
+                    ? "shaders/renderer/octree/"
+                      "OctreeRaymarchTraceStatsFlat.frag.spv"
+                    : kTraceModulePaths[kShaderVariantFlat];
+            tileLocalTracePipeline_ = createTileLocalTracePipeline(
+                app, tileLocalPipelineLayout_, tileFragPath,
+                tileLocalPrimaryStatsEnabled_ ? "flat-stats" : "flat", true);
+            if (tileLocalTracePipeline_ == VK_NULL_HANDLE) {
+                std::cerr << "[OctreeRaymarchRenderer] tile-local trace "
+                             "pipeline unavailable; falling back to the "
+                             "production fullscreen trace." << std::endl;
+            }
         }
         shadingPipeline_[kShaderVariantFlat] = createSolidShadePipeline(
             app, shadingLayout_, app->getSwapchainImageFormat(),
@@ -2111,6 +2242,15 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         if (deriveLayout_ != VK_NULL_HANDLE) {
             app->releasePipelineLayout(deriveLayout_);
         }
+        if (tileLocalTracePipeline_ != VK_NULL_HANDLE) {
+            app->releasePipeline(tileLocalTracePipeline_);
+        }
+        if (statsTracePipeline_ != VK_NULL_HANDLE) {
+            app->releasePipeline(statsTracePipeline_);
+        }
+        if (tileLocalPipelineLayout_ != VK_NULL_HANDLE) {
+            app->releasePipelineLayout(tileLocalPipelineLayout_);
+        }
         if (emptySetLayout_ != VK_NULL_HANDLE) {
             app->releaseDescriptorSetLayout(emptySetLayout_);
         }
@@ -2126,6 +2266,15 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     asyncInstanceId_ = 0;
     derivePipeline_ = VK_NULL_HANDLE;
     deriveLayout_ = VK_NULL_HANDLE;
+    tileLocalPipelineLayout_ = VK_NULL_HANDLE;
+    tileLocalTracePipeline_ = VK_NULL_HANDLE;
+    statsTracePipeline_ = VK_NULL_HANDLE;
+    tileLocalPrimaryEnabled_ = false;
+    tileLocalPrimaryStatsEnabled_ = false;
+    loggedTileLocalActive_ = false;
+    loggedTileLocalFallback_ = false;
+    loggedStatsTraceActive_ = false;
+    loggedStatsTraceFallback_ = false;
     emptySetLayout_ = VK_NULL_HANDLE;
     sets_.fill(VK_NULL_HANDLE);
     slotRevision_.fill(-1);
@@ -4122,7 +4271,8 @@ void OctreeRaymarchRenderer::recordFullscreenDraw(
         uint32_t firstSet, uint32_t setCount, const VkDescriptorSet* sets,
         const PushConstants& pc, VkDeviceSize pushSize, bool pinDepthToOne,
         uint32_t splitFirstSet, uint32_t splitSetCount,
-        const VkDescriptorSet* splitSets) {
+        const VkDescriptorSet* splitSets, VkShaderStageFlags pushStageFlags,
+        uint32_t vertexCount, uint32_t instanceCount) {
     if (cmd == VK_NULL_HANDLE || pipeline == VK_NULL_HANDLE ||
         layout == VK_NULL_HANDLE || setCount == 0 || sets == nullptr)
         return;
@@ -4163,9 +4313,9 @@ void OctreeRaymarchRenderer::recordFullscreenDraw(
     bindRange(firstSet, setCount, sets);
     bindRange(splitFirstSet, splitSetCount, splitSets);
 
-    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+    vkCmdPushConstants(cmd, layout, pushStageFlags, 0,
                        static_cast<uint32_t>(pushSize), &pc);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
+    vkCmdDraw(cmd, vertexCount, instanceCount, 0, 0);
 
     // Restore the standard depth range: the solid command buffer keeps
     // recording raster passes (tree impostors, leaf cards, droplets, debug
@@ -4635,9 +4785,71 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
                   << " debug=" << (debugVirtual ? 1 : 0) << ")"
                   << std::endl;
     }
+    // Task M7 opt-in tile-local primary ordering: eligible only when enabled
+    // with the isolated flat-variant pipeline and an extent inside the fixed
+    // 7-bit padded tile field. Every other case falls back to the unchanged
+    // production fullscreen trace (same descriptors, push payload and math).
+    const bool tileLocalPipelineReady =
+        tileLocalTracePipeline_ != VK_NULL_HANDLE &&
+        tileLocalPipelineLayout_ != VK_NULL_HANDLE &&
+        activeTraceVariant_ == kShaderVariantFlat && !useVirtualTrace;
+    const bool useTileLocal = TileLocalPrimaryOrder::useTileLocal(
+        tileLocalPrimaryEnabled_, tileLocalPipelineReady, width, height);
+    if (tileLocalPrimaryEnabled_ && !useTileLocal &&
+        !loggedTileLocalFallback_) {
+        loggedTileLocalFallback_ = true;
+        const char* reason = useVirtualTrace
+            ? "virtual-trace"
+            : (activeTraceVariant_ != kShaderVariantFlat
+                   ? "non-flat-trace-variant"
+                   : (!TileLocalPrimaryOrder::supportedDimensions(width, height)
+                          ? "unsupported-dimensions"
+                          : "pipeline-unavailable"));
+        std::cout << "[OctreeRaymarchRenderer] tile-local primary fallback="
+                  << reason << " ext=" << width << "x" << height
+                  << "; using production fullscreen trace" << std::endl;
+    }
+    if (useTileLocal && !loggedTileLocalActive_) {
+        loggedTileLocalActive_ = true;
+        std::cout << "[OctreeRaymarchRenderer] tile-local primary active "
+                     "trace=flat"
+                  << (tileLocalPrimaryStatsEnabled_ ? "-stats" : "")
+                  << " tile=" << TileLocalPrimaryOrder::kTileSize << "x"
+                  << TileLocalPrimaryOrder::kTileSize
+                  << " ext=" << width << "x" << height
+                  << " validTiles="
+                  << TileLocalPrimaryOrder::validTileCount(width, height)
+                  << " instances="
+                  << TileLocalPrimaryOrder::kPaddedInstanceCount
+                  << " vertices="
+                  << TileLocalPrimaryOrder::vertexInvocationCount()
+                  << " order=tile-morton-xy" << std::endl;
+    }
+    // Opt-in Task M7 traversal-statistics arm (baseline uses the same stats
+    // fragment module as the tile-local arm; production modules are untouched).
+    const bool useStatsTrace = !useTileLocal && !useVirtualTrace &&
+        tileLocalPrimaryStatsEnabled_ && statsTracePipeline_ != VK_NULL_HANDLE &&
+        activeTraceVariant_ == kShaderVariantFlat;
+    if (tileLocalPrimaryStatsEnabled_ && !useTileLocal && !useStatsTrace &&
+        !loggedStatsTraceFallback_) {
+        loggedStatsTraceFallback_ = true;
+        std::cout << "[OctreeRaymarchRenderer] traversal stats trace fallback "
+                     "(production counter-free module)"
+                  << std::endl;
+    }
+    if (useStatsTrace && !loggedStatsTraceActive_) {
+        loggedStatsTraceActive_ = true;
+        std::cout << "[OctreeRaymarchRenderer] traversal stats trace active "
+                     "trace=flat-stats" << std::endl;
+    }
     const VkPipeline tracePipeline = useVirtualTrace
         ? virtualTracePipeline_
-        : tracePipeline_[activeTraceVariant_];
+        : (useTileLocal ? tileLocalTracePipeline_
+                        : (useStatsTrace ? statsTracePipeline_
+                                         : tracePipeline_[activeTraceVariant_]));
+    const VkPipelineLayout traceLayout = useVirtualTrace
+        ? virtualPipelineLayout_
+        : (useTileLocal ? tileLocalPipelineLayout_ : pipelineLayout_);
 
     // Shared virtual-cell cache invalidation for this frame slot: a GPU
     // transfer fill clears state to EMPTY, then a TRANSFER_WRITE ->
@@ -4741,12 +4953,15 @@ bool OctreeRaymarchRenderer::recordTraversalPass(
         rev, width, height, skyClear ? kFlagsPrimarySkyClear : 0u,
         primaryMask);
     pc.virtualFlags = useVirtualTrace ? virtualFlags_ : 0u;
-    recordFullscreenDraw(cmd, width, height, tracePipeline,
-                         useVirtualTrace ? virtualPipelineLayout_
-                                         : pipelineLayout_,
-                         0, 1, bindSets, pc,
-                         useVirtualTrace ? sizeof(PushConstants) : kBasePushSize,
-                         false, 2, 2, &bindSets[1]);
+    recordFullscreenDraw(
+        cmd, width, height, tracePipeline, traceLayout, 0, 1, bindSets, pc,
+        useVirtualTrace ? sizeof(PushConstants) : kBasePushSize, false, 2, 2,
+        &bindSets[1],
+        useTileLocal
+            ? (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
+            : VK_SHADER_STAGE_FRAGMENT_BIT,
+        useTileLocal ? TileLocalPrimaryOrder::kVerticesPerTile : 3u,
+        useTileLocal ? TileLocalPrimaryOrder::kPaddedInstanceCount : 1u);
 
     vkCmdEndRendering(cmd);
 

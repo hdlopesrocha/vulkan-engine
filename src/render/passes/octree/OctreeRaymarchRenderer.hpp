@@ -832,7 +832,11 @@ private:
                               bool pinDepthToOne = false,
                               uint32_t splitFirstSet = 0,
                               uint32_t splitSetCount = 0,
-                              const VkDescriptorSet* splitSets = nullptr);
+                              const VkDescriptorSet* splitSets = nullptr,
+                              VkShaderStageFlags pushStageFlags =
+                                  VK_SHADER_STAGE_FRAGMENT_BIT,
+                              uint32_t vertexCount = 3u,
+                              uint32_t instanceCount = 1u);
     bool ensureVirtualDebugPipeline(VulkanApp* app);
     // Fills every shared push-constant field from one revision and the
     // runtime flags. extraFlags is OR'd over exactOptFlags_ (water caps,
@@ -1021,6 +1025,18 @@ private:
     // created asynchronously on first procedural request and adopted here once
     // the compiler worker publishes it.
     std::array<VkPipeline, kShaderVariantCount> tracePipeline_{};
+    // Task M7 opt-in tile-local primary ordering (default off). Isolated
+    // pipeline/layout handles, created only when the env switches are enabled;
+    // all calls fall back to tracePipeline_ when unavailable/unsupported.
+    VkPipelineLayout tileLocalPipelineLayout_ = VK_NULL_HANDLE;
+    VkPipeline tileLocalTracePipeline_ = VK_NULL_HANDLE;
+    VkPipeline statsTracePipeline_ = VK_NULL_HANDLE;
+    bool tileLocalPrimaryEnabled_ = false;
+    bool tileLocalPrimaryStatsEnabled_ = false;
+    bool loggedTileLocalActive_ = false;
+    bool loggedTileLocalFallback_ = false;
+    bool loggedStatsTraceActive_ = false;
+    bool loggedStatsTraceFallback_ = false;
     std::array<VkPipeline, kShaderVariantCount> shadingPipeline_{};
     std::array<VkPipeline, kShaderVariantCount> waterShadingPipeline_{};
     // Experimental SVSO trace pipeline (procedural + VirtualSdfOctree.glsl).

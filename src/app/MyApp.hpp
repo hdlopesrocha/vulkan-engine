@@ -1125,6 +1125,13 @@ public:
     double benchSumWaterAccum_ = 0.0, benchSumWaterRedist_ = 0.0;
     // Split shading attribution (slots 4/5 solid, 6/7 water).
     double benchSumShadeSolid_ = 0.0, benchSumShadeWater_ = 0.0;
+    // Opt-in Task M7 prototype summaries: per-ready-frame sample populations
+    // for traversal/total/shading GPU intervals, printed only with
+    // VULKAN_TILE_LOCAL_PRIMARY_BENCH=1 (production default unchanged).
+    bool m7TileLocalBench_ =
+        std::getenv("VULKAN_TILE_LOCAL_PRIMARY_BENCH") != nullptr;
+    std::vector<double> m7TraversalSamples_, m7GpuSamples_,
+        m7SolidShadeSamples_, m7WaterShadeSamples_;
     // T9: per-frame samples for median/p95 next to the means. Reserved once in
     // setupStep() so the record path never reallocates them; pushed in the
     // same block that adds the sums, so the sample count equals benchFrames_.
@@ -1892,11 +1899,18 @@ public:
             // ready frames; reserve the percentile sample vectors once here so
             // the steady-state record path never grows them. Long headless
             // matrices fit comfortably in 4096 samples (one per ready frame).
-            if (benchReport_) {
+            if (benchReport_ || m7TileLocalBench_) {
                 constexpr size_t kBenchSampleReserve = 4096;
                 benchGpuSamples_.reserve(kBenchSampleReserve);
                 benchCpuUpdateSamples_.reserve(kBenchSampleReserve);
                 benchCpuRecordSamples_.reserve(kBenchSampleReserve);
+            }
+            if (m7TileLocalBench_) {
+                constexpr size_t kBenchSampleReserve = 4096;
+                m7TraversalSamples_.reserve(kBenchSampleReserve);
+                m7GpuSamples_.reserve(kBenchSampleReserve);
+                m7SolidShadeSamples_.reserve(kBenchSampleReserve);
+                m7WaterShadeSamples_.reserve(kBenchSampleReserve);
             }
             // VULKAN_SETUP_DIAG=1: wall time per stage. The first stamp is the
             // start of the boot, so the first line includes applySetupEnvOverrides.
@@ -5613,7 +5627,8 @@ public:
         const bool benchWindowOpen =
             benchExitAfterFrames_ == 0 ||
             benchReadyFrames_ > benchSampledReadyFrames_;
-        if (benchReport_ && profilingEnabled && benchSceneReady && benchWindowOpen) {
+        if ((benchReport_ || m7TileLocalBench_) && profilingEnabled &&
+            benchSceneReady && benchWindowOpen) {
             const app::GpuProfiler::Times& t = profiler_.times();
             benchSumGpu_ += t.gpuTotal();
             benchSumPost_ += t.postProcess;
@@ -5642,6 +5657,15 @@ public:
             benchGpuSamples_.push_back(static_cast<double>(t.gpuTotal()));
             benchCpuUpdateSamples_.push_back(static_cast<double>(t.cpuUpdate));
             benchCpuRecordSamples_.push_back(static_cast<double>(t.cpuRecord));
+            if (m7TileLocalBench_) {
+                m7TraversalSamples_.push_back(
+                    static_cast<double>(t.octreeTraversal));
+                m7GpuSamples_.push_back(static_cast<double>(t.gpuTotal()));
+                m7SolidShadeSamples_.push_back(
+                    static_cast<double>(t.octreeSolidShade));
+                m7WaterShadeSamples_.push_back(
+                    static_cast<double>(t.octreeWaterShade));
+            }
             benchFrames_ += 1;
             benchSampledReadyFrames_ = benchReadyFrames_;
             if (taskHFrameTrace_) {
@@ -9059,6 +9083,59 @@ public:
                benchSumShadeSolid_ / n, benchSumShadeWater_ / n,
                benchSumWaterGround_ / n, benchSumWaterRain_ / n,
                benchSumWaterAccum_ / n, benchSumWaterRedist_ / n);
+    }
+    if (m7TileLocalBench_ && !m7GpuSamples_.empty()) {
+        auto sampleStats = [](const std::vector<double>& values) {
+            std::array<double, 7> out{};
+            if (values.empty()) return out;
+            double sum = 0.0;
+            for (double v : values) sum += v;
+            const double mean = sum / static_cast<double>(values.size());
+            double squared = 0.0;
+            for (double v : values) {
+                const double d = v - mean;
+                squared += d * d;
+            }
+            const double stddev = values.size() > 1u
+                ? std::sqrt(squared / static_cast<double>(values.size() - 1u))
+                : 0.0;
+            const auto [minIt, maxIt] =
+                std::minmax_element(values.begin(), values.end());
+            out = {mean,
+                   percentile(values, 50.0),
+                   percentile(values, 95.0),
+                   *minIt,
+                   *maxIt,
+                   stddev,
+                   percentile(values, 75.0) - percentile(values, 25.0)};
+            return out;
+        };
+        const auto traversal = sampleStats(m7TraversalSamples_);
+        const auto gpu = sampleStats(m7GpuSamples_);
+        const auto solidShade = sampleStats(m7SolidShadeSamples_);
+        const auto waterShade = sampleStats(m7WaterShadeSamples_);
+        const char* tileEnv = std::getenv("VULKAN_TILE_LOCAL_PRIMARY");
+        const char* statsEnv = std::getenv("VULKAN_TILE_LOCAL_PRIMARY_STATS");
+        const bool tileLocal =
+            tileEnv != nullptr && std::string(tileEnv) == "1";
+        const bool stats =
+            statsEnv != nullptr && std::string(statsEnv) == "1";
+        std::printf(
+            "[M7 Bench] frames=%llu tile_local=%d stats=%d "
+            "traversal_mean=%.6f traversal_median=%.6f traversal_p95=%.6f "
+            "traversal_min=%.6f traversal_max=%.6f traversal_stddev=%.6f "
+            "traversal_iqr=%.6f gpu_mean=%.6f gpu_median=%.6f gpu_p95=%.6f "
+            "gpu_min=%.6f gpu_max=%.6f gpu_stddev=%.6f gpu_iqr=%.6f "
+            "solid_shade_mean=%.6f solid_shade_median=%.6f "
+            "solid_shade_stddev=%.6f water_shade_mean=%.6f "
+            "water_shade_median=%.6f water_shade_stddev=%.6f\n",
+            static_cast<unsigned long long>(m7GpuSamples_.size()),
+            tileLocal ? 1 : 0, stats ? 1 : 0,
+            traversal[0], traversal[1], traversal[2], traversal[3],
+            traversal[4], traversal[5], traversal[6],
+            gpu[0], gpu[1], gpu[2], gpu[3], gpu[4], gpu[5], gpu[6],
+            solidShade[0], solidShade[1], solidShade[5],
+            waterShade[0], waterShade[1], waterShade[5]);
     }
     // Ensure all GPU work is finished before tearing down any Vulkan resources.
     // Belt-and-suspenders: VulkanApp::cleanup() already calls deviceWaitIdle()

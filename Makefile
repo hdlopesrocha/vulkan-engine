@@ -293,6 +293,7 @@ GLSL_OPT = -O
 OUT_SPVS = \
 	$(patsubst shaders/%,$(OUT_DIR)/shaders/%.spv,$(SHADER_FILES)) \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceStatsFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv \
@@ -390,6 +391,13 @@ $(OUT_DIR)/shaders/renderer/volumetric/VolumetricSunlight.frag.spv: shaders/rend
 # needs live 3D geometry (displacement CSG) or shading.
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
+# Task M7 opt-in traversal-statistics flat trace variant: same source and
+# traversal math as OctreeRaymarchTraceFlat, with the existing rmCount()
+# traversal attribution atomics (words 80..100 of the visibility stats buffer)
+# compiled in. Built only for the opt-in bounded GPU prototype; the default
+# production trace modules remain counter-free.
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceStatsFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_TRAVERSAL_STATS=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_TRAVERSAL_STATS=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
