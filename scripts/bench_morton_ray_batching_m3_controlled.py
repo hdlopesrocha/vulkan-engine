@@ -268,9 +268,14 @@ def run_launch(task: dict, i: int, args: argparse.Namespace, cpu: int,
         f"launch{task['launch_index']:02d}_" if task["launch_index"] is not None else ""
     ) / f"{task['schedule_index']:03d}_{label}_{w['name']}_{w['count']}_p{w['payload_bytes']}"
     run_dir.mkdir(parents=True, exist_ok=True)
+    # The M2 smoke dataset list does not include primary_coherent_1280x720;
+    # use representative mode for the primary grid (same non-full strategy
+    # list, fixed 1280x720 generation) so the launch never has zero cases.
+    mode_flag = ("--representative"
+                 if w["name"].startswith("primary_coherent_") else "--smoke")
     cmd = [
         "taskset", "-c", str(cpu), str(binary),
-        "--smoke", "--datasets", w["name"],
+        mode_flag, "--datasets", w["name"],
         "--payload-bytes", str(w["payload_bytes"]),
         "--warmup", str(task["warmup"]),
         "--repeats", str(task["repeats"]),
