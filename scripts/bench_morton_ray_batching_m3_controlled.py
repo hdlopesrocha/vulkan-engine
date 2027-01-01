@@ -327,12 +327,29 @@ def run_launch(task: dict, i: int, args: argparse.Namespace, cpu: int,
             meta["source_revision_reported"] = data.get("source_revision")
             meta["baseline_commit_reported"] = data.get("baseline_commit")
             env = data.get("environment", {})
-            meta["effective_cpu_start"] = env.get("start", {}).get("effective_cpu")
-            meta["effective_cpu_end"] = env.get("end", {}).get("effective_cpu")
-            meta["governor_reported_start"] = env.get("start", {}).get("governor")
-            meta["governor_reported_end"] = env.get("end", {}).get("governor")
-            meta["frequency_khz_start"] = env.get("start", {}).get("frequency_khz")
-            meta["frequency_khz_end"] = env.get("end", {}).get("frequency_khz")
+            if isinstance(env.get("start"), dict):
+                meta["effective_cpu_start"] = env["start"].get("effective_cpu")
+                meta["effective_cpu_end"] = env.get("end", {}).get("effective_cpu")
+                meta["governor_reported_start"] = env["start"].get("governor")
+                meta["governor_reported_end"] = env.get("end", {}).get("governor")
+                meta["frequency_khz_start"] = env["start"].get("frequency_khz")
+                meta["frequency_khz_end"] = env.get("end", {}).get("frequency_khz")
+            else:
+                # M2 baseline schema records the effective sched_getaffinity
+                # set as a comma-separated string; a single CPU equals taskset.
+                aff = str(env.get("affinity", ""))
+                try:
+                    aff_set = {int(x) for x in aff.split(",") if x.strip() != ""}
+                except ValueError:
+                    aff_set = set()
+                eff = next(iter(aff_set)) if len(aff_set) == 1 else None
+                meta["effective_cpu_start"] = eff
+                meta["effective_cpu_end"] = eff
+                meta["governor_reported_start"] = env.get("governor")
+                meta["governor_reported_end"] = env.get("governor")
+                meta["frequency_khz_start"] = "not_recorded_by_m2_schema"
+                meta["frequency_khz_end"] = "not_recorded_by_m2_schema"
+                meta["affinity_reported"] = aff
             cases = data.get("cases", [])
             meta["case_count"] = len(cases)
             if any(not c.get("validation", {}).get("passed", False) for c in cases):
