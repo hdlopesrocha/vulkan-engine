@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -210,10 +211,74 @@ def setup_run_cwd(out: Path) -> Path:
     return cwd
 
 
-def base_env() -> dict[str, str]:
+def display_works(display: str, xauthority: str | None) -> bool:
+    env = os.environ.copy()
+    env.pop("WAYLAND_DISPLAY", None)
+    env["DISPLAY"] = display
+    if xauthority:
+        env["XAUTHORITY"] = xauthority
+    try:
+        return subprocess.run(["xdpyinfo", "-display", display],
+                              env=env, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=4,
+                              check=False).returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def start_xwayland(out: Path, run_id: str) -> tuple[subprocess.Popen, str, str]:
+    """Start a private nested Xwayland on the active Wayland session.
+
+    The user's primary :0 display can be stale/unresponsive while a nested
+    Xwayland preserves DRI3/Present for the real RADV GPU (plain Xvfb would
+    fall back to software llvmpipe and is intentionally not used).
+    """
+    xauth = shutil.which("xauth")
+    if not xauth:
+        raise RuntimeError("xauth is required to start a private Xwayland")
+    for num in range(100, 130):
+        display = f":{num}"
+        if Path(f"/tmp/.X{num}-lock").exists() or \
+                Path(f"/tmp/.X11-unix/X{num}").exists():
+            continue
+        auth_file = out / f"xwayland-xauth-{run_id}-{num}"
+        try:
+            auth_file.unlink()
+        except FileNotFoundError:
+            pass
+        subprocess.run([
+            xauth, "-f", str(auth_file), "add", display, ".",
+            "0123456789abcdef0123456789abcdef"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        log_path = out / f"xwayland-{run_id}-{num}.log"
+        log_handle = open(log_path, "w", encoding="utf-8")
+        proc = subprocess.Popen([
+            "Xwayland", display, "-rootless", "-noreset", "-accessx",
+            "-core", "-auth", str(auth_file)],
+            stdout=log_handle, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                break
+            if display_works(display, str(auth_file)):
+                return proc, display, str(auth_file)
+            time.sleep(0.2)
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        log_handle.close()
+    raise RuntimeError("could not start a private nested Xwayland display")
+
+
+def base_env(display: str, xauthority: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith("VULKAN_")}
+           if not k.startswith("VULKAN_") and k != "WAYLAND_DISPLAY"}
     env.update({
+        "DISPLAY": display,
+        "XAUTHORITY": xauthority,
         "ALERT_MODE": "off",
         "VULKAN_HIDE_UI": "1",
         "VULKAN_HIDE_WINDOW": "1",
@@ -267,8 +332,9 @@ def run_app(cwd: Path, out: Path, name: str, env: dict[str, str],
     return parsed
 
 
-def arm_env(arm: str, mode: str) -> dict[str, str]:
-    env = base_env()
+def arm_env(arm: str, mode: str, display: str,
+            xauthority: str) -> dict[str, str]:
+    env = base_env(display, xauthority)
     env["VULKAN_TILE_LOCAL_PRIMARY_BENCH"] = "1"
     if arm == "tile_local":
         env["VULKAN_TILE_LOCAL_PRIMARY"] = "1"
@@ -302,7 +368,8 @@ def png_diff(a: Path, b: Path) -> dict:
     return result
 
 
-def gather_environment(out: Path, cwd: Path, args) -> dict:
+def gather_environment(out: Path, cwd: Path, args, display: str,
+                       xauthority: str, xwayland_log: Path | None) -> dict:
     def cmd_text(cmd: list[str]) -> str:
         try:
             return subprocess.run(cmd, capture_output=True, text=True,
@@ -357,6 +424,12 @@ def gather_environment(out: Path, cwd: Path, args) -> dict:
             "vendor": read_text(Path("/sys/class/drm/card1/device/vendor")).strip(),
             "device": read_text(Path("/sys/class/drm/card1/device/device")).strip(),
         },
+        "display": {
+            "display": display,
+            "xauthority": xauthority,
+            "xwayland_log": str(xwayland_log) if xwayland_log else None,
+            "note": "private nested Xwayland on active Wayland session (DRI3/Present -> real RADV GPU)",
+        },
         "args": vars(args),
         "gpu_environment_policy": {
             "scene": "Test (clean, Cube)",
@@ -377,13 +450,24 @@ def main() -> int:
     parser.add_argument("--frames", type=int, default=32)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--counter-frames", type=int, default=16)
+    parser.add_argument("--counter-repeats", type=int, default=2)
     parser.add_argument("--validation-frames", type=int, default=4)
     parser.add_argument("--default-off-frames", type=int, default=8)
     parser.add_argument("--warmup-frames", type=int, default=4)
     parser.add_argument("--timeout", type=float, default=1800.0)
+    parser.add_argument("--display", default="")
+    parser.add_argument("--xauthority", default="")
     args = parser.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    xwayland_proc = None
+    xwayland_log = None
+    display = args.display or os.environ.get("DISPLAY", ":0")
+    xauthority = args.xauthority or os.environ.get("XAUTHORITY", "")
+    if not (args.display and display_works(display, xauthority or None)):
+        xwayland_proc, display, xauthority = start_xwayland(
+            out, time.strftime("%H%M%S"))
+        xwayland_log = next(out.glob("xwayland-*.log"), None)
     subdirs = {
         "warmup": out / "warmup",
         "timings": out / "timings",
@@ -398,7 +482,8 @@ def main() -> int:
     summary = {
         "schema": "m7-gpu-tile-local-primary-v1",
         "status": "running",
-        "environment": gather_environment(out, cwd, args),
+        "environment": gather_environment(out, cwd, args, display, xauthority,
+                                          xwayland_log),
         "runs": {},
         "aggregate": {},
         "diff": {},
@@ -412,7 +497,8 @@ def main() -> int:
         # isolated pipeline cache; their compile lines are kept as evidence.
         for arm in ("baseline", "tile_local"):
             for mode in ("timing", "counters"):
-                r = run_app(cwd, subdirs["warmup"], f"{arm}.{mode}", arm_env(arm, mode),
+                r = run_app(cwd, subdirs["warmup"], f"{arm}.{mode}",
+                            arm_env(arm, mode, display, xauthority),
                             args.warmup_frames, args.timeout)
                 summary["runs"][f"warmup/{arm}.{mode}"] = r
                 if r["returncode"] != 0:
@@ -437,7 +523,8 @@ def main() -> int:
                 for arm in order:
                     name = f"{arm}.{rep}"
                     r = run_app(cwd, subdirs["timings"], name,
-                                arm_env(arm, "timing"), args.frames, args.timeout)
+                                arm_env(arm, "timing", display, xauthority),
+                                args.frames, args.timeout)
                     summary["runs"][f"timings/{name}"] = r
                     timing_runs[arm].append(r)
                     # Preserve every capture, and the canonical rep-1 pair.
@@ -505,55 +592,72 @@ def main() -> int:
         summary["diff"]["canonical_baseline_vs_tile_local"] = summary["diff"][
             "baseline_vs_tile_rep1"]
 
-        # Instrumented work-counter pair: identical stats fragment module in
-        # both arms, plus identical vis stats env. Counter budget is explicit.
-        counter_runs = {}
-        for arm in ("baseline", "tile_local"):
-            r = run_app(cwd, subdirs["counters"], arm, arm_env(arm, "counters"),
-                        args.counter_frames, args.timeout)
-            summary["runs"][f"counters/{arm}"] = r
-            counter_runs[arm] = r
-            if r["returncode"] != 0:
-                raise RuntimeError(f"counters {arm} failed: {r.get('error')}")
-            if not r["stats_trace_active"] and not r["tile_local_active"]:
-                raise RuntimeError(f"counters {arm} stats trace inactive")
-            if not r["traversal"] or not r["visibility_totals"]:
-                raise RuntimeError(f"counters {arm} missing stats output")
-            if arm == "tile_local" and not r["tile_local_active"]:
-                raise RuntimeError("counters tile_local did not activate")
-        counter_keys = {
-            "tile_morton": {
-                "traversal": counter_runs["baseline"]["traversal"],
-                "tile_local_traversal": counter_runs["tile_local"]["traversal"],
-                "equal": counter_runs["baseline"]["traversal"] ==
-                         counter_runs["tile_local"]["traversal"],
+        # Instrumented work-counter matrix: identical stats fragment module in
+        # both arms, plus identical visibility stats env. Counter budget and
+        # interleaved repeats quantify the run-to-run visibility-counter noise
+        # floor observed in the pre-measurement smoke attempt.
+        counter_runs = {"baseline": [], "tile_local": []}
+        for rep in range(1, args.counter_repeats + 1):
+            order = ["baseline", "tile_local"] if rep % 2 == 1 \
+                else ["tile_local", "baseline"]
+            for arm in order:
+                name = f"{arm}.{rep}"
+                r = run_app(cwd, subdirs["counters"], name,
+                            arm_env(arm, "counters", display, xauthority),
+                            args.counter_frames, args.timeout)
+                summary["runs"][f"counters/{name}"] = r
+                counter_runs[arm].append(r)
+                if r["returncode"] != 0:
+                    raise RuntimeError(f"counters {name} failed: {r.get('error')}")
+                if not r["stats_trace_active"] and not r["tile_local_active"]:
+                    raise RuntimeError(f"counters {name} stats trace inactive")
+                if not r["traversal"] or not r["visibility_totals"]:
+                    raise RuntimeError(f"counters {name} missing stats output")
+                if arm == "tile_local" and not r["tile_local_active"]:
+                    raise RuntimeError(f"counters {name} did not activate")
+        base_c = counter_runs["baseline"][0]
+        tile_c = counter_runs["tile_local"][0]
+        all_counter = counter_runs["baseline"] + counter_runs["tile_local"]
+        traversal_all_equal = all(
+            r["traversal"] == base_c["traversal"] for r in all_counter)
+        visibility_exact_equal = all(
+            r["visibility_globals"] == base_c["visibility_globals"] and
+            r["visibility_totals"] == base_c["visibility_totals"] and
+            r["visibility_classes"] == base_c["visibility_classes"]
+            for r in counter_runs["tile_local"])
+        summary["counters"] = {
+            "tile_morton_traversal": {
+                "baseline_rep1": base_c["traversal"],
+                "tile_local_rep1": tile_c["traversal"],
+                "exact_equal_all_runs": traversal_all_equal,
             },
-            "visibility_globals": {
-                "baseline": counter_runs["baseline"]["visibility_globals"],
-                "tile_local": counter_runs["tile_local"]["visibility_globals"],
-                "equal": counter_runs["baseline"]["visibility_globals"] ==
-                         counter_runs["tile_local"]["visibility_globals"],
+            "visibility_rep1": {
+                "baseline_globals": base_c["visibility_globals"],
+                "tile_local_globals": tile_c["visibility_globals"],
+                "baseline_totals": base_c["visibility_totals"],
+                "tile_local_totals": tile_c["visibility_totals"],
+                "baseline_classes": base_c["visibility_classes"],
+                "tile_local_classes": tile_c["visibility_classes"],
+                "exact_equal": visibility_exact_equal,
             },
-            "visibility_totals": {
-                "baseline": counter_runs["baseline"]["visibility_totals"],
-                "tile_local": counter_runs["tile_local"]["visibility_totals"],
-                "equal": counter_runs["baseline"]["visibility_totals"] ==
-                         counter_runs["tile_local"]["visibility_totals"],
-            },
-            "visibility_classes": {
-                "baseline": counter_runs["baseline"]["visibility_classes"],
-                "tile_local": counter_runs["tile_local"]["visibility_classes"],
-                "equal": counter_runs["baseline"]["visibility_classes"] ==
-                         counter_runs["tile_local"]["visibility_classes"],
-            },
+            "run_to_run": [
+                {
+                    "run": r["name"],
+                    "traversal": r["traversal"],
+                    "visibility_globals": r["visibility_globals"],
+                    "visibility_totals": r["visibility_totals"],
+                    "visibility_classes": r["visibility_classes"],
+                } for r in all_counter
+            ],
         }
-        summary["counters"] = counter_keys
-        summary["counters_equal"] = all(v["equal"] for v in counter_keys.values())
+        summary["counters_equal"] = traversal_all_equal and visibility_exact_equal
+        summary["traversal_counters_exact_equal"] = traversal_all_equal
+        summary["visibility_counters_exact_equal"] = visibility_exact_equal
 
         # Default-off proof: unset vs explicit 0 with identical short budget.
         default_off = {}
         for label, value in (("unset", None), ("zero", "0")):
-            env = base_env()
+            env = base_env(display, xauthority)
             env["VULKAN_TILE_LOCAL_PRIMARY_BENCH"] = "1"
             if value is not None:
                 env["VULKAN_TILE_LOCAL_PRIMARY"] = value
@@ -584,11 +688,40 @@ def main() -> int:
                 "shader variant trace=flat" in read_text(Path(r["log"]))
                 for r in default_off.values()),
         }
+        # Parity gate against the measured run-to-run noise floor (the unseen
+        # default-off pair and same-arm repeats), with explicit absolute caps.
+        diffs = summary["diff"]
+        noise_diffs = [
+            v for k, v in diffs.items()
+            if k in ("baseline_vs_baseline_rep1_rep2",
+                     "tile_vs_tile_rep1_rep2")
+        ]
+        noise_diffs.append(summary["default_off_proof"]["diff"])
+        noise_valid = [d for d in noise_diffs if "mean" in d]
+        canonical = summary["diff"]["baseline_vs_tile_rep1"]
+        if "mean" in canonical and noise_valid:
+            noise_mean = max(d["mean"] for d in noise_valid)
+            noise_diff = max(d["differing_pct"] for d in noise_valid)
+            noise_max = max(d["max"] for d in noise_valid)
+            summary["parity"] = {
+                "baseline_vs_tile": canonical,
+                "noise_floor_mean": noise_mean,
+                "noise_floor_differing_pct": noise_diff,
+                "noise_floor_max": noise_max,
+                "mean_limit": max(0.05, noise_mean * 1.5),
+                "differing_limit_pct": max(0.10, noise_diff * 1.5),
+                "max_limit": max(512, noise_max),
+                "within_noise": (
+                    canonical["mean"] <= max(0.05, noise_mean * 1.5) and
+                    canonical["differing_pct"] <= max(0.10, noise_diff * 1.5) and
+                    canonical["max"] <= max(512, noise_max)),
+            }
 
         # GPU-assisted validation pair (Maximum, fixed budget).
         validation_runs = {}
         for arm in ("baseline", "tile_local"):
-            r = run_app(cwd, subdirs["validation"], arm, arm_env(arm, "validation"),
+            r = run_app(cwd, subdirs["validation"], arm,
+                        arm_env(arm, "validation", display, xauthority),
                         args.validation_frames, args.timeout)
             summary["runs"][f"validation/{arm}"] = r
             validation_runs[arm] = r
@@ -618,8 +751,11 @@ def main() -> int:
         summary_path.write_text(json.dumps(summary, indent=2) + "\n",
                                 encoding="utf-8")
         print(f"M7 GPU experiment complete: {out}")
-        print(f"  counters_equal={summary['counters_equal']}")
+        print(f"  counters_equal={summary['counters_equal']} "
+              f"traversal_equal={summary['traversal_counters_exact_equal']} "
+              f"visibility_exact={summary['visibility_counters_exact_equal']}")
         print(f"  validation_clean={summary['validation_clean']}")
+        print(f"  parity_within_noise={summary.get('parity', {}).get('within_noise')}")
         print(f"  pixel_diff={summary['diff']['baseline_vs_tile_rep1']['raw']}")
         return 0
     except Exception as exc:  # noqa: BLE001
@@ -629,6 +765,13 @@ def main() -> int:
                                 encoding="utf-8")
         print(f"M7 GPU experiment FAILED: {exc}", file=sys.stderr)
         return 1
+    finally:
+        if xwayland_proc is not None and xwayland_proc.poll() is None:
+            xwayland_proc.terminate()
+            try:
+                xwayland_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                xwayland_proc.kill()
 
 
 if __name__ == "__main__":
