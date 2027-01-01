@@ -776,8 +776,7 @@ void VehicleLabController::applyInspectionFilter(Instance& instance) {
         return id == "exterior.front-bumper" ||
                id == "exterior.grille" ||
                id.find("headlight") != std::string::npos ||
-               id.find("grille") != std::string::npos ||
-               id.find("belt-trim") != std::string::npos;
+               id.find("grille") != std::string::npos;
     };
     for (size_t i = 0; i < instance.assembly.componentCount(); ++i) {
         VehicleComponent* component = instance.assembly.component(i);

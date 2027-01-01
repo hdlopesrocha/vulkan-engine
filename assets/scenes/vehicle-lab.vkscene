@@ -45,7 +45,7 @@
         0.965,
         0.915
       ],
-      "intensity": 1.85,
+      "intensity": 1.25,
       "direction": [
         -0.48,
         -0.72,
@@ -62,7 +62,7 @@
         0.87,
         1.0
       ],
-      "intensity": 0.62,
+      "intensity": 0.38,
       "direction": [
         0.66,
         -0.32,
@@ -79,7 +79,7 @@
         0.93,
         1.0
       ],
-      "intensity": 1.25,
+      "intensity": 0.7,
       "direction": [
         0.12,
         -0.26,
@@ -96,7 +96,7 @@
         0.97,
         1.0
       ],
-      "intensity": 0.48,
+      "intensity": 0.28,
       "direction": [
         0.0,
         -1.0,
@@ -147,41 +147,66 @@
       {
         "id": "studio-ground",
         "layer": 0,
-        "shape": "box",
+        "shape": "roundedBox",
         "center": [
           0.0,
-          -0.1,
+          -0.07,
           0.0
         ],
         "halfExtents": [
           15.5,
-          0.1,
+          0.03,
           15.5
         ],
+        "cornerRadius": 0.4,
         "rotationDeg": [
           0.0,
           0.0,
           0.0
         ],
         "tileSize": 0.35,
-        "materialSlot": 287,
+        "materialSlot": 289,
         "label": "vehicle-lab-studio-floor"
       },
       {
-        "id": "studio-cyclorama-wall",
+        "id": "studio-ground-inner",
         "layer": 0,
         "shape": "roundedBox",
         "center": [
           0.0,
-          5.8,
+          -0.03,
+          0.0
+        ],
+        "halfExtents": [
+          5.6,
+          0.03,
+          3.3
+        ],
+        "cornerRadius": 0.4,
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tileSize": 0.22,
+        "simplifier": 0.02,
+        "materialSlot": 289,
+        "label": "vehicle-lab-display-pad"
+      },
+      {
+        "id": "studio-cyclorama-wall",
+        "layer": 0,
+        "shape": "box",
+        "center": [
+          0.0,
+          5.5,
           -11.9
         ],
         "halfExtents": [
-          14.6,
-          5.8,
-          0.55
+          14.8,
+          6.0,
+          0.5
         ],
-        "cornerRadius": 1.6,
         "rotationDeg": [
           0.0,
           0.0,
@@ -197,15 +222,15 @@
         "shape": "roundedBox",
         "center": [
           0.0,
-          0.42,
-          -10.85
+          0.22,
+          -11.35
         ],
         "halfExtents": [
-          14.6,
-          0.5,
-          0.62
+          14.7,
+          0.64,
+          0.85
         ],
-        "cornerRadius": 0.5,
+        "cornerRadius": 0.58,
         "rotationDeg": [
           0.0,
           0.0,
@@ -216,20 +241,42 @@
         "label": "vehicle-lab-cyclorama-cove"
       },
       {
+        "id": "studio-front-wall",
+        "layer": 0,
+        "shape": "box",
+        "center": [
+          0.0,
+          5.5,
+          11.9
+        ],
+        "halfExtents": [
+          14.8,
+          6.0,
+          0.5
+        ],
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tileSize": 0.5,
+        "materialSlot": 288,
+        "label": "vehicle-lab-studio-front-wall"
+      },
+      {
         "id": "studio-side-wall-left",
         "layer": 0,
-        "shape": "roundedBox",
+        "shape": "box",
         "center": [
-          -14.4,
-          5.2,
-          -1.0
+          -14.5,
+          5.0,
+          -0.5
         ],
         "halfExtents": [
           0.45,
-          5.2,
-          10.2
+          5.8,
+          11.2
         ],
-        "cornerRadius": 1.2,
         "rotationDeg": [
           0.0,
           0.0,
@@ -242,18 +289,17 @@
       {
         "id": "studio-side-wall-right",
         "layer": 0,
-        "shape": "roundedBox",
+        "shape": "box",
         "center": [
-          14.4,
-          5.2,
-          -1.0
+          14.5,
+          5.0,
+          -0.5
         ],
         "halfExtents": [
           0.45,
-          5.2,
-          10.2
+          5.8,
+          11.2
         ],
-        "cornerRadius": 1.2,
         "rotationDeg": [
           0.0,
           0.0,
@@ -262,31 +308,6 @@
         "tileSize": 0.6,
         "materialSlot": 288,
         "label": "vehicle-lab-studio-side-right"
-      },
-      {
-        "id": "studio-ground-inner",
-        "layer": 0,
-        "shape": "roundedBox",
-        "center": [
-          0.0,
-          0.001,
-          0.0
-        ],
-        "halfExtents": [
-          5.6,
-          0.001,
-          3.3
-        ],
-        "cornerRadius": 0.6,
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "tileSize": 0.22,
-        "simplifier": 0.02,
-        "materialSlot": 289,
-        "label": "vehicle-lab-display-pad"
       }
     ]
   },

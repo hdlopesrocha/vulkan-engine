@@ -49,7 +49,10 @@ if [[ -S /tmp/.X11-unix/X93 && -f /tmp/opencode/t02-xauth ]]; then
 fi
 
 cd "$ROOT/bin"
-env VULKAN_GRAPHICS_QUALITY=maximum VULKAN_NO_AUDIO=1 \
+# Direct hidden-window app (no --headless): --headless sets VULKAN_HIDE_UI=1,
+# which would remove ImGui from the ui=1 captures. VULKAN_HIDE_WINDOW keeps the
+# OS window hidden on X93 while the real ImGui UI is laid out and rendered.
+env -u VULKAN_HIDE_UI VULKAN_GRAPHICS_QUALITY=maximum VULKAN_NO_AUDIO=1 \
     VULKAN_DISABLE_PROCEDURAL_SHADING=1 VULKAN_DISPLACEMENT=0 \
     VULKAN_SIM_PAUSED=1 VULKAN_TIME=Afternoon \
     VULKAN_HIDE_WINDOW=1 \
@@ -215,6 +218,18 @@ capture_pose() {
     record_png "$file" "$name" "$ui" "pos=${pos} target=${target} fov=${fov} size=${width}x${height}"
 }
 
+capture_current() {
+    local name="$1" ui="${2:-0}" width="${3:-1280}" height="${4:-720}"
+    local file="$OUT/${name}.png"
+    local url="$URL/render?format=png&width=${width}&height=${height}&ui=${ui}"
+    rm -f "$file"
+    if ! curl -fsS --max-time 420 "$url" -o "$file"; then
+        echo "capture failed: $name" >&2
+        exit 1
+    fi
+    record_png "$file" "$name" "$ui" "pos=current target=current fov=current size=${width}x${height}"
+}
+
 # ---------------------------------------------------------------------------
 # 1. Showroom hero views (sedan; new neutral cyclorama studio).
 # ---------------------------------------------------------------------------
@@ -244,7 +259,7 @@ capture_pose "025_material_roles_closeup" "1.9,1.05,2.75" "0.15,0.62,0.85" 32
 # ---------------------------------------------------------------------------
 # 3. Genuine transmissive glazing and visible cabin.
 # ---------------------------------------------------------------------------
-apply_scenario "glass_complete" "reset;vehicle=vehicle.sedan.standard;inspection=Complete"
+apply_scenario "glass_complete" "reset;vehicle=vehicle.sedan.standard;inspection=CompleteVehicle"
 capture_pose "030_glass_windshield_cabin" "1.25,1.18,3.25" "-0.1,0.85,0.45" 38
 capture_pose "031_glass_side_cabin" "-2.25,1.12,1.55" "-0.15,0.84,0.10" 38
 capture_pose "032_glass_rear_quarter_cabin" "1.8,1.18,-2.6" "0.0,0.84,-0.1" 40
@@ -252,7 +267,7 @@ capture_pose "032_glass_rear_quarter_cabin" "1.8,1.18,-2.6" "0.0,0.84,-0.1" 40
 # ---------------------------------------------------------------------------
 # 4. Geometry detail closeups (wheel/brake, suspension, engine, interior).
 # ---------------------------------------------------------------------------
-apply_scenario "complete_detail" "reset;vehicle=vehicle.sedan.standard;inspection=Complete"
+apply_scenario "complete_detail" "reset;vehicle=vehicle.sedan.standard;inspection=CompleteVehicle"
 capture_pose "040_wheel_brake_closeup" "-1.95,0.58,2.25" "-0.78,0.34,1.375" 30
 capture_pose "041_rear_wheel_brake_closeup" "1.95,0.56,-2.25" "0.78,0.34,-1.375" 30
 apply_scenario "inspect_suspension" "inspection=Suspension"
@@ -269,7 +284,7 @@ capture_pose "048_interior_rear_seats" "0.55,1.10,-1.25" "-0.25,0.95,-0.35" 62
 # ---------------------------------------------------------------------------
 # 5. Other body styles: SUV and sports coupé in the new studio.
 # ---------------------------------------------------------------------------
-apply_scenario "suv_hero" "reset;vehicle=vehicle.suv.standard;inspection=Complete;widgetsection=0"
+apply_scenario "suv_hero" "reset;vehicle=vehicle.suv.standard;inspection=CompleteVehicle;widgetsection=0"
 capture_pose "050_suv_hero_front_three_quarter" "4.6,2.0,6.4" "0,0.85,0" 40
 capture_pose "051_suv_rear_three_quarter" "4.6,2.0,-6.4" "0,0.85,0" 40
 apply_scenario "coupe_hero" "reset;vehicle=vehicle.sportscoupe.standard;widgetsection=0"
@@ -281,9 +296,9 @@ capture_pose "053_sportscoupe_side" "-6.0,1.2,0" "0,0.6,0" 38
 # ---------------------------------------------------------------------------
 PARAM_POSE="4.5,1.9,6.3"
 PARAM_TARGET="0,0.68,0"
-apply_scenario "param_compact" "creator=vehicle.sedan.standard;creatorparam=wheelbase:2.55;creatorparam=frontOverhang:0.95;creatorparam=rearOverhang:0.85;creatorparam=width:1.78;creatorparam=height:1.40;creatorparam=frontTrack:1.50;creatorparam=rearTrack:1.50;creatorparam=groundClearance:0.15;creatorparam=wheelRadius:0.32;creatorparam=tireWidth:0.22;widgetsection=7"
+apply_scenario "param_compact" "creator=vehicle.sedan.standard;creatorparams=wheelbase:2.55,frontOverhang:0.95,rearOverhang:0.85,width:1.78,height:1.40,frontTrack:1.50,rearTrack:1.50,groundClearance:0.15,wheelRadius:0.32,tireWidth:0.22;widgetsection=7"
 capture_pose "060_creator_param_compact" "$PARAM_POSE" "$PARAM_TARGET" 40
-apply_scenario "param_longwide" "creator=vehicle.sedan.standard;creatorparam=wheelbase:3.25;creatorparam=frontOverhang:1.05;creatorparam=rearOverhang:1.15;creatorparam=width:2.00;creatorparam=height:1.66;creatorparam=frontTrack:1.76;creatorparam=rearTrack:1.78;creatorparam=groundClearance:0.24;creatorparam=wheelRadius:0.40;creatorparam=tireWidth:0.29;widgetsection=7"
+apply_scenario "param_longwide" "creator=vehicle.sedan.standard;creatorparams=wheelbase:3.25,frontOverhang:1.05,rearOverhang:1.15,width:2.00,height:1.66,frontTrack:1.76,rearTrack:1.78,groundClearance:0.24,wheelRadius:0.40,tireWidth:0.29;widgetsection=7"
 capture_pose "061_creator_param_longwide" "$PARAM_POSE" "$PARAM_TARGET" 40
 capture_pose "062_ui_creator_ready" "3.9,1.75,5.4" "0,0.66,0" 42 1
 
@@ -295,11 +310,11 @@ capture_pose "070_parts_installed_hero" "4.2,1.75,5.8" "0,0.62,0" 40
 capture_pose "071_ui_component_library_filtered" "3.9,1.75,5.4" "0,0.66,0" 42 1
 capture_pose "072_ui_component_library_narrow" "3.9,1.75,5.4" "0,0.66,0" 42 1 960 600
 apply_scenario "part_preview" "clearpreview;reset;vehicle=vehicle.sedan.standard;preview=wheel.performance19;view=Preview;widgetsection=8"
-capture_pose "073_ui_component_preview" "4.6,1.9,6.4" "1.6,0.4,0" 44 1
-apply_scenario "part_preview_unframed" "clearpreview;reset;vehicle=vehicle.sedan.standard;preview=wheel.performance19"
-capture_pose "074_preview_isolated_above_floor" "4.2,1.5,5.4" "1.25,0.38,0" 40 0
+capture_current "073_ui_component_preview" 1
+apply_scenario "part_preview_unframed" "clearpreview;reset;vehicle=vehicle.sedan.standard;preview=wheel.performance19;view=Preview"
+capture_current "074_preview_isolated_above_floor" 0
 apply_scenario "view_preview" "view=Preview"
-capture_pose "075_view_preset_preview" "4.2,1.5,5.4" "1.25,0.38,0" 40 0
+capture_current "075_view_preset_preview" 0
 
 # ---------------------------------------------------------------------------
 # 8. Adaptive SDF detail near/far comparison (same camera and vehicle).

@@ -263,6 +263,22 @@ void testLibrariesAndDefinitions() {
     check(filtered.size() >= 4, "component browser search/filter works");
     const auto searchBrake = parts.browse("brake", "", nullptr, false);
     check(searchBrake.size() >= 2, "component browser search by text works");
+    {
+        const VehiclePartDefinition* wheel = parts.find("wheel.sport18");
+        const VehiclePartDefinition* grille = parts.find("grille.sport");
+        check(wheel && wheel->variantNames().size() >= 2,
+              "wheel part exposes parameter variants");
+        check(grille && grille->variantNames().size() >= 2,
+              "grille part exposes parameter variants");
+        if (wheel) {
+            const auto defaultParams = wheel->effectiveParameters("", {});
+            const auto motorsport = wheel->effectiveParameters("motorsport", {});
+            check(defaultParams.count("spokeWidth") &&
+                      motorsport.count("spokeWidth") &&
+                      motorsport.at("spokeWidth") > defaultParams.at("spokeWidth"),
+                  "wheel variant overrides a real geometry parameter");
+        }
+    }
     check(parts.isBuiltIn("wheel.sport18"),
           "built-in part flagged as protected");
     check(!parts.deleteUserPart("wheel.sport18", &error) && !error.empty(),
@@ -1630,7 +1646,7 @@ void testCacheAdaptiveAndScenario(const geojson::Value& sceneConfig) {
     check(controller.configure(sceneConfig), "controller configures for scenario");
     check(controller.applyScenario(
               "creator=vehicle.sedan.standard;"
-              "creatorparam=wheelbase:3.08;creatorparam=width:1.9;"
+              "creatorparams=wheelbase:3.08,width:1.9;"
               "paintpbr=0.22,0.72,0.88,0.05;paintcolor=0.18,0.03,0.02;"
               "adaptivedistance=12;partsearch=wheel;partcategory=Wheels;"
               "partcompatible=0;partselect=wheel.sport18",

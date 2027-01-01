@@ -319,19 +319,19 @@ def palette(paint_hsv, caliper_hsv, leather_hsv, interior_dark=True):
         "light.head": mp((45.0, 0.08, 0.82), albedo=[0.42, 0.43, 0.40],
                          roughness=0.08, clearcoat=1.0,
                          clearcoat_roughness=0.03, emissive=True,
-                         emission=v3(0.9, 0.88, 0.78), emissionIntensity=0.7),
+                         emission=v3(0.9, 0.88, 0.78), emissionIntensity=0.32),
         "light.tail": mp((0.0, 0.78, 0.42), albedo=[0.20, 0.008, 0.006],
                          roughness=0.12, clearcoat=1.0,
                          clearcoat_roughness=0.03, emissive=True,
-                         emission=v3(0.8, 0.04, 0.025), emissionIntensity=0.9),
+                         emission=v3(0.8, 0.04, 0.025), emissionIntensity=0.42),
         "light.amber": mp((35.0, 0.85, 0.55), albedo=[0.32, 0.13, 0.01],
                           roughness=0.14, clearcoat=1.0,
                           clearcoat_roughness=0.03, emissive=True,
-                          emission=v3(0.9, 0.42, 0.03), emissionIntensity=0.6),
+                          emission=v3(0.9, 0.42, 0.03), emissionIntensity=0.34),
         "light.white": mp((0.0, 0.03, 0.82), albedo=[0.42, 0.43, 0.45],
                           roughness=0.12, clearcoat=1.0,
                           clearcoat_roughness=0.03, emissive=True,
-                          emission=v3(0.86, 0.88, 0.93), emissionIntensity=0.55),
+                          emission=v3(0.86, 0.88, 0.93), emissionIntensity=0.30),
         "int.leather": mp(leather_hsv, roughness=0.46, clearcoat=0.14,
                           clearcoat_roughness=0.28, micro_variation=0.06),
         "int.fabric": mp((leather_hsv[0], 0.35, 0.20),
@@ -482,9 +482,9 @@ class VehicleBuilder:
             self.add(f"chassis.sill.{side}", f"Sill Reinforcement {side.title()}",
                      "Chassis", g, (0, 0, 0),
                      geometry=rb(0.045, 0.075, 0.95,
-                                 pos=(sign * (self.halfW - 0.12),
+                                 pos=(sign * (self.halfW - 0.14),
                                       self.clearance + 0.07, -0.05), r=0.02),
-                     material="metal.steel", tile=0.06)
+                     material="metal.dark", tile=0.06)
         self.add("chassis.front-crossmember", "Front Crossmember", "Chassis", g,
                  (0, 0, 0),
                  geometry=rb(0.60, 0.045, 0.06, pos=(0, rail_y, 1.72), r=0.02),
@@ -512,12 +512,12 @@ class VehicleBuilder:
             self.add(f"chassis.wheel-house.{corner}",
                      f"Wheel House {corner.upper()}", "Chassis", g, (0, 0, 0),
                      geometry=ssub(
-                         rb(0.12, radius + 0.08, 0.44,
-                            pos=(sx * (self.halfW - 0.24), radius + 0.03, axle_z),
-                            r=0.04),
-                         cyl(radius + 0.05, 0.60,
-                             pos=(sx * (self.halfW - 0.18), radius, axle_z),
-                             rot=(0, 0, 90)), k=0.015),
+                         rb(0.10, radius + 0.015, radius * 0.80,
+                            pos=(sx * (self.halfW - 0.27), radius + 0.015, axle_z),
+                            r=0.03),
+                         cyl(radius + 0.04, 0.40,
+                             pos=(sx * (self.halfW - 0.20), radius, axle_z),
+                             rot=(0, 0, 90)), k=0.012),
                      material="metal.dark", tile=0.06)
         if self.bodyStyle == "suv":
             self.add("chassis.skid-plate.front", "Front Skid Plate", "Chassis", g,
@@ -543,28 +543,45 @@ class VehicleBuilder:
         roof_h = self.height
 
         # Main body tub (below the separate outer panels).
+        # Main tub assembled from four overlapping blocks: central body
+        # between the axles, upper shoulder above the tyres, and front/rear
+        # nose blocks. No per-sample boolean wheel cuts are needed; the
+        # fender skins provide the real wheel-arch openings. This keeps the
+        # combined SDF cheap to evaluate in the raymarcher.
+        z_mid = max(0.35, min(self.axleFront - self.frontR,
+                              abs(self.axleRear) - self.rearR) - 0.04)
+        z_front_inner = self.axleFront + self.frontR + 0.05
+        z_rear_inner = self.axleRear - self.rearR - 0.05
+        nose_zc = (z_front_inner + (hl - 0.10)) * 0.5
+        nose_hz = max(0.08, ((hl - 0.10) - z_front_inner) * 0.5)
+        tail_zc = (z_rear_inner + (-(hl - 0.10))) * 0.5
+        tail_hz = max(0.08, ((-(hl - 0.10)) - z_rear_inner) * 0.5)
+        shell_parts = [
+            rb(hw - 0.055, 0.28, z_mid, pos=(0, 0.63, 0.0), r=0.075),
+            rb(hw - 0.045, 0.125, hl - 0.10, pos=(0, 0.835, 0.0), r=0.065),
+            rb(hw - 0.055, 0.28, nose_hz, pos=(0, 0.63, nose_zc), r=0.075),
+            rb(hw - 0.055, 0.28, tail_hz, pos=(0, 0.63, tail_zc), r=0.075),
+        ]
         self.add("exterior.body-shell", "Lower Body Structure", "Exterior", g,
                  (0, 0, 0),
-                 geometry=smooth(
-                     rb(hw - 0.06, 0.30, hl - 0.12,
-                        pos=(0, 0.66, 0.0), r=0.08),
-                     rb(hw - 0.14, 0.16, hl * 0.60,
-                        pos=(0, 0.88, -0.1), r=0.08), k=0.06),
+                 geometry=union(*shell_parts),
                  material="paint.body", tile=self.paintTile)
 
         # Front fenders with real wheel-arch cut-outs.
-        fender_z_center = (self.axleFront + 0.28 + hl - 0.22) * 0.5
-        fender_hz = (hl - 0.22 - (self.axleFront + 0.28)) * 0.5
+        fender_z_start = 0.64
+        fender_z_end = hl - 0.18
+        fender_z_center = (fender_z_start + fender_z_end) * 0.5
+        fender_hz = (fender_z_end - fender_z_start) * 0.5
         for side, sx in (("left", -1), ("right", 1)):
             self.add(f"exterior.fender.front.{side}",
                      f"Front Fender {side.title()}", "Exterior", g,
-                     (sx * (hw - 0.015), 0.74, fender_z_center),
+                     (sx * (hw - 0.032), 0.74, fender_z_center),
                      geometry=sub(
                          smooth(
-                             rb(0.032, 0.245, fender_hz,
+                             rb(0.034, 0.245, fender_hz,
                                 pos=(0, 0, 0), r=0.05),
-                             rb(0.028, 0.085, fender_hz * 0.94,
-                                pos=(sx * 0.014, 0.155, 0), r=0.04), k=0.035),
+                             rb(0.026, 0.075, fender_hz * 0.94,
+                                pos=(sx * 0.010, 0.155, 0), r=0.04), k=0.025),
                          cyl(self.frontR + 0.055, 0.50,
                              pos=(0, self.frontR - 0.74,
                                   self.axleFront - fender_z_center),
@@ -572,25 +589,19 @@ class VehicleBuilder:
                      material="paint.body", tile=self.paintTile,
                      anchors={"archCenter": (0, self.frontR - 0.74,
                                               self.axleFront - fender_z_center)})
-            self.add(f"exterior.wheel-arch.front.{side}",
-                     f"Front Wheel Arch Trim {side.title()}", "Exterior", g,
-                     (sx * (hw + 0.004), self.frontR, self.axleFront),
-                     geometry=torus(self.frontR + 0.062, 0.032, pos=(0, 0, 0),
-                                    rot=(0, 0, 90)),
-                     material="trim.dark", tile=0.035)
-            # Rear quarter panel / rear fender.
-            rear_start = -0.72
-            rear_end = -(hl - 0.22)
+            # Rear quarter panel / rear fender (covers the rear wheel).
+            rear_start = -0.64
+            rear_end = -(hl - 0.18)
             rear_zc = (rear_start + rear_end) * 0.5
             rear_hz = (rear_start - rear_end) * 0.5
             self.add(f"exterior.fender.rear.{side}",
                      f"Rear Quarter Panel {side.title()}", "Exterior", g,
-                     (sx * (hw - 0.015), 0.76, rear_zc),
+                     (sx * (hw - 0.032), 0.76, rear_zc),
                      geometry=sub(
                          smooth(
-                             rb(0.032, 0.27, rear_hz, pos=(0, 0, 0), r=0.06),
-                             rb(0.028, 0.08, rear_hz * 0.92,
-                                pos=(sx * 0.014, 0.17, 0.04), r=0.04), k=0.04),
+                             rb(0.034, 0.27, rear_hz, pos=(0, 0, 0), r=0.06),
+                             rb(0.026, 0.075, rear_hz * 0.92,
+                                pos=(sx * 0.010, 0.17, 0.04), r=0.04), k=0.028),
                          cyl(self.rearR + 0.055, 0.50,
                              pos=(0, self.rearR - 0.76,
                                   self.axleRear - rear_zc),
@@ -598,17 +609,11 @@ class VehicleBuilder:
                      material="paint.body", tile=self.paintTile,
                      anchors={"archCenter": (0, self.rearR - 0.76,
                                               self.axleRear - rear_zc)})
-            self.add(f"exterior.wheel-arch.rear.{side}",
-                     f"Rear Wheel Arch Trim {side.title()}", "Exterior", g,
-                     (sx * (hw + 0.004), self.rearR, self.axleRear),
-                     geometry=torus(self.rearR + 0.062, 0.032, pos=(0, 0, 0),
-                                    rot=(0, 0, 90)),
-                     material="trim.dark", tile=0.035)
             self.add(f"exterior.side-skirt.{side}",
                      f"Side Skirt {side.title()}", "Exterior", g,
-                     (sx * (hw - 0.005), self.clearance + 0.115,
+                     (sx * (hw - 0.030), self.clearance + 0.175,
                       (self.axleFront + self.axleRear) * 0.5),
-                     geometry=rb(0.028, 0.065, 0.92, pos=(0, 0, 0), r=0.025),
+                     geometry=rb(0.026, 0.055, 0.92, pos=(0, 0, 0), r=0.025),
                      material="trim.dark", tile=0.05)
 
         # Roof and greenhouse core.
@@ -617,11 +622,9 @@ class VehicleBuilder:
         self.add("exterior.roof", "Roof Panel", "Exterior", g,
                  (0, roof_h - 0.035, roof_center_z),
                  geometry=smooth(
-                     rb(hw - 0.09, 0.045, roof_hz, pos=(0, 0, 0), r=0.06),
-                     ell(hw - 0.23, 0.045, roof_hz * 0.94,
-                         pos=(0, 0.015, 0), r=0.04)
-                     if False else rb(hw - 0.16, 0.028, roof_hz * 0.86,
-                                      pos=(0, 0.04, 0.0), r=0.05), k=0.03),
+                     rb(hw - 0.09, 0.040, roof_hz, pos=(0, 0, 0), r=0.06),
+                     rb(hw - 0.17, 0.034, roof_hz * 0.88,
+                        pos=(0, 0.012, 0.0), r=0.05), k=0.022),
                  material="paint.body", tile=self.paintTile)
         if style == "suv":
             for side, sx in (("left", -1), ("right", 1)):
@@ -642,14 +645,31 @@ class VehicleBuilder:
         # Greenhouse painted core (pillars/frame): tapered block beneath roof.
         cabin_y_bottom = self.clearance + 0.74
         cabin_h = max(0.26, roof_h - 0.08 - cabin_y_bottom)
+        frame_parts = []
+        for side, sx in (("left", -1), ("right", 1)):
+            # Roof side rails.
+            frame_parts.append(rb(
+                0.032, 0.032, self.cabinHalf * 0.98,
+                pos=(sx * (hw - 0.075), roof_h - 0.075, self.cabinCenter),
+                r=0.022))
+            # A and C pillars.
+            frame_parts.append(rb(
+                0.034, cabin_h * 0.52, 0.050,
+                pos=(sx * (hw - 0.10), cabin_y_bottom + cabin_h * 0.50,
+                     self.cabinFront - 0.015), r=0.026))
+            frame_parts.append(rb(
+                0.042, cabin_h * 0.52, 0.070,
+                pos=(sx * (hw - 0.10), cabin_y_bottom + cabin_h * 0.50,
+                     self.cabinRear + 0.045), r=0.030))
+            # B pillar between front and rear side windows.
+            b_z = 0.02 if self.doors >= 4 else -0.25
+            frame_parts.append(rb(
+                0.032, cabin_h * 0.50, 0.038,
+                pos=(sx * (hw - 0.085), cabin_y_bottom + cabin_h * 0.50, b_z),
+                r=0.022))
         self.add("exterior.cabin-frame", "Cabin Pillars and Frame", "Exterior",
                  g, (0, 0, 0),
-                 geometry=smooth(
-                     rb(hw - 0.06, cabin_h * 0.5, self.cabinHalf,
-                        pos=(0, cabin_y_bottom + cabin_h * 0.5,
-                             self.cabinCenter), r=0.07),
-                     rb(hw - 0.16, 0.05, self.cabinHalf * 0.74,
-                        pos=(0, roof_h - 0.12, roof_center_z), r=0.05), k=0.08),
+                 geometry=union(*frame_parts),
                  material="paint.body", tile=self.paintTile)
 
         # Glazing: windshield, rear window, four/six side windows on doors.
@@ -682,9 +702,10 @@ class VehicleBuilder:
         hood_y = self.clearance + 0.84
         hood_geom = transform(
             smooth(
-                rb(hw - 0.20, 0.035, hood_hz, pos=(0, 0, 0), r=0.06),
-                rb(hw - 0.27, 0.03, hood_hz * 0.9, pos=(0, 0.035, 0), r=0.05),
-                k=0.04),
+                rb(hw - 0.050, 0.032, hood_hz, pos=(0, 0, 0), r=0.05),
+                rb(hw - 0.20, 0.022, hood_hz * 0.92, pos=(0, 0.025, 0),
+                   r=0.04),
+                k=0.025),
             pos=(0, 0, 0), rot=(0, 3.0, 0))
         self.add("exterior.bonnet", "Bonnet / Hood", "Exterior", g,
                  (0, hood_y, hood_zc),
@@ -772,7 +793,10 @@ class VehicleBuilder:
             boot_axis = (1, 0, 0)
         else:
             boot_geom = transform(
-                rb(hw - 0.20, 0.035, boot_hz, pos=(0, 0, 0), r=0.05),
+                smooth(
+                    rb(hw - 0.050, 0.032, boot_hz, pos=(0, 0, 0), r=0.05),
+                    rb(hw - 0.18, 0.022, boot_hz * 0.90, pos=(0, 0.022, 0),
+                       r=0.04), k=0.025),
                 pos=(0, 0, 0), rot=(0, -4.0, 0))
             boot_pivot = (0, 0, boot_hz)
             boot_axis = (1, 0, 0)
@@ -783,25 +807,26 @@ class VehicleBuilder:
                  anchors={"hinge": boot_pivot})
         for side, sx in (("left", -1), ("right", 1)):
             self.add(f"exterior.taillight.{side}", f"Tail Light {side.title()}",
-                     "Exterior", g, (sx * (hw - 0.27), boot_y + 0.01,
-                                     -(hl - 0.09)),
+                     "Exterior", g, (sx * (hw - 0.25), self.clearance + 0.67,
+                                     -(hl - 0.095)),
                      geometry=smooth(
-                         rb(0.18, 0.065, 0.038, pos=(0, 0, 0), r=0.03),
-                         rb(0.10, 0.04, 0.03, pos=(sx * -0.06, -0.02, 0.02),
-                            r=0.02), k=0.02),
+                         rb(0.155, 0.050, 0.026, pos=(0, 0, 0), r=0.025),
+                         rb(0.085, 0.031, 0.022, pos=(sx * -0.05, 0.0, 0.012),
+                            r=0.018), k=0.015),
                      material="light.tail", tile=self.detailTile)
             self.add(f"exterior.indicator.rear.{side}",
                      f"Rear Indicator {side.title()}", "Exterior", g,
-                     (sx * (hw - 0.08), boot_y - 0.015, -(hl - 0.10)),
-                     geometry=rb(0.05, 0.04, 0.03, pos=(0, 0, 0), r=0.018),
+                     (sx * (hw - 0.065), self.clearance + 0.67,
+                      -(hl - 0.100)),
+                     geometry=rb(0.045, 0.035, 0.024, pos=(0, 0, 0), r=0.015),
                      material="light.amber", tile=self.detailTile)
         self.add("exterior.rear-plate", "Rear Registration Plate Area", "Exterior",
-                 g, (0, self.clearance + 0.36, -(hl + 0.015)),
-                 geometry=rb(0.23, 0.055, 0.012, pos=(0, 0, 0), r=0.008),
+                 g, (0, self.clearance + 0.36, -(hl + 0.072)),
+                 geometry=rb(0.21, 0.052, 0.010, pos=(0, 0, 0), r=0.008),
                  material="plate.white", tile=0.03)
         self.add("exterior.rear-reverse-light", "Rear Reverse Light", "Exterior",
-                 g, (0, self.clearance + 0.29, -(hl - 0.03)),
-                 geometry=rb(0.07, 0.025, 0.02, pos=(0, 0, 0), r=0.012),
+                 g, (0, self.clearance + 0.29, -(hl + 0.073)),
+                 geometry=rb(0.065, 0.022, 0.010, pos=(0, 0, 0), r=0.010),
                  material="light.white", tile=self.detailTile)
 
         # Doors (group per door with hinge pivot; children move with the door).
@@ -837,7 +862,7 @@ class VehicleBuilder:
         for code, label, sx, zc, dz, tag, _parent_hint, _slot in door_specs:
             gid = f"exterior.door.{code}"
             self.group(gid, label, "Exterior", g,
-                       (sx * (hw - 0.012), self.clearance + 0.58, zc),
+                       (sx * (hw - 0.035), self.clearance + 0.58, zc),
                        tags=["openable", tag],
                        pivot=(0, 0, dz), pivot_axis=(0, 1 if sx < 0 else -1, 0),
                        anchors={"hinge": (0, 0, dz),
@@ -970,36 +995,11 @@ class VehicleBuilder:
         # torus rotation); a uniform scale would also inflate the wheel radius.
         wide = max(1.0, (tyreW * 0.5) / minor * 0.92)
         tyre_nodes.append(transform(torus_tyre, scale=(wide, 1.0, 1.0)))
-        # Sidewall rings and bead seats (resolvable at the wheel tile).
-        for side_sign in (-1, 1):
-            tyre_nodes.append(transform(
-                torus(major * 0.92, 0.007, pos=(side_sign * 0.012, 0, 0),
-                      rot=(0, 0, 90)),
-                scale=(wide * 0.94, 1.0, 1.0)))
-            tyre_nodes.append(rb(tyreW * 0.06, 0.012, 0.012,
-                                 pos=(side_sign * tyreW * 0.43,
-                                      rimR + 0.006, 0.0), r=0.005))
-        # Tread blocks around the circumference (gaps form centre grooves)
-        # with staggered shoulder lugs on both sides for a credible profile.
-        block_count = 20
-        r_tread = radius - 0.011
-        for i in range(block_count):
-            ang = 2.0 * math.pi * i / block_count
-            y = r_tread * math.cos(ang)
-            z = r_tread * math.sin(ang)
-            deg = math.degrees(ang)
-            half_tangent = max(0.020, math.pi * radius / block_count * 0.42)
-            tyre_nodes.append(rb(tyreW * 0.34, 0.012, half_tangent,
-                                 pos=(0, y, z), rot=(0, deg, 0), r=0.006))
-            shoulder_side = 1 if i % 4 < 2 else -1
-            tyre_nodes.append(rb(tyreW * 0.11, 0.010, half_tangent * 0.85,
-                                 pos=(shoulder_side * tyreW * 0.29, y, z),
-                                 rot=(0, deg, 0), r=0.005))
-            if i % 2 == 0:
-                tyre_nodes.append(rb(tyreW * 0.11, 0.010, half_tangent * 0.85,
-                                     pos=(-shoulder_side * tyreW * 0.29, y, z),
-                                     rot=(0, deg, 0), r=0.005))
-        tyre_geom = union(*tyre_nodes)
+        # Smooth rounded tyre body only: sub-tile tread lugs and thin rings
+        # alias into serrated silhouettes at the wheel tile, so the profile is
+        # represented by a clean torus at a resolvable wheel tile instead.
+        tyre_geom = transform(torus(major, minor, pos=(0, 0, 0), rot=(0, 0, 90)),
+                              scale=(wide, 1.0, 1.0))
         self.add(f"wheel.{code}.tyre", f"{label} Tyre", "Wheels", gid,
                  (0, 0, 0), geometry=tyre_geom,
                  material="rubber.tyre", tile=0.03, tags=spin_tags,
@@ -2955,7 +2955,7 @@ def build_scene():
                 "enabled": True,
                 "castShadows": True,
                 "color": [1.0, 0.965, 0.915],
-                "intensity": 1.85,
+                "intensity": 1.25,
                 "direction": [-0.48, -0.72, -0.50],
             },
             {
@@ -2964,7 +2964,7 @@ def build_scene():
                 "enabled": True,
                 "castShadows": False,
                 "color": [0.80, 0.87, 1.0],
-                "intensity": 0.62,
+                "intensity": 0.38,
                 "direction": [0.66, -0.32, 0.68],
             },
             {
@@ -2973,7 +2973,7 @@ def build_scene():
                 "enabled": True,
                 "castShadows": False,
                 "color": [0.88, 0.93, 1.0],
-                "intensity": 1.25,
+                "intensity": 0.70,
                 "direction": [0.12, -0.26, 0.96],
             },
             {
@@ -2982,7 +2982,7 @@ def build_scene():
                 "enabled": True,
                 "castShadows": False,
                 "color": [0.96, 0.97, 1.0],
-                "intensity": 0.48,
+                "intensity": 0.28,
                 "direction": [0.0, -1.0, 0.08],
             },
         ],
@@ -3005,26 +3005,43 @@ def build_scene():
             },
             "objects": [
                 {
-                    # Neutral studio floor: smooth automotive-studio material
-                    # slot 287 (no procedural atlas / checker pattern).
+                    # Neutral satin studio floor (shared smooth studio slot 289 with
+                    # the pad); lower than the raised display pad top so
+                    # coplanar overlapping slabs never produce moire patterns.
                     "id": "studio-ground",
                     "layer": 0,
-                    "shape": "box",
-                    "center": [0.0, -0.10, 0.0],
-                    "halfExtents": [15.5, 0.10, 15.5],
+                    "shape": "roundedBox",
+                    "center": [0.0, -0.07, 0.0],
+                    "halfExtents": [15.5, 0.03, 15.5],
+                    "cornerRadius": 0.4,
                     "rotationDeg": [0.0, 0.0, 0.0],
                     "tileSize": 0.35,
-                    "materialSlot": 287,
+                    "materialSlot": 289,
                     "label": "vehicle-lab-studio-floor",
                 },
                 {
-                    # Seamless cyclorama backdrop wall (slot 288).
-                    "id": "studio-cyclorama-wall",
+                    "id": "studio-ground-inner",
+                    # Flush satin display pad (slot 289): top at y=0, 4 cm
+                    # raised above the outer floor (y=-0.04).
                     "layer": 0,
                     "shape": "roundedBox",
-                    "center": [0.0, 5.8, -11.9],
-                    "halfExtents": [14.6, 5.8, 0.55],
-                    "cornerRadius": 1.6,
+                    "center": [0.0, -0.03, 0.0],
+                    "halfExtents": [5.6, 0.03, 3.3],
+                    "cornerRadius": 0.4,
+                    "rotationDeg": [0.0, 0.0, 0.0],
+                    "tileSize": 0.22,
+                    "simplifier": 0.02,
+                    "materialSlot": 289,
+                    "label": "vehicle-lab-display-pad",
+                },
+                {
+                    # Seamless cyclorama backdrop wall (slot 288), extending
+                    # below the floor into the outer slabs so no seam opens.
+                    "id": "studio-cyclorama-wall",
+                    "layer": 0,
+                    "shape": "box",
+                    "center": [0.0, 5.5, -11.9],
+                    "halfExtents": [14.8, 6.0, 0.5],
                     "rotationDeg": [0.0, 0.0, 0.0],
                     "tileSize": 0.5,
                     "materialSlot": 288,
@@ -3035,21 +3052,31 @@ def build_scene():
                     "id": "studio-cyclorama-cove",
                     "layer": 0,
                     "shape": "roundedBox",
-                    "center": [0.0, 0.42, -10.85],
-                    "halfExtents": [14.6, 0.50, 0.62],
-                    "cornerRadius": 0.5,
+                    "center": [0.0, 0.22, -11.35],
+                    "halfExtents": [14.7, 0.64, 0.85],
+                    "cornerRadius": 0.58,
                     "rotationDeg": [0.0, 0.0, 0.0],
                     "tileSize": 0.42,
                     "materialSlot": 288,
                     "label": "vehicle-lab-cyclorama-cove",
                 },
                 {
+                    "id": "studio-front-wall",
+                    "layer": 0,
+                    "shape": "box",
+                    "center": [0.0, 5.5, 11.9],
+                    "halfExtents": [14.8, 6.0, 0.5],
+                    "rotationDeg": [0.0, 0.0, 0.0],
+                    "tileSize": 0.5,
+                    "materialSlot": 288,
+                    "label": "vehicle-lab-studio-front-wall",
+                },
+                {
                     "id": "studio-side-wall-left",
                     "layer": 0,
-                    "shape": "roundedBox",
-                    "center": [-14.4, 5.2, -1.0],
-                    "halfExtents": [0.45, 5.2, 10.2],
-                    "cornerRadius": 1.2,
+                    "shape": "box",
+                    "center": [-14.5, 5.0, -0.5],
+                    "halfExtents": [0.45, 5.8, 11.2],
                     "rotationDeg": [0.0, 0.0, 0.0],
                     "tileSize": 0.6,
                     "materialSlot": 288,
@@ -3058,29 +3085,13 @@ def build_scene():
                 {
                     "id": "studio-side-wall-right",
                     "layer": 0,
-                    "shape": "roundedBox",
-                    "center": [14.4, 5.2, -1.0],
-                    "halfExtents": [0.45, 5.2, 10.2],
-                    "cornerRadius": 1.2,
+                    "shape": "box",
+                    "center": [14.5, 5.0, -0.5],
+                    "halfExtents": [0.45, 5.8, 11.2],
                     "rotationDeg": [0.0, 0.0, 0.0],
                     "tileSize": 0.6,
                     "materialSlot": 288,
                     "label": "vehicle-lab-studio-side-right",
-                },
-                {
-                    # Subtle flush satin display pad (slot 289); top 2 mm above
-                    # the floor so tyres contact the ground without clipping.
-                    "id": "studio-ground-inner",
-                    "layer": 0,
-                    "shape": "roundedBox",
-                    "center": [0.0, 0.001, 0.0],
-                    "halfExtents": [5.6, 0.001, 3.3],
-                    "cornerRadius": 0.6,
-                    "rotationDeg": [0.0, 0.0, 0.0],
-                    "tileSize": 0.22,
-                    "simplifier": 0.02,
-                    "materialSlot": 289,
-                    "label": "vehicle-lab-display-pad",
                 },
             ],
         },

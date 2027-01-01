@@ -121,6 +121,26 @@ void transformGeometryNode(VehicleGeometry::Node& node,
 
 } // namespace
 
+namespace {
+
+// Fast approximate local centre of a geometry recipe (used only to choose the
+// pivot for local scale wrapping). Avoids compiling an SDF per component during
+// parametric regeneration.
+glm::vec3 approximateGeometryCenter(const VehicleGeometry::Node& node) {
+    if (node.type == VehicleGeometry::Type::Transform && !node.children.empty())
+        return node.position + node.scale * approximateGeometryCenter(node.children[0]);
+    if (node.children.empty()) return node.position;
+    if (node.type == VehicleGeometry::Type::Subtraction ||
+        node.type == VehicleGeometry::Type::SmoothSubtraction)
+        return approximateGeometryCenter(node.children[0]);
+    glm::vec3 sum(0.0f);
+    for (const VehicleGeometry::Node& child : node.children)
+        sum += approximateGeometryCenter(child);
+    return sum / static_cast<float>(node.children.size());
+}
+
+} // namespace
+
 VehicleParametricGenerator::Result VehicleParametricGenerator::regenerate(
     const VehicleDocument& referenceTemplate,
     const VehicleParametricRecipe& recipe, VehicleDocument& out) {
@@ -226,13 +246,9 @@ VehicleParametricGenerator::Result VehicleParametricGenerator::regenerate(
         VehicleComponent& comp = newComponents[i];
         if (!comp.isGroup() && comp.geometry.present()) {
             const VehicleComponent* templateComp = refAssembly.component(i);
-            glm::vec3 localCenter(0.0f);
-            BoundingSphere sphere;
-            std::string boundError;
-            if (templateComp &&
-                comp.geometry.computeBounds(0.0f, sphere, &boundError)) {
-                localCenter = sphere.center;
-            }
+            const glm::vec3 localCenter =
+                approximateGeometryCenter(comp.geometry.root);
+            (void)templateComp;
             const glm::vec3 oldCenterWorld = oldWorld[i] + localCenter;
             const glm::vec3 newCenterWorld =
                 mapWorld(oldCenterWorld, zones[i], fronts[i]);

@@ -117,6 +117,7 @@ def main():
     ap.add_argument("--port", type=int, default=8121)
     ap.add_argument("--repeats", type=int, default=6)
     ap.add_argument("--label", default="vehicle-lab")
+    ap.add_argument("--skip-creator", action="store_true")
     args = ap.parse_args()
     root = Path(args.root).resolve()
     bin_dir = root / "bin"
@@ -145,7 +146,7 @@ def main():
     log_f = open(server_log, "w", encoding="utf-8")
     t_start = now_ms()
     proc = subprocess.Popen(
-        ["./app", f"--serve={port}", "--local", "--scene", "assets/scenes/vehicle-lab.vkscene"],
+        ["./app", f"--serve={port}", "--headless", "--local", "--scene", "assets/scenes/vehicle-lab.vkscene"],
         cwd=str(bin_dir), env=env, stdout=log_f, stderr=subprocess.STDOUT,
         preexec_fn=os.setsid,
     )
@@ -258,12 +259,13 @@ def main():
                        lambda i: f"part={parts[i % len(parts)]}", args.repeats)
         # Creator parametric edit when supported (new build); skipped cleanly if
         # the server rejects the scenario command.
-        try:
-            send_scenario("reset;creator=vehicle.sedan.standard")
-            measure_series("creator_dimension",
-                           lambda i: f"creatorparam=wheelbase:{2.90 + 0.10 * (i % 3):.2f}", args.repeats)
-        except Exception as exc:
-            result["workloads"]["creator_dimension"] = {"unavailable": str(exc)}
+        if not args.skip_creator:
+            try:
+                send_scenario("reset;creator=vehicle.sedan.standard")
+                measure_series("creator_dimension",
+                               lambda i: f"creatorparam=wheelbase:{2.90 + 0.10 * (i % 3):.2f}", args.repeats)
+            except Exception as exc:
+                result["workloads"]["creator_dimension"] = {"unavailable": str(exc)}
 
         # Idle showroom frame/render latency (5 PNG renders, UI off).
         import urllib.request

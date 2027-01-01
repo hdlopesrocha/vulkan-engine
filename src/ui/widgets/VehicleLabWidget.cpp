@@ -32,7 +32,10 @@ bool inputString(const char* label, char* buffer, size_t capacity) {
 }
 
 bool wideLayout() {
-    return ImGui::GetContentRegionAvail().x >= 350.0f;
+    // Only pair short controls when there is genuinely room for both; the
+    // default 400 px panel content width stacks controls so no label or action
+    // is clipped.
+    return ImGui::GetContentRegionAvail().x >= 520.0f;
 }
 
 void sameLineWhenWide(bool wide) {
@@ -106,8 +109,16 @@ void VehicleLabWidget::renderStatusFooter() {
 void VehicleLabWidget::render() {
     // Responsive, bounded panel: never grows over the viewport and never
     // clips controls; content scrolls inside the section body.
-    ImGui::SetNextWindowSizeConstraints(ImVec2(330.0f, 340.0f),
-                                        ImVec2(470.0f, 760.0f));
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float maxW = std::max(300.0f, std::min(470.0f, display.x - 16.0f));
+    const float maxH = std::max(300.0f, std::min(760.0f, display.y - 16.0f));
+    ImGui::SetNextWindowSize(
+        ImVec2(std::min(400.0f, display.x * 0.42f),
+               std::min(640.0f, display.y - 24.0f)),
+        ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(
+        ImVec2(std::min(330.0f, maxW), std::min(340.0f, maxH)),
+        ImVec2(maxW, maxH));
     WindowGuard guard("Vehicle Lab", &openFlag());
     if (!guard.visible()) return;
     if (!controller_ || !controller_->configured()) {
@@ -744,8 +755,10 @@ void VehicleLabWidget::renderCreator() {
                        builtIn ? "built-in (protected)" : "user/custom",
                        controller_->isActiveDirty() ? "modified *unsaved*"
                                                     : "clean");
+    ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("Built-in definitions are never modified in place; "
                         "saving creates or updates a user definition.");
+    ImGui::PopTextWrapPos();
     inputString("Vehicle Name", renameBuffer_, sizeof(renameBuffer_));
     const bool wide = wideLayout();
     if (ImGui::Button("Rename Active")) {
@@ -823,12 +836,17 @@ void VehicleLabWidget::renderCreator() {
             else if (key == "wheelRadius") value = recipe.wheelRadius;
             else if (key == "tireWidth") value = recipe.tireWidth;
             ImGui::PushID(spec.key);
-            ImGui::SetNextItemWidth(-FLT_MIN);
             char label[128];
             std::snprintf(label, sizeof(label), "%s (%s) [%.2f..%.2f]",
                           spec.label, spec.unit, spec.minValue,
                           spec.maxValue);
-            if (ImGui::SliderFloat(label, &value, spec.minValue,
+            // Stack the descriptive label above the full-width slider so the
+            // name/unit/range stay readable at narrow panel widths.
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(label);
+            ImGui::PopTextWrapPos();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::SliderFloat("##value", &value, spec.minValue,
                                    spec.maxValue, "%.3f m")) {
                 std::string error;
                 if (!controller_->setCreatorParameter(spec.key, value, &error))
@@ -1154,7 +1172,8 @@ void VehicleLabWidget::renderParts() {
                           ? "Duplicated part as " + copy.id
                           : "Duplicate failed: " + error;
         }
-        sameLineWhenWide(wide);
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("Built-in parts are protected from deletion.");
+        ImGui::PopTextWrapPos();
     }
 }
