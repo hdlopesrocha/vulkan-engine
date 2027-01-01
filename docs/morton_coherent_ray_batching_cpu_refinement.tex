@@ -1,0 +1,1023 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.85cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{pdflscape}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\EvV}{\textbf{[V]}}
+\newcommand{\EvH}{\textbf{[H]}}
+\newcommand{\EvP}{\textbf{[P]}}
+\newcommand{\EvE}{\textbf{[E]}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{2pt}
+\sloppy
+
+\title{Vulkan Engine --- Morton-Coherent Ray Batching\\\large Task M4 Targeted CPU Working-Set Optimization and Gate C Re-evaluation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{1 January 2027}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Morton-Coherent Ray Batching: Task M4 Targeted CPU Working-Set Optimization and Gate C Re-evaluation},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}Y}
+\toprule
+Document type & Task M4 targeted CPU working-set optimization, three-version controlled benchmark and strict Gate C re-evaluation report \\
+Scope & Optimize the standalone CPU-only M3 prototype for the remaining strict Gate C
+scaling failure (secondary-coherent payload 96 S4 tile-local) without
+regressing successful workloads, grouping, memory or correctness. CPU-only
+algorithmic feasibility evidence; no production renderer, shader, Vulkan,
+node-table, profiler, canonical Morton or Phase 6B changes \\
+Implementation & Modified \fpath{tests/morton_ray_batching_bench.cpp} and
+\fpath{scripts/bench_morton_ray_batching.sh}; added
+\fpath{scripts/bench_morton_ray_batching_m4_controlled.py}; M4 report and index
+rows. Canonical Morton is linked read-only and unchanged \\
+Base revisions & M2 \code{9ea590373eac28e66941c6eb00a4ccb36e302de9}; M3
+\code{fa85e6c92fb09bc7de01670b062ebc35e9bedb54} (implementation
+\code{f6d30753}, hardening \code{617703e9}, payload-96 guard \code{cc8a0adc});
+M4 implementation \code{914554fa96d37e6e1121597c84ed4087bc4d148f}.
+M2/M3 binaries compiled from exact committed revisions in isolated sparse
+worktrees; M4 binary compiled with identical compiler/flags from the committed
+M4 revision \\
+Evidence & \fpath{logs/morton-coherent-ray-batching/m4-cpu-refinement/}:
+preregistration, schedule, environment, per-launch metadata and benchmark
+JSON/logs for 92 controlled launches (54 principal, 30 scaling replication,
+8 supplementary radix), correctness/sanitizers, existing Morton regression,
+8M budget skip, extras smoke, diagnostics, optional perf attempt \\
+Verdict & \textbf{PASS WITH LIMITATIONS} \\
+Recommendation & \textbf{Option 2 --- Continue CPU refinement (strict Gate C still has two failing rows)} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Evidence convention.} \EvV\ = verified current-run source fact,
+test or measured CPU result from the committed M4 implementation and controlled
+evidence; \EvH\ = historical M1/M2/M3 evidence cited as context; \EvP\ = proposed
+next work; \EvE\ = hypothesis/unverified expectation. All timings and grouping
+metrics are CPU-only algorithmic measurements; they are not GPU cache, L1/L2,
+memory-transaction, divergence, traversal or frame-time measurements.
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+Task M4 targeted the single remaining strict Gate C failure from M3:
+\code{secondary_coherent}, payload 96\,B, S4 tile-local at 4M/1M ratio 5.44
+(M3 stages keygen 5.55$\times$, classify 6.00$\times$, reconstruct 5.73$\times$;
+388\,B/ray global working set). It is CPU-only and changes no production
+renderer, shader, Vulkan pipeline, production traversal/node-table, canonical
+Morton or Phase 6B code.
+
+\textbf{What changed \EvV.}
+\begin{itemize}
+\item \textbf{Exact power-of-two frame fast path:} a normal power-of-two extent
+  is scaled bit-exactly by its exact reciprocal; the guarded PO2 path accepts
+  exact frame centers, exact cell boundaries, negative zero and first/last valid
+  cells without per-ray reference fallback, while non-PO2/ambiguous/invalid/
+  overflow inputs still fall back to the untouched reference generator.
+\item \textbf{Compact 16-byte RayKey and fused keygen+classification:} the
+  duplicate spatial/metadata fields are losslessly derived from \code{packedKey};
+  key generation writes one compact key per ray and updates state/class/root/
+  group histograms and group counts in the same pass. Unused legacy
+  \code{tempPerm} allocation was removed. S4 secondary region groups are derived
+  exactly from the spatial Morton prefix rather than rereading BatchRay origins
+  and requantizing. The short finalization (group-order sort, bucket counts and
+  prefix offsets) remains separately timed; comparison uses the combined
+  keygen+classify boundary transparently.
+\item \textbf{Payload-96 reconstruction gather:} compact input IDs extracted once,
+  bounded software prefetch (8-ray lookahead) and constant-stride unrolled copies
+  replace random 88-byte BatchRay ID loads and per-ray library memcpy; the final
+  gather stays inside timed preparation and payload bytes are validated
+  byte-for-byte. No improvement is claimed by excluding payload movement.
+\item \textbf{Adaptive radix policy:} deterministic characteristic-based cost
+  model chooses 8/11/16-bit digits (ray count, layout bits, varying key digits,
+  histogram footprint/cache penalty), evaluated in a separate M3/M4 supplementary
+  matrix, never mixed into the matched M2/M3/M4 Gate C comparison.
+\item \textbf{Diagnostics:} outside timed intervals, fallback frequency, valid ray
+  count, active/largest/median/top group sizes, scratch/histogram bytes, key
+  buffer bytes and payload bytes copied are recorded per case.
+\end{itemize}
+
+\textbf{Measured outcome \EvV.} The controlled three-version matrix ran 92 launches (54 principal, 30 scaling replication, 8 supplementary radix), all technical-valid with zero exclusions. Across 100 matched non-S0 principal cases, M2$\to$M3 speedup median 2.28$\times$ (range 0.93--5.92$\times$), M3$\to$M4 median 1.04$\times$ (range 0.59--3.16$\times$), and M2$\to$M4 median 2.32$\times$ (range 1.39--7.70$\times$). On the M3-failing target (\code{secondary_coherent} payload 96 S4 tile-local), M3 1M$\to$4M total is 52.82$\to$225.46\,ms ratio 4.27; M4 is 45.68$\to$180.16\,ms ratio 3.94. M4 matched 4M/1M total ratios span 2.92--6.53 (median 4.07); 2/40 rows exceed 5.0 (max 6.53: mixed payload 0 \code{S2_origin_root_local_b10_radix_lsd_8}). M4 non-primary 1M medians span 26.23--123.55\,ms and 4M medians 101.99--415.11\,ms; best 1M total is 16.20\,ms (\code{primary_coherent_1280x720:0:S1_tile_raster_within_tile16}) and best 1M non-sort is 9.76\,ms (\code{primary_coherent_1280x720:0:S1_full_radix8}). The original M3-failing target is fixed: M4 target ratio 3.94 $\le5.0$, with M4 1M/4M 45.68$\rightarrow$180.16\,ms versus M3 52.82$\rightarrow$225.46\,ms and bytes/ray 364.66$\rightarrow$348.66. Strict Gate C nevertheless remains \textbf{FAIL}: 2/40 M4 matched rows exceed 5.0 (mixed payload 0 S2 ratio 6.53; secondary coherent payload 96 S5 ratio 5.42), both with severe within-launch M4 4M dispersion/outliers and host-load rise; five-launch scaling replication for mixed payload 0 gives all M4 ratios 3.99--4.30. Gate D PASS (max M4 372.01\,B/ray, from M3 388.01); grouping/hash diffs M2/M3 vs M4: 0/0.
+
+\textbf{Gates and recommendation \EvP.} Gate A correctness passed (62936 M4 checks normal/ASan), Gate B grouping passed with zero metric/order/mapping/result hash differences across all matched versions, Gate D passed at max 372.01\,B/ray (payload 96, below 512), and all 92 launches were technically valid. Gate C strict is \textbf{FAIL}: M4 maximum total ratio 6.53 (2/40 rows >5.0); all M4 4M medians $\le1{,}200$\,ms: True; best 1M total 16.20\,ms / non-sort 9.76\,ms: True. Pre-registered noise rule flag: False (max loadavg 6.18, IQR>25\% fraction 3.00\%), but both failing M4 rows show extreme within-launch dispersion not captured by IQR (see Gate C section and Limitations).
+
+\section{Verified baseline, scope and isolation}
+
+\begin{itemize}
+\item \EvV\ Starting \code{master} verified at M3 commit
+  \code{fa85e6c92fb09bc7de01670b062ebc35e9bedb54}, descending from M2
+  \code{9ea590373eac28e66941c6eb00a4ccb36e302de9}. M1/M2/M3 reports,
+  \fpath{AGENTS.md}, M3 prototype/runner/controlled script and M2/M3 evidence
+  were read before editing.
+\item \EvV\ Shared worktree unrelated Clothes Lab/memory/geology dirty files
+  were never staged, reverted, overwritten or committed. M2/M3 evidence under
+  \fpath{logs/morton-coherent-ray-batching/{m2-cpu-feasibility,m3-cpu-optimization}/}
+  was preserved untouched.
+\item \EvV\ M4-owned changes are limited to
+  \fpath{tests/morton_ray_batching_bench.cpp},
+  \fpath{scripts/bench_morton_ray_batching.sh}, the new
+  \fpath{scripts/bench_morton_ray_batching_m4_controlled.py}, README rows and
+  this report. No \fpath{src/}, shader, Vulkan, renderer, app, world, canonical
+  Morton, Phase 6B, production node-table or profiler file was modified.
+  Canonical \fpath{src/geometry/octree/morton/MortonCode.cpp} is linked read-only.
+\end{itemize}
+
+\section{M3 failure analysis carried into M4}
+
+M3 passed Gates A, B and D and reduced absolute preparation substantially, but
+its strict preregistered Gate C failed one matched row \EvH:
+\code{secondary_coherent} payload 96\,B S4 tile-local had 1M total 52.89\,ms
+and 4M 287.91\,ms (ratio 5.44 vs threshold 5.0; M2 same row 5.40). Stage
+ratios were keygen 5.55, classify 6.00, sort 4.27, compact 4.46 and
+reconstruct 5.73. At 4M M3 used 388.01\,B/ray (globally, payload 96), with
+S4 target 364.69\,B/ray. M3 also had a primary degenerate S5-root regression
+(0.94--0.95$\times$) because primary camera origins sit exactly on a frame
+center/cell boundary and triggered conservative reference fallback for every
+ray. M3's architecture still wrote a 32-byte \code{RayKey} (including a
+redundant spatial-code copy and metadata fields), then reread keys plus
+BatchRay origins to classify S4 regions, performed an unused \code{tempPerm}
+allocation (4\,B/ray), reconstructed IDs via random 88-byte BatchRay loads,
+and copied payload through a per-ray library \code{memcpy}.
+
+\section{M4 optimization design}
+
+\subsection{Exact power-of-two frame path (Workstream A)}
+
+\code{PreparedFrame} marks a frame eligible only when it is well-formed,
+\code{extent} is a normal positive power of two (\code{frexp} mantissa 0.5 and
+exact \code{ldexp} equality), and the exact reciprocal is normal finite. For
+eligible frames the fast path computes
+\code{rel=(o-base)*invExtent}, requires \code{0 <= rel < 1}, computes
+\code{scaled=rel*limit} and requires \code{0 <= scaled < limit}; because
+multiplication/division by a power of two are the same exact IEEE exponent
+scaling and \code{limit=2^bits} is also an exact scaling, the truncated integer
+is bit-identical to the reference \code{floor((o-base)/extent*limit)} even at
+exact center/cell boundaries/negative zero. Non-PO2 frames retain the M3
+guarded reciprocal path; any boundary ambiguity, invalid/non-finite origin,
+overflow, out-of-frame, unsupported frame/chunk/direction case falls back to
+the untouched reference \code{generateRayKey}. Targeted correctness tests cover
+exact center, exact cell boundaries, nextafter just-below/above, first/last
+valid cells, negative zero/coordinates, non-PO2 frames, degenerate frames,
+non-finite/overflow and diagnostics fallback counts.
+
+\subsection{Compact key, fused keygen/classification and region derivation (Workstream B)}
+
+\begin{itemize}
+\item \code{RayKey} is now \textbf{16 bytes} (\code{packedKey} +
+  \code{inputOrdinal}); every key field (state,root,chunk,spatial,direction
+  bucket,class) is losslessly decoded from \code{packedKey} with the exact
+  layout; direction validity is derived from state/strategy. No precision,
+  quantization, layout bit allocation or ordering semantics change.
+\item The old separate keygen pass plus full key read/classification pass is
+  replaced by one fused keygen+classification pass: generated keys are written
+  once and state/class/root/group histograms/dense group counts/group-order
+  discovery update in the same sequential pass. \code{classify} timing now
+  covers only short finalization (group-order sort, dense-to-bucket mapping,
+  bucket counts/prefix offsets). Total preparation boundaries are unchanged;
+  combined keygen+classify is compared transparently to M2/M3.
+\item S4 secondary region classification uses the exact spatial Morton prefix:
+  for a power-of-two region grid on the same scene frame, group coordinates
+  are the top coordinate bits in the spatial code; a precomputed small lookup
+  maps prefix to dense group id and group key. Explicit-origin fallback remains
+  for non-eligible grids/frames and is unit-tested byte/hash equivalent.
+\item M3's legacy \code{tempPerm} vector was allocated (4\,B/ray) but unused
+  after M3 replaced perm radix with \code{sortScratch}; M4 removes the field,
+  allocation and inventory entry. All remaining scratch is preallocated and
+  accounted. Input IDs for reconstruction are extracted once (4\,B/ray), so
+  compact key savings ($-$16\,B/ray) plus tempPerm removal ($-$4) net
+  \textbf{$-$16\,B/ray} after the input-ID array; actual working-set bytes/ray
+  consistently drop by 16.
+\end{itemize}
+
+\subsection{Payload-96 reconstruction gather (Workstream C)}
+
+\code{reconstructStride} now reads IDs from the compact 4\,B input-ID array
+(removing random 88-byte BatchRay reads), prefetches payload lines eight
+permutation positions ahead (bounded, compiler builtin with portable no-op
+fallback), and copies constant 32/64/96\,B strides via unrolled 8-byte word
+moves (no per-ray library memcpy). IDs, output order and every payload byte are
+unchanged and validated; the gather remains inside the timed reconstruction
+stage and total preparation interval. No non-temporal-store variant was enabled
+because no complete-pipeline benefit was demonstrated.
+
+\subsection{Adaptive radix policy (Workstream D)}
+
+Radix 8/11/16 remain available and unchanged in semantics. A deterministic
+\code{RadixAdaptive} algorithm uses only observable workload characteristics:
+ray count, layout bits, AND/OR varying key digits per candidate digit width, and
+a histogram footprint/cache penalty (buckets $>4096$ slots). It has no timing
+feedback, records chosen digit bits/configured/executed/skipped passes and
+histogram/scratch allocation, and is tested for deterministic selection and
+ordering. It is evaluated only in the separate M3/M4 \code{--extras}
+supplementary matrix; the matched M2/M3/M4 Gate C matrix keeps identical
+strategy names/radix configurations.
+
+\subsection{Targeted diagnostics (Workstream E)}
+
+Outside timed intervals, each M4 case reports fallback count/fraction, valid ray
+count, active group count, largest/median/top-5 group sizes, groups above 1024
+rays, sort-record scratch bytes, radix histogram bytes, local group scratch
+bytes, compact key-buffer bytes and payload bytes copied. Diagnostics replay
+the keygen fast/reference path with tracking outside timing and never alter the
+timed stages. Target secondary-coherent payload-96 S4 diagnostics are reported
+alongside primary/mixed/divergent/multi-root cases.
+
+\section{Controlled three-version benchmark methodology}
+
+\subsection{Preregistration and binaries}
+
+The M4 controller wrote immutable \fpath{m4-preregistration.txt} and
+\fpath{schedule.json} \textbf{before the first benchmark launch} \EvV.
+Exact binaries: M2 \code{9ea59037} SHA-256 0d9083e5c3b5395abb5c6f2e57eef006d67366aaf836fa6e1b9fc15d7400e63e; M3 \code{fa85e6c9}
+SHA-256 e905c17ff411f97f8c52d192c76f31cb00895876a0084e37cba646dd30a43bee; M4 \code{914554fa} SHA-256 ff9fca05e91ce96926b60a81d8d3d1dee818282f79d5296f474c8201cbe0bc21. All compiled with
+\code{-std=c++23 -O2 -Wall -Wextra -Wshadow -Werror -Wno-unused-parameter},
+g++ 13.3.0, generator \code{raygen-v1} unchanged, seed 20261231.
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\textwidth}{L{0.23\textwidth}Y}
+\toprule
+Protocol element & Preregistered policy \\
+\midrule
+Principal matrix & All three versions on primary coherent 1280$\times$720
+  (921,600) plus 1M/4M mixed, secondary coherent, secondary divergent and
+  multi-root/prefix at payload 0 and 96\,B (18 workload/payload pairs; 54
+  launches). 2 warmups + 9 measured reps per launch. \\
+Schedule & Deterministic shuffled workload order (seed 20270104); M2/M3/M4
+  execution order rotated every workload pair; exact sequence in
+  \fpath{schedule.json}. \\
+Scaling replication & Mixed payload 0, counts 1M/4M, five independent process
+  launches per version (30 launches), 2 warmups + 1 measured sample, rotated
+  M2/M3/M4 order. \\
+Supplementary radix & M3/M4 only, \code{--extras}, mixed and secondary coherent
+  1M/4M payload 0, 2 warmups + 9 reps, interleaved M3/M4 order; kept separate
+  from matched Gate C (8 launches). \\
+Affinity/host & One logical CPU chosen by 2\,s \code{/proc/stat} lowest busy
+  sample (tie lowest CPU), \code{taskset -c <cpu>} for every launch; effective
+  CPU/affinity, sibling/topology, governor, frequency and loadavg recorded
+  before/after every launch. No governor/frequency change or privilege use. \\
+Exclusion & Only technical invalidity: non-zero exit, missing/empty cases,
+  validation/determinism failure, effective CPU/affinity mismatch, source
+  revision mismatch for M3/M4. No slow/noisy run excluded. \\
+Gate C strict & Threshold unchanged 5.0: every matched M4 non-S0 1M/4M
+  total ratio $\le5.0$; every M4 4M median total $\le1{,}200$\,ms; at least one
+  M4 1M non-S0 config total $\le250$\,ms and non-sort (keygen+classify+compact+
+  reconstruct) $\le100$\,ms; correctness/determinism, grouping no $>1\%$
+  designated-proxy regression, Gate D memory pass, valid/repeatable controlled
+  runs; report every applicable workload/stage ratio. One failing row = FAIL;
+  no averaging/exclusion/denominator/seed/boundary changes. \\
+Gate D & Max 512\,B/ray for applicable $\ge$1M non-S0 cases; 1,536\,MiB
+  guarded budget; actual vector allocation/used/RSS/HWM and conservative
+  pre-allocation skip with explicit estimate. \\
+Noise rule & If principal host loadavg $>8$ or $>20\%$ of M4 principal non-S0
+  cases have within-launch IQR $>25\%$ of median, a threshold-passing result is
+  only PASS WITH LIMITATIONS. \\
+\bottomrule
+\end{tabularx}
+\caption{Immutable M4 preregistered controlled methodology.}
+\label{tab:method}
+\end{table}
+
+\section{Environment, affinity and host conditions}
+
+The controlled run used the same host class as M3: AMD Ryzen 9 6900HX with Radeon Graphics, 16 logical CPUs (8 cores, 2 threads/core), Ubuntu 24.04.5 LTS, Linux 6.8.0-155-generic x86\_64, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0, flags \code{-std=c++23 -O2 -Wall -Wextra -Wshadow -Werror -Wno-unused-parameter}. M2/M3/M4 binary SHA-256 values are recorded in the title table and \fpath{controlled/environment.json}; M2/M3 were compiled in isolated sparse worktrees at exact committed revisions, M4 from committed revision \code{914554fa}. A 2\,s \code{/proc/stat} sample selected logical CPU 11 (sibling 10-11; lowest observed busy in selection JSON, not assuming CPU0), and every launch used \code{taskset -c 11} with effective CPU verified by the binary/orchestrator. Governor remained \code{powersave}/\code{powersave} before/after (never changed, no privileges). Host loadavg over the controlled launches ranged 2.00--6.18 (median 2.71); frequency snapshots ranged 400,000--4,641,519\,kHz (median 4,566,528\,kHz). The 92 launches totaled 2250.2\,s wall; all technical-valid (zero exclusions). Noise rule triggered=False (max principal loadavg 6.18; 3.00% M4 principal non-S0 cases with within-launch IQR $>$25% of median). CPU hardware counters were unavailable (\code{perf_event_paranoid=4}); no counter claims are made.
+
+\section{Results}
+
+\subsection{Three-version absolute preparation timings and target workload}
+
+Table~\ref{tab:main_abs} summarizes selected matched cases across M2/M3/M4; full all-strategy medians/p95 are in Appendix Tables~\ref{tab:full-abs-p0} and~\ref{tab:full-abs-p96}. M3$\to$M4 speedup median 1.04$\times$ (range 0.59--3.16$\times$); M2$\to$M4 median 2.32$\times$. M4 non-primary 1M medians span 26.23--123.55\,ms and 4M medians 101.99--415.11\,ms; all 4M medians are below 1,200\,ms. Representative M4 absolute results: mixed payload 0 S2 1M 56.52\,ms / 4M 369.18\,ms; mixed p0 S4 1M/4M 48.26/199.88\,ms; multi-root S4 4M 150.55\,ms. Primary coherent recovery of the M3 exact-boundary regression is shown in Table~\ref{tab:primary_abs}: M4 primary S5-root is 21.32\,ms vs M3 61.63\,ms, with diagnostics fallback fraction 0.00%.
+
+\begin{landscape}
+\scriptsize
+\begin{longtable}{@{}L{0.14\textwidth}L{0.04\textwidth}L{0.04\textwidth}L{0.19\textwidth}r r r r r r r r@{}}
+\toprule
+Dataset & N(M) & Pay & Strategy & M2 med & M3 med & M4 med & M2$\to$M3 & M3$\to$M4 & M2$\to$M4 & M4 p95 & M4 IQR \\
+\midrule
+\endfirsthead
+\toprule Dataset & N(M) & Pay & Strategy & M2 med & M3 med & M4 med & M2$\to$M3 & M3$\to$M4 & M2$\to$M4 & M4 p95 & M4 IQR \\ \midrule
+\endhead
+\bottomrule
+\endfoot
+\fpath{mixed} & 1 & 0 & \fpath{S1_full_radix8} & 82.1 & 42.0 & 39.7 & 1.96 & 1.06 & 2.07 & 40.6 & 0.7 \\
+\fpath{mixed} & 1 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 157.1 & 55.5 & 56.5 & 2.83 & 0.98 & 2.78 & 57.8 & 1.2 \\
+\fpath{mixed} & 1 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 149.7 & 51.9 & 48.3 & 2.88 & 1.08 & 3.10 & 55.1 & 1.1 \\
+\fpath{mixed} & 1 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 74.8 & 38.1 & 41.9 & 1.97 & 0.91 & 1.79 & 43.4 & 1.8 \\
+\fpath{mixed} & 4 & 0 & \fpath{S1_full_radix8} & 342.4 & 158.6 & 162.0 & 2.16 & 0.98 & 2.11 & 163.4 & 2.7 \\
+\fpath{mixed} & 4 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 655.9 & 217.0 & 369.2 & 3.02 & 0.59 & 1.78 & 484.5 & 11.1 \\
+\fpath{mixed} & 4 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 700.6 & 205.4 & 199.9 & 3.41 & 1.03 & 3.51 & 313.3 & 3.0 \\
+\fpath{mixed} & 4 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 294.5 & 149.1 & 177.8 & 1.97 & 0.84 & 1.66 & 180.0 & 4.7 \\
+\fpath{secondary_coherent} & 1 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 118.3 & 48.9 & 51.6 & 2.42 & 0.95 & 2.29 & 82.4 & 4.8 \\
+\fpath{secondary_coherent} & 1 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 112.8 & 41.0 & 34.7 & 2.75 & 1.18 & 3.25 & 35.1 & 0.4 \\
+\fpath{secondary_coherent} & 1 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 65.8 & 25.6 & 31.2 & 2.57 & 0.82 & 2.11 & 33.7 & 3.2 \\
+\fpath{secondary_coherent} & 4 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 490.2 & 198.7 & 185.8 & 2.47 & 1.07 & 2.64 & 186.4 & 0.7 \\
+\fpath{secondary_coherent} & 4 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 482.1 & 165.1 & 136.4 & 2.92 & 1.21 & 3.53 & 149.3 & 0.8 \\
+\fpath{secondary_coherent} & 4 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 259.2 & 102.9 & 102.0 & 2.52 & 1.01 & 2.54 & 102.5 & 0.5 \\
+\fpath{secondary_divergent} & 1 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 156.1 & 52.9 & 44.8 & 2.95 & 1.18 & 3.49 & 45.2 & 1.1 \\
+\fpath{secondary_divergent} & 1 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 141.1 & 45.4 & 36.2 & 3.11 & 1.25 & 3.90 & 37.3 & 0.7 \\
+\fpath{secondary_divergent} & 1 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 73.7 & 29.8 & 28.5 & 2.48 & 1.05 & 2.59 & 28.8 & 0.5 \\
+\fpath{secondary_divergent} & 4 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 1329.8 & 224.7 & 172.7 & 5.92 & 1.30 & 7.70 & 173.7 & 2.9 \\
+\fpath{secondary_divergent} & 4 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 673.5 & 179.3 & 143.9 & 3.76 & 1.25 & 4.68 & 147.9 & 1.5 \\
+\fpath{secondary_divergent} & 4 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 303.3 & 116.3 & 115.9 & 2.61 & 1.00 & 2.62 & 224.9 & 84.9 \\
+\fpath{multi_root_prefix} & 1 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 146.8 & 59.2 & 50.3 & 2.48 & 1.18 & 2.92 & 63.2 & 1.3 \\
+\fpath{multi_root_prefix} & 1 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 207.3 & 52.6 & 36.5 & 3.94 & 1.44 & 5.68 & 67.7 & 13.2 \\
+\fpath{multi_root_prefix} & 1 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 81.4 & 33.2 & 34.0 & 2.45 & 0.97 & 2.39 & 49.5 & 4.4 \\
+\fpath{multi_root_prefix} & 4 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 656.1 & 217.6 & 206.2 & 3.02 & 1.06 & 3.18 & 208.3 & 1.5 \\
+\fpath{multi_root_prefix} & 4 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 874.1 & 201.2 & 150.5 & 4.34 & 1.34 & 5.81 & 153.5 & 1.4 \\
+\fpath{multi_root_prefix} & 4 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 287.5 & 135.6 & 137.6 & 2.12 & 0.99 & 2.09 & 138.5 & 1.4 \\
+\fpath{mixed} & 1 & 96 & \fpath{S1_full_radix8} & 100.3 & 58.1 & 59.7 & 1.73 & 0.97 & 1.68 & 60.5 & 0.8 \\
+\fpath{mixed} & 1 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 179.2 & 74.5 & 81.5 & 2.40 & 0.91 & 2.20 & 83.0 & 0.8 \\
+\fpath{mixed} & 1 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 162.6 & 70.4 & 75.9 & 2.31 & 0.93 & 2.14 & 76.8 & 0.9 \\
+\fpath{mixed} & 1 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 94.0 & 55.9 & 65.5 & 1.68 & 0.85 & 1.44 & 66.7 & 1.5 \\
+\fpath{mixed} & 4 & 96 & \fpath{S1_full_radix8} & 419.0 & 237.4 & 236.2 & 1.77 & 1.00 & 1.77 & 238.2 & 1.0 \\
+\fpath{mixed} & 4 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 742.6 & 299.3 & 336.6 & 2.48 & 0.89 & 2.21 & 338.4 & 1.0 \\
+\fpath{mixed} & 4 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 788.1 & 285.4 & 316.7 & 2.76 & 0.90 & 2.49 & 322.8 & 1.5 \\
+\fpath{mixed} & 4 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 380.9 & 230.9 & 271.3 & 1.65 & 0.85 & 1.40 & 273.0 & 0.7 \\
+\fpath{secondary_coherent} & 1 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 134.6 & 61.4 & 58.7 & 2.19 & 1.05 & 2.29 & 59.2 & 0.3 \\
+\fpath{secondary_coherent} & 1 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 130.5 & 52.8 & 45.7 & 2.47 & 1.16 & 2.86 & 46.1 & 0.3 \\
+\fpath{secondary_coherent} & 1 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 73.3 & 35.2 & 35.7 & 2.08 & 0.99 & 2.05 & 36.3 & 0.3 \\
+\fpath{secondary_coherent} & 4 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 583.1 & 294.0 & 252.9 & 1.98 & 1.16 & 2.31 & 265.3 & 8.7 \\
+\fpath{secondary_coherent} & 4 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 546.2 & 225.5 & 180.2 & 2.42 & 1.25 & 3.03 & 183.2 & 1.4 \\
+\fpath{secondary_coherent} & 4 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 287.3 & 144.8 & 193.7 & 1.98 & 0.75 & 1.48 & 238.4 & 1.1 \\
+\fpath{secondary_divergent} & 1 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 167.8 & 68.3 & 67.7 & 2.46 & 1.01 & 2.48 & 71.5 & 3.5 \\
+\fpath{secondary_divergent} & 1 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 158.8 & 61.7 & 61.7 & 2.57 & 1.00 & 2.57 & 62.8 & 0.2 \\
+\fpath{secondary_divergent} & 1 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 92.4 & 45.3 & 53.1 & 2.04 & 0.85 & 1.74 & 57.9 & 0.8 \\
+\fpath{secondary_divergent} & 4 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 727.9 & 283.0 & 291.6 & 2.57 & 0.97 & 2.50 & 292.9 & 1.2 \\
+\fpath{secondary_divergent} & 4 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 746.0 & 255.5 & 265.2 & 2.92 & 0.96 & 2.81 & 266.0 & 1.2 \\
+\fpath{secondary_divergent} & 4 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 363.5 & 186.5 & 221.6 & 1.95 & 0.84 & 1.64 & 222.2 & 0.7 \\
+\fpath{multi_root_prefix} & 1 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 216.4 & 71.7 & 88.8 & 3.02 & 0.81 & 2.44 & 131.1 & 35.2 \\
+\fpath{multi_root_prefix} & 1 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 201.4 & 67.1 & 89.9 & 3.00 & 0.75 & 2.24 & 113.7 & 7.1 \\
+\fpath{multi_root_prefix} & 1 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 90.4 & 52.9 & 60.8 & 1.71 & 0.87 & 1.49 & 86.8 & 1.4 \\
+\fpath{multi_root_prefix} & 4 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 740.8 & 292.3 & 318.7 & 2.53 & 0.92 & 2.32 & 321.2 & 1.5 \\
+\fpath{multi_root_prefix} & 4 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 957.2 & 277.3 & 262.5 & 3.45 & 1.06 & 3.65 & 263.2 & 0.8 \\
+\fpath{multi_root_prefix} & 4 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 370.8 & 205.7 & 238.3 & 1.80 & 0.86 & 1.56 & 243.3 & 2.3 \\
+\end{longtable}
+\captionof{table}{Selected matched three-version preparation medians (ms), speedups and M4 dispersion.}
+\label{tab:main_abs}
+\end{landscape}
+
+
+\subsection{Target workload stage breakdown and diagnostics}
+
+On \code{secondary_coherent} payload 96 S4 tile-local, M4 diagnostics show 0 fallback keys out of 4000000 valid rays at 4M (fraction 0.000%), 64 active groups, largest group 105625 rays, median group 105625 rays, top groups [105625, 105625, 105625, 105625, 105625], payload bytes copied 384,000,000. M4 stage/total median breakdown is in Table~\ref{tab:target}; keygen and classify are shown both individually and combined (key+cls) because M4 fuses classification into the keygen pass and leaves only short finalization in classify. M4 1M$\to$4M total ratio is 3.94 vs M3 4.27 and M2 4.18; M4 bytes/ray drops to 348.66 from M3 364.66.
+
+\begin{table}[h]
+\centering\scriptsize
+\begin{tabularx}{\textwidth}{L{0.05\textwidth}L{0.05\textwidth}L{0.08\textwidth}L{0.08\textwidth}L{0.08\textwidth}L{0.09\textwidth}L{0.08\textwidth}L{0.08\textwidth}L{0.09\textwidth}L{0.07\textwidth}L{0.07\textwidth}}
+\toprule
+N(M) & Ver & Total & Keygen & Classify & Key+cls & Sort & Compact & Recon & IQR & p95 \\
+\midrule
+1 & M2 & 130.5 & 47.7 & 18.8 & 66.5 & 38.4 & 3.2 & 22.4 & 0.6 & 131.0 \\
+1 & M3 & 52.8 & 15.0 & 10.7 & 25.6 & 11.4 & 0.3 & 15.7 & 0.3 & 53.0 \\
+1 & M4 & 45.7 & 20.7 & 0.0 & 20.7 & 11.8 & 0.3 & 12.9 & 0.3 & 46.1 \\
+4 & M2 & 546.2 & 191.8 & 73.0 & 264.8 & 177.6 & 12.6 & 87.9 & 21.5 & 577.9 \\
+4 & M3 & 225.5 & 61.5 & 44.1 & 105.6 & 44.1 & 1.0 & 62.3 & 27.2 & 269.4 \\
+4 & M4 & 180.2 & 82.4 & 0.0 & 82.4 & 47.3 & 1.0 & 49.5 & 1.4 & 183.2 \\
+\bottomrule
+\end{tabularx}
+\caption{Target secondary-coherent payload 96 S4 tile-local stage breakdown (ms; M4 keygen is fused key+classification, classify is finalization).}
+\label{tab:target}
+\end{table}
+
+
+\begin{table}[h]
+\centering\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{L{0.05\textwidth}L{0.34\textwidth}L{0.08\textwidth}L{0.08\textwidth}L{0.08\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.08\textwidth}L{0.08\textwidth}}
+\toprule
+Pay & Strategy & M2 med & M3 med & M4 med & M2$\to$M3 & M3$\to$M4 & M4 p95 & M4 IQR \\
+\midrule
+0 & \fpath{S1_full_std_sort} & 65.1 & 40.5 & 37.1 & 1.61 & 1.09 & 37.5 & 0.4 \\
+0 & \fpath{S1_full_stable_sort} & 66.3 & 38.4 & 36.2 & 1.73 & 1.06 & 37.2 & 1.6 \\
+0 & \fpath{S1_full_radix8} & 61.2 & 29.4 & 24.7 & 2.08 & 1.19 & 25.5 & 0.4 \\
+0 & \fpath{S1_full_radix11} & 53.9 & 26.6 & 22.5 & 2.03 & 1.18 & 23.5 & 0.7 \\
+0 & \fpath{S1_tile_raster_within_tile16} & 41.9 & 20.4 & 16.2 & 2.05 & 1.26 & 16.6 & 0.3 \\
+0 & \fpath{S1_tile_morton_within_tile16} & 50.1 & 23.1 & 19.7 & 2.17 & 1.17 & 24.3 & 0.4 \\
+0 & \fpath{S2_origin_root_local_b10_radix_lsd_8_camera_origin_same} & 71.7 & 61.3 & 19.4 & 1.17 & 3.16 & 19.7 & 0.3 \\
+0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8_direction_only} & 103.6 & 90.4 & 38.0 & 1.15 & 2.38 & 38.1 & 0.4 \\
+0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_primary} & 72.3 & 68.2 & 28.2 & 1.06 & 2.42 & 28.5 & 0.2 \\
+0 & \fpath{S5_root_b10_root_local_deg_all_root0} & 57.8 & 61.6 & 21.3 & 0.94 & 2.89 & 21.8 & 0.2 \\
+96 & \fpath{S1_full_std_sort} & 79.4 & 50.9 & 48.9 & 1.56 & 1.04 & 51.3 & 0.9 \\
+96 & \fpath{S1_full_stable_sort} & 76.0 & 49.7 & 46.8 & 1.53 & 1.06 & 48.7 & 0.9 \\
+96 & \fpath{S1_full_radix8} & 75.9 & 40.0 & 36.9 & 1.90 & 1.08 & 37.5 & 0.5 \\
+96 & \fpath{S1_full_radix11} & 67.6 & 36.9 & 33.8 & 1.83 & 1.09 & 34.2 & 0.6 \\
+96 & \fpath{S1_tile_raster_within_tile16} & 51.4 & 30.2 & 27.0 & 1.70 & 1.12 & 28.2 & 0.8 \\
+96 & \fpath{S1_tile_morton_within_tile16} & 64.7 & 33.5 & 30.6 & 1.93 & 1.10 & 31.0 & 0.2 \\
+96 & \fpath{S2_origin_root_local_b10_radix_lsd_8_camera_origin_same} & 79.5 & 70.3 & 28.6 & 1.13 & 2.46 & 29.3 & 0.8 \\
+96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8_direction_only} & 112.8 & 98.2 & 46.9 & 1.15 & 2.09 & 47.2 & 0.2 \\
+96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_primary} & 82.1 & 77.2 & 38.8 & 1.06 & 1.99 & 39.3 & 0.7 \\
+96 & \fpath{S5_root_b10_root_local_deg_all_root0} & 64.3 & 69.2 & 30.6 & 0.93 & 2.27 & 31.1 & 0.1 \\
+\bottomrule
+\end{tabular}}
+\caption{Primary coherent 1280$\times$720 three-version results (ms; M4 PO2 center fast path avoids M3 fallback).}
+\label{tab:primary_abs}
+\end{table}
+
+
+\subsection{Strict Gate C scaling analysis (every matched workload)}
+
+Strict Gate C is evaluated on all 40 matched non-S0 workload/strategy rows exactly as preregistered: every M4 total ratio must be $\le5.0$, every 4M median $\le1{,}200$\,ms, at least one 1M non-S0 configuration total $\le250$\,ms and non-sort $\le100$\,ms, plus correctness, deterministic grouping, memory and technical validity. Results: M4 total ratios range 2.92--6.53, median 4.07; \textbf{38/40 rows are $\le5.0$} (M2: 39/40, M3: 40/40). The original M3 failure---\code{secondary_coherent} payload 96 S4 tile-local---is fixed: M4 ratio is \textbf{3.94} (M3 4.27 in this controlled run), 1M/4M totals 45.68$\rightarrow$180.16\,ms versus M3 52.82$\rightarrow$225.46\,ms and M2 130.52$\rightarrow$546.18\,ms; M4 bytes/ray falls 364.66$\rightarrow$348.66. Two new strict failures occur:
+\begin{itemize}
+\item \code{mixed} payload 0 S2: M4 1M/4M 56.52$\rightarrow$369.18\,ms, ratio \textbf{6.53} (M3 55.55$\rightarrow$216.97, 3.91; M2 4.17). The M4 4M launch had severe dispersion/outliers: total min 234.98, median 369.18, max 545.71\,ms (stddev 77.03\,ms); keygen min 129.18, median 205.05, max 293.43\,ms (stddev 44.27); sort min 93.54, median 130.70, max 204.01\,ms. Host loadavg rose from 2.41 before to 5.08 after the launch. The clean minimum implies a ratio near 4.16, matching the five-launch scaling replication (M4 55.93$\rightarrow$232.43, ratio 4.16). The run is technically valid and is retained; no exclusion is allowed by preregistration.
+\item \code{secondary_coherent} payload 96 S5 prefix3: M4 1M/4M 35.71$\rightarrow$193.68\,ms, ratio \textbf{5.42} (M3 35.17$\rightarrow$144.81, 4.12; M2 3.92). M4 4M total min 155.76, median 193.68, max 241.95\,ms (stddev 25.03); keygen min 107.22, median 139.39, max 183.40\,ms (stddev 23.98), whereas M3 keygen+classify is 93.57\,ms. Host loadavg was 6.18 at launch start. The clean minimum implies a ratio near 4.36; the fused S5 keygen also has a real overhead versus M3's separate compact classification.
+\end{itemize}
+The preregistered noise rule triggered only on loadavg $>8$ or IQR $>25\%$ of median; max loadavg was 6.18 and IQR fraction 3\%, so the flag is False even though stddev/min--max show bimodal host interference on both failing launches. We report this honestly rather than changing the rule after observing results: a future controlled run should add a preregistered stddev or min/max dispersion condition and use an isolated sibling/quiescent host window. All M4 4M medians remain $\le1{,}200$\,ms (max 415.11\,ms), best 1M total 16.20\,ms and non-sort 9.76\,ms satisfy the 250/100\,ms criteria, grouping regression is False (0 metric/0 hash diffs), Gate D passes, and all launches are technically valid. \textbf{Strict Gate C verdict: FAIL (38/40 rows; cannot pass under the preregistered all-rows rule).} Every matched total, combined key+classify, sort and reconstruction ratio is in Appendix Tables~\ref{tab:ratio-p0} and~\ref{tab:ratio-p96}; no row is excluded or averaged away.
+
+\subsection{Five-launch scaling replication}
+
+Five independent process launches per version and count were run for mixed payload 0 (2 warmups + 1 measured sample); Table~\ref{tab:scaling} reports median-of-launch medians and ratios. M4 total ratios are 3.99--4.30 across the eight matched strategies (all $\le5.0$: True); M2 3.93--4.96, M3 3.92--4.03. M4 1M medians are 25.7--74.2\,ms and 4M medians 103.0--305.7\,ms.
+
+\begin{table}[h]
+\centering\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{L{0.28\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.07\textwidth}}
+\toprule
+Strategy & M2 1M & M3 1M & M4 1M & M2 4M & M3 4M & M4 4M & M2 R & M3 R & M4 R \\
+\midrule
+\fpath{S1_full_radix8} & 78.6 & 41.5 & 39.7 & 341.9 & 162.8 & 158.6 & 4.35 & 3.92 & 4.00 \\
+\fpath{S1_tile_morton_within_tile16} & 45.4 & 35.7 & 27.6 & 203.6 & 141.8 & 110.8 & 4.49 & 3.97 & 4.01 \\
+\fpath{S1_tile_raster_within_tile16} & 40.3 & 33.4 & 25.7 & 162.8 & 133.7 & 103.0 & 4.04 & 4.00 & 4.00 \\
+\fpath{S2_origin_root_local_b10_radix_lsd_8} & 155.7 & 56.1 & 55.9 & 657.2 & 222.1 & 232.4 & 4.22 & 3.96 & 4.16 \\
+\fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 185.1 & 74.3 & 74.2 & 765.4 & 295.4 & 305.7 & 4.14 & 3.98 & 4.12 \\
+\fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 143.4 & 51.9 & 48.1 & 704.9 & 209.4 & 204.0 & 4.91 & 4.03 & 4.24 \\
+\fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_mixed} & 142.8 & 52.0 & 48.3 & 707.8 & 208.7 & 207.7 & 4.96 & 4.01 & 4.30 \\
+\fpath{S5_root_prefix_d3_b10_root_local} & 76.9 & 38.0 & 44.2 & 302.1 & 150.5 & 176.3 & 3.93 & 3.97 & 3.99 \\
+\bottomrule
+\end{tabular}}
+\caption{Five-launch scaling replication, mixed payload 0 (median of launch medians, ms).}
+\label{tab:scaling}
+\end{table}
+
+
+\subsection{Supplementary Radix 8/11/16 and adaptive evaluation}
+
+The M3/M4 supplementary matrix (separate evidence, not mixed into Gate C or
+  M2 comparisons) ran \code{--extras} for mixed and secondary coherent at
+  1M/4M payload 0. Table~\ref{tab:radix} records digit width,
+  executed/configured/skipped passes, sort/total medians and bytes/ray for
+  every configuration. Total medians (ms) for M3/M4: mixed 4M Radix8
+  222.2/226.1, Radix11 201.0/210.0, Radix16 212.3/220.1, adaptive 224.5;
+  secondary coherent 4M Radix8 193.4/187.6, Radix11 171.9/165.2, Radix16
+  198.4/170.6, adaptive 173.0; at 1M corresponding values are in the table
+  (e.g.\ secondary coherent Radix11 41.1/39.4). The deterministic adaptive
+  policy selected 16 bits for these key widths (3 executed/4 configured/1
+  skipped passes) but did not beat Radix11 in these samples; Radix16 adds a
+  65,536-slot histogram (~0.26\,B/ray at 1M) and is workload-dependent.
+  Adaptive/16-bit gains are modest; 8-bit remains the matched Gate C
+  algorithm, and no M4-only radix gain is counted toward Gate C.
+
+\begin{landscape}
+\scriptsize
+\begin{longtable}{@{}L{0.15\textwidth}L{0.05\textwidth}L{0.05\textwidth}L{0.28\textwidth}L{0.08\textwidth}L{0.08\textwidth}L{0.05\textwidth}L{0.08\textwidth}L{0.08\textwidth}@{}}
+\toprule
+Dataset & N(M) & Ver & Strategy & Total & Sort & Digits & Exec/\allowbreak Cfg/\allowbreak Skip & B/ray \\
+\midrule
+\endfirsthead
+\toprule Dataset & N(M) & Ver & Strategy & Total & Sort & Digits & Exec/\allowbreak Cfg/\allowbreak Skip & B/ray \\ \midrule
+\endhead
+\bottomrule
+\endfoot
+\fpath{mixed} & 1 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_11} & 49.7 & 18.0 & 11 & 4/5/1 & 196.01 \\
+\fpath{mixed} & 1 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_16} & 55.2 & 21.9 & 16 & 3/4/1 & 196.26 \\
+\fpath{mixed} & 1 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 55.6 & 23.9 & 8 & 5/7/2 & 196.00 \\
+\fpath{mixed} & 1 & M3 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 73.0 & 26.4 & 8 & 6/7/1 & 196.00 \\
+\fpath{mixed} & 1 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_11} & 49.4 & 17.9 & 11 & 4/5/1 & 180.01 \\
+\fpath{mixed} & 1 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_16} & 50.8 & 19.3 & 16 & 3/4/1 & 180.26 \\
+\fpath{mixed} & 1 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 56.6 & 23.8 & 8 & 5/7/2 & 180.00 \\
+\fpath{mixed} & 1 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_adaptive} & 51.8 & 20.0 & 16 & 3/4/1 & 180.26 \\
+\fpath{mixed} & 1 & M4 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 73.9 & 26.4 & 8 & 6/7/1 & 180.00 \\
+\fpath{mixed} & 4 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_11} & 201.0 & 75.1 & 11 & 4/5/1 & 196.00 \\
+\fpath{mixed} & 4 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_16} & 212.3 & 85.9 & 16 & 3/4/1 & 196.07 \\
+\fpath{mixed} & 4 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 222.2 & 96.6 & 8 & 5/7/2 & 196.00 \\
+\fpath{mixed} & 4 & M3 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 296.1 & 109.7 & 8 & 6/7/1 & 196.00 \\
+\fpath{mixed} & 4 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_11} & 210.0 & 69.7 & 11 & 4/5/1 & 180.00 \\
+\fpath{mixed} & 4 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_16} & 220.1 & 82.2 & 16 & 3/4/1 & 180.07 \\
+\fpath{mixed} & 4 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 226.1 & 92.8 & 8 & 5/7/2 & 180.00 \\
+\fpath{mixed} & 4 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_adaptive} & 224.5 & 85.6 & 16 & 3/4/1 & 180.07 \\
+\fpath{mixed} & 4 & M4 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 301.5 & 104.0 & 8 & 6/7/1 & 180.00 \\
+\fpath{secondary_coherent} & 1 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_11} & 41.1 & 19.4 & 11 & 4/5/1 & 196.01 \\
+\fpath{secondary_coherent} & 1 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_16} & 41.5 & 19.6 & 16 & 3/4/1 & 196.26 \\
+\fpath{secondary_coherent} & 1 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 48.7 & 26.8 & 8 & 5/7/2 & 196.00 \\
+\fpath{secondary_coherent} & 1 & M3 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 60.6 & 28.5 & 8 & 6/7/1 & 196.00 \\
+\fpath{secondary_coherent} & 1 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_11} & 39.4 & 19.1 & 11 & 4/5/1 & 180.01 \\
+\fpath{secondary_coherent} & 1 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_16} & 40.1 & 19.7 & 16 & 3/4/1 & 180.26 \\
+\fpath{secondary_coherent} & 1 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 47.6 & 27.1 & 8 & 5/7/2 & 180.00 \\
+\fpath{secondary_coherent} & 1 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_adaptive} & 39.9 & 19.8 & 16 & 3/4/1 & 180.26 \\
+\fpath{secondary_coherent} & 1 & M4 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 59.6 & 27.3 & 8 & 6/7/1 & 180.00 \\
+\fpath{secondary_coherent} & 4 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_11} & 171.9 & 86.8 & 11 & 4/5/1 & 196.00 \\
+\fpath{secondary_coherent} & 4 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_16} & 198.4 & 106.4 & 16 & 3/4/1 & 196.07 \\
+\fpath{secondary_coherent} & 4 & M3 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 193.4 & 108.5 & 8 & 5/7/2 & 196.00 \\
+\fpath{secondary_coherent} & 4 & M3 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 242.2 & 116.4 & 8 & 6/7/1 & 196.00 \\
+\fpath{secondary_coherent} & 4 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_11} & 165.2 & 84.9 & 11 & 4/5/1 & 180.00 \\
+\fpath{secondary_coherent} & 4 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_16} & 170.6 & 90.1 & 16 & 3/4/1 & 180.07 \\
+\fpath{secondary_coherent} & 4 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 187.6 & 107.6 & 8 & 5/7/2 & 180.00 \\
+\fpath{secondary_coherent} & 4 & M4 & \fpath{S2_origin_root_local_b10_radix_lsd_adaptive} & 173.0 & 92.6 & 16 & 3/4/1 & 180.07 \\
+\fpath{secondary_coherent} & 4 & M4 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 242.4 & 114.4 & 8 & 6/7/1 & 180.00 \\
+\end{longtable}
+\captionof{table}{Supplementary M3/M4 Radix 8/11/16/adaptive matrix (ms, bytes/ray, pass counts).}
+\label{tab:radix}
+\end{landscape}
+
+
+\subsection{Grouping-quality regression (M2 vs M3 vs M4)}
+
+Across all 118 matched principal cases (and every version pair), grouping metrics and order/mapping/result hashes have 0 metric differences and 0 hash differences versus M4; M2/M3/M4 preserve exact same order and payload results for unchanged strategy semantics. Table~\ref{tab:grouping} shows representative M2/M3/M4 proxy values. These are algorithmic CPU locality proxies only, not GPU cache/traversal measurements.
+
+\begin{table}[h]
+\centering\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{L{0.16\textwidth}L{0.28\textwidth}L{0.11\textwidth}L{0.11\textwidth}L{0.11\textwidth}L{0.09\textwidth}L{0.10\textwidth}}
+\toprule
+Dataset & Strategy & Origin M2/M3/M4 & Pixel M2/M3/M4 & Page M2/M3/M4 & Prefix runs & Dir dot \\
+\midrule
+\fpath{primary_coherent_1280x720} & \fpath{S0_original} & 0.000/0.000/0.000 & 1.998/1.998/1.998 & 0.242/0.242/0.242 & 1.000/1.000/1.000 & 0.999/0.999/0.999 \\
+\fpath{primary_coherent_1280x720} & \fpath{S1_full_radix8} & 0.000/0.000/0.000 & 1.998/1.998/1.998 & 0.023/0.023/0.023 & 1.000/1.000/1.000 & 1.000/1.000/1.000 \\
+\fpath{secondary_coherent} & \fpath{S0_original} & 1.668/1.668/1.668 & 0.000/0.000/0.000 & 0.362/0.362/0.362 & 9987.000/9987.000/9987.000 & 0.401/0.401/0.401 \\
+\fpath{secondary_coherent} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 1.316/1.316/1.316 & 0.000/0.000/0.000 & 0.063/0.063/0.063 & 64.000/64.000/64.000 & 0.639/0.639/0.639 \\
+\fpath{secondary_divergent} & \fpath{S0_original} & 134.005/134.005/134.005 & 0.000/0.000/0.000 & 0.250/0.250/0.250 & 243707.000/243707.000/243707.000 & 0.444/0.444/0.444 \\
+\fpath{secondary_divergent} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 0.700/0.700/0.700 & 0.000/0.000/0.000 & 0.060/0.060/0.060 & 64.000/64.000/64.000 & 0.445/0.445/0.445 \\
+\fpath{multi_root_prefix} & \fpath{S0_original} & 1131.826/1131.826/1131.826 & 0.000/0.000/0.000 & 1.000/1.000/1.000 & 950000.000/950000.000/950000.000 & 0.287/0.287/0.287 \\
+\fpath{multi_root_prefix} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 10.119/10.119/10.119 & 0.000/0.000/0.000 & 0.245/0.245/0.245 & 66688.000/66688.000/66688.000 & 0.497/0.497/0.497 \\
+\fpath{mixed} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 1.081/1.081/1.081 & 10.787/10.787/10.787 & 0.231/0.231/0.231 & 65.000/65.000/65.000 & 0.440/0.440/0.440 \\
+\fpath{mixed} & \fpath{S1_full_radix8} & 321.611/321.611/321.611 & 3.886/3.886/3.886 & 0.821/0.821/0.821 & 759873.000/759873.000/759873.000 & 0.862/0.862/0.862 \\
+\bottomrule
+\end{tabular}}
+\caption{Representative grouping proxies for M2/M3/M4 (identical values across versions).}
+\label{tab:grouping}
+\end{table}
+
+
+\subsection{Memory and working-set regression}
+
+Gate D pass=True. Maximum measured non-S0 working set at $\ge$900K rays: payload 0: M2 max 164.12$\to$M3 196.01$\to$M4 180.01 B/ray; payload 96: M2 max 356.12$\to$M3 388.01$\to$M4 372.01 B/ray. Maximum process peak HWM across principal runs: M4 1,500,808\,KiB (M3 1,563,344\,KiB); all within the 1,536\,MiB budget. M4 reduces the actual working set by 16\,B/ray versus M3 via 16-byte compact \code{RayKey} ($-$16), removal of legacy \code{tempPerm} ($-$4) and compact input IDs (+4); payload 96 target bytes/ray falls 364.66$\to$348.66. Key buffer bytes are 64,000,000 at target 4M; payload bytes copied 384,000,000. The 8M mixed payload-32 request remains guarded before allocation with explicit conservative estimate 2,000,777,216\,B $>$ 1,536\,MiB (\fpath{8m-budget-skip.log}); no 8M allocation was forced. Table~\ref{tab:memory} lists max cases per version/payload.
+
+\begin{table}[h]
+\centering\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{L{0.04\textwidth}L{0.24\textwidth}L{0.08\textwidth}L{0.24\textwidth}L{0.08\textwidth}L{0.24\textwidth}L{0.08\textwidth}}
+\toprule
+Pay & M2 max case & B/ray & M3 max case & B/ray & M4 max case & B/ray \\
+\midrule
+0 & \fpath{mixed:1000000:S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 164.12 & \fpath{primary_coherent_1280x720:921600:S1_full_radix11} & 196.01 & \fpath{primary_coherent_1280x720:921600:S1_full_radix11} & 180.01 \\
+96 & \fpath{mixed:1000000:S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 356.12 & \fpath{primary_coherent_1280x720:921600:S1_full_radix11} & 388.01 & \fpath{primary_coherent_1280x720:921600:S1_full_radix11} & 372.01 \\
+\bottomrule
+\end{tabular}}
+\caption{Maximum measured non-S0 bytes/ray at $\ge$900K rays for payload 0 and 96\,B.}
+\label{tab:memory}
+\end{table}
+
+
+\begin{table}[h]
+\centering\scriptsize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{L{0.15\textwidth}L{0.06\textwidth}L{0.25\textwidth}L{0.07\textwidth}L{0.06\textwidth}L{0.07\textwidth}L{0.07\textwidth}L{0.08\textwidth}L{0.07\textwidth}L{0.09\textwidth}L{0.06\textwidth}}
+\toprule
+Dataset & N & Strategy & Fallback & Frac\% & Valid rays & Act grp & Max grp & Med grp & Payload B & B/ray \\
+\midrule
+\fpath{secondary_coherent} & 1000000 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 0 & 0.00 & 1000000 & 64 & 26430 & 26394 & 96000000 & 349.34 \\
+\fpath{secondary_coherent} & 4000000 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 0 & 0.00 & 4000000 & 64 & 105625 & 105625 & 384000000 & 348.66 \\
+\fpath{primary_coherent_1280x720} & 921600 & \fpath{S5_root_b10_root_local_deg_all_root0} & 0 & 0.00 & 921600 & 1 & 921600 & 921600 & 0 & 152.00 \\
+\fpath{mixed} & 1000000 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 200000 & 20.00 & 1000000 & 3664 & 21370 & 57 & 0 & 157.44 \\
+\fpath{secondary_divergent} & 1000000 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 0 & 0.00 & 1000000 & 0 & 0 & 0 & 0 & 180.00 \\
+\fpath{multi_root_prefix} & 1000000 & \fpath{S5_root_prefix_d3_b10_root_local} & 150000 & 15.00 & 850000 & 1537 & 150000 & 131 & 0 & 152.02 \\
+\bottomrule
+\end{tabular}}
+\caption{M4 non-timed diagnostics: keygen fallback frequency, group sizes, payload bytes copied and M4 bytes/ray.}
+\label{tab:diagnostics}
+\end{table}
+
+
+\subsection{Correctness, determinism and sanitizer results}
+
+M4 correctness suite passed \textbf{62,936 checks, 0 failures} in normal and ASan/UBSan builds \EvV, including all M2/M3 checks plus M4 PO2 center/cell/negative-zero/boundary/non-PO2/invalid/overflow tests, S4 derived-vs-origin fallback hash/permutation equivalence, 16-byte compact key checks, adaptive radix selection/validation, byte-for-byte payload reconstruction and deterministic hashes. Controlled launches report correctness checks: m2: [8673], m3: [62295], m4: [62936]. Every controlled launch passed validation and repeat determinism; all grouping/order/result hashes match across M2/M3/M4 (0 differences). Sanitized small smoke (10K rays, payload 32, mixed/secondary/multi-root) passed every case under ASan/UBSan with no diagnostics. Existing canonical Morton suite unchanged passed 74,112 checks / 0 failures and its benchmark ran unchanged. No ray is dropped, duplicated, wrapped, corrupted or cross-associated.
+
+\subsection{CPU hardware counters}
+
+\code{perf stat} was attempted on this unprivileged host; it failed with
+\code{perf_event_paranoid=4} (no CAP\_PERFMON/CAP\_SYS\_PTRACE), so no
+cycle/instruction/branch/cache counter results exist. Log:
+\fpath{perf-stat-unavailable.log}. No GPU counters, cache or divergence claims
+are made; timing, dispersion, memory and algorithmic grouping proxies are the
+evidence.
+
+\section{Limitations}
+
+\begin{itemize}
+\item CPU-only evidence; no GPU cache/L1/L2, divergence, traversal or
+  frame-time measurement or claim. Synthetic 96\,B record/page proxies remain
+  algorithmic models.
+\item Shared host ran other agents' workloads; loadavg, target-CPU busy
+  (including benchmark work), governor and frequency snapshots are recorded.
+  M2/M3/M4 three-way rotated interleaving is the controlled basis; memory
+  bandwidth/interconnect and SMT sibling activity cannot be fully isolated.
+\item Governor remains \code{powersave}; frequency was not locked or changed.
+  Frequency snapshots show host state but do not guarantee constant clock;
+  dispersion and pre-registered noise rule are reported. Two M4 4M
+  launches had bimodal host interference with stddev 77.0\,ms (mixed S2) and
+  25.0\,ms (secondary coherent p96 S5) while within-launch IQR stayed small;
+  the preregistered IQR/loadavg noise rule did not flag them. These valid runs
+  are retained, so strict Gate C fails despite clean-minimum ratios near
+  4.16--4.36.
+\item M4 fused keygen+classification is faster for the S4 target and primary
+  cases but slower than M3's keygen+classification sum on global non-bucket/S5
+  paths because of per-ray packed-key decoding and histogram/bucket updates
+  inside keygen (e.g.\ mixed p0 4M S2 M4 keygen min 129.2/median 205.1\,ms vs
+  M3 101.9\,ms sum; secondary p96 4M S5 min 107.2/median 139.4\,ms vs M3
+  93.6\,ms). This is a measured implementation/traffic tradeoff and a direct
+  next-refinement target.
+\item M4 fused keygen+classification moves histogram/group work into the
+  keygen timed interval; \code{classify} measures short finalization. Total
+  preparation and sort/compact/reconstruct boundaries are unchanged and the
+  report compares combined keygen+classify transparently across versions.
+\item M2 baseline JSON schema lacks start/end host snapshots and diagnostics
+  fields; M3 has host snapshots but not M4 diagnostics. Orchestrator snapshots
+  surround every launch identically; absence of fields is not treated as zero.
+\item Adaptive radix is evaluated only in the separate M3/M4 supplementary
+  matrix; M2 lacks Radix16/adaptive. M4 diagnostics replay keygen outside
+  timing, adding benchmark wall time but not timed preparation.
+\item Memory inventory tracks vector capacities/used plus process RSS/HWM;
+  allocator fragmentation and libstdc++ internal comparison-sort allocation
+  are reflected in RSS/HWM rather than individual vector entries.
+\item Hardware counters unavailable; stage timing precision is limited to
+  measured dispersion.
+\end{itemize}
+
+\section{Next-step recommendation}
+
+\textbf{Option 2 --- Continue CPU refinement before a GPU experiment}
+(\textbf{not} Option 1 while strict Gate C remains failed; \textbf{not} Option 3
+because grouping is strongly positive, grouping regressions are zero, absolute
+preparation costs and memory are bounded, and the M3 target failure is fixed).
+
+\textbf{What was achieved \EvV.} M4 fixes the original target
+(\code{secondary_coherent} payload 96 S4 tile-local ratio 3.94, absolute
+45.68$\rightarrow$180.16\,ms, memory 364.66$\rightarrow$348.66\,B/ray),
+removes the M3 primary exact-boundary regression (primary S5-root
+61.63$\rightarrow$21.32\,ms, S2 61.33$\rightarrow$19.40\,ms, S4
+68.16$\rightarrow$28.15\,ms, all with zero fallback diagnostics), reduces max
+working set 388.01->372.01\,B/ray and
+peak HWM 1,563,344->1,500,808\,KiB, and preserves exact
+grouping/order/result hashes (0 metric, 0 hash diffs across all
+matched versions).
+
+\textbf{Exact remaining bottlenecks.}
+\begin{enumerate}
+\item \textbf{Measurement/host robustness:} strict failures are driven by
+  bimodal host interference on two M4 4M launches (mixed S2 total min 235 /
+  median 369 / max 546\,ms; secondary coherent p96 S5 min 156 / median 194 /
+  max 242\,ms; loadavg rises up to 6.18). The preregistered IQR-only noise rule
+  missed this; clean minima and five-launch replication imply M4 ratios
+  4.16--4.36. A new preregistered candidate revision should add stddev/min-max
+  dispersion and host-load/spike checks, use an isolated physical core
+  (including SMT sibling verification), and keep all prior valid evidence.
+\item \textbf{Fused keygen overhead in global/S5 paths:} M4 fuses histograms
+  and group/bucket work into keygen and decodes fields from compact
+  \code{packedKey}; for global non-bucket/S5 dense cases this costs more than
+  M3's separate sequential classification (mixed p0 4M S2 M3 key+cls
+  101.9\,ms versus M4 keygen minimum 129.2/median 205.1\,ms; secondary p96 4M
+  S5 M3 key+cls 93.6\,ms versus M4 keygen minimum 107.2/median 139.4\,ms).
+  S4 target wins substantially because its old classification reread BatchRay
+  origins and requantized regions.
+\end{enumerate}
+
+\textbf{Next CPU experiment.} Return key fields/state/spatial directly from
+the fast keygen path (avoid three packed-key decodes per ray in fused
+histogram updates), keep fused classification only where it saves meaningful
+I/O (S4 secondary regions), and compare fused versus non-fused compact-key
+classification in a controlled matrix. Optimize the S5 dense histogram/bucket
+path (currently slower than M3) and replace the adaptive policy's 16-bit
+choice with the controlled winner (11-bit was best on mixed/secondary 4M in
+this run). Then rerun the complete three-version preregistered Gate C matrix
+under improved host isolation and a stricter preregistered dispersion rule.
+Do not advance to GPU work until every M4 row passes strict Gate C and
+measurements are repeatable; do not relax threshold 5.0, exclude payload96
+S4, or average rows. No GPU cache/divergence/traversal/frame-time claim is made
+from this CPU evidence.
+
+\section{Acceptance matrix}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.36\textwidth}L{0.12\textwidth}Y}
+\toprule
+Criterion & Status & Evidence \\
+\midrule
+M1/M2/M3 read; baselines verified; isolated worktrees; unrelated dirty files preserved & PASS & Exact M2/M3/M4 revisions and isolated builds; shared dirty files untouched. \\
+M4 PO2 exact frame fast path + boundary/invalid fallback tests & PASS & Targeted PO2 tests; fallback diagnostics; no approximate boundary replacement. \\
+Fused keygen/classification, compact key, redundant tempPerm removal, S4 derived region & PASS & 16-byte RayKey, fused pass, removed tempPerm, derived-vs-fallback hash equivalence. \\
+Payload-96 reconstruction gather optimized inside total prep & PASS & Compact input IDs, bounded prefetch, unrolled stride copy; byte-for-byte validation. \\
+Adaptive Radix 8/11/16 deterministic supplementary evaluation & PASS & Separate M3/M4 extras matrix; digit/pass/histogram records; not mixed into Gate C. \\
+Controlled three-version preregistered benchmark (affinity/governor/load) & PASS & 92 launches all technical-valid; pinned CPU 11; preregistration before first launch. \\
+Gate A correctness/determinism/sanitizers/canonical Morton & PASS & 62,936/0 normal+ASan; all benchmark validation/determinism; canonical 74,112/0 + benchmark. \\
+Gate B grouping regression & PASS & 0 metric diffs, 0 hash diffs across matched versions/cases. \\
+Gate C strict every-row scaling (threshold 5.0) & FAIL & 38/40 M4 rows $\le5.0$; max 6.53; target p96 S4 fixed at 3.94; two host-dispersion/fused-keygen rows fail; 4M absolute/1M thresholds pass. \\
+Gate D memory & PASS & Max M4 372.01\,B/ray at $\ge$900K; HWM 1,500,808\,KiB; 8M explicit skip. \\
+Report source/PDF metadata, README rows, production unchanged & PASS & \fpath{docs/morton_coherent_ray_batching_cpu_refinement.tex}, PDF under \fpath{logs/reports/morton-coherent-ray-batching/}, author metadata. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\appendix
+
+\section{Exact commands and evidence paths}
+
+All commands were run from the isolated candidate worktree
+\code{/tmp/opencode/m4-cpu-wt} (clean at M4 implementation commit
+\code{914554fa96d37e6e1121597c84ed4087bc4d148f}); M2/M3 binaries were compiled
+in separate isolated sparse worktrees checked out at exact revisions
+\code{9ea59037...}/{fa85e6c9...} with identical flags. Evidence root:
+\fpath{logs/morton-coherent-ray-batching/m4-cpu-refinement/}.
+\begin{itemize}
+\item Baseline/candidate compile flags: \code{g++ -std=c++23 -O2 -Wall -Wextra -Wshadow -Werror -Wno-unused-parameter -I. -Ithird_party tests/morton_ray_batching_bench.cpp src/geometry/octree/morton/MortonCode.cpp}.
+  SHA-256: M2 \code{0d9083e5c3b5395abb5c6f2e57eef006d67366aaf836fa6e1b9fc15d7400e63e}, M3 \code{e905c17ff411f97f8c52d192c76f31cb00895876a0084e37cba646dd30a43bee}, M4 \code{ff9fca05e91ce96926b60a81d8d3d1dee818282f79d5296f474c8201cbe0bc21}.
+\item Controlled three-version run:
+  \code{python3 scripts/bench_morton_ray_batching_m4_controlled.py --out <E>/controlled --m2-bin ... --m3-bin ... --m4-bin ... --m2-rev 9ea59037... --m3-rev fa85e6c9... --m4-rev 914554fa...}
+  $\rightarrow$ 92 launches (54 principal, 30 scaling, 8 supplementary radix),
+  preregistration written before first launch, 0 technical failures;
+  \fpath{controlled/m4-preregistration.txt},
+  \fpath{controlled/schedule.json}, \fpath{controlled/launch_metadata.json},
+  per-run \fpath{benchmark.json}/log/stdout.
+\item Correctness: \code{bash scripts/bench_morton_ray_batching.sh --correctness --output <E>/correctness} $\rightarrow$ 62,936/0;
+  \code{MORTON_RAY_BATCHING_SANITIZE=1 bash scripts/bench_morton_ray_batching.sh --correctness --output <E>/sanitizer-correctness} $\rightarrow$ 62,936/0;
+  sanitized small smoke 10K rays payload 32 mixed/secondary/multi-root $\rightarrow$ exit 0, all cases PASS.
+\item Existing canonical Morton unchanged:
+  \code{MORTON_TASK_A_LOG_DIR=<E>/existing-morton-test} \code{bash scripts/test_morton_spatial_index.sh} $\rightarrow$ 74,112/0;
+  \code{MORTON_TASK_A_LOG_DIR=<E>/existing-morton-bench} \code{bash scripts/bench_morton_spatial_index.sh} $\rightarrow$ exit 0.
+\item Guarded 8M skip: M4 \code{--smoke --rays 8000000 --payload-bytes 32 --datasets mixed} $\rightarrow$ skip before allocation, estimate 2,000,777,216\,B $>$ 1,536\,MiB; \fpath{8m-budget-skip.log}.
+\item M4 \code{--extras} smoke (64K mixed) $\rightarrow$ exit 0, adaptive Radix strategies validated; \fpath{extras-smoke.log}.
+\item Optional CPU counters: \code{perf stat ... true} $\rightarrow$ unavailable (\code{perf_event_paranoid=4}); \fpath{perf-stat-unavailable.log}.
+\item Report PDF: \code{pdflatex} under
+  \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock} into
+  \fpath{logs/reports/morton-coherent-ray-batching/}.
+\end{itemize}
+
+\section{Full three-version absolute timing tables}
+
+\begin{landscape}
+\scriptsize
+\begin{longtable}{@{}L{0.12\textwidth}L{0.055\textwidth}L{0.03\textwidth}L{0.20\textwidth}r r r r r r r@{}}
+\toprule
+Dataset & Count & Pay & Strategy & M2 med & M3 med & M4 med & M2 p95 & M3 p95 & M4 p95 & M3$\to$M4 \\
+\midrule
+\endfirsthead
+\toprule Dataset & Count & Pay & Strategy & M2 med & M3 med & M4 med & M2 p95 & M3 p95 & M4 p95 & M3$\to$M4 \\ \midrule
+\endhead
+\bottomrule
+\endfoot
+\fpath{mixed} & 1000000 & 0 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{mixed} & 1000000 & 0 & \fpath{S1_full_radix8} & 82.1 & 42.0 & 39.7 & 82.8 & 43.1 & 40.6 & 1.06 \\
+\fpath{mixed} & 1000000 & 0 & \fpath{S1_tile_raster_within_tile16} & 41.1 & 33.1 & 26.2 & 41.6 & 33.6 & 26.5 & 1.26 \\
+\fpath{mixed} & 1000000 & 0 & \fpath{S1_tile_morton_within_tile16} & 46.7 & 35.5 & 27.7 & 47.0 & 36.8 & 28.6 & 1.28 \\
+\fpath{mixed} & 1000000 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 157.1 & 55.5 & 56.5 & 158.2 & 56.7 & 57.8 & 0.98 \\
+\fpath{mixed} & 1000000 & 0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 179.2 & 73.3 & 74.6 & 183.3 & 74.6 & 77.3 & 0.98 \\
+\fpath{mixed} & 1000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 149.7 & 51.9 & 48.3 & 150.6 & 52.3 & 55.1 & 1.08 \\
+\fpath{mixed} & 1000000 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 74.8 & 38.1 & 41.9 & 75.8 & 38.9 & 43.4 & 0.91 \\
+\fpath{mixed} & 1000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_mixed} & 149.6 & 52.3 & 49.1 & 150.2 & 52.7 & 49.6 & 1.06 \\
+\fpath{mixed} & 4000000 & 0 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{mixed} & 4000000 & 0 & \fpath{S1_full_radix8} & 342.4 & 158.6 & 162.0 & 351.2 & 161.4 & 163.4 & 0.98 \\
+\fpath{mixed} & 4000000 & 0 & \fpath{S1_tile_raster_within_tile16} & 165.1 & 131.6 & 104.1 & 167.1 & 132.7 & 106.7 & 1.26 \\
+\fpath{mixed} & 4000000 & 0 & \fpath{S1_tile_morton_within_tile16} & 203.5 & 138.2 & 110.1 & 205.9 & 138.6 & 111.3 & 1.26 \\
+\fpath{mixed} & 4000000 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 655.9 & 217.0 & 369.2 & 657.4 & 218.1 & 484.5 & 0.59 \\
+\fpath{mixed} & 4000000 & 0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 767.0 & 288.6 & 303.2 & 773.7 & 289.5 & 311.1 & 0.95 \\
+\fpath{mixed} & 4000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 700.6 & 205.4 & 199.9 & 716.4 & 206.3 & 313.3 & 1.03 \\
+\fpath{mixed} & 4000000 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 294.5 & 149.1 & 177.8 & 299.5 & 150.6 & 180.0 & 0.84 \\
+\fpath{mixed} & 4000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_mixed} & 677.4 & 207.0 & 201.0 & 706.3 & 211.8 & 205.8 & 1.03 \\
+\fpath{secondary_coherent} & 1000000 & 0 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{secondary_coherent} & 1000000 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 118.3 & 48.9 & 51.6 & 125.1 & 49.4 & 82.4 & 0.95 \\
+\fpath{secondary_coherent} & 1000000 & 0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 141.5 & 60.0 & 60.0 & 151.4 & 60.8 & 65.9 & 1.00 \\
+\fpath{secondary_coherent} & 1000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 112.8 & 41.0 & 34.7 & 118.6 & 41.6 & 35.1 & 1.18 \\
+\fpath{secondary_coherent} & 1000000 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 65.8 & 25.6 & 31.2 & 66.3 & 25.7 & 33.7 & 0.82 \\
+\fpath{secondary_coherent} & 4000000 & 0 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{secondary_coherent} & 4000000 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 490.2 & 198.7 & 185.8 & 491.0 & 199.7 & 186.4 & 1.07 \\
+\fpath{secondary_coherent} & 4000000 & 0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 589.7 & 249.1 & 243.1 & 594.6 & 254.1 & 243.6 & 1.02 \\
+\fpath{secondary_coherent} & 4000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 482.1 & 165.1 & 136.4 & 483.0 & 166.9 & 149.3 & 1.21 \\
+\fpath{secondary_coherent} & 4000000 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 259.2 & 102.9 & 102.0 & 263.8 & 104.3 & 102.5 & 1.01 \\
+\fpath{secondary_divergent} & 1000000 & 0 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{secondary_divergent} & 1000000 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 156.1 & 52.9 & 44.8 & 156.8 & 53.5 & 45.2 & 1.18 \\
+\fpath{secondary_divergent} & 1000000 & 0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 184.0 & 68.2 & 65.1 & 185.3 & 68.6 & 65.7 & 1.05 \\
+\fpath{secondary_divergent} & 1000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 141.1 & 45.4 & 36.2 & 148.1 & 46.2 & 37.3 & 1.25 \\
+\fpath{secondary_divergent} & 1000000 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 73.7 & 29.8 & 28.5 & 75.7 & 30.0 & 28.8 & 1.05 \\
+\fpath{secondary_divergent} & 4000000 & 0 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{secondary_divergent} & 4000000 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 1329.8 & 224.7 & 172.7 & 1425.5 & 229.6 & 173.7 & 1.30 \\
+\fpath{secondary_divergent} & 4000000 & 0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 750.6 & 273.1 & 254.2 & 754.0 & 275.6 & 255.7 & 1.07 \\
+\fpath{secondary_divergent} & 4000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 673.5 & 179.3 & 143.9 & 691.0 & 180.9 & 147.9 & 1.25 \\
+\fpath{secondary_divergent} & 4000000 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 303.3 & 116.3 & 115.9 & 315.9 & 116.8 & 224.9 & 1.00 \\
+\fpath{multi_root_prefix} & 1000000 & 0 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{multi_root_prefix} & 1000000 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 146.8 & 59.2 & 50.3 & 150.7 & 70.8 & 63.2 & 1.18 \\
+\fpath{multi_root_prefix} & 1000000 & 0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 178.1 & 90.6 & 68.4 & 192.9 & 97.9 & 69.6 & 1.32 \\
+\fpath{multi_root_prefix} & 1000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 207.3 & 52.6 & 36.5 & 283.9 & 67.8 & 67.7 & 1.44 \\
+\fpath{multi_root_prefix} & 1000000 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 81.4 & 33.2 & 34.0 & 118.4 & 35.7 & 49.5 & 0.97 \\
+\fpath{multi_root_prefix} & 4000000 & 0 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{multi_root_prefix} & 4000000 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 656.1 & 217.6 & 206.2 & 658.4 & 219.7 & 208.3 & 1.06 \\
+\fpath{multi_root_prefix} & 4000000 & 0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 745.7 & 289.5 & 278.8 & 748.3 & 291.2 & 280.3 & 1.04 \\
+\fpath{multi_root_prefix} & 4000000 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 874.1 & 201.2 & 150.5 & 885.9 & 202.1 & 153.5 & 1.34 \\
+\fpath{multi_root_prefix} & 4000000 & 0 & \fpath{S5_root_prefix_d3_b10_root_local} & 287.5 & 135.6 & 137.6 & 288.7 & 137.3 & 138.5 & 0.99 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S1_full_std_sort} & 65.1 & 40.5 & 37.1 & 66.0 & 41.1 & 37.5 & 1.09 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S1_full_stable_sort} & 66.3 & 38.4 & 36.2 & 68.5 & 41.3 & 37.2 & 1.06 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S1_full_radix8} & 61.2 & 29.4 & 24.7 & 63.3 & 29.7 & 25.5 & 1.19 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S1_full_radix11} & 53.9 & 26.6 & 22.5 & 54.3 & 26.9 & 23.5 & 1.18 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S1_tile_raster_within_tile16} & 41.9 & 20.4 & 16.2 & 42.5 & 20.6 & 16.6 & 1.26 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S1_tile_morton_within_tile16} & 50.1 & 23.1 & 19.7 & 50.4 & 23.4 & 24.3 & 1.17 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S2_origin_root_local_b10_radix_lsd_8_camera_origin_same} & 71.7 & 61.3 & 19.4 & 72.7 & 61.9 & 19.7 & 3.16 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8_direction_only} & 103.6 & 90.4 & 38.0 & 104.8 & 91.4 & 38.1 & 2.38 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_primary} & 72.3 & 68.2 & 28.2 & 72.9 & 68.6 & 28.5 & 2.42 \\
+\fpath{primary_coherent_1280x720} & 921600 & 0 & \fpath{S5_root_b10_root_local_deg_all_root0} & 57.8 & 61.6 & 21.3 & 61.0 & 62.1 & 21.8 & 2.89 \\
+\end{longtable}
+\captionof{table}{Full matched payload 0\,B absolute timings for M2/M3/M4 (medians and p95 in ms; M3$\to$M4 speedup).}
+\label{tab:full-abs-p0}
+\end{landscape}
+
+\begin{landscape}
+\scriptsize
+\begin{longtable}{@{}L{0.12\textwidth}L{0.055\textwidth}L{0.03\textwidth}L{0.20\textwidth}r r r r r r r@{}}
+\toprule
+Dataset & Count & Pay & Strategy & M2 med & M3 med & M4 med & M2 p95 & M3 p95 & M4 p95 & M3$\to$M4 \\
+\midrule
+\endfirsthead
+\toprule Dataset & Count & Pay & Strategy & M2 med & M3 med & M4 med & M2 p95 & M3 p95 & M4 p95 & M3$\to$M4 \\ \midrule
+\endhead
+\bottomrule
+\endfoot
+\fpath{mixed} & 1000000 & 96 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{mixed} & 1000000 & 96 & \fpath{S1_full_radix8} & 100.3 & 58.1 & 59.7 & 101.4 & 58.6 & 60.5 & 0.97 \\
+\fpath{mixed} & 1000000 & 96 & \fpath{S1_tile_raster_within_tile16} & 54.1 & 43.7 & 38.2 & 54.6 & 43.9 & 38.5 & 1.14 \\
+\fpath{mixed} & 1000000 & 96 & \fpath{S1_tile_morton_within_tile16} & 56.6 & 46.4 & 40.2 & 57.2 & 46.9 & 42.8 & 1.15 \\
+\fpath{mixed} & 1000000 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 179.2 & 74.5 & 81.5 & 189.7 & 74.9 & 83.0 & 0.91 \\
+\fpath{mixed} & 1000000 & 96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 204.9 & 92.6 & 99.4 & 206.0 & 93.5 & 99.9 & 0.93 \\
+\fpath{mixed} & 1000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 162.6 & 70.4 & 75.9 & 173.7 & 70.6 & 76.8 & 0.93 \\
+\fpath{mixed} & 1000000 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 94.0 & 55.9 & 65.5 & 95.2 & 56.6 & 66.7 & 0.85 \\
+\fpath{mixed} & 1000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_mixed} & 163.2 & 70.2 & 75.3 & 164.3 & 70.7 & 76.2 & 0.93 \\
+\fpath{mixed} & 4000000 & 96 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{mixed} & 4000000 & 96 & \fpath{S1_full_radix8} & 419.0 & 237.4 & 236.2 & 421.5 & 240.2 & 238.2 & 1.00 \\
+\fpath{mixed} & 4000000 & 96 & \fpath{S1_tile_raster_within_tile16} & 210.7 & 176.7 & 151.1 & 214.2 & 177.3 & 153.6 & 1.17 \\
+\fpath{mixed} & 4000000 & 96 & \fpath{S1_tile_morton_within_tile16} & 251.2 & 185.8 & 155.8 & 272.8 & 186.8 & 156.7 & 1.19 \\
+\fpath{mixed} & 4000000 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 742.6 & 299.3 & 336.6 & 746.7 & 300.2 & 338.4 & 0.89 \\
+\fpath{mixed} & 4000000 & 96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 849.0 & 371.2 & 415.1 & 851.3 & 373.2 & 417.8 & 0.89 \\
+\fpath{mixed} & 4000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 788.1 & 285.4 & 316.7 & 791.8 & 287.0 & 322.8 & 0.90 \\
+\fpath{mixed} & 4000000 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 380.9 & 230.9 & 271.3 & 384.3 & 237.0 & 273.0 & 0.85 \\
+\fpath{mixed} & 4000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_mixed} & 784.0 & 283.7 & 317.1 & 787.1 & 284.7 & 318.9 & 0.89 \\
+\fpath{secondary_coherent} & 1000000 & 96 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{secondary_coherent} & 1000000 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 134.6 & 61.4 & 58.7 & 135.0 & 61.6 & 59.2 & 1.05 \\
+\fpath{secondary_coherent} & 1000000 & 96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 159.9 & 73.0 & 72.3 & 160.8 & 73.9 & 73.2 & 1.01 \\
+\fpath{secondary_coherent} & 1000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 130.5 & 52.8 & 45.7 & 131.0 & 53.0 & 46.1 & 1.16 \\
+\fpath{secondary_coherent} & 1000000 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 73.3 & 35.2 & 35.7 & 74.1 & 35.5 & 36.3 & 0.99 \\
+\fpath{secondary_coherent} & 4000000 & 96 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{secondary_coherent} & 4000000 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 583.1 & 294.0 & 252.9 & 770.2 & 355.2 & 265.3 & 1.16 \\
+\fpath{secondary_coherent} & 4000000 & 96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 667.7 & 301.8 & 303.2 & 695.2 & 328.4 & 310.3 & 1.00 \\
+\fpath{secondary_coherent} & 4000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 546.2 & 225.5 & 180.2 & 577.9 & 269.4 & 183.2 & 1.25 \\
+\fpath{secondary_coherent} & 4000000 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 287.3 & 144.8 & 193.7 & 350.8 & 160.1 & 238.4 & 0.75 \\
+\fpath{secondary_divergent} & 1000000 & 96 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{secondary_divergent} & 1000000 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 167.8 & 68.3 & 67.7 & 168.8 & 69.3 & 71.5 & 1.01 \\
+\fpath{secondary_divergent} & 1000000 & 96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 198.9 & 82.5 & 88.0 & 204.9 & 83.2 & 88.3 & 0.94 \\
+\fpath{secondary_divergent} & 1000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 158.8 & 61.7 & 61.7 & 165.6 & 62.1 & 62.8 & 1.00 \\
+\fpath{secondary_divergent} & 1000000 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 92.4 & 45.3 & 53.1 & 93.6 & 45.5 & 57.9 & 0.85 \\
+\fpath{secondary_divergent} & 4000000 & 96 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{secondary_divergent} & 4000000 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 727.9 & 283.0 & 291.6 & 729.8 & 284.3 & 292.9 & 0.97 \\
+\fpath{secondary_divergent} & 4000000 & 96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 826.6 & 340.2 & 354.4 & 828.5 & 341.6 & 357.2 & 0.96 \\
+\fpath{secondary_divergent} & 4000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 746.0 & 255.5 & 265.2 & 750.8 & 258.3 & 266.0 & 0.96 \\
+\fpath{secondary_divergent} & 4000000 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 363.5 & 186.5 & 221.6 & 370.7 & 187.5 & 222.2 & 0.84 \\
+\fpath{multi_root_prefix} & 1000000 & 96 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{multi_root_prefix} & 1000000 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 216.4 & 71.7 & 88.8 & 242.2 & 97.7 & 131.1 & 0.81 \\
+\fpath{multi_root_prefix} & 1000000 & 96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 203.3 & 89.7 & 123.6 & 235.1 & 90.6 & 163.5 & 0.73 \\
+\fpath{multi_root_prefix} & 1000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 201.4 & 67.1 & 89.9 & 259.8 & 68.1 & 113.7 & 0.75 \\
+\fpath{multi_root_prefix} & 1000000 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 90.4 & 52.9 & 60.8 & 92.5 & 71.0 & 86.8 & 0.87 \\
+\fpath{multi_root_prefix} & 4000000 & 96 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{multi_root_prefix} & 4000000 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 740.8 & 292.3 & 318.7 & 746.7 & 295.2 & 321.2 & 0.92 \\
+\fpath{multi_root_prefix} & 4000000 & 96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 833.0 & 361.2 & 388.4 & 836.3 & 366.6 & 394.1 & 0.93 \\
+\fpath{multi_root_prefix} & 4000000 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 957.2 & 277.3 & 262.5 & 960.2 & 280.3 & 263.2 & 1.06 \\
+\fpath{multi_root_prefix} & 4000000 & 96 & \fpath{S5_root_prefix_d3_b10_root_local} & 370.8 & 205.7 & 238.3 & 374.3 & 208.9 & 243.3 & 0.86 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S0_original} & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 & 0.00 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S1_full_std_sort} & 79.4 & 50.9 & 48.9 & 80.3 & 51.1 & 51.3 & 1.04 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S1_full_stable_sort} & 76.0 & 49.7 & 46.8 & 76.8 & 50.4 & 48.7 & 1.06 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S1_full_radix8} & 75.9 & 40.0 & 36.9 & 76.7 & 40.3 & 37.5 & 1.08 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S1_full_radix11} & 67.6 & 36.9 & 33.8 & 67.9 & 37.1 & 34.2 & 1.09 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S1_tile_raster_within_tile16} & 51.4 & 30.2 & 27.0 & 52.1 & 30.5 & 28.2 & 1.12 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S1_tile_morton_within_tile16} & 64.7 & 33.5 & 30.6 & 65.3 & 33.8 & 31.0 & 1.10 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S2_origin_root_local_b10_radix_lsd_8_camera_origin_same} & 79.5 & 70.3 & 28.6 & 80.5 & 72.5 & 29.3 & 2.46 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8_direction_only} & 112.8 & 98.2 & 46.9 & 117.7 & 99.0 & 47.2 & 2.09 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_primary} & 82.1 & 77.2 & 38.8 & 82.8 & 77.9 & 39.3 & 1.99 \\
+\fpath{primary_coherent_1280x720} & 921600 & 96 & \fpath{S5_root_b10_root_local_deg_all_root0} & 64.3 & 69.2 & 30.6 & 68.3 & 71.4 & 31.1 & 2.27 \\
+\end{longtable}
+\captionof{table}{Full matched payload 96\,B absolute timings for M2/M3/M4 (medians and p95 in ms; M3$\to$M4 speedup).}
+\label{tab:full-abs-p96}
+\end{landscape}
+
+\section{Full matched 4M/1M scaling, stage ratio and memory/grouping tables}
+
+\begin{landscape}
+\scriptsize
+\begin{longtable}{@{}L{0.13\textwidth}L{0.21\textwidth}r r r r r r r r r r@{}}
+\toprule
+Dataset & Strategy & M2 Rtot & M3 Rtot & M4 Rtot & M2 Rk+cls & M3 Rk+cls & M4 Rk+cls & M2 Rsort & M3 Rsort & M4 Rsort & M4 Rrec \\
+\midrule
+\endfirsthead
+\toprule Dataset & Strategy & M2 Rtot & M3 Rtot & M4 Rtot & M2 Rkc & M3 Rkc & M4 Rkc & M2 Rsort & M3 Rsort & M4 Rsort & M4 Rrec \\ \midrule
+\endhead
+\bottomrule
+\endfoot
+\fpath{mixed} & \fpath{S1_full_radix8} & 4.17 & 3.78 & 4.08 & 4.06 & 3.92 & 4.12 & 4.20 & 3.73 & 3.84 & 6.74 \\
+\fpath{mixed} & \fpath{S1_tile_morton_within_tile16} & 4.36 & 3.89 & 3.97 & 3.97 & 3.92 & 3.96 & 6.38 & 3.99 & 3.87 & 4.24 \\
+\fpath{mixed} & \fpath{S1_tile_raster_within_tile16} & 4.02 & 3.98 & 3.97 & 4.01 & 3.96 & 3.97 & 3.93 & 4.15 & 4.05 & 4.23 \\
+\fpath{mixed} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 4.17 & 3.91 & 6.53 & 3.90 & 3.97 & 6.67 & 4.29 & 3.88 & 5.49 & 23.39 \\
+\fpath{mixed} & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 4.28 & 3.94 & 4.06 & 4.00 & 3.94 & 4.04 & 4.55 & 3.92 & 3.91 & 9.47 \\
+\fpath{mixed} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 4.68 & 3.95 & 4.14 & 4.00 & 3.97 & 3.98 & 5.46 & 4.02 & 4.12 & 8.65 \\
+\fpath{mixed} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_mixed} & 4.53 & 3.95 & 4.09 & 3.99 & 3.97 & 3.92 & 5.16 & 4.09 & 4.05 & 8.50 \\
+\fpath{mixed} & \fpath{S5_root_prefix_d3_b10_root_local} & 3.94 & 3.92 & 4.24 & 3.89 & 3.92 & 4.09 & 4.13 & 4.09 & 4.09 & 8.83 \\
+\fpath{secondary_coherent} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 4.14 & 4.06 & 3.60 & 3.91 & 4.02 & 3.32 & 4.34 & 4.16 & 3.92 & 3.33 \\
+\fpath{secondary_coherent} & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 4.17 & 4.15 & 4.05 & 4.01 & 4.00 & 3.99 & 4.33 & 4.33 & 4.13 & 3.91 \\
+\fpath{secondary_coherent} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 4.27 & 4.03 & 3.93 & 4.01 & 4.06 & 3.96 & 4.73 & 3.99 & 3.97 & 3.61 \\
+\fpath{secondary_coherent} & \fpath{S5_root_prefix_d3_b10_root_local} & 3.94 & 4.02 & 3.26 & 3.95 & 4.04 & 3.52 & 3.59 & 3.55 & 2.72 & 4.18 \\
+\fpath{secondary_divergent} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 8.52 & 4.25 & 3.86 & 7.65 & 4.06 & 4.09 & 9.02 & 4.28 & 3.54 & 6.14 \\
+\fpath{secondary_divergent} & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 4.08 & 4.00 & 3.91 & 4.02 & 3.98 & 3.96 & 4.05 & 3.98 & 3.71 & 5.64 \\
+\fpath{secondary_divergent} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 4.77 & 3.95 & 3.97 & 4.04 & 3.99 & 3.99 & 5.56 & 3.95 & 3.71 & 5.48 \\
+\fpath{secondary_divergent} & \fpath{S5_root_prefix_d3_b10_root_local} & 4.12 & 3.91 & 4.07 & 4.13 & 3.94 & 4.01 & 4.06 & 3.93 & 3.98 & 5.86 \\
+\fpath{multi_root_prefix} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 4.47 & 3.68 & 4.10 & 3.95 & 3.61 & 3.97 & 4.78 & 3.95 & 3.97 & 10.24 \\
+\fpath{multi_root_prefix} & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 4.19 & 3.20 & 4.08 & 3.94 & 3.07 & 3.92 & 4.38 & 3.62 & 4.03 & 10.65 \\
+\fpath{multi_root_prefix} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 4.22 & 3.83 & 4.13 & 3.75 & 3.79 & 3.92 & 4.92 & 4.01 & 3.96 & 9.72 \\
+\fpath{multi_root_prefix} & \fpath{S5_root_prefix_d3_b10_root_local} & 3.53 & 4.09 & 4.04 & 3.61 & 4.04 & 3.89 & 4.15 & 4.27 & 4.26 & 6.37 \\
+\end{longtable}
+\captionof{table}{All matched payload 0\,B 4M/1M total and key stage ratios (every applicable workload/strategy).}
+\label{tab:ratio-p0}
+\end{landscape}
+
+\begin{landscape}
+\scriptsize
+\begin{longtable}{@{}L{0.13\textwidth}L{0.21\textwidth}r r r r r r r r r r@{}}
+\toprule
+Dataset & Strategy & M2 Rtot & M3 Rtot & M4 Rtot & M2 Rkc & M3 Rkc & M4 Rkc & M2 Rsort & M3 Rsort & M4 Rsort & M4 Rrec \\
+\midrule
+\endfirsthead
+\toprule Dataset & Strategy & M2 Rtot & M3 Rtot & M4 Rtot & M2 Rkc & M3 Rkc & M4 Rkc & M2 Rsort & M3 Rsort & M4 Rsort & M4 Rrec \\ \midrule
+\endhead
+\bottomrule
+\endfoot
+\fpath{mixed} & \fpath{S1_full_radix8} & 4.18 & 4.08 & 3.96 & 4.02 & 4.00 & 3.98 & 4.22 & 4.06 & 3.85 & 4.02 \\
+\fpath{mixed} & \fpath{S1_tile_morton_within_tile16} & 4.44 & 4.01 & 3.88 & 3.98 & 3.97 & 3.85 & 6.80 & 4.00 & 4.19 & 3.87 \\
+\fpath{mixed} & \fpath{S1_tile_raster_within_tile16} & 3.90 & 4.05 & 3.96 & 3.97 & 3.98 & 3.98 & 4.36 & 4.16 & 4.26 & 3.86 \\
+\fpath{mixed} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 4.14 & 4.02 & 4.13 & 4.00 & 3.93 & 4.06 & 4.20 & 4.02 & 3.91 & 4.43 \\
+\fpath{mixed} & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 4.14 & 4.01 & 4.17 & 3.99 & 3.94 & 4.03 & 4.25 & 3.99 & 3.98 & 4.66 \\
+\fpath{mixed} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 4.85 & 4.05 & 4.17 & 3.99 & 4.00 & 3.88 & 6.08 & 4.12 & 4.08 & 4.54 \\
+\fpath{mixed} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8_mixed} & 4.80 & 4.04 & 4.21 & 4.00 & 3.99 & 4.00 & 5.97 & 4.09 & 4.06 & 4.50 \\
+\fpath{mixed} & \fpath{S5_root_prefix_d3_b10_root_local} & 4.05 & 4.13 & 4.14 & 4.01 & 3.99 & 3.96 & 4.03 & 4.07 & 4.07 & 4.44 \\
+\fpath{secondary_coherent} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 4.33 & 4.79 & 4.31 & 4.19 & 5.35 & 4.12 & 4.46 & 4.72 & 4.37 & 4.44 \\
+\fpath{secondary_coherent} & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 4.18 & 4.13 & 4.19 & 4.01 & 4.05 & 4.02 & 4.21 & 4.07 & 4.31 & 4.33 \\
+\fpath{secondary_coherent} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 4.18 & 4.27 & 3.94 & 3.98 & 4.12 & 3.98 & 4.63 & 3.88 & 4.00 & 3.84 \\
+\fpath{secondary_coherent} & \fpath{S5_root_prefix_d3_b10_root_local} & 3.92 & 4.12 & 5.42 & 4.03 & 4.44 & 5.92 & 3.53 & 3.53 & 4.12 & 4.55 \\
+\fpath{secondary_divergent} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 4.34 & 4.14 & 4.31 & 3.94 & 4.01 & 3.97 & 4.48 & 4.00 & 4.05 & 4.70 \\
+\fpath{secondary_divergent} & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 4.16 & 4.12 & 4.03 & 3.95 & 4.05 & 4.04 & 4.21 & 4.13 & 4.14 & 3.91 \\
+\fpath{secondary_divergent} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 4.70 & 4.14 & 4.30 & 3.99 & 4.07 & 4.05 & 5.61 & 3.90 & 3.77 & 4.75 \\
+\fpath{secondary_divergent} & \fpath{S5_root_prefix_d3_b10_root_local} & 3.94 & 4.12 & 4.17 & 3.78 & 4.04 & 3.99 & 4.01 & 4.00 & 3.99 & 4.36 \\
+\fpath{multi_root_prefix} & \fpath{S2_origin_root_local_b10_radix_lsd_8} & 3.42 & 4.07 & 3.59 & 3.79 & 3.87 & 3.91 & 3.51 & 4.15 & 3.36 & 3.34 \\
+\fpath{multi_root_prefix} & \fpath{S3_origin_dir_root_local_b10_d6_radix_lsd_8} & 4.10 & 4.03 & 3.14 & 3.96 & 3.88 & 3.06 & 4.36 & 4.15 & 3.51 & 2.97 \\
+\fpath{multi_root_prefix} & \fpath{S4_tile_local_morton_group_order_morton_within_group_pt16_gr8} & 4.75 & 4.13 & 2.92 & 3.94 & 3.98 & 2.61 & 5.67 & 4.22 & 3.69 & 2.89 \\
+\fpath{multi_root_prefix} & \fpath{S5_root_prefix_d3_b10_root_local} & 4.10 & 3.89 & 3.92 & 3.97 & 3.84 & 3.89 & 4.21 & 3.78 & 3.87 & 4.04 \\
+\end{longtable}
+\captionof{table}{All matched payload 96\,B 4M/1M total and key stage ratios (every applicable workload/strategy).}
+\label{tab:ratio-p96}
+\end{landscape}
+
+\end{document}
