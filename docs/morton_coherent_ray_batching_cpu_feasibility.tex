@@ -1,0 +1,1234 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.85cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\EvV}{\textbf{[V]}}
+\newcommand{\EvH}{\textbf{[H]}}
+\newcommand{\EvP}{\textbf{[P]}}
+\newcommand{\EvE}{\textbf{[E]}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{3.5pt}
+\sloppy
+
+\title{Vulkan Engine --- Morton-Coherent Ray Batching\\
+\large Task M2 CPU-Only Feasibility Prototype and Gate Assessment}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{1 January 2027}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Morton-Coherent Ray Batching: Task M2 CPU-Only Feasibility Prototype and Gate Assessment},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}Y}
+\toprule
+Document type & Task M2 CPU-only feasibility prototype implementation and gate
+report (no production renderer/GPU implementation) \\
+Scope & Standalone deterministic CPU benchmark/correctness facility for
+transient Morton-derived ray keys, classification, sorting, compaction,
+reconstruction and algorithmic grouping proxies; evaluation of ray classes,
+key designs and preparation overhead; no live raymarch change \\
+Implementation & New standalone \fpath{tests/morton_ray_batching_bench.cpp} and
+\fpath{scripts/bench_morton_ray_batching.sh}; report source and index rows.
+No \fpath{src/}, production shader, Vulkan pipeline/descriptor, production
+node-table, profiler, canonical Morton implementation or Phase 6B file was
+modified \\
+Baseline verified & Branch \code{master}, full HEAD
+\code{64758bdcb6a1435f3b470e719d07413894939d4b}
+(M1 Phase 0 audit commit), which descends from reported M1 baseline; all M2
+work and commits isolated in a clean detached worktree at that commit. The
+shared worktree's unrelated active Clothes Lab/memory-geology dirty files were
+never touched, staged, reverted or committed \\
+Current-run evidence & \fpath{logs/morton-coherent-ray-batching/m2-cpu-feasibility/}:
+correctness, smoke, representative, full, payload-stride sweep, scaling,
+ASan/UBSan and existing Morton suite/benchmark logs plus JSON/config/metadata \\
+Verdict & \textbf{PASS WITH LIMITATIONS} for the M2 CPU prototype scope.
+Gate A (correctness), Gate B (grouping signal) and Gate D (memory) PASS;
+Gate C (preparation overhead/scaling) FAIL on the pre-registered full matrix;
+Gate E recommendation: \textbf{OPTION 2 --- Refine CPU prototype before a GPU
+experiment} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Evidence convention.} \EvV\ = verified source fact,
+current-run test or measured CPU result from the committed M2 prototype;
+\EvH\ = historical M1/Phase 6B measurement or finding cited as context;
+\EvP\ = proposed next work; \EvE\ = hypothesis/unverified expectation. All
+timings and grouping metrics in this report are CPU-only algorithmic
+measurements. They do not measure and must not be presented as GPU cache,
+L1/L2, memory transaction, divergence, traversal or frame-time results.
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+M2 implements the CPU-only feasibility prototype specified by M1 Phase 0. It
+evaluates whether transient Morton-derived ray keys plus classification,
+sorting, compaction and result reconstruction produce useful spatial grouping
+at acceptable CPU preparation cost and memory overhead. It does not alter the
+live raymarch, shaders, renderer, production node table, canonical Morton
+identity or Phase 6B behaviour.
+
+\textbf{What was implemented \EvV.}
+\begin{itemize}
+\item A self-contained, dependency-free (standard C++23 plus read-only
+  canonical \code{MortonCode.cpp} for 3D Morton encoding) executable
+  \fpath{tests/morton_ray_batching_bench.cpp} and CPU runner
+  \fpath{scripts/bench_morton_ray_batching.sh}. The default script invocation
+  runs the manageable smoke matrix; \code{--correctness}, \code{--representative}
+  and explicit \code{--full} modes are supported, together with
+  \code{--rays}, \code{--seed}, \code{--output}, \code{--payload-bytes},
+  \code{--repeats}, \code{--warmup}, \code{--max-memory-mb} and dataset
+  filtering.
+\item Transient \code{BatchRay} descriptors (88\,B) with unique ID, optional
+  primary pixel coordinates, explicit ray class (primary, shadow, reflection,
+  refraction, GI, continuation), root ID, double-precision origin/direction,
+  max distance, step budget and parent ID, plus separate configurable
+  0/32/64/96\,B opaque payload bytes preserved byte-for-byte.
+\item Strategies S0 original order, S1 Morton-2D pixel (full frame and tile
+  ordering with raster or Morton within tile), S2 Morton-3D origin (8/10/12
+  bits/axis; scene, root-local and synthetic 4$\times$4$\times$4 chunk-local
+  frames), S3 origin+direction with explicit octahedral bucket quantiser
+  (0/3/6/8 direction bits), S4 tile-local bounded groups (primary pixel tiles
+  and secondary origin-region partitions; input-stable or Morton group order;
+  input-stable or Morton within-group order), and S5 root/common-prefix
+  grouping (root and prefix depth 2/3/4/6).
+\item Comparison \code{std::sort}/\code{std::stable_sort}, deterministic LSD
+  radix sort (8-bit and 11-bit digits) and counting/bucket classification for
+  tile/root/prefix grouping; explicit active/out-of-frame/overflow/invalid
+  state compaction; sorted-position to original-ID reconstruction; and
+  byte-for-byte payload validation.
+\item Deterministic datasets covering primary coherent grids (640$\times$360,
+  960$\times$540, 1280$\times$720, 1920$\times$1080), dispersed/jittered
+  primary rays, coherent secondary plane/heightfield-like bundles
+  (shadow/reflection/refraction), divergent cosine-hemisphere GI bundles,
+  mixed-class schedules, and multi-root/negative/boundary/out-of-frame
+  cases, with 64K/256K/1M/4M sweeps and an explicitly skipped 8M request.
+\item Separate grouping-quality metrics (spatial Manhattan/jump histograms,
+  occupancy, root/prefix runs/concentration, direction dot/bucket entropy,
+  64-ray workgroup-like homogeneity/spread/budget metrics, and an explicitly
+  labelled synthetic 96\,B record-index/page-locality proxy), never included
+  in timed preparation.
+\item Machine-readable JSON + human logs + environment/config/gate metadata
+  under \fpath{logs/morton-coherent-ray-batching/m2-cpu-feasibility/}.
+\end{itemize}
+
+\textbf{Measured outcome on the reference host \EvV.} The final correctness
+suite passed \textbf{8,673 checks, 0 failures} (also under ASan/UBSan); the
+unchanged canonical Morton suite passed 74,112 checks and its benchmark ran.
+The full matrix executed 420 measured cases with all validation and repeated
+determinism checks passing (zero failures), and one dataset request
+(\code{mixed} 8M) was skipped before allocation because its estimated
+working set 2,032,777,216\,B exceeded the 1536\,MiB safety budget.
+Gate A (correctness) PASS; Gate B (grouping signal) PASS on all three
+required distributions: primary coherent best designated proxy reduction
+90.32\%, secondary coherent 82.63\% (synthetic page-switch fraction; origin
+Manhattan 21.09\%), secondary divergent 99.48\% (origin Manhattan; synthetic
+page 76.08\%). Gate D (memory) PASS: 228\,B/ray at payload 32\,B for global
+strategies, max 228.44\,B/ray in the Gate D evaluation window
+($\ge$900K rays; 228.12\,B/ray strictly at $\ge$1M; 324\,B/ray overall
+for S5 prefix-depth-6 fixed bucket arrays at smaller counts), threshold
+512\,B/ray. Gate C (preparation overhead/scaling) \textbf{FAILED}: the
+pre-registered full matrix measured best 1M total 45.68\,ms and best 1M
+non-sort 35.95\,ms (within 250/100\,ms thresholds), but the 4M/1M median total
+ratio reached \textbf{10.98} (threshold 5.0) and several origin-based
+strategies exceeded the 4M total threshold of 1200\,ms under the shared-host
+run. A separate same-binary 1M/4M scaling recheck gave ratios 2.1--4.7 but
+absolute 4M medians of 246--2192\,ms for core strategies depending on host
+load, reinforcing that preparation cost/measurement variance must be reduced
+before GPU work.
+
+\textbf{Recommendation \EvP: OPTION 2 --- Refine CPU prototype before a GPU
+experiment.} The grouping signal is strong and repeatable in algorithmic
+proxies, especially for secondary ray origins (S2 origin Morton and S4
+tile-local-ordered Morton) and primary pixel Morton. However, preparation
+overhead is material relative to the small frame-time target of a future GPU
+experiment (for example 1M-ray primary tile-local prep was 45--64\,ms median
+in the full run, and 4M mixed origin prep was 0.98--2.01\,s under that run),
+and full-matrix scaling failed the pre-registered Gate C. The next action
+should be a focused CPU prototype refinement: optimize key generation and
+sorting/classification, run interleaved repeated measurements under a pinned
+core with documented host load, evaluate tile-local/prefix/cheap-key
+variants, and re-assess Gate C. Only if refined CPU prep is clearly bounded
+and grouping remains strong should a narrowly scoped GPU experiment (probably
+tile-local primary or tile-local secondary-shadow/reflection traversal, never
+a global GPU sort or wavefront secondary pipeline first) be justified.
+
+\section{Verified baseline, scope and isolation}
+
+\begin{itemize}
+\item \EvV\ Starting branch \code{master} at full HEAD
+  \code{64758bdcb6a1435f3b470e719d07413894939d4b}
+  (\code{docs: audit Morton-coherent ray batching phase 0}); the M1 report
+  \fpath{docs/morton_coherent_ray_batching_phase0_architecture_audit.tex} and
+  \fpath{AGENTS.md} were read before coding.
+\item \EvV\ The shared main worktree contained unrelated modified files from
+  active Clothes Lab/memory-geology agents. They were never staged, reverted,
+  modified or included in M2 commits. M2 work was done in a clean detached
+  worktree \code{/tmp/opencode/m2-cpu-wt} created at the verified commit;
+  only M2-owned files were committed there and fast-forwarded/cherry-picked
+  onto \code{master} preserving other dirty files.
+\item \EvV\ M2-owned changes: new
+  \fpath{tests/morton_ray_batching_bench.cpp}, new
+  \fpath{scripts/bench_morton_ray_batching.sh}, this report, and concise index
+  rows in \fpath{docs/README.md}, \fpath{tests/README.md} and
+  \fpath{scripts/README.md}. No production source, shader, canonical Morton
+  file, Phase 6B file, existing test, Makefile target or runtime asset was
+  modified.
+\item \EvV\ The prototype links only
+  \fpath{src/geometry/octree/morton/MortonCode.cpp} read-only for 3D canonical
+  Morton encoding; no Vulkan/GLM runtime, app, window, renderer or assets are
+  linked. No GPU workload or full engine build was performed. All logs and
+  JSON evidence are under
+  \fpath{logs/morton-coherent-ray-batching/m2-cpu-feasibility/}.
+\end{itemize}
+
+\section{M1 findings carried into M2}
+
+M1 Phase 0 established the constraints that shape this prototype \EvH:
+the live renderer is a split full-screen fragment SDF raymarcher over a
+breadth-first flat node table (96\,B records); primary traversal is a fragment
+pass and all secondary rays are inline in shading fragments; the live node
+table is not Morton-ordered; canonical Morton is a Vulkan-free identity
+utility that must remain separate from transient ray scheduling keys; and no
+GPU L1/L2 or hardware divergence counters exist in the engine. M1 recommended
+Option 1 (CPU-only feasibility prototype) before any GPU experiment, with
+pre-registered gates for correctness, grouping, preparation overhead, memory
+and recommendation. M2 implements that prototype and evaluates those gates
+using CPU-only algorithmic proxies. Historical M1/Task H GPU timings are
+context only and are not remeasured or claimed here.
+
+\section{Prototype architecture and transient data model}
+
+\subsection{Files and runner}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.27\textwidth}Y}
+\toprule
+File & Responsibility \\
+\midrule
+\fpath{tests/morton_ray_batching_bench.cpp} & Standalone CPU binary:
+  deterministic ray/dataset generators; transient frame/key types and
+  quantisers; S0--S5 key/order strategies; \code{std::sort},
+  \code{std::stable_sort}, LSD radix 8/11-bit and bucket-counting
+  classification/sorting; compaction and reconstruction; correctness suite;
+  grouping metrics; memory/logical-byte accounting; gate evaluation; JSON
+  and human-log writers. \\
+\fpath{scripts/bench_morton_ray_batching.sh} & Repo-root runner: records
+  environment/baseline/compiler/flags; compiles with warnings-as-errors
+  (\code{-std=c++23 -O2 -Wall -Wextra -Wshadow -Werror}); optional
+  \code{MORTON_RAY_BATCHING_SANITIZE=1} ASan/UBSan build; defaults to
+  \code{--smoke}, passes through \code{--full}/\code{--representative}/
+  \code{--correctness}/\code{--rays}/\code{--seed}/\code{--output}/
+  \code{--payload-bytes} etc.; propagates non-zero exit on failure. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{BatchRay descriptor and payload}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.21\textwidth}L{0.17\textwidth}Y}
+\toprule
+Field & Type / size & Contract \\
+\midrule
+\code{id} & \code{uint64_t} & Stable unique input identity (generated
+  datasets use \code{id == ordinal} but reconstruction always maps through
+  the explicit ID field, not an assumed index). \\
+\code{pixelX}, \code{pixelY} & two \code{uint32_t} & Optional primary pixel
+  coordinates; non-primary rays set both to \code{0xFFFFFFFF} and
+  \code{pixelValid=0}. Pixel key limits are documented below. \\
+\code{pixelValid} & \code{uint8_t} & Explicit applicability flag; never
+  inferred from payload or coordinate sentinel alone. \\
+\code{rayClass} & \code{uint8_t} & Explicit enum: primary=0, shadow=1,
+  reflection=2, refraction=3, GI=4, continuation=5. Values $\ge$6 are
+  explicit invalid input in key generation. \\
+\code{rootId} & \code{uint8_t} & Explicit synthetic root/layer association;
+  no camera-priority state. \\
+\code{origin} & three \code{double} (24\,B) & World/local coordinates;
+  negative coordinates supported through frame origin; finite check is
+  explicit (NaN/$\pm$Inf never cast to integer). Double is used for
+  world-to-local quantization. \\
+\code{direction} & three \code{double} (24\,B) & Expected finite non-zero
+  (datasets store unit length); key generation validates finite and length
+  $>10^{-12}$ and direction quantizer normalizes internally. Zero/NaN/Inf
+  is explicit InvalidInput. \\
+\code{maxDistance} & \code{float} & Offline per-ray bound metadata (not used
+  by key ordering, preserved by reconstruction as part of descriptor). \\
+\code{stepBudget} & \code{uint32_t} & Offline per-ray traversal budget
+  metadata used in group variation metrics. \\
+\code{parentId} & \code{uint32_t} & Optional parent pixel/ray association;
+  \code{0xFFFFFFFF} when absent. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\code{sizeof(BatchRay)=88}\,B. Opaque payload is a separate contiguous
+\code{std::vector<uint8_t>} of \code{N * payloadStride} bytes with
+deterministic per-ID byte pattern \code{payloadBytePattern(id, byteIndex)}
+and is never inspected to infer class/root/ID. Correctness validates
+byte-for-byte preservation after sorting, compaction and reconstruction for
+strides 0/32/64/96\,B; stress benchmarks use 32\,B except the explicit
+payload sweep. Input ordinal is the vector index and is stored separately in
+each \code{RayKey}; it is never overwritten by key generation.
+
+\subsection{Frames, origin quantization and direction buckets}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.23\textwidth}Y}
+\toprule
+Contract element & Explicit definition \\
+\midrule
+Frame & A frame is \code{Frame} $=\{valid, origin[3], extent\}$ and defines half-open
+  $[origin, origin+extent)^3$ in double precision. \code{extent} must be
+  finite and $>0$; invalid/false/zero/negative/NaN/Inf extent or non-finite
+  origin is explicit \code{InvalidFrame} for every finite-origin ray. \\
+Origin quantisation & For finite origin and well-formed frame:
+  \code{rel=(origin-axisBase)/extent}; \code{rel<0} or \code{rel>=1} is
+  explicit \code{OutOfFrame}; otherwise \code{floor(rel * 2^bits)} with
+  bits $\in\{8,10,12\}$ must be in $[0,2^{bits})$ (additional guard for
+  double round-off at the top boundary). NaN/$\pm$Inf origin is
+  \code{InvalidInput} before any arithmetic cast. Signed floats are never
+  bit-reinterpreted as integers; negative world coordinates work through
+  the frame origin. \code{bits==0} or bits $>12$ is explicit
+  \code{InvalidFrame}. Locals $(cx,cy,cz)$ are encoded with read-only
+  canonical \code{MortonCode::tryFromLocal(..., depth=bits)}; encode failure
+  is explicit \code{Overflow}. \\
+2D pixel key & Separate transient interleave (not canonical 3D Morton):
+  \code{code = sum((x_bit@@b) << (2b+1) | (y_bit@@b) << (2b))},
+  $b=0..11$; supports pixel coordinates $[0,4095]^2$ in 24 bits. Pixel
+  coordinate $\ge4096$ is explicit \code{Overflow}; non-primary
+  \code{pixelValid=0} is explicit \code{InvalidInput}. Decode/split is
+  tested. \\
+Direction bucket & Unit-normalised direction mapped by octahedral
+  projection to $(u,v)\in[-1,1]^2$; for \code{bits>0} split
+  $uBits=\lceil bits/2\rceil$, $vBits=\lfloor bits/2\rfloor$, side
+  $2^{uBits}\times2^{vBits}$, bucket
+  $=\lfloor (u+1)2^{uBits-1}\rfloor \cdot 2^{vBits}
+   +\lfloor (v+1)2^{vBits-1}\rfloor$ clamped to bucket grid; exact bucket
+  count $2^{bits}$. \code{bits=0} gives bucket 0 for a valid finite
+  non-zero direction. Zero/NaN/Inf direction is invalid. Bits 0/3/6/8
+  tested; deterministic and scale-invariant. \\
+Frame sets & Each dataset carries a scene frame and per-root frames.
+  \code{Scene} uses scene frame; \code{RootLocal} uses rootId frame
+  (unknown root is explicit \code{InvalidInput}; invalid root frame
+  \code{InvalidFrame}); \code{ChunkLocal} uses a documented synthetic
+  $4\times4\times4$ grid inside the root frame (chunk id 0..63 stored in
+  6 bits; no production chunk-residency data is assumed) and quantises
+  inside the selected chunk frame. \\
+Key states and precedence & 3-bit state: Valid=0, OutOfFrame=1, Overflow=2,
+  InvalidFrame=3, InvalidInput=4. Precedence: invalid input (non-finite
+  origin/direction, zero direction, bad class, unknown root) before invalid
+  frame, before out-of-frame, before encode overflow. Every ray receives an
+  explicit state/key and remains in the output permutation; invalid/overflow
+  rays are never silently dropped or wrapped. \\
+Key layout & Packed transient 64-bit key fields in order state (3 bits),
+  root (8), chunk (6 for origin strategies), spatial (24 for 2D pixel,
+  $3\times bits$ for 3D origin), direction (0/3/6/8 for S3), class (3).
+  Total bits: S1 pixel 38; S2/S3 with 8/10/12 bits and 0--8 direction bits
+  44--64; maximum 64 fits unsigned 64-bit compare/radix. \code{packKeyFields}
+  rejects field overflow; \code{decodeKeyFields} is tested to recover every
+  field exactly and confirm direction bits do not corrupt spatial/root/
+  chunk/class fields. Invalid-state keys clear spatial/chunk/direction
+  payload. \\
+Collision/precision & Quantisation deliberately collides points inside the
+  same cell (documented and tested at 12 bits); crossing a cell boundary
+  changes the code; max precision is $2^{-bits}$ of frame edge. Large-world
+  double test uses frame origin $10^{12}$/extent 64 with exact 12-bit
+  cells; frame boundary tests cover min, max, exact cell boundary,
+  just-inside/just-outside, negative coordinates, NaN/$\pm$Inf and
+  degenerate frames. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Invalid-input and overflow handling}
+Invalid states are explicit data, not exceptions or silent drops \EvV:
+\begin{itemize}
+\item Non-finite origin or direction, zero-length direction, unknown
+  \code{rayClass}, invalid primary pixel coordinates (non-primary without a
+  valid pixel), unknown \code{rootId}, out-of-range chunk selection and
+  malformed frames produce their documented non-valid state (with the
+  precedence above) rather than being fed to integer casts or Morton encode.
+\item Pixel coordinates at or above 4096 (or negative/out-of-range
+  coordinates), canonical encode failure, and packed-field overflow are
+  explicit \code{Overflow}; the key is marked non-valid, its spatial/chunk/
+  direction payload is cleared, and the original ray remains in the output
+  permutation. Unsigned 64-bit packing rejects any field that does not fit
+  its allocated bits.
+\item Out-of-frame finite origins (negative, at/above the half-open upper
+  bound, or outside root frames) receive \code{OutOfFrame} or
+  \code{InvalidFrame} as appropriate and are sorted into the explicit
+  non-valid tail buckets, never wrapped or truncated. Chunk selection uses
+  the same half-open guard and reports invalid/overflow rather than
+  clamping.
+\item Compaction partitions every input ray into exactly one state bucket
+  (\code{Valid}, \code{OutOfFrame}, \code{Overflow},
+  \code{InvalidFrame}, \code{InvalidInput}); validation asserts total count
+  and histogram equality. The 1M multi-root case retains all 150,000
+  out-of-frame rays, and adversarial fixtures cover all-invalid,
+  mixed-valid-invalid, NaN/$\pm$Inf, degenerate-frame and pixel-overflow
+  inputs.
+\end{itemize}
+
+\section{Strategies, sorting, classification, compaction and reconstruction}
+
+\subsection{Ordering strategies}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.15\textwidth}Y}
+\toprule
+Strategy & Implementation detail \\
+\midrule
+S0 original & Identity permutation, zero preparation work; mandatory
+  baseline for grouping metrics and every distribution. No key/reconstruction
+  work is timed; correctness still verifies original payload/IDs. \\
+S1 Morton-2D pixel & Full-frame S1: sort by packed state/root/spatial2D/class
+  key; tile S1 variants: classify fixed pixel tiles (sizes 1/3/8/12/16/32/64
+  in tests/sweeps), order tiles by 2D Morton tile key, then within-group
+  either stable input/raster order or pixel Morton key with input-ordinal
+  tie-break. Hardware raster scheduling is not assumed; this is algorithmic
+  pixel grouping only. \\
+S2 Morton-3D origin & 3D Morton origin key, bits/axis 8/10/12, scenes/root
+  local/chunk local, root+chunk+spatial in packed key; global comparison or
+  LSD radix sorting. For primary camera-origin datasets all origins share
+  one cell (degenerate result reported, not hidden). \\
+S3 origin+direction & Same spatial key as S2 plus separate direction bucket
+  (0/3/6/8 bits) after spatial and before class in key order; global
+  comparison/radix. Direction is measured separately from spatial identity;
+  direction bits never alter spatial/class/root/chunk decode. \\
+S4 tile-local & Bounded group classification: primary pixel tiles
+  (tile sizes 8/16/32/64) and/or secondary scene-frame origin regions
+  ($4^3$/$8^3$/$16^3$ partitions); group order input-stable first occurrence
+  or Morton group-coordinate order; within-group input-stable or Morton
+  order with input-ordinal tie-break. Counting scatter + bounded slice sort
+  (no global sort). Mixed datasets use pixel tiles for primary rays and
+  origin regions for secondary rays in separate group subspaces. \\
+S5 root/common-prefix & Stable bucket counting by state + root and optional
+  top $3\cdot depth$ bits of canonical origin Morton code (depth
+  2/3/4/6; root-only depth 0); input order preserved inside bucket. Dense
+  counting for bucket space $\le2{,}000{,}000$; otherwise explicit stable
+  sparse sort fallback (recorded) avoids huge dense arrays. Common root/prefix
+  is grouping only; no shared traversal/SDF evaluation is claimed. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Sorting, classification, compaction and reconstruction}
+\begin{itemize}
+\item \textbf{Key generation:} produces one \code{RayKey} per ray (packed
+  key, spatial code, input ordinal, state/root/chunk/direction/class),
+  independently of output ordering.
+\item \textbf{Classification (separate timed stage):} computes state/class/root
+  histograms for every strategy; for S1/S4 tile and S5 root/prefix it also
+  computes bucket/group IDs, group keys, group order, counts and prefix
+  offsets, including explicit valid-no-group and non-valid tail buckets.
+  For S1/S2/S3 global comparison/radix strategies this stage is the
+  histogram/active-bucket metadata pass; radix digit histograms remain part
+  of the radix sort passes and are reported as such.
+\item \textbf{Sorting (separate timed stage):}
+  \begin{itemize}
+  \item \code{std::sort} over index permutation using packed key only;
+    equal-key relative order is unspecified by the standard and is documented
+    as such (still required to be a bijection and non-decreasing by key).
+  \item \code{std::stable_sort} over packed key only; preserves input ordinal
+    for equal keys and is validated.
+  \item Deterministic LSD radix sort on the packed unsigned key with 8-bit
+    (256 buckets, $\lceil bits/8\rceil$ passes) or 11-bit (2048 buckets,
+    $\lceil bits/11\rceil$ passes) digits; stable, preallocated count/temp
+    buffers; passes/key width/scratch recorded.
+  \item Counting/bucket stable scatter for S5 dense and S1/S4 dense groups;
+    S4/S1 Morton-within slices use total-order sort by spatial key then input
+    ordinal; stable input-within slices remain in counting order. Sparse S5
+    fallback uses stable sort on state/root/prefix.
+  \end{itemize}
+\item \textbf{Compaction (separate timed stage):} fills preallocated
+  \code{compactedActive} (state Valid) and \code{compactedOther} (all
+  non-valid state buckets: OutOfFrame, Overflow, InvalidFrame, InvalidInput)
+  buffers from the sorted permutation, preserving each bucket; validation
+  confirms every ray belongs exactly once and counts match state histograms.
+\item \textbf{Result reconstruction (separate timed stage):} writes
+  \code{reconstructedIds[pos] = rays[permutation[pos]].id} and copies the
+  opaque payload bytes from the original ray to the sorted position; validation
+  checks every mapping and byte pattern outside timed stages.
+\item \textbf{Timing isolation:} dataset generation, payload creation, metric
+  reference building, grouping metrics and all correctness validation are
+  outside timed intervals. Each stage uses its own
+  \code{std::chrono::steady_clock} interval; \code{total preparation} is an
+  independent outer interval around the stages (not a sum of intervals).
+\item \textbf{Determinism:} order hash (FNV-1a over sorted original IDs),
+  mapping hash (over permutation), and result hash (IDs + reconstructed
+  payload) are recorded; every repeat compares order/mapping hashes and the
+  final validation checks the result. All 420 full-matrix cases reported
+  deterministic repeats and PASS validation.
+\end{itemize}
+
+\section{Deterministic datasets and correctness fixtures}
+
+All datasets are generated from a documented SplitMix64 seed derived from
+\code{opts.seed} and dataset name/count; generation version is
+\code{raygen-v1}. Dataset metadata (name, description, distribution, seed,
+ray count, exact class counts, grid dimensions, scene/root frame origin and
+extent, chunk grid) is written into every case JSON.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.23\textwidth}L{0.12\textwidth}Y}
+\toprule
+Dataset & Benchmark counts & Distribution / geometry contract \\
+\midrule
+\code{primary_coherent_*x*} & 640$\times$360 (230,400); 960$\times$540
+  (518,400); 1280$\times$720 (921,600); 1920$\times$1080 (2,073,600) &
+  Row-major pixel grid; shared camera origin $(0,2,0)$; vertical FOV
+  60$^\circ$; forward $-Z$; $H=30$; pixel-centre direction. Primary class;
+  root 0. \\
+\code{primary_dispersed} & 65,536 smoke; 262,144 full; \code{--rays}
+  override & Uniform random pixel coords, deterministic subpixel jitter
+  $\pm0.5$\,px, origin jitter $\pm0.25$ around camera; shuffled origin/direction
+  population; primary class. \\
+\code{secondary_coherent} & 65,536; 262,144; 1,000,000 & Analytic heightfield
+  $y=0.6\sin(0.18x)+0.35\cos(0.14z)+0.12\sin(0.11(x+z))$ over
+  $[-20,20]^2$ (no triangles); smooth finite-difference normal; root 0/1
+  split at $x<0$; class pattern per 4 rays shadow:shadow:reflection:refraction
+  (50/25/25\%). Shadow direction $(0.4,0.8,0.3)$; reflection
+  reflect(camera-to-point, normal); refraction Snell with index 1.33. \\
+\code{secondary_divergent} & 65,536; 262,144; 1,000,000 & GI-like sparse
+  deterministic surface origins, four cosine-weighted hemisphere samples per
+  origin (where count allows); deterministic SplitMix directions; all GI;
+  max distance 128, step budget 48. \\
+\code{mixed} & 65,536; 262,144; 1,000,000; 4,000,000; 8,000,000 request
+  (skipped by budget) & Exact repeating 10-ray class pattern:
+  primary 2 (20\%), shadow 3 (30\%), reflection 1 (10\%), refraction 1
+  (10\%), GI 2 (20\%), continuation 1 (10\%). Primary pixels from
+  $\bmod$1280$\times$720; secondary analytic surface origins; root split;
+  continuation reuses primary direction. \\
+\code{multi_root_prefix} & 262,144; 1,000,000; 65,536 smoke & Three synthetic
+  roots with distinct frames: root0 $[-256,0)^3$, root1 $[0,128)^3$ (y
+  $[-64,64)$), root2 origin $(512,0,512)$ edge 256. Origins: 60\%
+  clustered near documented centers, 20\% uniform in-root, 5\% near/exact
+  boundaries (including exact max out-of-frame), 15\% finite explicit
+  out-of-frame (negative/positive/boundary); class pattern per 10 rays
+  shadow 4 / reflection 2 / refraction 1 / GI 2 / continuation 1. At 1M,
+  state buckets are 850,000 valid / 150,000 out-of-frame, all retained. \\
+Edge fixtures & Correctness only & Negative coordinates, frame min/max,
+  exact/just-inside/just-outside cell boundaries, NaN/$\pm$Inf origins and
+  directions, zero direction, pixel 4096 overflow, non-primary no-pixel,
+  degenerate frames, chunk selection, unknown roots, many roots (256),
+  empty/single/all-same-key/all-distinct-cell/all-invalid/mixed
+  valid-invalid fixtures. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Correctness, determinism and validation results}
+
+\subsection{Automated correctness suite}
+The final binary passed \textbf{8,673 checks, 0 failures} in the normal
+build and in the ASan/UBSan build \EvV. Checks cover:
+\begin{itemize}
+\item Quantization/frame contract: half-open min/max, exact cell boundary,
+  just-inside/just-outside, negative coordinates/frame origin, negative zero,
+  large-world $10^{12}$ frame double precision, 8/10/12-bit max cells,
+  same-cell 12-bit collision and boundary separation, NaN/$\pm$Inf origin,
+  degenerate frames (false/zero/negative/NaN/Inf/non-finite origin), invalid
+  bits; 2D pixel limits/interleave/split/max 24-bit code; direction bits
+  0/3/6/8 valid/invalid/scale-invariant/deterministic and octahedral axes.
+\item Key invariants: same input produces identical key; generated key
+  decodes with exact state/root/chunk/spatial/direction/class fields; boundary
+  field packing/decoding across all bit/direction configurations; layout
+  $\le64$ bits; direction bits do not corrupt spatial/root/chunk/class;
+  prefix extraction matches top Morton octants; S1 pixel overflow and
+  non-primary pixel rejection; chunk-id range/selection; unknown root and
+  degenerate chunk frames.
+\item Strategy/reconstruction: every strategy and sort algorithm on edge cases
+  and 1,000-ray mixed dataset; repeat-run deterministic hashes; all payload
+  strides 0/32/64/96; empty, single, all-same-key, all-invalid (active=0,
+  other=N), 256-root many-root, all-distinct-cell (verified 512 distinct
+  cells); non-power-of-two counts 37/1,001/65,537; explicit state-bucket
+  validation (out-of-frame/invalid-input/overflow); S4 input-stable vs
+  Morton group-order difference; stable tie preservation for stable/radix/
+  bucket algorithms; S5 many-root sparse fallback.
+\item Existing canonical Morton suite \fpath{scripts/test_morton_spatial_index.sh}
+  was rerun unchanged: \textbf{74,112 checks, 0 failures}; the canonical
+  benchmark \fpath{scripts/bench_morton_spatial_index.sh} ran unchanged
+  (same-session encode 7.31\,ns, decode 7.10\,ns, canonical locality
+  mean Manhattan 1.999, page switches 6,143; raw JSON under
+  \fpath{existing-morton-bench/}).
+\end{itemize}
+
+\subsection{Benchmark-instance validation and determinism}
+\begin{itemize}
+\item Full matrix: \textbf{420 cases}, 0 validation failures, 0
+  non-deterministic repeats; each case validated permutation/bijection,
+  original-order mapping, payload pattern preservation, key decode/fields,
+  state/histogram counts, compaction partition, strategy-specific ordering
+  stability, and deterministic hashes. The full JSON records a large
+  per-case validation assertion count (sum reported as 4,068,500,946
+  assertion calls across all cases; validation is outside timed stages).
+\item All 420 cases preserve every input ray through the final permutation
+  including invalid/out-of-frame rays; multi-root 1M case explicitly reports
+  850,000 valid + 150,000 out-of-frame state counts. No ray is silently
+  dropped, duplicated or wrapped.
+\item Example hashes (full, primary coherent 1280$\times$720 S1 full):
+  order \code{2e0c0250b2461f83}, result \code{87398cd6441da510} for
+  std/stable/radix8/radix11 where equal keys yield same ordering; S0 order
+  \code{1e9f46f946bc8983}. Representative multi-root S2 order
+  \code{91a97febb77093a3}, result \code{89af8311b34e4168}; all deterministic
+  across repeats.
+\item Correctness run status: normal correctness exit 0 (8,673 checks);
+  ASan/UBSan correctness exit 0 (8,673 checks, no sanitizer diagnostics);
+  ASan/UBSan small smoke (2048 rays, payload 32, repeats 1) exit 0 with
+  validation PASS (Gate B/C are not meaningful on that reduced 2048-ray
+  smoke; its purpose is sanitizer coverage). The full/representative JSON
+  embeds correctness check count 8,670 because they were generated before
+  three additional max-precision assertions were added to the final
+  correctness suite; the benchmark code path is unchanged, and the final
+  normal/smoke/sanitizer runs all report 8,673/0 failures.
+\end{itemize}
+
+\section{Benchmark methodology and host conditions}
+
+\begin{itemize}
+\item \textbf{Host snapshot \EvV:} AMD Ryzen 9 6900HX with Radeon Graphics,
+  16 logical CPUs (8 cores/16 threads), 27\,GiB RAM, Ubuntu 24.04.5, kernel
+  Linux 6.8.0-155-generic x86\_64, CPU governor \code{powersave}, affinity
+  0--15; g++ 13.3.0; flags
+  \code{-std=c++23 -O2 -Wall -Wextra -Wshadow -Werror -Wno-unused-parameter};
+  \code{sizeof(BatchRay)=88}, \code{sizeof(RayKey)=32},
+  \code{sizeof(MetricReference)=24}. Host is shared with active other
+  agents; no GPU benchmark was run.
+\item \textbf{Protocol:} dataset/payload/measurement preparation outside timed
+  stages; default warmup 1 unmeasured iteration and 3 measured repeats;
+  monotonic \code{std::chrono::steady_clock}; each stage timed independently
+  and total preparation timed with an outer interval; medians, min, max,
+  p95, IQR, mean and standard deviation recorded per stage. Grouping metrics
+  and validation run after timing. Pipeline buffers are preallocated once
+  per case; one strategy is allocated/run at a time to bound peak memory;
+  strategy order is sequential rather than interleaved across strategies
+  (recorded as a limitation).
+\item \textbf{Host-load caveat:} the full run took about nine minutes under
+  shared-host load and powersave governor; full vs representative 1M medians
+  differ substantially for the same algorithms (e.g.\ secondary coherent S2
+  radix8: 281.1\,ms full vs 120.4\,ms representative; secondary divergent S2
+  radix8: 173.3 vs 157.3\,ms; mixed 1M S1 tile raster: 45.7 vs 42.5\,ms).
+  The pre-registered Gate thresholds were applied to the full matrix results
+  as run; representative and scaling runs are reported separately as
+  sensitivity evidence, never cherry-picked as the primary gate result.
+  No cross-host comparison is made.
+\item \textbf{Memory/data-movement accounting:} actual preallocated CPU
+  vector capacities and used bytes are inventoried per case
+  (input descriptor, input payload, metric reference, keys, permutation,
+  temp/radix scratch, bucket/group arrays, compacted active/other,
+  reconstructed IDs/payload), plus process RSS and peak HWM from
+  \code{/proc/self/status}. Logical bytes per stage are formula-based
+  estimates of bytes processed (keygen/classification/sort/compaction/
+  reconstruction), explicitly separate from actual allocated memory and from
+  a separately labelled hypothetical GPU upload estimate. Comparison-sort
+  internal moves are not instrumented; \code{std::stable_sort} internal
+  allocation is not separately tracked. No CPU logical bytes are called GPU
+  bandwidth.
+\item \textbf{Calibration estimate before allocation:} estimated worst-case
+  working bytes are checked against \code{--max-memory-mb} (default 1536)
+  before dataset generation and again before strategy buffer allocation;
+  unsafe requests are skipped with explicit reason and process peak log
+  rather than forced. The full matrix request \code{mixed} 8,000,000 was
+  therefore skipped: estimated 2,032,777,216\,B $>$ 1,536\,MiB. Per-case
+  predicate measurements are on 64K--4M rays; all non-skipped strategy cases
+  stayed within budget.
+\end{itemize}
+
+\section{Grouping-quality results (algorithmic CPU proxies only)}
+
+These metrics are computed on the resulting CPU permutation; none are GPU
+cache or execution measurements. Synthetic record proxies use M1's 96\,B
+node-record size with 64\,B cache-line and 4096\,B page model over a
+1,048,576-record spatial model derived from 2D pixel Morton (primary) or
+10-bit scene-frame 3D origin Morton (secondary); line-switch fraction is
+reported but is degenerate (near 1) whenever a 96\,B record exceeds a 64\,B
+line, so page-switch/path metrics are the meaningful record proxies.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.20\textwidth}Y L{0.17\textwidth}}
+\toprule
+Dataset (full matrix) & Representative ordering effect vs S0 & Measured
+proxy values \\
+\midrule
+Primary coherent 1280$\times$720 (921,600) & S1 full/radix and S1 tile
+  Morton reduce spatial record page switches from 0.2422 to 0.0234
+  (90.3\%); average consecutive pixel Manhattan stays $\approx$2.0 because
+  row-major and Morton both include row/tile boundary jumps; pixel record
+  jump mean drops 1160.5 $\rightarrow$ 2.48. S1 tile raster within-group
+  leaves page switches at 0.2422 (no improvement over row-major); S2
+  camera-origin and S5 root are degenerate (one cell/root). &
+  S0 page 0.2422, syn jump 1160.5, pixel Manhattan 1.998; S1 full radix8
+  page 0.0234, jump 2.48; S1 tile Morton page 0.0234; S1 tile raster page
+  0.2422. \\
+Primary dispersed 262,144 & S1 full radix/Morton reduces page switches
+  0.9999 $\rightarrow$ 0.0824 (91.8\%) and pixel Manhattan 666.9
+  $\rightarrow$ 3.22 (99.5\%); tile raster 16 gives 0.836 page / 10.94
+  pixel Manhattan. S2 origin grouping also collapses dispersed camera
+  jitter to one cell-like group (origin Manhattan 31.94 $\rightarrow$ 0.25)
+  but pixel Manhattan remains 666.6 and page stays 0.9999. &
+  S0 pixel 666.9, page 0.9999; S1 full/page 0.0824, pixel 3.22; S1 tile
+  Morton same; S2 \code{origin_mh} 0.25, page 0.9999. \\
+Secondary coherent 1M & S2 origin Morton reduces origin Manhattan
+  1.668 $\rightarrow$ 1.316 (21.1\%), page switches 0.3617 $\rightarrow$
+  0.0628 (82.6\%), root runs 2,000 $\rightarrow$ 2, prefix runs
+  9,987 $\rightarrow$ 64, 64-ray spatial spread 29.0 $\rightarrow$ 5.69
+  cells. S4 Morton-within equals S2 grouping; S3 direction bits barely
+  change origin/page metrics; S5 prefix3 leaves origin/page near S0.
+  & S0 \code{origin_mh} 1.668, page 0.3617, prefix runs 9987; S2 \code{origin_mh} 1.316,
+  page 0.0628, prefix runs 64; S3 dir6 page 0.0628, origin 1.316; S5 d3
+  page 0.3612, root runs 2. \\
+Secondary divergent 1M & S2 origin Morton reduces origin Manhattan
+  134.0 $\rightarrow$ 0.700 (99.5\%), page switches 0.250 $\rightarrow$
+  0.0598 (76.1\%), root runs 125,122 $\rightarrow$ 2, prefix runs
+  243,707 $\rightarrow$ 64, 64-ray spatial spread 385.4 $\rightarrow$
+  5.57. Direction bucket grouping raises consecutive direction dot
+  mean slightly (S2 0.445 $\rightarrow$ S3 d6 0.538) but adds key/sort
+  cost; spatial metrics unchanged. S5 prefix6 improves origin Manhattan
+  to 2.945, still much less than full S2 Morton. &
+  S0 \code{origin_mh} 134.0, page 0.250, \code{dir_dot} 0.444, g64 root 0.599;
+  S2 \code{origin_mh} 0.700, page 0.0598, \code{dir_dot} 0.445, g64 root 1.0;
+  S3 d6 \code{dir_dot} 0.538; S5 d3 \code{origin_mh} 21.77. \\
+Multi-root/prefix 1M (850k valid + 150k out-of-frame) & S2 origin Morton
+  reduces origin Manhattan 1,131.8 $\rightarrow$ 10.12 (99.1\%), page
+  switches 1.0 $\rightarrow$ 0.2448, root runs 1,000,000 $\rightarrow$ 6,
+  prefix runs 950,000 $\rightarrow$ 66,688; S4 tile-local Morton improves
+  origin Manhattan to 2.891 and page 0.1746. S5 prefix3 partitions into
+  100,003 prefix runs with same-state 90\% root; finite out-of-frame rays
+  remain explicit (150,000) and all are present. &
+  S0 \code{origin_mh} 1131.8, root runs 1e6, page 1.0; S2 \code{origin_mh} 10.12,
+  root runs 6, page 0.2448; S4 \code{origin_mh} 2.891, page 0.1746; S5 d3 root
+  same 0.900, \code{origin_mh} 61.54. \\
+Mixed 1M (20/30/10/10/20/10) & S1 pixel full reduces pixel Manhattan
+  39.25 $\rightarrow$ 3.89, page 0.9999 $\rightarrow$ 0.821, 64-ray class
+  dominance 0.30 $\rightarrow$ 1.0 (separates primary/secondary
+  classes); S4 tile-local Morton reduces origin Manhattan 461.96
+  $\rightarrow$ 1.08, page 0.2307, spatial spread 334 $\rightarrow$ 5.0
+  cells, class dominance 0.504 (groups primary/secondary separately);
+  S5 prefix3 preserves more spread (origin 69.5) but lowers sort cost. &
+  S0 \code{origin_mh} 461.96, pixel 39.25, page 0.9999, g64 class 0.30;
+  S1 full radix8 pixel 3.89, page 0.8214, g64 class 1.0;
+  S4 \code{origin_mh} 1.081, pixel 10.79, page 0.2307, g64 class 0.504;
+  S5 d3 \code{origin_mh} 69.51. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Parameter sweeps observed \EvV.} (full matrix at 256K unless noted)
+\begin{itemize}
+\item \textbf{Origin bits 8/10/12 and frame modes:} on secondary coherent
+  and divergent, 8-bit coarser cells give higher origin Manhattan/page
+  switches (coherent 3.22/0.391 vs 10-bit 2.93/0.234; divergent 8-bit
+  2.10/0.259 vs 10-bit 1.44/0.150); 12-bit and 10-bit grouping are nearly
+  identical in these scenes (origin Manhattan 2.926 coherent, 1.442
+  divergent) while 12-bit adds keygen/sort width. Scene/root-local frames
+  give identical grouping for these synthetic roots and lower prep than
+  chunk-local (chunk-local 100--104\,ms vs root-local 78--80\,ms coherent),
+  because chunk selection adds per-ray frame work; chunk-local may matter in
+  real large/multi-root scenes and is retained in the contract.
+\item \textbf{Direction bits 0/3/6/8:} direction grouping did not change
+  spatial origin/page proxies; it increases key bits/prep (e.g.\ secondary
+  divergent radix8 medians 34.4\,ms at d0 vs 102.8\,ms d6 at 256K under host
+  noise; mixed 256K 37.5 vs 40.1\,ms; primary direction-only prep 115\,ms
+  vs origin 99/62\,ms) while improving direction dot coherence modestly
+  (divergent 0.445 $\rightarrow$ 0.506 at d6/0.510 at d8; mixed
+  0.435 $\rightarrow$ 0.445). Direction is a secondary refinement, not a
+  demonstrated spatial win; direction bits cost more than they return in
+  these distributions.
+\item \textbf{Tile/region sizes:} S4 primary tile sizes 8/16/32/64 with
+  Morton-within all reach the same global pixel Morton order/page proxy
+  (0.0234) in coherent primary; input-stable within preserves row-major
+  page 0.2422 and has lowest prep (~41--70\,ms scale) but no page gain.
+  Secondary region grids 4/8/16 with Morton-within give the same origin
+  Morton grouping (2.926 coherent, 1.442 divergent) because global Morton
+  within-region ordering nearly reconstructs global order; input-stable
+  within is cheaper but weaker (origin 3.32/0.661 page coherent).
+  Tile sizes 8--64 do not beat full Morton grouping materially on these
+  smooth/coherent distributions; smaller tiles increase group count and
+  classification overhead without changing the Morton proxy.
+\item \textbf{Common-prefix depth:} S5 depth 2/3/4/6 yields progressive
+  origin Manhattan improvement on divergent 256K: 36.98 $\rightarrow$
+  21.80 $\rightarrow$ 10.57 $\rightarrow$ 2.945 cells, with modest sort/prep
+  changes (23.5/23.2/42.8/27.1\,ms; host-noisy); coherent depth 2--6 stays
+  near 3.28 cells because the coherent grid is already fine-cell clustered,
+  while prefix runs collapse. Depth 6 at small ray counts has a large fixed
+  dense bucket allocation overhead (e.g.\ 195 bytes/ray extra at 2048-ray
+  ASan smoke and 372\,B/ray at the 65,536-ray multi-root smoke); it amortises over more rays
+  but remains 252\,B/ray (secondary coherent 262K), 264\,B/ray (multi-root
+  262K) and 324\,B/ray (mixed 65K). S5 is a cheap coarse grouping tool, not
+  a replacement for full S2 origin grouping.
+\item \textbf{Sort algorithms:} at primary dispersed 262K, median total
+  prep was \code{std::sort} 94.66\,ms, \code{std::stable_sort} 85.08\,ms, radix8
+  58.05\,ms, radix11 51.67\,ms; mixed 256K: 53.33/54.58/39.58/38.71\,ms;
+  secondary coherent 256K: 79.81/70.67/78.25/72.54\,ms (all host-noisy,
+  repeated 3). Radix LSD avoids comparison-sort allocation and is
+  deterministic/stable; 11-bit uses fewer passes but wider histograms.
+  Preallocated vector scratch kept memory bounded.
+\end{itemize}
+
+\section{Timing results and preparation overhead}
+
+All times are CPU wall-clock milliseconds from the full matrix unless marked
+otherwise; columns are median (p95 where useful). S0 has zero preparation by
+definition (identity ordering). Host load/governor caveat applies.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.18\textwidth}L{0.22\textwidth}Y}
+\toprule
+Dataset / count & Strategy (algorithm) & Full matrix median / p95 [ms];
+  stage split (keygen / classify / sort / compact / reconstruct) \\
+\midrule
+Primary coherent 640$\times$360 (230,400) & S1 full radix8 & 12.16 / 13.10;
+  5.27 / 0.32 / 3.73 / 0.20 / 2.63 \\
+Primary coherent 960$\times$540 (518,400) & S1 full radix8 & 34.79 / 36.26;
+  11.64 / 0.95 / 14.57 / 1.04 / 6.43 \\
+Primary coherent 1280$\times$720 (921,600) & S1 full std\_sort & 69.38 /
+  69.57; 20.77 / 1.49 / 33.20 / 2.62 / 11.07 \\
+ & S1 full stable\_sort & 63.15 / 63.92; 21.34 / 1.47 / 26.53 / 2.71 / 11.03 \\
+ & S1 full radix8 & 66.22 / 66.33; 21.43 / 1.49 / 28.50 / 2.67 / 11.22 \\
+ & S1 full radix11 & 78.88 / 79.85; 27.34 / 1.97 / 29.81 / 3.09 / 15.24 \\
+ & S1 tile raster16 (no page gain) & 51.50 / 51.98; 23.48 / 10.80 / 2.62 /
+  3.25 / 11.32 \\
+ & S1 tile Morton16 & 63.51 / 67.04; 23.38 / 10.15 / 12.51 / 2.84 / 13.01 \\
+ & S4 tile-local Morton/Morton & 76.29 / 76.51; 43.90 / 8.26 / 10.88 /
+  2.64 / 10.03 \\
+ & S2 origin (camera-origin degenerate) & 99.23 / 99.29; 62.16 / 2.00 /
+  25.82 / 1.88 / 6.94 \\
+ & S3 origin+direction (direction-only) & 115.29 / 115.89; 73.01 / 1.57 /
+  30.03 / 2.29 / 7.85 \\
+Primary coherent 1920$\times$1080 (2,073,600) & S1 full radix8 & 227.1 /
+  227.5; 91.1 / 4.1 / 94.1 / 6.4 / 31.6 \\
+ & S1 tile Morton16 & 234.8 / 240.9; 109.2 / 24.2 / 55.3 / 6.6 / 33.6 \\
+Primary dispersed 262,144 & S1 full std\_sort & 94.66 / 95.93; 23.05 / 0.86 /
+  59.68 / 2.17 / 9.76 \\
+ & S1 full radix8 & 58.05 / 61.02; 22.76 / 0.93 / 23.82 / 1.77 / 9.46 \\
+ & S1 full radix11 & 51.67 / 53.98; 22.75 / 0.89 / 16.99 / 2.13 / 9.13 \\
+ & S1 tile raster16 & 42.66 / 43.37; 23.05 / 6.97 / 1.13 / 2.46 / 9.43 \\
+ & S1 tile Morton16 & 64.41 / 66.05; 21.73 / 6.93 / 24.26 / 2.03 / 9.29 \\
+Secondary coherent 1M & S2 origin root10 radix8 & 281.1 / 281.7; 168.3 /
+  2.57 / 83.59 / 5.55 / 21.68 \\
+ & S3 origin+direction d6 radix8 & 394.9 / 401.0; 262.9 / 3.31 / 102.6 /
+  5.21 / 20.69 \\
+ & S4 tile-local Morton/Morton & 390.8 / 391.7; 172.8 / 64.39 / 127.8 /
+  5.12 / 20.49 \\
+ & S5 root prefix d3 & 218.8 / 219.4; 185.0 / 13.03 / 2.41 / 4.82 / 13.46 \\
+Secondary divergent 1M & S2 origin root10 radix8 & 173.3 / 174.8; 52.12 /
+  1.73 / 92.56 / 5.77 / 20.65 \\
+ & S3 origin+direction d6 radix8 & 364.7 / 368.4; 162.4 / 2.27 / 147.5 /
+  10.96 / 33.20 \\
+ & S4 tile-local Morton/Morton & 386.9 / 468.9; 138.3 / 76.55 / 102.1 /
+  10.37 / 33.68 \\
+ & S5 prefix d3 & 170.2 / 170.3; 116.7 / 9.52 / 3.69 / 9.72 / 30.63 \\
+Multi-root/prefix 1M & S2 origin root10 radix8 & 373.3 / 391.6; 172.1 /
+  4.27 / 152.3 / 8.76 / 35.30 \\
+ & S3 origin+direction d6 radix8 & 446.2 / 457.3; 243.9 / 4.24 / 153.7 /
+  8.91 / 35.40 \\
+ & S4 tile-local Morton/Morton & 540.5 / 555.5; 167.7 / 62.04 / 268.5 /
+  8.90 / 34.40 \\
+ & S5 root prefix d3 & 229.6 / 235.3; 170.4 / 12.46 / 6.94 / 8.61 / 30.56 \\
+Mixed 1M & S1 full radix8 & 95.09 / 99.18; 14.60 / 1.95 / 52.51 / 5.49 /
+  20.56 \\
+ & S1 tile raster16 & 45.68 / 45.80; 14.40 / 15.51 / 2.16 / 2.92 / 10.70 \\
+ & S1 tile Morton16 & 50.90 / 51.07; 14.44 / 15.55 / 7.11 / 2.95 / 10.80 \\
+ & S4 tile-local Morton/Morton & 182.9 / 260.4; 52.01 / 21.07 / 70.63 /
+  10.50 / 29.90 \\
+ & S2 origin root10 radix8 & 210.9 / 212.2; 51.52 / 1.70 / 128.1 / 5.98 /
+  20.54 \\
+ & S5 prefix d3 & 131.4 / 131.6; 68.14 / 9.69 / 3.16 / 12.36 / 38.34 \\
+Mixed 4M & S1 full radix8 & 659.6 / 940.9; 129.0 / 8.6 / 358.4 / 40.6 /
+  124.2 \\
+ & S1 tile raster16 & 356.9 / 373.8; 198.2 / 73.1 / 12.2 / 17.6 / 56.5 \\
+ & S1 tile Morton16 & 512.6 / 560.0; 212.1 / 113.5 / 127.8 / 19.3 / 68.4 \\
+ & S2 origin root10 radix8 & 1654.6 / 1676.2; 743.4 / 15.1 / 700.9 / 48.1 /
+  154.3 \\
+ & S3 origin+direction d6 radix8 & 1893.1 / 1953.6; 1058.1 / 14.4 /
+  685.9 / 46.3 / 148.0 \\
+ & S4 tile-local Morton/Morton & 2007.3 / 2063.2; 659.0 / 186.7 / 975.3 /
+  45.7 / 150.6 \\
+ & S5 prefix d3 & 982.7 / 991.8; 733.5 / 54.1 / 28.6 / 37.4 / 126.9 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Representative 1M run (cleaner host window, not the primary gate run)
+\EvV.} Primary coherent 1280$\times$720: S1 full radix8 64.26\,ms
+(p95 65.42), S1 tile raster 45.39\,ms, S1 tile Morton 56.95\,ms. Secondary
+coherent 1M: S2 radix8 120.44\,ms, S3 d6 144.18\,ms, S4 126.56\,ms,
+S5 prefix3 68.86\,ms. Secondary divergent 1M: S2 157.32\,ms, S3 184.25\,ms,
+S4 158.08\,ms, S5 81.95\,ms. Mixed 1M: S1 tile raster 42.49\,ms, S1 tile
+Morton 48.21\,ms, S1 full radix8 87.07\,ms, S2 185.06\,ms, S4 215.58\,ms,
+S5 98.33\,ms. Multi-root 1M: S2 198.00\,ms, S3 233.81\,ms, S4 184.35\,ms,
+S5 83.56\,ms. The substantial between-run shifts demonstrate why host
+contention/clock state must be controlled before a GPU decision.
+
+\section{Scaling results}
+
+\textbf{Full 1M$\rightarrow$4M scaling (mixed), full matrix \EvV.}
+S1 full radix8 95.09$\rightarrow$659.63\,ms (ratio 6.94); S1 tile raster16
+45.68$\rightarrow$356.86 (7.81); S1 tile Morton16 50.90$\rightarrow$512.58
+(10.07); S2 origin 210.89$\rightarrow$1654.62 (7.85); S3 dir6
+231.28$\rightarrow$1893.10 (8.19); S4 tile-local 182.86$\rightarrow$2007.26
+(10.98); S5 prefix3 131.45$\rightarrow$982.69 (7.48). A separate same-binary
+scaling run (5 repeats, warmup 1, mixed-only, host load different) measured
+1M$\rightarrow$4M totals: S1 full 181.3$\rightarrow$413.6 (2.28), S1 tile
+raster 96.3$\rightarrow$246.4 (2.56), S1 tile Morton 120.6$\rightarrow$255.3
+(2.12), S2 322.9$\rightarrow$1368.1 (4.24), S3 411.1$\rightarrow$1829.6
+(4.45), S4 429.6$\rightarrow$1994.8 (4.64), S5 236.7$\rightarrow$846.9
+(3.58). The ratio is below 5 in the supplementary run but absolute 4M
+medians remain 0.25--2.19\,s; full-matrix results remain the pre-registered
+Gate C evidence (ratio 10.98 and several 4M cases $>1.2$\,s). Both show CPU
+preparation is nontrivial and host/memory-sensitive; CPU times are not GPU
+predictions.
+
+\section{Memory and data movement}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.28\textwidth}Y}
+\toprule
+Measurement \EvV & Result \\
+\midrule
+Per-case working allocation & Typical payload-32 global strategy:
+  228\,B/ray (input descriptor 88\,B + input payload 32\,B + metric
+  reference 24\,B + preallocated pipeline 84\,B). S1/S4 tile adds
+  $\approx$0.1--1.5\,B/ray for group metadata at these counts; S5 dense
+  prefix depth 6 has fixed bucket-array overhead (observed 252\,B/ray at
+  secondary coherent 262K, 264\,B/ray at multi-root 262K, 324\,B/ray at
+  mixed 65K, 372\,B/ray at the 65,536-ray multi-root smoke and
+  4,836\,B/ray at 2,048-ray sanitizer smoke); the Gate D evaluation
+  window ($\ge$900K rays) maximum was 228.438\,B/ray at 921,600 rays
+  (228.115\,B/ray strictly at $\ge$1M); all measured cases except the
+  deliberately reduced 2,048-ray sanitizer smoke are below the
+  512\,B/ray threshold (that smoke is not a performance gate case). \\
+Selected 1M mixed S2 radix8 & Total case allocated 228,001,024\,B
+  ($\approx$228.0\,B/ray): input descriptor 88,000,000\,B; input payload
+  32,000,000\,B; metric reference 24,000,000\,B; pipeline allocated/used
+  84,001,024\,B including keys 32,000,000\,B, permutation 4,000,000\,B,
+  tempPerm 4,000,000\,B, compactedActive/Other 8,000,000\,B,
+  reconstructedIds 4,000,000\,B, reconstructedPayload 32,000,000\,B,
+  radixCounts 1,024\,B. Process RSS at case end 259,608\,KiB; process peak
+  HWM 492,664\,KiB. \\
+Payload stride sweep (mixed 65,536, S2 radix8; separate runs) &
+  0\,B: 164.02\,B/ray, logical total 18,422,784\,B, hypothetical GPU
+  upload 8,650,752\,B; 32\,B: 228.02\,B/ray, logical 22,617,088\,B, GPU
+  estimate 10,747,904\,B; 64\,B: 292.02\,B/ray, logical 26,811,392\,B,
+  estimate 12,845,056\,B; 96\,B: 356.02\,B/ray, logical 31,005,696\,B,
+  estimate 14,942,208\,B. Each +32\,B payload adds exactly 64\,B/ray of
+  input+reconstructed payload storage and ~4.19\,MB logical traffic per
+  65,536 rays. Median timings 16.0/18.6/18.7/6.6\,ms were dominated by
+  host variance; memory scaling is exact. \\
+Full matrix process high-water & Max process HWM 986,184\,KiB across all
+  measured cases; max non-skipped case 4M payload-32 had $\approx$0.91\,GB
+  case allocation (228.0\,B/ray). 8M request estimated 2,032,777,216\,B
+  (252\,B/ray envelope) exceeded 1536\,MiB and was skipped before allocation
+  with explicit reason; no forced allocation. \\
+Logical bytes vs actual & Stage logical bytes are formula-based
+  (e.g.\ 1M mixed S2 radix8 total 345,007,168 logical bytes: keygen
+  88M read + 32M write; classify 32M read; sort 84M read + 28M write
+  over 7 radix-8 passes; compact 5M read + 4M write; reconstruct 36M read
+  + 36M write). These are not actual CPU cache traffic or GPU bandwidth.
+  Hypothetical GPU upload estimate (descriptor+payload+key+index fields
+  only) for that case is 164,000,000\,B (164\,B/ray), explicitly not a
+  measured transfer. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Gate-by-gate assessment and decision}
+
+Pre-registered thresholds were written by the binary to
+\fpath{gates-preregistered.txt} before the full matrix (copy preserved as
+\fpath{gates-preregistered-before-main.txt}); no threshold was changed after
+seeing full results.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.10\textwidth}L{0.18\textwidth}Y L{0.15\textwidth}}
+\toprule
+Gate & Pre-registered rule & Full-matrix result & Verdict \\
+\midrule
+A & 100\% correctness: bijective permutation, payload preservation, key/
+  quantization invariants, explicit invalid/overflow states, repeat
+  determinism, zero failures; existing canonical Morton suite unchanged
+  and passing. & 8,673/0 correctness checks (normal + ASan/UBSan); 74,112/0
+  existing Morton checks; 420 full cases PASS validation, 0 deterministic
+  repeat failures. & \textbf{PASS} \\
+B & $\ge$25\% relative reduction vs S0 in a designated spatial proxy on
+  each of primary coherent, secondary coherent, secondary divergent, with no
+  ray loss and validation PASS; overall Gate B requires primary and at
+  least one secondary. & Primary 90.32\% page-switch reduction; secondary
+  coherent 82.63\% page-switch (origin Manhattan 21.09\%); secondary
+  divergent 99.48\% origin Manhattan (page 76.08\%); all present/no drops;
+  smoke smaller 65K runs also passed overall (primary + divergent). &
+  \textbf{PASS} \\
+C & $\ge$1 non-S0 config at ~1M rays with median total prep $\le$250\,ms
+  and non-sort prep $\le$100\,ms; at 4M median total $\le$1200\,ms; 4M/1M
+  scaling ratio $\le$5.0. & Best 1M total 45.68\,ms and non-sort 35.95\,ms
+  pass and at least one 4M configuration is within 1.2\,s, but the
+  4M/1M ratio max 10.98 $>$5.0 fails (origin/S4 4M medians 1.65--2.01\,s
+  also exceed 1.2\,s); supplementary scaling run ratios 2.1--4.7 but
+  absolute 4M medians 0.25--2.19\,s under host load. & \textbf{FAIL}
+  (pre-registered full-matrix evidence) \\
+D & Total allocated case working set $\le$512\,B/ray at $\ge$1M rays;
+  safety budget default 1536\,MiB; unsafe requests skipped with reason. &
+  Max 228.44\,B/ray in the $\ge$900K gate window (228.12\,B/ray at
+  $\ge$1M); 8M skipped with 2.03\,GB estimate $>$1.5\,GiB reason; peak
+  HWM recorded. & \textbf{PASS} \\
+E & Option 1 Advance to small GPU experiment iff A \& B \& C \& D; Option 2
+  Refine CPU prototype iff A \& B but C or D fails; Option 3 No-go iff A
+  but B fails. & A/B/D pass; C fails. & \textbf{OPTION 2: REFINE CPU
+  PROTOTYPE} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Why not Option 1 yet \EvP.} Although grouping proxies are strong
+(Gate B passes all three), Gate C failed under the pre-registered full matrix
+and preparation cost is material: 1M-ray secondary origin/tile strategies
+required 0.12--0.39\,s CPU (representative/full), and 4M mixed required
+0.36--2.19\,s; key generation alone was often 50--170\,ms per 1M rays and
+sort/classification/reconstruction add substantial cost. A GPU experiment
+would need to justify its added classification/sorting/compaction work via
+real GPU traversal/cache gains on a narrow workload; M2 cannot claim that,
+and global CPU sorts are not a GPU performance prediction. The smallest
+credible GPU experiment (tile-local primary/prefix grouping) should wait
+until CPU keygen/sort/classification overhead and host-controlled scaling are
+better understood and optimised.
+
+\textbf{Why not Option 3 \EvP.} The grouping signal is real and repeated
+across primary coherent (page-switch 0.242$\rightarrow$0.023), secondary
+coherent (0.362$\rightarrow$0.063 page), secondary divergent
+(origin Manhattan 134.0$\rightarrow$0.70, page 0.250$\rightarrow$0.060), and
+multi-root/negative/out-of-frame cases (origin 1131.8$\rightarrow$10.12/page
+1.0$\rightarrow$0.245 with all 150k out-of-frame rays retained). A no-go
+would ignore meaningful algorithmic locality. Option 2 is the honest
+disposition: refine overhead/measurement before committing GPU effort.
+
+\section{Recommended next steps (Option 2 refinement)}
+
+\begin{enumerate}
+\item \textbf{Reduce keygen and sort overhead:} optimize the transient
+  quantizer/Morton encoder (avoid generic canonical code path loops/glm
+  overhead where a direct register-level interleave is equivalent and tested
+  against canonical output), hoist frame transforms per root/chunk, reduce
+  redundant double checks, and consider a cheaper 2-stage tile/prefix
+  classification that avoids full per-ray 64-bit keys when only bounded
+  groups are needed. Re-run the same correctness suite and pre-registered
+  gates.
+\item \textbf{Use controlled measurement:} pin a physical core, stabilize
+  governor/frequency, interleave strategy order across repetitions (e.g.\
+  build/rotate small strategy batches for 64K--256K or alternate separate
+  invocations), collect at least 5--9 repeats with host-load notes, and
+  re-evaluate 4M scaling only under a documented memory/CPU window. Do not
+  compare across hosts.
+\item \textbf{Evaluate the narrowest GPU-relevant strategy first:} from the
+  evidence, S1 pixel Morton/tile-Morton is the candidate for primary
+  workloads (strong page-switch proxy, simple 2D key, modest key bits), and
+  S2/S4 origin Morton is the candidate for secondary shadow/reflection
+  workloads (strong origin/page proxies; S3 direction bits add cost without
+  spatial gain; S5 prefix depth 3 is a cheap coarse fallback). Measure
+  tile-local primary and tile-local secondary-shadow grouping separately
+  rather than recommending a global GPU sort or wavefront pipeline.
+\item \textbf{Obtain representative ray descriptors if possible without
+  production changes:} export offline representative primary/secondary ray
+  lists from a non-production capture or analytic fixture matching scene
+  camera/surface distributions; keep synthetic datasets for repeatability and
+  label both distinctly.
+\item \textbf{Preserve invariants:} keep canonical Morton and Phase 6B
+  untouched; ray keys remain separate transient structures; no CPU proxy may
+  be reported as GPU cache/divergence/frame evidence. Revisit Option 1 only
+  after refined CPU feasibility passes all gates and the GPU measurement plan
+  (including honest L1/L2/proxy limitations) is approved separately.
+\end{enumerate}
+
+\section{Limitations and unresolved questions}
+
+\begin{itemize}
+\item CPU-only evidence; no GPU cache/L1/L2/transactions/divergence/
+  traversal/frame-time measurements or claims. Synthetic 96\,B record-index
+  proxies are not production node-table traces; analytic terrain/surfaces and
+  generated ray populations are representative offline descriptors, not
+  actual live renderer rays.
+\item Shared-host load/governor caused large between-run timing variation and
+  likely inflated the full-matrix 4M scaling ratios; the pre-registered
+  Gate C failure is still reported as measured, and the supplementary
+  scaling run is not substituted for it. The Gate D implementation uses a
+  900K-ray window (to include the 921,600-ray primary coherent grid)
+  although the written rule says $\ge$1M rays; the strictly $\ge$1M maximum
+  is 228.12\,B/ray, so the verdict is unaffected. Timings are
+  single-process CPU wall-clock medians with 3 repeats (5 in scaling
+  runs), not a guarantee.
+\item Strategy execution is sequential per strategy (no cross-strategy
+  interleaving within a repetition) because pipeline buffers are allocated
+  one strategy at a time for bounded memory; this is recorded in protocol
+  metadata but limits drift cancellation. Full validation/grouping metric
+  passes outside timing are expensive (large assertion count) and were not
+  counted in prep time.
+\item 8M sweep was skipped by the 1536\,MiB default budget with explicit
+  estimate/reason; no 8M measurement exists. S5 dense prefix-6 fixed bucket
+  arrays cause high bytes/ray on small ray counts; a sparse/adaptive bucket
+  classification would be needed for deployment at small batches.
+\item \code{std::stable_sort} internal allocation and comparison-sort
+  internal move counts are not instrumented in the logical-byte formulas; 
+  \code{std::sort} equal-key order is implementation-defined (validated
+  bijective and non-decreasing but not stable). \code{std::chrono::steady_clock} resolution/host noise limits precision; no claim beyond
+  measured dispersion.
+\item Direction-aware grouping's spatial benefit was not demonstrated; it
+  improved direction-dot coherence modestly on divergent/mixed rays at
+  measurable extra key/sort cost. Root/common-prefix grouping is useful as a
+  coarse cheap partition but does not prove shared traversal or SDF
+  evaluation. Tile-local orders reconstruct global Morton order on smooth
+  grids without reducing grouping metrics at larger tile sizes; real-scene
+  spatial sparsity could behave differently.
+\end{itemize}
+
+\section{Conclusion and acceptance matrix}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.32\textwidth}L{0.16\textwidth}Y}
+\toprule
+Acceptance criterion & Status & Evidence \\
+\midrule
+M1/AGENTS read; baseline branch/full HEAD verified; isolated worktree used &
+PASS & \code{64758bdc}; detached worktree; unrelated dirty files untouched. \\
+Standalone CPU prototype source + script; no production renderer/app/world/
+shaders/Vulkan/node-table/profiler changes; canonical Morton/Phase 6B
+unchanged & PASS & New test/script/report/index rows only; diff audited. \\
+Transient BatchRay + payload 0/32/64/96; ray classes; quantisation/frame
+contract with explicit invalid/overflow/no silent drop & PASS & Source +
+8,673 correctness checks; payload stride sweep. \\
+S0--S5 strategies, Morton-2D/3D, direction buckets 0/3/6/8, tile-local,
+root/prefix depth 2/3/4/6, frames scene/root/chunk & PASS & Correctness suite +
+full parameter sweep; measured grouping/timing. \\
+Comparison sort std/stable + deterministic LSD radix 8/11 + bucket
+classification/compaction/reconstruction & PASS & Implemented/validated;
+radix pass/key widths recorded; no dropped/duplicated rays. \\
+Deterministic datasets primary/secondary/mixed/multi-root/negative/boundary/
+out-of-frame; counts 64K/256K/1M/4M; 8M safe skip & PASS &
+\fpath{data model/dataset table}; 8M skipped with explicit budget reason. \\
+Separate stage timings (keygen/classify/sort/compact/reconstruct/total) with
+warmup/repeats/median/p95/IQR; host metadata; no GPU claims & PASS &
+JSON/logs; host/governor/flags recorded; limitations explicit. \\
+Grouping metrics separate from timing; synth 96B record proxy labelled &
+PASS & JSON grouping section; all required metric families present. \\
+Memory allocation/used/per-ray/peak vs logical bytes/hypothetical transfer &
+PASS & Case inventories + process RSS/HWM; payload sweep exact scaling. \\
+Correctness tests and existing Morton suite/benchmark pass; sanitizer &
+PASS & 8,673 checks normal + ASan/UBSan; 74,112 existing checks + benchmark;
+small ASan smoke clean. \\
+Pre-registered gates A--E, full matrix, explicit recommendation Option 1/2/3 &
+PASS WITH LIMITATION & Gate A/B/D PASS, Gate C FAIL; Option 2; host variance
+and skipped 8M documented. \\
+Report source + PDF, author metadata, docs index row; commit via make commit &
+PASS & \fpath{docs/morton_coherent_ray_batching_cpu_feasibility.tex}, PDF
+under \fpath{logs/reports/morton-coherent-ray-batching/}, author
+\code{Henrique Lopes Rocha}/\code{https://hdlopesrocha.github.io/}, PDF
+metadata \code{pdfauthor=Henrique Lopes Rocha}, no email. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Final verdict: PASS WITH LIMITATIONS} for the CPU-only feasibility
+prototype scope. \textbf{Recommendation: Option 2 --- Refine CPU prototype
+before GPU experiment.} No GPU performance, cache, divergence or renderer
+optimization is claimed.
+
+\appendix
+
+\section{Exact executed commands and evidence paths}
+All commands were run from the clean worktree \code{/tmp/opencode/m2-cpu-wt}
+with \code{TMPDIR=/tmp/opencode}; evidence under
+\fpath{logs/morton-coherent-ray-batching/m2-cpu-feasibility/}. Exit statuses:
+\begin{itemize}
+\item Normal correctness:
+  \code{bash scripts/bench_morton_ray_batching.sh --correctness --output
+  <root>/correctness} $\rightarrow$ exit 0, 8,673 checks / 0 failures
+  (\fpath{correctness/}).
+\item Default smoke:
+  \code{bash scripts/bench_morton_ray_batching.sh --smoke --output
+  <root>/smoke} $\rightarrow$ exit 0, 111 cases, correctness 8,673/0,
+  Gate A/B/D PASS, Gate C FAIL (no 1M/4M in smoke), Option 2
+  (\fpath{smoke/}).
+\item Representative:
+  \code{bash scripts/bench_morton_ray_batching.sh --representative --output
+  <root>/representative} $\rightarrow$ exit 0, 35 cases at 1M, Gate A/B/D
+  PASS, Gate C FAIL (no 4M in representative), Option 2
+  (\fpath{representative/}).
+\item Full matrix:
+  \code{bash scripts/bench_morton_ray_batching.sh --full --output
+  <root>/full} $\rightarrow$ exit 0, 420 cases, 8M skipped with reason; Gate
+  A/B/D PASS, Gate C FAIL (scaling ratio 10.98 + 4M totals), Option 2
+  (\fpath{full/}).
+\item Payload stride sweep:
+  \code{bash scripts/bench_morton_ray_batching.sh --smoke --rays 65536
+  --payload-bytes \{0,32,64,96\} --repeats 3 --warmup 1 --datasets
+  secondary_coherent,mixed,multi_root_prefix --output <root>/payload-<N>}
+  $\rightarrow$ exit 0 each (\fpath{payload-0/32/64/96/}).
+\item Scaling supplementary:
+  \code{bash scripts/bench_morton_ray_batching.sh --smoke --datasets mixed
+  --rays \{1000000,4000000\} --repeats 5 --warmup 1 --output
+  <root>/scaling-<N>} $\rightarrow$ exit 0 each.
+\item Sanitizers:
+  \code{MORTON_RAY_BATCHING_SANITIZE=1 bash
+  scripts/bench_morton_ray_batching.sh --correctness --output
+  <root>/sanitizer-correctness} $\rightarrow$ exit 0, 8,673/0, no sanitizer
+  diagnostics; \code{MORTON_RAY_BATCHING_SANITIZE=1 ... --smoke --rays 2048
+  --payload-bytes 32 --repeats 1 --warmup 0 --datasets
+  primary_dispersed,secondary_coherent,secondary_divergent,mixed,multi_root_prefix
+  --output <root>/sanitizer-smoke} $\rightarrow$ exit 0, all cases PASS.
+\item Existing Morton unchanged:
+  \code{TMPDIR=... MORTON_TASK_A_LOG_DIR=<root>/existing-morton-test bash
+  scripts/test_morton_spatial_index.sh} $\rightarrow$ exit 0, 74,112/0;
+  \code{... bash scripts/bench_morton_spatial_index.sh} $\rightarrow$ exit 0
+  (\fpath{existing-morton-bench/}).
+\item Report PDF compile: \code{flock -w 7200
+  /tmp/opencode/vulkan-build-gpu.lock ... pdflatex ...} two passes into
+  \fpath{logs/reports/morton-coherent-ray-batching/}.
+\end{itemize}
+Evidence root files: \fpath{environment.txt}, \fpath{compile.log},
+\fpath{run.log}, \fpath{correctness.log/json}, \fpath{benchmark.log/json},
+\fpath{gates-preregistered.txt}, \fpath{gates-preregistered-before-main.txt},
+\fpath{report-data-summary.txt} (analysis convenience), plus per-run
+subdirectories. The shared worktree's unrelated dirty files were never
+touched.
+
+\end{document}
