@@ -4,7 +4,7 @@
   "version": 1,
   "metadata": {
     "name": "Vehicle Lab",
-    "description": "Independent Vehicle Lab studio: neutral ground, soft three-point lighting and the complete markup-free vehicle assembly library (sedan, sports coup\u00e9, SUV and variants).",
+    "description": "Independent Automotive Design & Engineering Studio: neutral cyclorama, soft key/fill/rim studio lighting, seamless display pad and the complete markup-free vehicle assembly library (sedan, sports coup\u00e9, SUV and variants).",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-29T00:00:00Z"
   },
@@ -25,14 +25,14 @@
   "camera": {
     "valid": true,
     "position": [
-      3.7,
-      2.05,
-      5.4
+      4.3,
+      1.9,
+      6.0
     ],
-    "yawDeg": 34.4,
-    "pitchDeg": -13.0,
+    "yawDeg": 35.6,
+    "pitchDeg": -12.2,
     "rollDeg": 0.0,
-    "farPlane": 80.0
+    "farPlane": 110.0
   },
   "lights": [
     {
@@ -42,14 +42,14 @@
       "castShadows": true,
       "color": [
         1.0,
-        0.96,
-        0.9
+        0.965,
+        0.915
       ],
-      "intensity": 1.1,
+      "intensity": 1.85,
       "direction": [
-        -0.45,
-        -0.78,
-        -0.44
+        -0.48,
+        -0.72,
+        -0.5
       ]
     },
     {
@@ -58,15 +58,15 @@
       "enabled": true,
       "castShadows": false,
       "color": [
-        0.74,
-        0.84,
+        0.8,
+        0.87,
         1.0
       ],
-      "intensity": 0.35,
+      "intensity": 0.62,
       "direction": [
-        0.62,
-        -0.35,
-        0.7
+        0.66,
+        -0.32,
+        0.68
       ]
     },
     {
@@ -75,18 +75,67 @@
       "enabled": true,
       "castShadows": false,
       "color": [
-        0.86,
-        0.92,
+        0.88,
+        0.93,
         1.0
       ],
-      "intensity": 0.55,
+      "intensity": 1.25,
       "direction": [
-        0.15,
-        -0.25,
+        0.12,
+        -0.26,
         0.96
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Studio Top Softbox",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.96,
+        0.97,
+        1.0
+      ],
+      "intensity": 0.48,
+      "direction": [
+        0.0,
+        -1.0,
+        0.08
       ]
     }
   ],
+  "initialEnvironment": {
+    "weather": {
+      "season": "Summer",
+      "preset": "Clear",
+      "timeOfDay": "Afternoon",
+      "enabled": true
+    },
+    "snow": {
+      "enabled": false,
+      "amount": 0.0
+    },
+    "sky": {
+      "horizonColor": [
+        0.6,
+        0.62,
+        0.66
+      ],
+      "zenithColor": [
+        0.3,
+        0.33,
+        0.38
+      ],
+      "warmth": 0.0,
+      "exponent": 1.0
+    },
+    "clouds": {
+      "enabled": false,
+      "lowCoverage": 0.0,
+      "midCoverage": 0.0,
+      "highCoverage": 0.0
+    }
+  },
   "sceneConfiguration": {
     "sceneKind": "vehicle-lab",
     "painterScale": 1.0,
@@ -101,30 +150,118 @@
         "shape": "box",
         "center": [
           0.0,
-          -0.08,
+          -0.1,
           0.0
         ],
         "halfExtents": [
-          8.0,
-          0.08,
-          8.0
+          15.5,
+          0.1,
+          15.5
         ],
         "rotationDeg": [
           0.0,
           0.0,
           0.0
         ],
-        "tileSize": 0.25,
-        "brush": {
-          "kind": "procedural",
-          "base": 90,
-          "hsv": [
-            0.0,
-            0.05,
-            0.42
-          ]
-        },
-        "label": "vehicle-lab-studio-ground"
+        "tileSize": 0.35,
+        "materialSlot": 287,
+        "label": "vehicle-lab-studio-floor"
+      },
+      {
+        "id": "studio-cyclorama-wall",
+        "layer": 0,
+        "shape": "roundedBox",
+        "center": [
+          0.0,
+          5.8,
+          -11.9
+        ],
+        "halfExtents": [
+          14.6,
+          5.8,
+          0.55
+        ],
+        "cornerRadius": 1.6,
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tileSize": 0.5,
+        "materialSlot": 288,
+        "label": "vehicle-lab-cyclorama-wall"
+      },
+      {
+        "id": "studio-cyclorama-cove",
+        "layer": 0,
+        "shape": "roundedBox",
+        "center": [
+          0.0,
+          0.42,
+          -10.85
+        ],
+        "halfExtents": [
+          14.6,
+          0.5,
+          0.62
+        ],
+        "cornerRadius": 0.5,
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tileSize": 0.42,
+        "materialSlot": 288,
+        "label": "vehicle-lab-cyclorama-cove"
+      },
+      {
+        "id": "studio-side-wall-left",
+        "layer": 0,
+        "shape": "roundedBox",
+        "center": [
+          -14.4,
+          5.2,
+          -1.0
+        ],
+        "halfExtents": [
+          0.45,
+          5.2,
+          10.2
+        ],
+        "cornerRadius": 1.2,
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tileSize": 0.6,
+        "materialSlot": 288,
+        "label": "vehicle-lab-studio-side-left"
+      },
+      {
+        "id": "studio-side-wall-right",
+        "layer": 0,
+        "shape": "roundedBox",
+        "center": [
+          14.4,
+          5.2,
+          -1.0
+        ],
+        "halfExtents": [
+          0.45,
+          5.2,
+          10.2
+        ],
+        "cornerRadius": 1.2,
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tileSize": 0.6,
+        "materialSlot": 288,
+        "label": "vehicle-lab-studio-side-right"
       },
       {
         "id": "studio-ground-inner",
@@ -132,13 +269,13 @@
         "shape": "roundedBox",
         "center": [
           0.0,
-          0.005,
+          0.001,
           0.0
         ],
         "halfExtents": [
-          4.2,
-          0.012,
-          2.8
+          5.6,
+          0.001,
+          3.3
         ],
         "cornerRadius": 0.6,
         "rotationDeg": [
@@ -146,23 +283,14 @@
           0.0,
           0.0
         ],
-        "tileSize": 0.12,
+        "tileSize": 0.22,
         "simplifier": 0.02,
-        "brush": {
-          "kind": "procedural",
-          "base": 90,
-          "hsv": [
-            0.0,
-            0.04,
-            0.3
-          ]
-        },
+        "materialSlot": 289,
         "label": "vehicle-lab-display-pad"
       }
     ]
   },
   "terrainConfiguration": {},
-  "initialEnvironment": {},
   "proceduralSeeds": {},
   "materials": {},
   "dynamicLayers": [

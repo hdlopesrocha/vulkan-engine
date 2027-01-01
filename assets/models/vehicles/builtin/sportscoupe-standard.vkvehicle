@@ -13,11 +13,11 @@
   "baseTemplate": "vehicle.sportscoupe.standard",
   "bounds": {
     "min": [
-      -4.8,
-      -4.8,
-      -4.8
+      -3.6,
+      -0.35,
+      -3.6
     ],
-    "length": 10.4
+    "length": 7.2
   },
   "paintMaterial": "paint.body",
   "configuration": {
@@ -166,485 +166,920 @@
   },
   "materials": {
     "paint.body": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         42.0,
         0.85,
         0.55
       ],
       "painterScale": 1.0,
-      "roughness": 0.32,
-      "metallic": 0.55
+      "albedo": [
+        0.26327,
+        0.1398,
+        0.00752
+      ],
+      "roughness": 0.38,
+      "metallic": 0.45,
+      "clearcoat": 0.95,
+      "clearcoatRoughness": 0.035,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.22
     },
     "paint.secondary": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         42.0,
         0.7225,
         0.3025
       ],
       "painterScale": 1.0,
-      "roughness": 0.35,
-      "metallic": 0.5
+      "albedo": [
+        0.07448,
+        0.0458,
+        0.00771
+      ],
+      "roughness": 0.42,
+      "metallic": 0.38,
+      "clearcoat": 0.9,
+      "clearcoatRoughness": 0.045,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.2
     },
     "paint.race": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         35.0,
         0.85,
         0.62
       ],
       "painterScale": 1.0,
-      "roughness": 0.3,
-      "metallic": 0.4
+      "albedo": [
+        0.34239,
+        0.13316,
+        0.00897
+      ],
+      "roughness": 0.36,
+      "metallic": 0.25,
+      "clearcoat": 0.9,
+      "clearcoatRoughness": 0.04,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.18
     },
     "trim.dark": {
-      "procedural": true,
-      "base": 13,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.25,
-        0.1
+        0.2,
+        0.12
       ],
       "painterScale": 1.0,
-      "roughness": 0.72,
-      "metallic": 0.0
+      "albedo": [
+        0.022,
+        0.023,
+        0.025
+      ],
+      "roughness": 0.62,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "plastic.dark": {
-      "procedural": true,
-      "base": 91,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.35,
-        0.1
+        0.2,
+        0.12
       ],
       "painterScale": 1.0,
-      "roughness": 0.65,
-      "metallic": 0.0
+      "albedo": [
+        0.018,
+        0.018,
+        0.02
+      ],
+      "roughness": 0.55,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "trim.gloss": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.35,
-        0.06
+        0.1,
+        0.08
       ],
       "painterScale": 1.0,
-      "roughness": 0.18,
-      "metallic": 0.2
+      "albedo": [
+        0.008,
+        0.008,
+        0.009
+      ],
+      "roughness": 0.16,
+      "metallic": 0.0,
+      "clearcoat": 0.92,
+      "clearcoatRoughness": 0.045,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "trim.chrome": {
-      "procedural": true,
-      "base": 5,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.03,
-        0.86
+        0.1,
+        0.85
       ],
       "painterScale": 1.0,
-      "roughness": 0.12,
-      "metallic": 0.95
+      "albedo": [
+        0.55,
+        0.56,
+        0.58
+      ],
+      "roughness": 0.07,
+      "metallic": 1.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "plastic.light": {
-      "procedural": true,
-      "base": 92,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.08,
+        0.05,
         0.55
       ],
       "painterScale": 1.0,
-      "roughness": 0.6
+      "albedo": [
+        0.19599,
+        0.19599,
+        0.17887
+      ],
+      "roughness": 0.52,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "glass.tinted": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         210.0,
         0.62,
         0.24
       ],
       "painterScale": 1.0,
-      "roughness": 0.08,
-      "metallic": 0.25
+      "albedo": [
+        0.055,
+        0.085,
+        0.082
+      ],
+      "roughness": 0.035,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.52,
+      "transmission": 0.78,
+      "thickness": 0.005,
+      "microVariation": 0.0
     },
     "rubber.tyre": {
-      "procedural": true,
-      "base": 13,
-      "hsv": [
-        0.0,
-        0.55,
-        0.055
-      ],
-      "painterScale": 1.0,
-      "roughness": 0.92
-    },
-    "rubber.trim": {
-      "procedural": true,
-      "base": 13,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.35,
-        0.075
+        0.1
       ],
       "painterScale": 1.0,
-      "roughness": 0.85
+      "albedo": [
+        0.012,
+        0.012,
+        0.013
+      ],
+      "roughness": 0.86,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
+    },
+    "rubber.trim": {
+      "procedural": false,
+      "base": 0,
+      "hsv": [
+        0.0,
+        0.3,
+        0.1
+      ],
+      "painterScale": 1.0,
+      "albedo": [
+        0.015,
+        0.015,
+        0.016
+      ],
+      "roughness": 0.8,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "rubber.hose": {
-      "procedural": true,
-      "base": 13,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.45,
-        0.08
+        0.3,
+        0.1
       ],
       "painterScale": 1.0,
-      "roughness": 0.8
+      "albedo": [
+        0.014,
+        0.014,
+        0.015
+      ],
+      "roughness": 0.78,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "metal.alloy": {
-      "procedural": true,
-      "base": 5,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.1,
+        0.05,
         0.72
       ],
       "painterScale": 1.0,
-      "roughness": 0.26,
-      "metallic": 0.88
+      "albedo": [
+        0.44,
+        0.45,
+        0.47
+      ],
+      "roughness": 0.24,
+      "metallic": 0.95,
+      "clearcoat": 0.25,
+      "clearcoatRoughness": 0.1,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "metal.chrome": {
-      "procedural": true,
-      "base": 5,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.02,
         0.9
       ],
       "painterScale": 1.0,
-      "roughness": 0.1,
-      "metallic": 0.96
+      "albedo": [
+        0.62,
+        0.63,
+        0.65
+      ],
+      "roughness": 0.07,
+      "metallic": 1.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "metal.steel": {
-      "procedural": true,
-      "base": 97,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.15,
+        0.1,
         0.46
       ],
       "painterScale": 1.0,
-      "roughness": 0.42,
-      "metallic": 0.82
+      "albedo": [
+        0.3,
+        0.31,
+        0.33
+      ],
+      "roughness": 0.38,
+      "metallic": 0.88,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "metal.cast": {
-      "procedural": true,
-      "base": 96,
-      "hsv": [
-        0.0,
-        0.24,
-        0.36
-      ],
-      "painterScale": 1.0,
-      "roughness": 0.62,
-      "metallic": 0.66
-    },
-    "metal.dark": {
-      "procedural": true,
-      "base": 19,
-      "hsv": [
-        0.0,
-        0.42,
-        0.14
-      ],
-      "painterScale": 1.0,
-      "roughness": 0.48,
-      "metallic": 0.55
-    },
-    "metal.spring": {
-      "procedural": true,
-      "base": 19,
-      "hsv": [
-        0.0,
-        0.45,
-        0.38
-      ],
-      "painterScale": 1.0,
-      "roughness": 0.35,
-      "metallic": 0.72
-    },
-    "metal.exhaust": {
-      "procedural": true,
-      "base": 5,
-      "hsv": [
-        0.0,
-        0.28,
-        0.34
-      ],
-      "painterScale": 1.0,
-      "roughness": 0.46,
-      "metallic": 0.82
-    },
-    "brake.disc": {
-      "procedural": true,
-      "base": 97,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.12,
+        0.36
+      ],
+      "painterScale": 1.0,
+      "albedo": [
+        0.2,
+        0.2,
+        0.21
+      ],
+      "roughness": 0.58,
+      "metallic": 0.72,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
+    },
+    "metal.dark": {
+      "procedural": false,
+      "base": 0,
+      "hsv": [
+        0.0,
+        0.2,
+        0.16
+      ],
+      "painterScale": 1.0,
+      "albedo": [
+        0.055,
+        0.057,
+        0.062
+      ],
+      "roughness": 0.46,
+      "metallic": 0.8,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
+    },
+    "metal.spring": {
+      "procedural": false,
+      "base": 0,
+      "hsv": [
+        0.0,
+        0.3,
+        0.38
+      ],
+      "painterScale": 1.0,
+      "albedo": [
+        0.24,
+        0.2,
+        0.16
+      ],
+      "roughness": 0.36,
+      "metallic": 0.78,
+      "clearcoat": 0.25,
+      "clearcoatRoughness": 0.12,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
+    },
+    "metal.exhaust": {
+      "procedural": false,
+      "base": 0,
+      "hsv": [
+        0.0,
+        0.18,
+        0.34
+      ],
+      "painterScale": 1.0,
+      "albedo": [
+        0.27,
+        0.23,
+        0.19
+      ],
+      "roughness": 0.4,
+      "metallic": 0.88,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
+    },
+    "brake.disc": {
+      "procedural": false,
+      "base": 0,
+      "hsv": [
+        0.0,
+        0.06,
         0.56
       ],
       "painterScale": 1.0,
-      "roughness": 0.34,
-      "metallic": 0.85
+      "albedo": [
+        0.32,
+        0.32,
+        0.33
+      ],
+      "roughness": 0.3,
+      "metallic": 0.92,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "brake.caliper": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.82,
         0.42
       ],
       "painterScale": 1.0,
-      "roughness": 0.32,
-      "metallic": 0.25
+      "albedo": [
+        0.14732,
+        0.00664,
+        0.00664
+      ],
+      "roughness": 0.3,
+      "metallic": 0.12,
+      "clearcoat": 0.88,
+      "clearcoatRoughness": 0.05,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "brake.pad": {
-      "procedural": true,
-      "base": 91,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.3,
-        0.07
+        0.2,
+        0.08
       ],
       "painterScale": 1.0,
-      "roughness": 0.86
+      "albedo": [
+        0.02,
+        0.019,
+        0.018
+      ],
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "light.head": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         45.0,
         0.08,
         0.82
       ],
       "painterScale": 1.0,
-      "roughness": 0.1,
-      "metallic": 0.2,
+      "albedo": [
+        0.42,
+        0.43,
+        0.4
+      ],
+      "roughness": 0.08,
+      "metallic": 0.0,
+      "clearcoat": 1.0,
+      "clearcoatRoughness": 0.03,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0,
       "emissive": true,
       "emission": [
         0.9,
         0.88,
         0.78
       ],
-      "emissionIntensity": 0.6
+      "emissionIntensity": 0.7
     },
     "light.tail": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.78,
         0.42
       ],
       "painterScale": 1.0,
-      "roughness": 0.16,
-      "metallic": 0.1,
+      "albedo": [
+        0.2,
+        0.008,
+        0.006
+      ],
+      "roughness": 0.12,
+      "metallic": 0.0,
+      "clearcoat": 1.0,
+      "clearcoatRoughness": 0.03,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0,
       "emissive": true,
       "emission": [
         0.8,
-        0.06,
-        0.04
+        0.04,
+        0.025
       ],
-      "emissionIntensity": 0.8
+      "emissionIntensity": 0.9
     },
     "light.amber": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         35.0,
         0.85,
         0.55
       ],
       "painterScale": 1.0,
-      "roughness": 0.18,
+      "albedo": [
+        0.32,
+        0.13,
+        0.01
+      ],
+      "roughness": 0.14,
+      "metallic": 0.0,
+      "clearcoat": 1.0,
+      "clearcoatRoughness": 0.03,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0,
       "emissive": true,
       "emission": [
         0.9,
-        0.45,
-        0.05
+        0.42,
+        0.03
       ],
       "emissionIntensity": 0.6
     },
     "light.white": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.03,
         0.82
       ],
       "painterScale": 1.0,
-      "roughness": 0.15,
+      "albedo": [
+        0.42,
+        0.43,
+        0.45
+      ],
+      "roughness": 0.12,
+      "metallic": 0.0,
+      "clearcoat": 1.0,
+      "clearcoatRoughness": 0.03,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0,
       "emissive": true,
       "emission": [
-        0.85,
         0.86,
-        0.9
+        0.88,
+        0.93
       ],
-      "emissionIntensity": 0.5
+      "emissionIntensity": 0.55
     },
     "int.leather": {
-      "procedural": true,
-      "base": 90,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.2,
         0.1
       ],
       "painterScale": 1.0,
-      "roughness": 0.42,
-      "metallic": 0.0
+      "albedo": [
+        0.01002,
+        0.00719,
+        0.00719
+      ],
+      "roughness": 0.46,
+      "metallic": 0.0,
+      "clearcoat": 0.14,
+      "clearcoatRoughness": 0.28,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.06
     },
     "int.fabric": {
-      "procedural": true,
-      "base": 56,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.35,
         0.2
       ],
       "painterScale": 1.0,
-      "roughness": 0.88
+      "albedo": [
+        0.03968,
+        0.03631,
+        0.0331
+      ],
+      "roughness": 0.88,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "int.dashboard": {
-      "procedural": true,
-      "base": 91,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.3,
         0.09
       ],
       "painterScale": 1.0,
-      "roughness": 0.62
+      "albedo": [
+        0.018,
+        0.019,
+        0.021
+      ],
+      "roughness": 0.64,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "int.trim": {
-      "procedural": true,
-      "base": 5,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.06,
+        0.08,
         0.52
       ],
       "painterScale": 1.0,
-      "roughness": 0.28,
-      "metallic": 0.6
+      "albedo": [
+        0.32,
+        0.33,
+        0.35
+      ],
+      "roughness": 0.26,
+      "metallic": 0.75,
+      "clearcoat": 0.55,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "int.wood": {
-      "procedural": true,
-      "base": 32,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         25.0,
         0.52,
         0.3
       ],
       "painterScale": 1.0,
-      "roughness": 0.42
+      "albedo": [
+        0.07324,
+        0.03598,
+        0.01826
+      ],
+      "roughness": 0.36,
+      "metallic": 0.0,
+      "clearcoat": 0.55,
+      "clearcoatRoughness": 0.07,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "int.carpet": {
-      "procedural": true,
-      "base": 13,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
-        0.3,
+        0.25,
         0.12
       ],
       "painterScale": 1.0,
-      "roughness": 0.95
+      "albedo": [
+        0.016,
+        0.015,
+        0.014
+      ],
+      "roughness": 0.94,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "int.headliner": {
-      "procedural": true,
-      "base": 92,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         40.0,
         0.06,
         0.56
       ],
       "painterScale": 1.0,
-      "roughness": 0.82
+      "albedo": [
+        0.25295,
+        0.23302,
+        0.2049
+      ],
+      "roughness": 0.84,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "display.screen": {
-      "procedural": true,
-      "base": 94,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         205.0,
         0.5,
         0.28
       ],
       "painterScale": 1.0,
-      "roughness": 0.12,
+      "albedo": [
+        0.008,
+        0.01,
+        0.014
+      ],
+      "roughness": 0.08,
+      "metallic": 0.0,
+      "clearcoat": 0.85,
+      "clearcoatRoughness": 0.04,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0,
       "emissive": true,
       "emission": [
-        0.08,
-        0.22,
-        0.32
+        0.05,
+        0.16,
+        0.25
       ],
-      "emissionIntensity": 0.55
+      "emissionIntensity": 0.7
     },
     "gauge.face": {
-      "procedural": true,
-      "base": 92,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         210.0,
         0.22,
         0.1
       ],
       "painterScale": 1.0,
-      "roughness": 0.3
+      "albedo": [
+        0.008,
+        0.009,
+        0.01
+      ],
+      "roughness": 0.34,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "gauge.needle": {
-      "procedural": true,
-      "base": 19,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.85,
         0.65
       ],
       "painterScale": 1.0,
-      "roughness": 0.25,
+      "albedo": [
+        0.3,
+        0.03,
+        0.01
+      ],
+      "roughness": 0.24,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0,
       "emissive": true,
       "emission": [
         0.9,
-        0.25,
-        0.05
+        0.2,
+        0.03
       ],
-      "emissionIntensity": 0.4
+      "emissionIntensity": 0.5
     },
     "pedal.rubber": {
-      "procedural": true,
-      "base": 13,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.35,
-        0.07
+        0.1
       ],
       "painterScale": 1.0,
-      "roughness": 0.82
+      "albedo": [
+        0.018,
+        0.018,
+        0.019
+      ],
+      "roughness": 0.82,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     },
     "plate.white": {
-      "procedural": true,
-      "base": 92,
+      "procedural": false,
+      "base": 0,
       "hsv": [
         0.0,
         0.03,
         0.78
       ],
       "painterScale": 1.0,
-      "roughness": 0.45
+      "albedo": [
+        0.63828,
+        0.63828,
+        0.60383
+      ],
+      "roughness": 0.42,
+      "metallic": 0.0,
+      "clearcoat": 0.0,
+      "clearcoatRoughness": 0.08,
+      "ior": 1.5,
+      "transmission": 0.0,
+      "thickness": 0.0,
+      "microVariation": 0.0
     }
   },
   "components": [
@@ -5426,6 +5861,25 @@
             }
           },
           {
+            "type": "roundedBox",
+            "position": [
+              -0.11395,
+              0.24208,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0159,
+              0.012,
+              0.012
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
             "type": "transform",
             "position": [
               0.0,
@@ -5461,6 +5915,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.11395,
+              0.24208,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0159,
+              0.012,
+              0.012
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.344,
               0.0
@@ -5480,7 +5953,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.344,
               0.0
             ],
@@ -5490,7 +5963,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.344,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -5518,6 +6010,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.32716,
+              0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              18.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.2783,
               0.2022
@@ -5537,7 +6048,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               0.2783,
               0.2022
             ],
@@ -5547,7 +6058,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              0.2783,
+              0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              36.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -5575,6 +6105,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              0.2022,
+              0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              54.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.1063,
               0.32716
@@ -5594,7 +6143,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.1063,
               0.32716
             ],
@@ -5604,7 +6153,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.1063,
+              0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              72.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -5632,6 +6200,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.0,
+              0.344
+            ],
+            "rotationDeg": [
+              0.0,
+              90.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.1063,
               0.32716
@@ -5651,7 +6238,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.1063,
               0.32716
             ],
@@ -5661,7 +6248,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.1063,
+              0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              108.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -5689,6 +6295,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.2022,
+              0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              126.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.2783,
               0.2022
@@ -5708,7 +6333,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               -0.2783,
               0.2022
             ],
@@ -5718,7 +6343,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              -0.2783,
+              0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              144.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -5746,6 +6390,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              -0.32716,
+              0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              162.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.344,
               0.0
@@ -5765,7 +6428,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.344,
               0.0
             ],
@@ -5775,7 +6438,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.344,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              180.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -5803,6 +6485,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.32716,
+              -0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              198.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.2783,
               -0.2022
@@ -5822,7 +6523,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               -0.2783,
               -0.2022
             ],
@@ -5832,7 +6533,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              -0.2783,
+              -0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              216.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -5860,6 +6580,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              -0.2022,
+              -0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              234.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.1063,
               -0.32716
@@ -5879,7 +6618,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.1063,
               -0.32716
             ],
@@ -5889,7 +6628,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.1063,
+              -0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              252.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -5917,6 +6675,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.0,
+              -0.344
+            ],
+            "rotationDeg": [
+              0.0,
+              270.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.1063,
               -0.32716
@@ -5936,7 +6713,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.1063,
               -0.32716
             ],
@@ -5946,7 +6723,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.1063,
+              -0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              288.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -5974,6 +6770,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.2022,
+              -0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              306.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.2783,
               -0.2022
@@ -5993,7 +6808,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               0.2783,
               -0.2022
             ],
@@ -6003,7 +6818,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              0.2783,
+              -0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              324.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -6027,6 +6861,25 @@
               0.02342
             ],
             "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.32716,
+              -0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              342.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
           }
         ]
       },
@@ -6106,6 +6959,72 @@
                 "height": 0.23850000000000002
               }
             ]
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "child": {
+              "type": "torus",
+              "position": [
+                -0.10335,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.232075,
+              "minorRadius": 0.01
+            }
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "child": {
+              "type": "torus",
+              "position": [
+                0.10335,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.232075,
+              "minorRadius": 0.01
+            }
           },
           {
             "type": "roundedBox",
@@ -6583,6 +7502,21 @@
                 "height": 0.04
               },
               {
+                "type": "torus",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
+                "majorRadius": 0.1406,
+                "minorRadius": 0.012
+              },
+              {
                 "type": "cylinder",
                 "position": [
                   0.0,
@@ -6609,8 +7543,23 @@
                   0.0,
                   90.0
                 ],
+                "radius": 0.06659999999999999,
+                "height": 0.068
+              },
+              {
+                "type": "cylinder",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
                 "radius": 0.07,
-                "height": 0.062
+                "height": 0.078
               }
             ]
           },
@@ -6618,7 +7567,7 @@
             "type": "cylinder",
             "position": [
               0.0,
-              0.122,
+              0.118,
               0.0
             ],
             "rotationDeg": [
@@ -6626,59 +7575,74 @@
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.08627,
-              0.08627
+              0.09546,
+              0.06936
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.0,
-              0.122
+              0.03646,
+              0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.08627,
-              0.08627
+              -0.03646,
+              0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.122,
+              -0.09546,
+              0.06936
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
+            "height": 0.06
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              -0.118,
               0.0
             ],
             "rotationDeg": [
@@ -6686,52 +7650,67 @@
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.08627,
-              -0.08627
+              -0.09546,
+              -0.06936
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.0,
-              -0.122
+              -0.03646,
+              -0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.08627,
-              -0.08627
+              0.03646,
+              -0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
+            "height": 0.06
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.09546,
+              -0.06936
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
             "height": 0.06
           }
         ]
@@ -6816,6 +7795,44 @@
               0.04
             ],
             "cornerRadius": 0.018000000000000002
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.068,
+              0.0,
+              0.015
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.026,
+              0.032,
+              0.032
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.068,
+              0.0,
+              0.015
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.026,
+              0.032,
+              0.032
+            ],
+            "cornerRadius": 0.0108
           }
         ]
       },
@@ -7126,6 +8143,25 @@
             }
           },
           {
+            "type": "roundedBox",
+            "position": [
+              -0.11395,
+              0.24208,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0159,
+              0.012,
+              0.012
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
             "type": "transform",
             "position": [
               0.0,
@@ -7161,6 +8197,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.11395,
+              0.24208,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0159,
+              0.012,
+              0.012
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.344,
               0.0
@@ -7180,7 +8235,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.344,
               0.0
             ],
@@ -7190,7 +8245,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.344,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7218,6 +8292,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.32716,
+              0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              18.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.2783,
               0.2022
@@ -7237,7 +8330,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               0.2783,
               0.2022
             ],
@@ -7247,7 +8340,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              0.2783,
+              0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              36.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7275,6 +8387,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              0.2022,
+              0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              54.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.1063,
               0.32716
@@ -7294,7 +8425,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.1063,
               0.32716
             ],
@@ -7304,7 +8435,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.1063,
+              0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              72.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7332,6 +8482,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.0,
+              0.344
+            ],
+            "rotationDeg": [
+              0.0,
+              90.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.1063,
               0.32716
@@ -7351,7 +8520,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.1063,
               0.32716
             ],
@@ -7361,7 +8530,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.1063,
+              0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              108.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7389,6 +8577,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.2022,
+              0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              126.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.2783,
               0.2022
@@ -7408,7 +8615,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               -0.2783,
               0.2022
             ],
@@ -7418,7 +8625,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              -0.2783,
+              0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              144.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7446,6 +8672,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              -0.32716,
+              0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              162.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.344,
               0.0
@@ -7465,7 +8710,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.344,
               0.0
             ],
@@ -7475,7 +8720,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.344,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              180.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7503,6 +8767,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.32716,
+              -0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              198.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.2783,
               -0.2022
@@ -7522,7 +8805,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               -0.2783,
               -0.2022
             ],
@@ -7532,7 +8815,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              -0.2783,
+              -0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              216.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7560,6 +8862,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              -0.2022,
+              -0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              234.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.1063,
               -0.32716
@@ -7579,7 +8900,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.1063,
               -0.32716
             ],
@@ -7589,7 +8910,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.1063,
+              -0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              252.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7617,6 +8957,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.0,
+              -0.344
+            ],
+            "rotationDeg": [
+              0.0,
+              270.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.1063,
               -0.32716
@@ -7636,7 +8995,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.1063,
               -0.32716
             ],
@@ -7646,7 +9005,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.1063,
+              -0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              288.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7674,6 +9052,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.2022,
+              -0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              306.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.2783,
               -0.2022
@@ -7693,7 +9090,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               0.2783,
               -0.2022
             ],
@@ -7703,7 +9100,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              0.2783,
+              -0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              324.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -7727,6 +9143,25 @@
               0.02342
             ],
             "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.32716,
+              -0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              342.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
           }
         ]
       },
@@ -7806,6 +9241,72 @@
                 "height": 0.23850000000000002
               }
             ]
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "child": {
+              "type": "torus",
+              "position": [
+                -0.10335,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.232075,
+              "minorRadius": 0.01
+            }
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "child": {
+              "type": "torus",
+              "position": [
+                0.10335,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.232075,
+              "minorRadius": 0.01
+            }
           },
           {
             "type": "roundedBox",
@@ -8283,6 +9784,21 @@
                 "height": 0.04
               },
               {
+                "type": "torus",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
+                "majorRadius": 0.1406,
+                "minorRadius": 0.012
+              },
+              {
                 "type": "cylinder",
                 "position": [
                   0.0,
@@ -8309,8 +9825,23 @@
                   0.0,
                   90.0
                 ],
+                "radius": 0.06659999999999999,
+                "height": 0.068
+              },
+              {
+                "type": "cylinder",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
                 "radius": 0.07,
-                "height": 0.062
+                "height": 0.078
               }
             ]
           },
@@ -8318,7 +9849,7 @@
             "type": "cylinder",
             "position": [
               0.0,
-              0.122,
+              0.118,
               0.0
             ],
             "rotationDeg": [
@@ -8326,59 +9857,74 @@
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.08627,
-              0.08627
+              0.09546,
+              0.06936
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.0,
-              0.122
+              0.03646,
+              0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.08627,
-              0.08627
+              -0.03646,
+              0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.122,
+              -0.09546,
+              0.06936
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
+            "height": 0.06
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              -0.118,
               0.0
             ],
             "rotationDeg": [
@@ -8386,52 +9932,67 @@
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.08627,
-              -0.08627
+              -0.09546,
+              -0.06936
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.0,
-              -0.122
+              -0.03646,
+              -0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.08627,
-              -0.08627
+              0.03646,
+              -0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
+            "height": 0.06
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.09546,
+              -0.06936
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
             "height": 0.06
           }
         ]
@@ -8516,6 +10077,44 @@
               0.04
             ],
             "cornerRadius": 0.018000000000000002
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.068,
+              0.0,
+              0.015
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.026,
+              0.032,
+              0.032
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.068,
+              0.0,
+              0.015
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.026,
+              0.032,
+              0.032
+            ],
+            "cornerRadius": 0.0108
           }
         ]
       },
@@ -8823,6 +10422,25 @@
             }
           },
           {
+            "type": "roundedBox",
+            "position": [
+              -0.11395,
+              0.24208,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0159,
+              0.012,
+              0.012
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
             "type": "transform",
             "position": [
               0.0,
@@ -8858,6 +10476,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.11395,
+              0.24208,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0159,
+              0.012,
+              0.012
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.344,
               0.0
@@ -8877,7 +10514,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.344,
               0.0
             ],
@@ -8887,7 +10524,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.344,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -8915,6 +10571,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.32716,
+              0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              18.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.2783,
               0.2022
@@ -8934,7 +10609,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               0.2783,
               0.2022
             ],
@@ -8944,7 +10619,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              0.2783,
+              0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              36.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -8972,6 +10666,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              0.2022,
+              0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              54.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.1063,
               0.32716
@@ -8991,7 +10704,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.1063,
               0.32716
             ],
@@ -9001,7 +10714,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.1063,
+              0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              72.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -9029,6 +10761,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.0,
+              0.344
+            ],
+            "rotationDeg": [
+              0.0,
+              90.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.1063,
               0.32716
@@ -9048,7 +10799,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.1063,
               0.32716
             ],
@@ -9058,7 +10809,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.1063,
+              0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              108.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -9086,6 +10856,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.2022,
+              0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              126.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.2783,
               0.2022
@@ -9105,7 +10894,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               -0.2783,
               0.2022
             ],
@@ -9115,7 +10904,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              -0.2783,
+              0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              144.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -9143,6 +10951,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              -0.32716,
+              0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              162.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.344,
               0.0
@@ -9162,7 +10989,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.344,
               0.0
             ],
@@ -9172,7 +10999,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.344,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              180.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -9200,6 +11046,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.32716,
+              -0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              198.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.2783,
               -0.2022
@@ -9219,7 +11084,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               -0.2783,
               -0.2022
             ],
@@ -9229,7 +11094,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              -0.2783,
+              -0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              216.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -9257,6 +11141,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              -0.2022,
+              -0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              234.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.1063,
               -0.32716
@@ -9276,7 +11179,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.1063,
               -0.32716
             ],
@@ -9286,7 +11189,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.1063,
+              -0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              252.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -9314,6 +11236,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.0,
+              -0.344
+            ],
+            "rotationDeg": [
+              0.0,
+              270.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.1063,
               -0.32716
@@ -9333,7 +11274,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.1063,
               -0.32716
             ],
@@ -9343,7 +11284,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.1063,
+              -0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              288.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -9371,6 +11331,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.2022,
+              -0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              306.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.2783,
               -0.2022
@@ -9390,7 +11369,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               0.2783,
               -0.2022
             ],
@@ -9400,7 +11379,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              0.2783,
+              -0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              324.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -9424,6 +11422,25 @@
               0.02342
             ],
             "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.32716,
+              -0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              342.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
           }
         ]
       },
@@ -9503,6 +11520,72 @@
                 "height": 0.23850000000000002
               }
             ]
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "child": {
+              "type": "torus",
+              "position": [
+                -0.10335,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.232075,
+              "minorRadius": 0.01
+            }
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "child": {
+              "type": "torus",
+              "position": [
+                0.10335,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.232075,
+              "minorRadius": 0.01
+            }
           },
           {
             "type": "roundedBox",
@@ -9980,6 +12063,21 @@
                 "height": 0.04
               },
               {
+                "type": "torus",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
+                "majorRadius": 0.1406,
+                "minorRadius": 0.012
+              },
+              {
                 "type": "cylinder",
                 "position": [
                   0.0,
@@ -10006,8 +12104,23 @@
                   0.0,
                   90.0
                 ],
+                "radius": 0.06659999999999999,
+                "height": 0.068
+              },
+              {
+                "type": "cylinder",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
                 "radius": 0.07,
-                "height": 0.062
+                "height": 0.078
               }
             ]
           },
@@ -10015,7 +12128,7 @@
             "type": "cylinder",
             "position": [
               0.0,
-              0.122,
+              0.118,
               0.0
             ],
             "rotationDeg": [
@@ -10023,59 +12136,74 @@
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.08627,
-              0.08627
+              0.09546,
+              0.06936
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.0,
-              0.122
+              0.03646,
+              0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.08627,
-              0.08627
+              -0.03646,
+              0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.122,
+              -0.09546,
+              0.06936
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
+            "height": 0.06
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              -0.118,
               0.0
             ],
             "rotationDeg": [
@@ -10083,52 +12211,67 @@
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.08627,
-              -0.08627
+              -0.09546,
+              -0.06936
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.0,
-              -0.122
+              -0.03646,
+              -0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.08627,
-              -0.08627
+              0.03646,
+              -0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
+            "height": 0.06
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.09546,
+              -0.06936
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
             "height": 0.06
           }
         ]
@@ -10213,6 +12356,44 @@
               0.04
             ],
             "cornerRadius": 0.018000000000000002
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.068,
+              0.0,
+              0.015
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.026,
+              0.032,
+              0.032
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.068,
+              0.0,
+              0.015
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.026,
+              0.032,
+              0.032
+            ],
+            "cornerRadius": 0.0108
           }
         ]
       },
@@ -10520,6 +12701,25 @@
             }
           },
           {
+            "type": "roundedBox",
+            "position": [
+              -0.11395,
+              0.24208,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0159,
+              0.012,
+              0.012
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
             "type": "transform",
             "position": [
               0.0,
@@ -10555,6 +12755,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.11395,
+              0.24208,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.0159,
+              0.012,
+              0.012
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.344,
               0.0
@@ -10574,7 +12793,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.344,
               0.0
             ],
@@ -10584,7 +12803,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.344,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -10612,6 +12850,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.32716,
+              0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              18.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.2783,
               0.2022
@@ -10631,7 +12888,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               0.2783,
               0.2022
             ],
@@ -10641,7 +12898,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              0.2783,
+              0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              36.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -10669,6 +12945,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              0.2022,
+              0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              54.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.1063,
               0.32716
@@ -10688,7 +12983,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.1063,
               0.32716
             ],
@@ -10698,7 +12993,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.1063,
+              0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              72.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -10726,6 +13040,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.0,
+              0.344
+            ],
+            "rotationDeg": [
+              0.0,
+              90.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.1063,
               0.32716
@@ -10745,7 +13078,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.1063,
               0.32716
             ],
@@ -10755,7 +13088,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.1063,
+              0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              108.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -10783,6 +13135,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.2022,
+              0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              126.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.2783,
               0.2022
@@ -10802,7 +13173,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               -0.2783,
               0.2022
             ],
@@ -10812,7 +13183,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              -0.2783,
+              0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              144.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -10840,6 +13230,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              -0.32716,
+              0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              162.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.344,
               0.0
@@ -10859,7 +13268,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.344,
               0.0
             ],
@@ -10869,7 +13278,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.344,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              180.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -10897,6 +13325,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.32716,
+              -0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              198.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.2783,
               -0.2022
@@ -10916,7 +13363,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               -0.2783,
               -0.2022
             ],
@@ -10926,7 +13373,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              -0.2783,
+              -0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              216.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -10954,6 +13420,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              -0.2022,
+              -0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              234.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               -0.1063,
               -0.32716
@@ -10973,7 +13458,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               -0.1063,
               -0.32716
             ],
@@ -10983,7 +13468,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              -0.1063,
+              -0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              252.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -11011,6 +13515,25 @@
           {
             "type": "roundedBox",
             "position": [
+              -0.07685,
+              -0.0,
+              -0.344
+            ],
+            "rotationDeg": [
+              0.0,
+              270.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.1063,
               -0.32716
@@ -11030,7 +13553,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              0.07685,
               0.1063,
               -0.32716
             ],
@@ -11040,7 +13563,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.1063,
+              -0.32716
+            ],
+            "rotationDeg": [
+              0.0,
+              288.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -11068,6 +13610,25 @@
           {
             "type": "roundedBox",
             "position": [
+              0.07685,
+              0.2022,
+              -0.2783
+            ],
+            "rotationDeg": [
+              0.0,
+              306.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
               0.0,
               0.2783,
               -0.2022
@@ -11087,7 +13648,7 @@
           {
             "type": "roundedBox",
             "position": [
-              0.0795,
+              -0.07685,
               0.2783,
               -0.2022
             ],
@@ -11097,7 +13658,26 @@
               0.0
             ],
             "half": [
-              0.0265,
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.07685,
+              0.2783,
+              -0.2022
+            ],
+            "rotationDeg": [
+              0.0,
+              324.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
               0.01,
               0.01991
             ],
@@ -11121,6 +13701,25 @@
               0.02342
             ],
             "cornerRadius": 0.0054
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.07685,
+              0.32716,
+              -0.1063
+            ],
+            "rotationDeg": [
+              0.0,
+              342.0,
+              0.0
+            ],
+            "half": [
+              0.02915,
+              0.01,
+              0.01991
+            ],
+            "cornerRadius": 0.0045000000000000005
           }
         ]
       },
@@ -11200,6 +13799,72 @@
                 "height": 0.23850000000000002
               }
             ]
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "child": {
+              "type": "torus",
+              "position": [
+                -0.10335,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.232075,
+              "minorRadius": 0.01
+            }
+          },
+          {
+            "type": "transform",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "child": {
+              "type": "torus",
+              "position": [
+                0.10335,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                90.0
+              ],
+              "majorRadius": 0.232075,
+              "minorRadius": 0.01
+            }
           },
           {
             "type": "roundedBox",
@@ -11677,6 +14342,21 @@
                 "height": 0.04
               },
               {
+                "type": "torus",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
+                "majorRadius": 0.1406,
+                "minorRadius": 0.012
+              },
+              {
                 "type": "cylinder",
                 "position": [
                   0.0,
@@ -11703,8 +14383,23 @@
                   0.0,
                   90.0
                 ],
+                "radius": 0.06659999999999999,
+                "height": 0.068
+              },
+              {
+                "type": "cylinder",
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotationDeg": [
+                  0.0,
+                  0.0,
+                  90.0
+                ],
                 "radius": 0.07,
-                "height": 0.062
+                "height": 0.078
               }
             ]
           },
@@ -11712,7 +14407,7 @@
             "type": "cylinder",
             "position": [
               0.0,
-              0.122,
+              0.118,
               0.0
             ],
             "rotationDeg": [
@@ -11720,59 +14415,74 @@
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.08627,
-              0.08627
+              0.09546,
+              0.06936
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.0,
-              0.122
+              0.03646,
+              0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.08627,
-              0.08627
+              -0.03646,
+              0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.122,
+              -0.09546,
+              0.06936
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
+            "height": 0.06
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              -0.118,
               0.0
             ],
             "rotationDeg": [
@@ -11780,52 +14490,67 @@
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.08627,
-              -0.08627
+              -0.09546,
+              -0.06936
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              -0.0,
-              -0.122
+              -0.03646,
+              -0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
             "height": 0.06
           },
           {
             "type": "cylinder",
             "position": [
               0.0,
-              0.08627,
-              -0.08627
+              0.03646,
+              -0.11222
             ],
             "rotationDeg": [
               0.0,
               0.0,
               90.0
             ],
-            "radius": 0.012,
+            "radius": 0.011,
+            "height": 0.06
+          },
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.09546,
+              -0.06936
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              90.0
+            ],
+            "radius": 0.011,
             "height": 0.06
           }
         ]
@@ -11910,6 +14635,44 @@
               0.04
             ],
             "cornerRadius": 0.018000000000000002
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.068,
+              0.0,
+              0.015
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.026,
+              0.032,
+              0.032
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.068,
+              0.0,
+              0.015
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.026,
+              0.032,
+              0.032
+            ],
+            "cornerRadius": 0.0108
           }
         ]
       },
@@ -12249,6 +15012,44 @@
         "type": "union",
         "children": [
           {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.14176,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.072,
+              0.012,
+              0.072
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.14176,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.072,
+              0.012,
+              0.072
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
             "type": "torus",
             "position": [
               0.0,
@@ -12261,13 +15062,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              -0.08784,
+              -0.09411,
               0.0
             ],
             "rotationDeg": [
@@ -12276,13 +15077,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              -0.04392,
+              -0.05647,
               0.0
             ],
             "rotationDeg": [
@@ -12291,13 +15092,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.0,
+              -0.01882,
               0.0
             ],
             "rotationDeg": [
@@ -12306,13 +15107,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.04392,
+              0.01882,
               0.0
             ],
             "rotationDeg": [
@@ -12321,13 +15122,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.08784,
+              0.05647,
               0.0
             ],
             "rotationDeg": [
@@ -12336,7 +15137,22 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              0.09411,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.062,
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
@@ -12351,7 +15167,7 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           }
         ]
       },
@@ -12368,6 +15184,81 @@
           0.0
         ]
       }
+    },
+    {
+      "id": "suspension.fl.dust-boot",
+      "name": "Front Left Strut Dust Boot",
+      "category": "Suspension",
+      "parent": "suspension.fl",
+      "position": [
+        -0.67,
+        0.74108,
+        1.3
+      ],
+      "rotationDeg": [
+        -0.17983,
+        -2.26187,
+        9.09028
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.035,
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius": 0.036,
+            "height": 0.15202631351183912
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              0.07601,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.036,
+            "minorRadius": 0.01
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              -0.07601,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.036,
+            "minorRadius": 0.01
+          }
+        ]
+      },
+      "material": "rubber.trim"
     },
     {
       "id": "suspension.fl.mount",
@@ -12952,6 +15843,44 @@
         "type": "union",
         "children": [
           {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.14176,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.072,
+              0.012,
+              0.072
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.14176,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.072,
+              0.012,
+              0.072
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
             "type": "torus",
             "position": [
               0.0,
@@ -12964,13 +15893,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              -0.08784,
+              -0.09411,
               0.0
             ],
             "rotationDeg": [
@@ -12979,13 +15908,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              -0.04392,
+              -0.05647,
               0.0
             ],
             "rotationDeg": [
@@ -12994,13 +15923,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.0,
+              -0.01882,
               0.0
             ],
             "rotationDeg": [
@@ -13009,13 +15938,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.04392,
+              0.01882,
               0.0
             ],
             "rotationDeg": [
@@ -13024,13 +15953,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.08784,
+              0.05647,
               0.0
             ],
             "rotationDeg": [
@@ -13039,7 +15968,22 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              0.09411,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.062,
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
@@ -13054,7 +15998,7 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           }
         ]
       },
@@ -13071,6 +16015,81 @@
           0.0
         ]
       }
+    },
+    {
+      "id": "suspension.fr.dust-boot",
+      "name": "Front Right Strut Dust Boot",
+      "category": "Suspension",
+      "parent": "suspension.fr",
+      "position": [
+        0.67,
+        0.74108,
+        1.3
+      ],
+      "rotationDeg": [
+        0.17983,
+        -2.26187,
+        -9.09028
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.035,
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius": 0.036,
+            "height": 0.15202631351183912
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              0.07601,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.036,
+            "minorRadius": 0.01
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              -0.07601,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.036,
+            "minorRadius": 0.01
+          }
+        ]
+      },
+      "material": "rubber.trim"
     },
     {
       "id": "suspension.fr.mount",
@@ -13655,6 +16674,44 @@
         "type": "union",
         "children": [
           {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.14176,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.072,
+              0.012,
+              0.072
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.14176,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.072,
+              0.012,
+              0.072
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
             "type": "torus",
             "position": [
               0.0,
@@ -13667,13 +16724,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              -0.08784,
+              -0.09411,
               0.0
             ],
             "rotationDeg": [
@@ -13682,13 +16739,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              -0.04392,
+              -0.05647,
               0.0
             ],
             "rotationDeg": [
@@ -13697,13 +16754,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.0,
+              -0.01882,
               0.0
             ],
             "rotationDeg": [
@@ -13712,13 +16769,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.04392,
+              0.01882,
               0.0
             ],
             "rotationDeg": [
@@ -13727,13 +16784,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.08784,
+              0.05647,
               0.0
             ],
             "rotationDeg": [
@@ -13742,7 +16799,22 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              0.09411,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.062,
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
@@ -13757,7 +16829,7 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           }
         ]
       },
@@ -13774,6 +16846,81 @@
           0.0
         ]
       }
+    },
+    {
+      "id": "suspension.rl.dust-boot",
+      "name": "Rear Left Strut Dust Boot",
+      "category": "Suspension",
+      "parent": "suspension.rl",
+      "position": [
+        -0.67,
+        0.74108,
+        -1.28
+      ],
+      "rotationDeg": [
+        -0.17983,
+        -2.26187,
+        9.09028
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.035,
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius": 0.036,
+            "height": 0.15202631351183912
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              0.07601,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.036,
+            "minorRadius": 0.01
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              -0.07601,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.036,
+            "minorRadius": 0.01
+          }
+        ]
+      },
+      "material": "rubber.trim"
     },
     {
       "id": "suspension.rl.mount",
@@ -14398,6 +17545,44 @@
         "type": "union",
         "children": [
           {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.14176,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.072,
+              0.012,
+              0.072
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.14176,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.072,
+              0.012,
+              0.072
+            ],
+            "cornerRadius": 0.0108
+          },
+          {
             "type": "torus",
             "position": [
               0.0,
@@ -14410,13 +17595,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              -0.08784,
+              -0.09411,
               0.0
             ],
             "rotationDeg": [
@@ -14425,13 +17610,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              -0.04392,
+              -0.05647,
               0.0
             ],
             "rotationDeg": [
@@ -14440,13 +17625,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.0,
+              -0.01882,
               0.0
             ],
             "rotationDeg": [
@@ -14455,13 +17640,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.04392,
+              0.01882,
               0.0
             ],
             "rotationDeg": [
@@ -14470,13 +17655,13 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
             "position": [
               0.0,
-              0.08784,
+              0.05647,
               0.0
             ],
             "rotationDeg": [
@@ -14485,7 +17670,22 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              0.09411,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.062,
+            "minorRadius": 0.017
           },
           {
             "type": "torus",
@@ -14500,7 +17700,7 @@
               0.0
             ],
             "majorRadius": 0.062,
-            "minorRadius": 0.018
+            "minorRadius": 0.017
           }
         ]
       },
@@ -14517,6 +17717,81 @@
           0.0
         ]
       }
+    },
+    {
+      "id": "suspension.rr.dust-boot",
+      "name": "Rear Right Strut Dust Boot",
+      "category": "Suspension",
+      "parent": "suspension.rr",
+      "position": [
+        0.67,
+        0.74108,
+        -1.28
+      ],
+      "rotationDeg": [
+        0.17983,
+        -2.26187,
+        -9.09028
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.035,
+      "geometry": {
+        "type": "union",
+        "children": [
+          {
+            "type": "cylinder",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "radius": 0.036,
+            "height": 0.15202631351183912
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              0.07601,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.036,
+            "minorRadius": 0.01
+          },
+          {
+            "type": "torus",
+            "position": [
+              0.0,
+              -0.07601,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "majorRadius": 0.036,
+            "minorRadius": 0.01
+          }
+        ]
+      },
+      "material": "rubber.trim"
     },
     {
       "id": "suspension.rr.mount",
@@ -20048,6 +23323,155 @@
         "halfLength": 0.026000000000000002
       },
       "material": "rubber.trim"
+    },
+    {
+      "id": "engine.oil-filler-cap",
+      "name": "Oil Filler Cap",
+      "category": "Engine",
+      "parent": "engine",
+      "position": [
+        0.0,
+        0.95,
+        1.37
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.028,
+      "geometry": {
+        "type": "cylinder",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "radius": 0.03,
+        "height": 0.026
+      },
+      "material": "plastic.light"
+    },
+    {
+      "id": "engine.battery",
+      "name": "12V Battery",
+      "category": "Engine",
+      "parent": "engine",
+      "position": [
+        -0.24,
+        0.59,
+        1.33
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.035,
+      "geometry": {
+        "type": "smoothUnion",
+        "smoothness": 0.015,
+        "children": [
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.115,
+              0.085,
+              0.155
+            ],
+            "cornerRadius": 0.018000000000000002
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.092,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.085,
+              0.018,
+              0.135
+            ],
+            "cornerRadius": 0.0108
+          }
+        ]
+      },
+      "material": "plastic.dark"
+    },
+    {
+      "id": "engine.coolant-pipe",
+      "name": "Coolant Crossover Pipe",
+      "category": "Engine",
+      "parent": "engine",
+      "position": [
+        -0.02,
+        0.64,
+        0.9
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.03,
+      "geometry": {
+        "type": "capsule",
+        "position": [
+          -0.02,
+          0.015,
+          0.03
+        ],
+        "rotationDeg": [
+          -5.93731,
+          -5.32426,
+          96.24191
+        ],
+        "radius": 0.018,
+        "halfLength": 0.3053032632065442
+      },
+      "material": "metal.cast"
     },
     {
       "id": "interior",

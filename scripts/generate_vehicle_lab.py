@@ -25,7 +25,9 @@ PARTS = os.path.join(VEHICLES, "parts")
 
 
 def v3(x, y, z):
-    return [round(float(x), 5), round(float(y), 5), round(float(z), 5)]
+    def one(v):
+        return v if isinstance(v, str) else round(float(v), 5)
+    return [one(x), one(y), one(z)]
 
 
 def prim(kind, pos=(0, 0, 0), rot=(0, 0, 0), **kw):
@@ -199,74 +201,180 @@ def bars_geometry(center, bars):
     return nodes[0] if len(nodes) == 1 else union(*nodes)
 
 
+def srgb_to_linear(c):
+    c = max(0.0, min(1.0, float(c)))
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def srgb(r, g, b):
+    return [round(srgb_to_linear(r), 5), round(srgb_to_linear(g), 5),
+            round(srgb_to_linear(b), 5)]
+
+
+def hsv_to_linear_rgb(hsv):
+    h = float(hsv[0]) % 360.0
+    sat = max(0.0, min(1.0, float(hsv[1])))
+    val = max(0.0, min(1.0, float(hsv[2])))
+    c = val * sat
+    hp = h / 60.0
+    x = c * (1.0 - abs((hp % 2.0) - 1.0))
+    if hp < 1: r, g, b = c, x, 0.0
+    elif hp < 2: r, g, b = x, c, 0.0
+    elif hp < 3: r, g, b = 0.0, c, x
+    elif hp < 4: r, g, b = 0.0, x, c
+    elif hp < 5: r, g, b = x, 0.0, c
+    else: r, g, b = c, 0.0, x
+    m = val - c
+    return [round(srgb_to_linear(r + m), 5), round(srgb_to_linear(g + m), 5),
+            round(srgb_to_linear(b + m), 5)]
+
+
 def material_entry(base, hsv, procedural=True, painter_scale=1.0, **kw):
-    entry = {"procedural": procedural, "base": base, "hsv": v3(*hsv),
-             "painterScale": painter_scale}
+    # Generated assets use the automotive PBR path: base/procedural remain
+    # legacy-compatible fields (0 / false in generated files) while albedo and
+    # the lighting lobes are explicit linear values.
+    entry = {
+        "procedural": False,
+        "base": 0,
+        "hsv": v3(*hsv),
+        "painterScale": round(float(painter_scale), 5),
+        "albedo": hsv_to_linear_rgb(hsv),
+        "roughness": 0.5,
+        "metallic": 0.0,
+        "clearcoat": 0.0,
+        "clearcoatRoughness": 0.08,
+        "ior": 1.5,
+        "transmission": 0.0,
+        "thickness": 0.0,
+        "microVariation": 0.0,
+    }
+    if "albedo" in kw:
+        entry["albedo"] = [round(float(c), 5) for c in kw.pop("albedo")]
+    if "clearcoat_roughness" in kw:
+        entry["clearcoatRoughness"] = round(float(kw.pop("clearcoat_roughness")), 5)
+    if "micro_variation" in kw:
+        entry["microVariation"] = round(float(kw.pop("micro_variation")), 5)
     entry.update(kw)
     return entry
 
 
+def mp(hsv, **kw):
+    return material_entry(0, hsv, **kw)
+
+
 def palette(paint_hsv, caliper_hsv, leather_hsv, interior_dark=True):
     mats = {
-        "paint.body": material_entry(19, paint_hsv, roughness=0.32, metallic=0.55),
-        "paint.secondary": material_entry(19, (paint_hsv[0], paint_hsv[1] * 0.85,
-                                               max(0.08, paint_hsv[2] * 0.55)),
-                                          roughness=0.35, metallic=0.5),
-        "paint.race": material_entry(19, (35.0, 0.85, 0.62), roughness=0.3,
-                                     metallic=0.4),
-        "trim.dark": material_entry(13, (0.0, 0.25, 0.10), roughness=0.72, metallic=0.0),
-        "plastic.dark": material_entry(91, (0.0, 0.35, 0.10), roughness=0.65, metallic=0.0),
-        "trim.gloss": material_entry(19, (0.0, 0.35, 0.06), roughness=0.18, metallic=0.2),
-        "trim.chrome": material_entry(5, (0.0, 0.03, 0.86), roughness=0.12, metallic=0.95),
-        "plastic.light": material_entry(92, (0.0, 0.08, 0.55), roughness=0.6),
-        "glass.tinted": material_entry(19, (210.0, 0.62, 0.24), roughness=0.08,
-                                       metallic=0.25),
-        "rubber.tyre": material_entry(13, (0.0, 0.55, 0.055), roughness=0.92),
-        "rubber.trim": material_entry(13, (0.0, 0.35, 0.075), roughness=0.85),
-        "rubber.hose": material_entry(13, (0.0, 0.45, 0.08), roughness=0.8),
-        "metal.alloy": material_entry(5, (0.0, 0.10, 0.72), roughness=0.26, metallic=0.88),
-        "metal.chrome": material_entry(5, (0.0, 0.02, 0.90), roughness=0.10, metallic=0.96),
-        "metal.steel": material_entry(97, (0.0, 0.15, 0.46), roughness=0.42, metallic=0.82),
-        "metal.cast": material_entry(96, (0.0, 0.24, 0.36), roughness=0.62, metallic=0.66),
-        "metal.dark": material_entry(19, (0.0, 0.42, 0.14), roughness=0.48, metallic=0.55),
-        "metal.spring": material_entry(19, (0.0, 0.45, 0.38), roughness=0.35, metallic=0.72),
-        "metal.exhaust": material_entry(5, (0.0, 0.28, 0.34), roughness=0.46, metallic=0.82),
-        "brake.disc": material_entry(97, (0.0, 0.12, 0.56), roughness=0.34, metallic=0.85),
-        "brake.caliper": material_entry(19, caliper_hsv, roughness=0.32, metallic=0.25),
-        "brake.pad": material_entry(91, (0.0, 0.30, 0.07), roughness=0.86),
-        "light.head": material_entry(19, (45.0, 0.08, 0.82), roughness=0.1,
-                                     metallic=0.2, emissive=True, emission=v3(0.9, 0.88, 0.78),
-                                     emissionIntensity=0.6),
-        "light.tail": material_entry(19, (0.0, 0.78, 0.42), roughness=0.16,
-                                     metallic=0.1, emissive=True, emission=v3(0.8, 0.06, 0.04),
-                                     emissionIntensity=0.8),
-        "light.amber": material_entry(19, (35.0, 0.85, 0.55), roughness=0.18,
-                                      emissive=True, emission=v3(0.9, 0.45, 0.05),
-                                      emissionIntensity=0.6),
-        "light.white": material_entry(19, (0.0, 0.03, 0.82), roughness=0.15,
-                                      emissive=True, emission=v3(0.85, 0.86, 0.9),
-                                      emissionIntensity=0.5),
-        "int.leather": material_entry(90, leather_hsv, roughness=0.42, metallic=0.0),
-        "int.fabric": material_entry(56, (leather_hsv[0], 0.35, 0.20), roughness=0.88),
-        "int.dashboard": material_entry(91, (0.0, 0.30, 0.09), roughness=0.62),
-        "int.trim": material_entry(5, (0.0, 0.06, 0.52), roughness=0.28, metallic=0.6),
-        "int.wood": material_entry(32, (25.0, 0.52, 0.30), roughness=0.42),
-        "int.carpet": material_entry(13, (0.0, 0.3, 0.12), roughness=0.95),
-        "int.headliner": material_entry(92, (40.0, 0.06, 0.56), roughness=0.82),
-        "display.screen": material_entry(94, (205.0, 0.5, 0.28), roughness=0.12,
-                                         emissive=True, emission=v3(0.08, 0.22, 0.32),
-                                         emissionIntensity=0.55),
-        "gauge.face": material_entry(92, (210.0, 0.22, 0.10), roughness=0.3),
-        "gauge.needle": material_entry(19, (0.0, 0.85, 0.65), roughness=0.25,
-                                       emissive=True, emission=v3(0.9, 0.25, 0.05),
-                                       emissionIntensity=0.4),
-        "pedal.rubber": material_entry(13, (0.0, 0.35, 0.07), roughness=0.82),
-        "plate.white": material_entry(92, (0.0, 0.03, 0.78), roughness=0.45),
+        "paint.body": mp(paint_hsv, roughness=0.38, metallic=0.45,
+                         clearcoat=0.95, clearcoat_roughness=0.035,
+                         micro_variation=0.22),
+        "paint.secondary": mp((paint_hsv[0], paint_hsv[1] * 0.85,
+                               max(0.08, paint_hsv[2] * 0.55)),
+                              roughness=0.42, metallic=0.38, clearcoat=0.90,
+                              clearcoat_roughness=0.045, micro_variation=0.20),
+        "paint.race": mp((35.0, 0.85, 0.62), roughness=0.36, metallic=0.25,
+                         clearcoat=0.90, clearcoat_roughness=0.04,
+                         micro_variation=0.18),
+        "trim.dark": mp((0.0, 0.2, 0.12), albedo=[0.022, 0.023, 0.025],
+                        roughness=0.62),
+        "plastic.dark": mp((0.0, 0.2, 0.12), albedo=[0.018, 0.018, 0.020],
+                           roughness=0.55),
+        "trim.gloss": mp((0.0, 0.1, 0.08), albedo=[0.008, 0.008, 0.009],
+                         roughness=0.16, clearcoat=0.92,
+                         clearcoat_roughness=0.045),
+        "trim.chrome": mp((0.0, 0.1, 0.85), albedo=[0.55, 0.56, 0.58],
+                          roughness=0.07, metallic=1.0),
+        "plastic.light": mp((0.0, 0.05, 0.55), albedo=srgb(0.48, 0.48, 0.46),
+                            roughness=0.52),
+        "glass.tinted": mp((210.0, 0.62, 0.24), albedo=[0.055, 0.085, 0.082],
+                           roughness=0.035, ior=1.52, transmission=0.78,
+                           thickness=0.005),
+        "rubber.tyre": mp((0.0, 0.35, 0.10), albedo=[0.012, 0.012, 0.013],
+                          roughness=0.86),
+        "rubber.trim": mp((0.0, 0.3, 0.10), albedo=[0.015, 0.015, 0.016],
+                          roughness=0.80),
+        "rubber.hose": mp((0.0, 0.3, 0.10), albedo=[0.014, 0.014, 0.015],
+                          roughness=0.78),
+        "metal.alloy": mp((0.0, 0.05, 0.72), albedo=[0.44, 0.45, 0.47],
+                          roughness=0.24, metallic=0.95, clearcoat=0.25,
+                          clearcoat_roughness=0.10),
+        "metal.chrome": mp((0.0, 0.02, 0.90), albedo=[0.62, 0.63, 0.65],
+                           roughness=0.07, metallic=1.0),
+        "metal.steel": mp((0.0, 0.10, 0.46), albedo=[0.30, 0.31, 0.33],
+                          roughness=0.38, metallic=0.88),
+        "metal.cast": mp((0.0, 0.12, 0.36), albedo=[0.20, 0.20, 0.21],
+                         roughness=0.58, metallic=0.72),
+        "metal.dark": mp((0.0, 0.20, 0.16), albedo=[0.055, 0.057, 0.062],
+                         roughness=0.46, metallic=0.80),
+        "metal.spring": mp((0.0, 0.30, 0.38), albedo=[0.24, 0.20, 0.16],
+                           roughness=0.36, metallic=0.78, clearcoat=0.25,
+                           clearcoat_roughness=0.12),
+        "metal.exhaust": mp((0.0, 0.18, 0.34), albedo=[0.27, 0.23, 0.19],
+                            roughness=0.40, metallic=0.88),
+        "brake.disc": mp((0.0, 0.06, 0.56), albedo=[0.32, 0.32, 0.33],
+                         roughness=0.30, metallic=0.92),
+        "brake.caliper": mp(caliper_hsv, roughness=0.30, metallic=0.12,
+                            clearcoat=0.88, clearcoat_roughness=0.05),
+        "brake.pad": mp((0.0, 0.2, 0.08), albedo=[0.020, 0.019, 0.018],
+                        roughness=0.90),
+        "light.head": mp((45.0, 0.08, 0.82), albedo=[0.42, 0.43, 0.40],
+                         roughness=0.08, clearcoat=1.0,
+                         clearcoat_roughness=0.03, emissive=True,
+                         emission=v3(0.9, 0.88, 0.78), emissionIntensity=0.7),
+        "light.tail": mp((0.0, 0.78, 0.42), albedo=[0.20, 0.008, 0.006],
+                         roughness=0.12, clearcoat=1.0,
+                         clearcoat_roughness=0.03, emissive=True,
+                         emission=v3(0.8, 0.04, 0.025), emissionIntensity=0.9),
+        "light.amber": mp((35.0, 0.85, 0.55), albedo=[0.32, 0.13, 0.01],
+                          roughness=0.14, clearcoat=1.0,
+                          clearcoat_roughness=0.03, emissive=True,
+                          emission=v3(0.9, 0.42, 0.03), emissionIntensity=0.6),
+        "light.white": mp((0.0, 0.03, 0.82), albedo=[0.42, 0.43, 0.45],
+                          roughness=0.12, clearcoat=1.0,
+                          clearcoat_roughness=0.03, emissive=True,
+                          emission=v3(0.86, 0.88, 0.93), emissionIntensity=0.55),
+        "int.leather": mp(leather_hsv, roughness=0.46, clearcoat=0.14,
+                          clearcoat_roughness=0.28, micro_variation=0.06),
+        "int.fabric": mp((leather_hsv[0], 0.35, 0.20),
+                         albedo=srgb(0.22, 0.21, 0.20), roughness=0.88),
+        "int.dashboard": mp((0.0, 0.3, 0.09), albedo=[0.018, 0.019, 0.021],
+                            roughness=0.64),
+        "int.trim": mp((0.0, 0.08, 0.52), albedo=[0.32, 0.33, 0.35],
+                       roughness=0.26, metallic=0.75, clearcoat=0.55,
+                       clearcoat_roughness=0.08),
+        "int.wood": mp((25.0, 0.52, 0.30), roughness=0.36, clearcoat=0.55,
+                       clearcoat_roughness=0.07),
+        "int.carpet": mp((0.0, 0.25, 0.12), albedo=[0.016, 0.015, 0.014],
+                         roughness=0.94),
+        "int.headliner": mp((40.0, 0.06, 0.56), albedo=srgb(0.54, 0.52, 0.49),
+                            roughness=0.84),
+        "display.screen": mp((205.0, 0.5, 0.28), albedo=[0.008, 0.010, 0.014],
+                             roughness=0.08, clearcoat=0.85,
+                             clearcoat_roughness=0.04, emissive=True,
+                             emission=v3(0.05, 0.16, 0.25),
+                             emissionIntensity=0.7),
+        "gauge.face": mp((210.0, 0.22, 0.10), albedo=[0.008, 0.009, 0.010],
+                         roughness=0.34),
+        "gauge.needle": mp((0.0, 0.85, 0.65), albedo=[0.30, 0.03, 0.01],
+                           roughness=0.24, emissive=True,
+                           emission=v3(0.9, 0.2, 0.03), emissionIntensity=0.5),
+        "pedal.rubber": mp((0.0, 0.35, 0.10), albedo=[0.018, 0.018, 0.019],
+                           roughness=0.82),
+        "plate.white": mp((0.0, 0.03, 0.78), albedo=srgb(0.82, 0.82, 0.80),
+                          roughness=0.42),
     }
     if not interior_dark:
-        mats["int.fabric"] = material_entry(56, (leather_hsv[0], 0.30, 0.42),
-                                            roughness=0.88)
+        mats["int.fabric"] = mp((leather_hsv[0], 0.30, 0.42),
+                                albedo=srgb(0.55, 0.47, 0.38), roughness=0.88)
     return mats
+
+def bound_box(length, width, height):
+    # Tight door-opening-safe root cube: covers the body plus swung-door
+    # clearance while avoiding the old 10.4 m cube that doubled octree depth.
+    half_l = length * 0.5 + 1.4
+    half_w = width * 0.5 + 1.2
+    half_size = max(half_l, half_w, height * 0.5 + 0.6)
+    return {"min": v3(-half_size, -0.35, -half_size),
+            "length": round(max(2.0 * half_size, height + 0.8), 5)}
 
 
 class VehicleBuilder:
@@ -862,13 +970,17 @@ class VehicleBuilder:
         # torus rotation); a uniform scale would also inflate the wheel radius.
         wide = max(1.0, (tyreW * 0.5) / minor * 0.92)
         tyre_nodes.append(transform(torus_tyre, scale=(wide, 1.0, 1.0)))
-        # sidewall rings
+        # Sidewall rings and bead seats (resolvable at the wheel tile).
         for side_sign in (-1, 1):
             tyre_nodes.append(transform(
                 torus(major * 0.92, 0.007, pos=(side_sign * 0.012, 0, 0),
                       rot=(0, 0, 90)),
                 scale=(wide * 0.94, 1.0, 1.0)))
-        # Tread blocks around the circumference (gaps form grooves).
+            tyre_nodes.append(rb(tyreW * 0.06, 0.012, 0.012,
+                                 pos=(side_sign * tyreW * 0.43,
+                                      rimR + 0.006, 0.0), r=0.005))
+        # Tread blocks around the circumference (gaps form centre grooves)
+        # with staggered shoulder lugs on both sides for a credible profile.
         block_count = 20
         r_tread = radius - 0.011
         for i in range(block_count):
@@ -877,13 +989,15 @@ class VehicleBuilder:
             z = r_tread * math.sin(ang)
             deg = math.degrees(ang)
             half_tangent = max(0.020, math.pi * radius / block_count * 0.42)
-            tyre_nodes.append(union(
-                rb(tyreW * 0.34, 0.012, half_tangent, pos=(0, 0, 0), r=0.006),
-            ) if False else rb(tyreW * 0.34, 0.012, half_tangent,
-                              pos=(0, y, z), rot=(0, deg, 0), r=0.006))
+            tyre_nodes.append(rb(tyreW * 0.34, 0.012, half_tangent,
+                                 pos=(0, y, z), rot=(0, deg, 0), r=0.006))
+            shoulder_side = 1 if i % 4 < 2 else -1
+            tyre_nodes.append(rb(tyreW * 0.11, 0.010, half_tangent * 0.85,
+                                 pos=(shoulder_side * tyreW * 0.29, y, z),
+                                 rot=(0, deg, 0), r=0.005))
             if i % 2 == 0:
-                tyre_nodes.append(rb(tyreW * 0.10, 0.010, half_tangent * 0.85,
-                                     pos=(tyreW * 0.30, y, z),
+                tyre_nodes.append(rb(tyreW * 0.11, 0.010, half_tangent * 0.85,
+                                     pos=(-shoulder_side * tyreW * 0.29, y, z),
                                      rot=(0, deg, 0), r=0.005))
         tyre_geom = union(*tyre_nodes)
         self.add(f"wheel.{code}.tyre", f"{label} Tyre", "Wheels", gid,
@@ -897,6 +1011,10 @@ class VehicleBuilder:
             cyl(rimR, tyreW * 0.82, pos=(0, 0, 0), rot=(0, 0, 90)),
             cyl(rimR - 0.024, tyreW * 0.90, pos=(0, 0, 0), rot=(0, 0, 90)))
         rim_parts = [barrel]
+        for side_sign in (-1, 1):
+            rim_parts.append(transform(
+                torus(rimR - 0.004, 0.010, pos=(side_sign * tyreW * 0.39, 0, 0),
+                      rot=(0, 0, 90)), scale=(1.0, 1.0, 1.0)))
         spoke_inner = 0.045
         spoke_outer = rimR - 0.006
         spoke_len = (spoke_outer - spoke_inner) * 0.5
@@ -948,16 +1066,20 @@ class VehicleBuilder:
             disc_r = 0.185
         disc_thick = 0.040 if self.p.get("performance_brakes") else 0.034
         holes = []
-        for i in range(8):
-            ang = 2.0 * math.pi * i / 8.0
-            holes.append(cyl(0.012, disc_thick + 0.02,
-                             pos=(0, 0.122 * math.cos(ang),
-                                  0.122 * math.sin(ang)), rot=(0, 0, 90)))
+        for i in range(10 if self.p.get("performance_brakes") else 8):
+            count_holes = 10 if self.p.get("performance_brakes") else 8
+            ang = 2.0 * math.pi * i / count_holes
+            holes.append(cyl(0.011, disc_thick + 0.02,
+                             pos=(0, 0.118 * math.cos(ang),
+                                  0.118 * math.sin(ang)), rot=(0, 0, 90)))
         disc_geom = sub(
             union(
                 cyl(disc_r, disc_thick, pos=(0, 0, 0), rot=(0, 0, 90)),
+                # vented friction ring shoulder + hat
+                torus(disc_r * 0.76, 0.012, pos=(0, 0, 0), rot=(0, 0, 90)),
                 cyl(disc_r * 0.48, 0.05, pos=(0, 0, 0), rot=(0, 0, 90)),
-                cyl(0.070, 0.062, pos=(0, 0, 0), rot=(0, 0, 90))),
+                cyl(disc_r * 0.36, 0.068, pos=(0, 0, 0), rot=(0, 0, 90)),
+                cyl(0.070, 0.078, pos=(0, 0, 0), rot=(0, 0, 90))),
             *holes)
         self.add(f"brake.{code}.disc", f"{label} Brake Disc", "Braking", gid,
                  (0, 0, 0), geometry=disc_geom, material="brake.disc",
@@ -967,6 +1089,8 @@ class VehicleBuilder:
         caliper_geom = smooth(
             rb(0.055, 0.055, 0.085, pos=(0, 0, 0), r=0.025),
             rb(0.040, 0.085, 0.040, pos=(0, 0.035, 0.03), r=0.02),
+            rb(0.026, 0.032, 0.032, pos=(0.068, 0.0, 0.015), r=0.012),
+            rb(0.026, 0.032, 0.032, pos=(-0.068, 0.0, 0.015), r=0.012),
             k=0.02)
         self.add(f"brake.{code}.caliper", f"{label} Brake Caliper", "Braking",
                  gid, caliper_pos, geometry=caliper_geom,
@@ -1036,11 +1160,16 @@ class VehicleBuilder:
                               "upperMount": (0, strut_len * 0.5, 0)})
             # Coil spring: stacked torus rings around the strut axis.
             spring_len = strut_len * 0.52
-            rings = []
-            ring_count = 7
+            rings = [
+                rb(0.072, 0.012, 0.072, pos=(0, -spring_len * 0.5 - 0.01, 0),
+                   r=0.012),
+                rb(0.072, 0.012, 0.072, pos=(0, spring_len * 0.5 + 0.01, 0),
+                   r=0.012),
+            ]
+            ring_count = 8
             for i in range(ring_count):
                 y = -spring_len * 0.5 + spring_len * i / (ring_count - 1)
-                rings.append(torus(0.062, 0.018, pos=(0, y, 0)))
+                rings.append(torus(0.062, 0.017, pos=(0, y, 0)))
             self.add(f"{sub_id}.spring", f"{label} Coil Spring", "Suspension",
                      sub_id,
                      (mid[0], mid[1] + 0.025, mid[2]),
@@ -1048,6 +1177,16 @@ class VehicleBuilder:
                      material="metal.spring", tile=0.03,
                      anchors={"lowerSeat": (0, -spring_len * 0.5, 0),
                               "upperSeat": (0, spring_len * 0.5, 0)})
+            self.add(f"{sub_id}.dust-boot", f"{label} Strut Dust Boot",
+                     "Suspension", sub_id,
+                     (mid[0], mid[1] + strut_len * 0.16, mid[2]),
+                     rot=strut_rot,
+                     geometry=union(
+                         cyl(0.036, strut_len * 0.30,
+                             pos=(0, 0, 0)),
+                         torus(0.036, 0.010, pos=(0, strut_len * 0.15, 0)),
+                         torus(0.036, 0.010, pos=(0, -strut_len * 0.15, 0))),
+                     material="rubber.trim", tile=0.035)
             mount_geom = union(
                 cyl(0.055, 0.035, pos=(0, 0.015, 0)),
                 rb(0.075, 0.025, 0.065, pos=(0, -0.02, 0), r=0.02))
@@ -1788,6 +1927,26 @@ class VehicleBuilder:
                      material="rubber.trim", tile=0.03)
 
     # -------------------------------------------------------------- interior
+        # Additional serviceable engine-bay detail (recognisable at inspection distance).
+        self.add("engine.oil-filler-cap", "Oil Filler Cap", "Engine", "engine",
+                 (ecx + (0.18 if transverse else 0.0), ecy + 0.39,
+                  ecz + (0.12 if transverse else 0.22)),
+                 geometry=cyl(0.030, 0.026, pos=(0, 0, 0)),
+                 material="plastic.light", tile=0.028)
+        self.add("engine.battery", "12V Battery", "Engine", "engine",
+                 (ecx + (0.18 if transverse else -0.24), ecy + 0.03,
+                  ecz + (0.08 if transverse else 0.18)),
+                 geometry=smooth(
+                     rb(0.115, 0.085, 0.155, pos=(0, 0, 0), r=0.02),
+                     rb(0.085, 0.018, 0.135, pos=(0, 0.092, 0), r=0.012),
+                     k=0.015),
+                 material="plastic.dark", tile=0.035)
+        self.add("engine.coolant-pipe", "Coolant Crossover Pipe", "Engine",
+                 "engine", (ecx - 0.02, ecy + 0.08, ecz - 0.25),
+                 geometry=capsule_between((-0.34, 0.05, 0.0), (0.30, -0.02, 0.06),
+                                          0.018),
+                 material="metal.cast", tile=0.03)
+
     def build_interior(self):
         g = "interior"
         self.group(g, "Interior", "Interior", "")
@@ -2236,6 +2395,7 @@ class VehicleBuilder:
                      geometry=rb(self.halfW - 0.24, 0.018, 0.30, r=0.02),
                      material="int.dashboard", tile=0.045)
 
+
     def build(self):
         self.build_chassis()
         self.build_exterior()
@@ -2291,10 +2451,7 @@ class VehicleBuilder:
             "category": p["category"],
             "variant": p["variant"],
             "baseTemplate": p.get("base_template", p["id"]),
-            "bounds": {
-                "min": v3(*p.get("bounds_min", (-4.8, -4.8, -4.8))),
-                "length": p.get("bounds_length", 10.4),
-            },
+            "bounds": bound_box(p["length"], p["width"], p["height"]),
             "paintMaterial": "paint.body",
             "configuration": configuration,
             "materials": self.materials,
@@ -2419,27 +2576,18 @@ def vehicle_params():
 
 # ---------------------------------------------------------------- parts library
 def part_materials_local(caliper_hsv=(0.0, 0.5, 0.3), leather_hsv=(20.0, 0.35, 0.16)):
-    return {
-        "rubber.tyre": material_entry(13, (0.0, 0.55, 0.055), roughness=0.92),
-        "metal.alloy": material_entry(5, (0.0, 0.10, 0.72), roughness=0.26, metallic=0.88),
-        "metal.steel": material_entry(97, (0.0, 0.15, 0.46), roughness=0.42, metallic=0.82),
-        "metal.chrome": material_entry(5, (0.0, 0.02, 0.90), roughness=0.10, metallic=0.96),
-        "metal.cast": material_entry(96, (0.0, 0.24, 0.36), roughness=0.62, metallic=0.66),
-        "brake.disc": material_entry(97, (0.0, 0.12, 0.56), roughness=0.34, metallic=0.85),
-        "brake.caliper": material_entry(19, caliper_hsv, roughness=0.32, metallic=0.25),
-        "brake.pad": material_entry(91, (0.0, 0.30, 0.07), roughness=0.86),
-        "rubber.hose": material_entry(13, (0.0, 0.45, 0.08), roughness=0.8),
-        "leather": material_entry(90, leather_hsv, roughness=0.42),
-        "fabric": material_entry(56, (leather_hsv[0], 0.3, 0.2), roughness=0.88),
-        "trim.dark": material_entry(13, (0.0, 0.25, 0.10), roughness=0.72),
-        "trim.gloss": material_entry(19, (0.0, 0.35, 0.06), roughness=0.18, metallic=0.2),
-        "plastic.dark": material_entry(91, (0.0, 0.35, 0.10), roughness=0.65, metallic=0.0),
-        "metal.dark": material_entry(19, (0.0, 0.42, 0.14), roughness=0.48, metallic=0.55),
-    }
-
+    full = palette((220.0, 0.55, 0.32), caliper_hsv, leather_hsv)
+    names = ["rubber.tyre", "metal.alloy", "metal.steel", "metal.chrome",
+             "metal.cast", "brake.disc", "brake.caliper", "brake.pad",
+             "rubber.hose", "trim.dark", "trim.gloss", "plastic.dark",
+             "metal.dark"]
+    out = {name: dict(full[name]) for name in names}
+    out["leather"] = dict(full["int.leather"])
+    out["fabric"] = dict(full["int.fabric"])
+    return out
 
 def part_wheel_components(radius, width, spoke_count, caliper_part=False,
-                          caliper_hsv=(0.0, 0.5, 0.3)):
+                          caliper_hsv=(0.0, 0.5, 0.3), spoke_width=None):
     comps = []
     rimR = radius * 0.665
     minor = max(0.045, (radius - rimR) * 0.5 + 0.008)
@@ -2451,6 +2599,9 @@ def part_wheel_components(radius, width, spoke_count, caliper_part=False,
         tyre_nodes.append(transform(
             torus(major * 0.92, 0.007, pos=(side_sign * 0.012, 0, 0),
                   rot=(0, 0, 90)), scale=(wide * 0.94, 1.0, 1.0)))
+        tyre_nodes.append(rb(width * 0.06, 0.012, 0.012,
+                             pos=(side_sign * width * 0.43, rimR + 0.006, 0.0),
+                             r=0.005))
     block_count = 20
     r_tread = radius - 0.011
     for i in range(block_count):
@@ -2461,9 +2612,13 @@ def part_wheel_components(radius, width, spoke_count, caliper_part=False,
         half_tangent = max(0.020, math.pi * radius / block_count * 0.42)
         tyre_nodes.append(rb(width * 0.34, 0.012, half_tangent,
                              pos=(0, y, z), rot=(0, deg, 0), r=0.006))
+        shoulder_side = 1 if i % 4 < 2 else -1
+        tyre_nodes.append(rb(width * 0.11, 0.010, half_tangent * 0.85,
+                             pos=(shoulder_side * width * 0.29, y, z),
+                             rot=(0, deg, 0), r=0.005))
         if i % 2 == 0:
-            tyre_nodes.append(rb(width * 0.10, 0.010, half_tangent * 0.85,
-                                 pos=(width * 0.30, y, z),
+            tyre_nodes.append(rb(width * 0.11, 0.010, half_tangent * 0.85,
+                                 pos=(-shoulder_side * width * 0.29, y, z),
                                  rot=(0, deg, 0), r=0.005))
     comps.append({"id": "tyre", "name": "Tyre", "category": "Wheels",
                   "position": v3(0, 0, 0), "rotationDeg": v3(0, 0, 0),
@@ -2475,6 +2630,10 @@ def part_wheel_components(radius, width, spoke_count, caliper_part=False,
         cyl(rimR, width * 0.82, rot=(0, 0, 90)),
         cyl(rimR - 0.024, width * 0.90, rot=(0, 0, 90)))
     rim_parts = [barrel]
+    for side_sign in (-1, 1):
+        rim_parts.append(transform(
+            torus(rimR - 0.004, 0.010, pos=(side_sign * width * 0.39, 0, 0),
+                  rot=(0, 0, 90)), scale=(1.0, 1.0, 1.0)))
     spoke_inner = 0.045
     spoke_outer = rimR - 0.006
     spoke_len = (spoke_outer - spoke_inner) * 0.5
@@ -2484,8 +2643,11 @@ def part_wheel_components(radius, width, spoke_count, caliper_part=False,
         y = spoke_center_r * math.cos(ang)
         z = spoke_center_r * math.sin(ang)
         deg = math.degrees(ang)
-        rim_parts.append(rb(width * 0.30, spoke_len, 0.022,
-                            pos=(0, y, z), rot=(0, deg, 0), r=0.008))
+        rim_parts.append(prim(
+            "roundedBox", (0, y, z), (0, deg, 0),
+            half=[round(width * 0.30, 5), round(spoke_len, 5),
+                  spoke_width if spoke_width is not None else 0.022],
+            cornerRadius=0.008))
     comps.append({"id": "rim", "name": "Alloy Rim", "category": "Wheels",
                   "position": v3(0, 0, 0), "rotationDeg": v3(0, 0, 0),
                   "tile": 0.022, "material": "metal.alloy",
@@ -2527,16 +2689,19 @@ def part_brake_components(radius, width, performance):
     disc_r = 0.185 if performance else 0.168
     disc_thick = 0.028 if performance else 0.022
     holes = []
-    for i in range(8 if performance else 6):
-        ang = 2.0 * math.pi * i / (8 if performance else 6)
-        holes.append(cyl(0.012, disc_thick + 0.02,
-                         pos=(0, 0.122 * math.cos(ang), 0.122 * math.sin(ang)),
+    hole_count = 8 if performance else 6
+    for i in range(hole_count):
+        ang = 2.0 * math.pi * i / hole_count
+        holes.append(cyl(0.011, disc_thick + 0.02,
+                         pos=(0, 0.118 * math.cos(ang), 0.118 * math.sin(ang)),
                          rot=(0, 0, 90)))
     disc_geom = sub(
         union(
             cyl(disc_r, disc_thick, rot=(0, 0, 90)),
+            torus(disc_r * 0.76, 0.012, rot=(0, 0, 90)),
             cyl(disc_r * 0.48, 0.05, rot=(0, 0, 90)),
-            cyl(0.070, 0.062, rot=(0, 0, 90))),
+            cyl(disc_r * 0.36, 0.068, rot=(0, 0, 90)),
+            cyl(0.070, 0.078, rot=(0, 0, 90))),
         *holes)
     comps.append({"id": "disc", "name": "Brake Disc", "category": "Braking",
                   "position": v3(0, 0, 0), "rotationDeg": v3(0, 0, 0),
@@ -2551,6 +2716,8 @@ def part_brake_components(radius, width, performance):
                   "geometry": smooth(
                       rb(0.055, 0.055, 0.085, r=0.025),
                       rb(0.040, 0.085, 0.040, pos=(0, 0.035, 0.03), r=0.02),
+                      rb(0.026, 0.032, 0.032, pos=(0.068, 0.0, 0.015), r=0.012),
+                      rb(0.026, 0.032, 0.032, pos=(-0.068, 0.0, 0.015), r=0.012),
                       k=0.02), "tags": ["stationary"]})
     comps.append({"id": "pads", "name": "Brake Pads", "category": "Braking",
                   "position": v3(*caliper_pos), "rotationDeg": v3(0, 0, 0),
@@ -2621,9 +2788,10 @@ def part_seat_components(style):
     return comps
 
 
-def part_grille_components(style):
-    slats = [rb(0.375, 0.010, 0.012, pos=(0, -0.06 + i * 0.03, 0.02),
-                r=0.004) for i in range(5)]
+def part_grille_components(style, slat_height=0.010, slat_depth=0.012):
+    slats = [prim("roundedBox", (0, -0.06 + i * 0.03, 0.02), (0, 0, 0),
+                  half=[0.375, slat_height, slat_depth], cornerRadius=0.004)
+             for i in range(5)]
     geom = union(
         rb(0.40, 0.012, 0.026, pos=(0, 0.085, 0), r=0.008),
         rb(0.40, 0.012, 0.026, pos=(0, -0.085, 0), r=0.008),
@@ -2638,7 +2806,7 @@ def part_grille_components(style):
 
 
 def part_document(pid, name, desc, category, subcategory, slots, categories,
-                  requires, materials, components, variants=None):
+                  requires, materials, components, variants=None, parameters=None):
     doc = {
         "format": "vulkan-vehicle-part",
         "version": 1,
@@ -2657,7 +2825,7 @@ def part_document(pid, name, desc, category, subcategory, slots, categories,
         "slots": slots,
         "vehicleCategories": categories,
         "constraints": {"requires": requires},
-        "parameters": {},
+        "parameters": parameters or {},
         "variants": variants or {},
         "materials": materials,
         "components": components,
@@ -2685,7 +2853,11 @@ def build_parts():
                        f"{7 if spokes == 7 else 5}-spoke alloy rim, hub, centre cap and "
                        f"lug bolts. Replaces the wheel components in one matching socket.",
             "Wheels", "Wheel and Tyre Assemblies", ["wheel.*"], cats, req,
-            wheel_mats, part_wheel_components(radius, width, spokes)))
+            wheel_mats,
+            part_wheel_components(radius, width, spokes, spoke_width="$spokeWidth"),
+            variants={"motorsport": {"spokeWidth": 0.026},
+                      "forged": {"spokeWidth": 0.018}},
+            parameters={"spokeWidth": 0.022}))
     brake_mats = part_materials_local(caliper_hsv=(0.0, 0.45, 0.35))
     brake_perf_mats = part_materials_local(caliper_hsv=(0.0, 0.82, 0.42))
     parts.append(part_document(
@@ -2731,7 +2903,12 @@ def build_parts():
         "Reusable front grille insert with surround frame and horizontal slats; "
         "installs into the front grille socket.",
         "Exterior", "Grilles and Trim", ["grille.front"], ["Sedan", "Sports Coupé"],
-        {}, grille_mats, part_grille_components("sport")))
+        {}, grille_mats,
+        part_grille_components("sport", slat_height="$slatHeight",
+                               slat_depth="$slatDepth"),
+        variants={"heavy": {"slatHeight": 0.016, "slatDepth": 0.018},
+                  "fine": {"slatHeight": 0.007, "slatDepth": 0.009}},
+        parameters={"slatHeight": 0.010, "slatDepth": 0.012}))
     return parts
 
 
@@ -2742,9 +2919,10 @@ def build_scene():
         "version": 1,
         "metadata": {
             "name": "Vehicle Lab",
-            "description": "Independent Vehicle Lab studio: neutral ground, soft "
-                           "three-point lighting and the complete markup-free vehicle "
-                           "assembly library (sedan, sports coupé, SUV and variants).",
+            "description": "Independent Automotive Design & Engineering Studio: neutral "
+                           "cyclorama, soft key/fill/rim studio lighting, seamless display "
+                           "pad and the complete markup-free vehicle assembly library "
+                           "(sedan, sports coupé, SUV and variants).",
             "engineVersion": "0.1.0",
             "createdUtc": "2026-12-29T00:00:00Z",
         },
@@ -2764,11 +2942,11 @@ def build_scene():
         },
         "camera": {
             "valid": True,
-            "position": [3.7, 2.05, 5.4],
-            "yawDeg": 34.4,
-            "pitchDeg": -13.0,
+            "position": [4.3, 1.9, 6.0],
+            "yawDeg": 35.6,
+            "pitchDeg": -12.2,
             "rollDeg": 0.0,
-            "farPlane": 80.0,
+            "farPlane": 110.0,
         },
         "lights": [
             {
@@ -2776,29 +2954,48 @@ def build_scene():
                 "name": "Studio Key",
                 "enabled": True,
                 "castShadows": True,
-                "color": [1.0, 0.96, 0.90],
-                "intensity": 1.1,
-                "direction": [-0.45, -0.78, -0.44],
+                "color": [1.0, 0.965, 0.915],
+                "intensity": 1.85,
+                "direction": [-0.48, -0.72, -0.50],
             },
             {
                 "type": "directional",
                 "name": "Studio Fill",
                 "enabled": True,
                 "castShadows": False,
-                "color": [0.74, 0.84, 1.0],
-                "intensity": 0.35,
-                "direction": [0.62, -0.35, 0.70],
+                "color": [0.80, 0.87, 1.0],
+                "intensity": 0.62,
+                "direction": [0.66, -0.32, 0.68],
             },
             {
                 "type": "directional",
                 "name": "Studio Rim",
                 "enabled": True,
                 "castShadows": False,
-                "color": [0.86, 0.92, 1.0],
-                "intensity": 0.55,
-                "direction": [0.15, -0.25, 0.96],
+                "color": [0.88, 0.93, 1.0],
+                "intensity": 1.25,
+                "direction": [0.12, -0.26, 0.96],
+            },
+            {
+                "type": "directional",
+                "name": "Studio Top Softbox",
+                "enabled": True,
+                "castShadows": False,
+                "color": [0.96, 0.97, 1.0],
+                "intensity": 0.48,
+                "direction": [0.0, -1.0, 0.08],
             },
         ],
+        "initialEnvironment": {
+            "weather": {"season": "Summer", "preset": "Clear",
+                        "timeOfDay": "Afternoon", "enabled": True},
+            "snow": {"enabled": False, "amount": 0.0},
+            "sky": {"horizonColor": [0.60, 0.62, 0.66],
+                    "zenithColor": [0.30, 0.33, 0.38],
+                    "warmth": 0.0, "exponent": 1.0},
+            "clouds": {"enabled": False, "lowCoverage": 0.0, "midCoverage": 0.0,
+                       "highCoverage": 0.0},
+        },
         "sceneConfiguration": {
             "sceneKind": "vehicle-lab",
             "painterScale": 1.0,
@@ -2808,35 +3005,86 @@ def build_scene():
             },
             "objects": [
                 {
+                    # Neutral studio floor: smooth automotive-studio material
+                    # slot 287 (no procedural atlas / checker pattern).
                     "id": "studio-ground",
                     "layer": 0,
                     "shape": "box",
-                    "center": [0.0, -0.08, 0.0],
-                    "halfExtents": [8.0, 0.08, 8.0],
+                    "center": [0.0, -0.10, 0.0],
+                    "halfExtents": [15.5, 0.10, 15.5],
                     "rotationDeg": [0.0, 0.0, 0.0],
-                    "tileSize": 0.25,
-                    "brush": {"kind": "procedural", "base": 90,
-                              "hsv": [0.0, 0.05, 0.42]},
-                    "label": "vehicle-lab-studio-ground",
+                    "tileSize": 0.35,
+                    "materialSlot": 287,
+                    "label": "vehicle-lab-studio-floor",
                 },
                 {
+                    # Seamless cyclorama backdrop wall (slot 288).
+                    "id": "studio-cyclorama-wall",
+                    "layer": 0,
+                    "shape": "roundedBox",
+                    "center": [0.0, 5.8, -11.9],
+                    "halfExtents": [14.6, 5.8, 0.55],
+                    "cornerRadius": 1.6,
+                    "rotationDeg": [0.0, 0.0, 0.0],
+                    "tileSize": 0.5,
+                    "materialSlot": 288,
+                    "label": "vehicle-lab-cyclorama-wall",
+                },
+                {
+                    # Curved floor-to-wall cove transition (same wall slot).
+                    "id": "studio-cyclorama-cove",
+                    "layer": 0,
+                    "shape": "roundedBox",
+                    "center": [0.0, 0.42, -10.85],
+                    "halfExtents": [14.6, 0.50, 0.62],
+                    "cornerRadius": 0.5,
+                    "rotationDeg": [0.0, 0.0, 0.0],
+                    "tileSize": 0.42,
+                    "materialSlot": 288,
+                    "label": "vehicle-lab-cyclorama-cove",
+                },
+                {
+                    "id": "studio-side-wall-left",
+                    "layer": 0,
+                    "shape": "roundedBox",
+                    "center": [-14.4, 5.2, -1.0],
+                    "halfExtents": [0.45, 5.2, 10.2],
+                    "cornerRadius": 1.2,
+                    "rotationDeg": [0.0, 0.0, 0.0],
+                    "tileSize": 0.6,
+                    "materialSlot": 288,
+                    "label": "vehicle-lab-studio-side-left",
+                },
+                {
+                    "id": "studio-side-wall-right",
+                    "layer": 0,
+                    "shape": "roundedBox",
+                    "center": [14.4, 5.2, -1.0],
+                    "halfExtents": [0.45, 5.2, 10.2],
+                    "cornerRadius": 1.2,
+                    "rotationDeg": [0.0, 0.0, 0.0],
+                    "tileSize": 0.6,
+                    "materialSlot": 288,
+                    "label": "vehicle-lab-studio-side-right",
+                },
+                {
+                    # Subtle flush satin display pad (slot 289); top 2 mm above
+                    # the floor so tyres contact the ground without clipping.
                     "id": "studio-ground-inner",
                     "layer": 0,
                     "shape": "roundedBox",
-                    "center": [0.0, 0.005, 0.0],
-                    "halfExtents": [4.2, 0.012, 2.8],
+                    "center": [0.0, 0.001, 0.0],
+                    "halfExtents": [5.6, 0.001, 3.3],
                     "cornerRadius": 0.6,
                     "rotationDeg": [0.0, 0.0, 0.0],
-                    "tileSize": 0.12,
+                    "tileSize": 0.22,
                     "simplifier": 0.02,
-                    "brush": {"kind": "procedural", "base": 90,
-                              "hsv": [0.0, 0.04, 0.30]},
+                    "materialSlot": 289,
                     "label": "vehicle-lab-display-pad",
                 },
             ],
         },
         "terrainConfiguration": {},
-        "initialEnvironment": {},
         "proceduralSeeds": {},
         "materials": {},
         "dynamicLayers": [
@@ -2854,7 +3102,6 @@ def build_scene():
         "dependencyVersions": {"vehicle-lab": "1.0.0"},
     }
     return scene
-
 
 def write_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
