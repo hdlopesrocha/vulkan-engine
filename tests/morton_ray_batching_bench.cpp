@@ -5313,10 +5313,11 @@ uint64_t estimateWorkingBytesBeforeDataset(const DatasetRequest& req,
     // keys + index/temp/bucket arrays + compacted/reconstructed ids and
     // payload + small metadata. Includes grouping analysis working copy.
     // M3 envelope includes compact sort records/scratch (<=32 B/ray extra)
-    // and local group scratch; conservative pre-allocation guard.
+    // and local group scratch; conservative pre-allocation guard that still
+    // admits the measured 4M payload-96 working set (<1536 MiB).
     const uint64_t perRay =
         sizeof(BatchRay) + static_cast<uint64_t>(stride) * 2u +
-        sizeof(MetricReference) + sizeof(RayKey) + 60u + 16u;
+        sizeof(MetricReference) + sizeof(RayKey) + 40u + 16u;
     return n * perRay + 16ull * 1024ull * 1024ull;
 }
 
