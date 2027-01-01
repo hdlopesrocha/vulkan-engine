@@ -192,7 +192,7 @@ def setup_run_cwd(out: Path) -> Path:
     cwd.mkdir(parents=True)
     skip = {
         "screenshot.png", "pipeline_cache.bin", "procedural_materials.bin",
-        "surface_effects.json", "imgui.ini", "app", "server",
+        "surface_effects.json", "imgui.ini", "app", "server", "cache",
     }
     app_path = (BIN / "app").resolve()
     for entry in BIN.iterdir():
@@ -204,10 +204,11 @@ def setup_run_cwd(out: Path) -> Path:
     cache = BIN / "pipeline_cache.bin"
     if cache.is_file():
         shutil.copy2(cache, cwd / "pipeline_cache.bin")
-    else:
-        cache_dir = BIN / "cache"
-        if cache_dir.is_dir():
-            os.symlink(cache_dir.resolve(), cwd / "cache")
+    cache_store = BIN / "cache"
+    if cache_store.is_dir():
+        # Copy the persistent pipeline-cache store so this experiment cannot
+        # mutate bin/cache and each run group owns its warm-cache state.
+        shutil.copytree(cache_store, cwd / "cache")
     return cwd
 
 
@@ -618,8 +619,32 @@ def main() -> int:
         base_c = counter_runs["baseline"][0]
         tile_c = counter_runs["tile_local"][0]
         all_counter = counter_runs["baseline"] + counter_runs["tile_local"]
-        traversal_all_equal = all(
+        pixels_per_frame = 1280 * 720
+
+        def active_frames(run: dict) -> int:
+            rays = run["traversal"].get("rays", 0)
+            return int(rays // pixels_per_frame) if rays % pixels_per_frame == 0 else 0
+
+        def normalized_traversal(run: dict) -> dict:
+            active = active_frames(run)
+            if active <= 0:
+                return {}
+            out = {}
+            for key, value in run["traversal"].items():
+                if key == "maxIters":
+                    out[key] = value
+                elif isinstance(value, int):
+                    out[key] = value // active if value % active == 0 else value / active
+                else:
+                    out[key] = value / active
+            return out
+
+        traversal_raw_all_equal = all(
             r["traversal"] == base_c["traversal"] for r in all_counter)
+        normalized_all_equal = all(
+            normalized_traversal(r) == normalized_traversal(base_c)
+            for r in all_counter)
+        traversal_all_equal = normalized_all_equal
         visibility_exact_equal = all(
             r["visibility_globals"] == base_c["visibility_globals"] and
             r["visibility_totals"] == base_c["visibility_totals"] and
@@ -627,9 +652,12 @@ def main() -> int:
             for r in counter_runs["tile_local"])
         summary["counters"] = {
             "tile_morton_traversal": {
+                "active_frames_per_run": {r["name"]: active_frames(r) for r in all_counter},
                 "baseline_rep1": base_c["traversal"],
                 "tile_local_rep1": tile_c["traversal"],
-                "exact_equal_all_runs": traversal_all_equal,
+                "raw_totals_exact_equal_all_runs": traversal_raw_all_equal,
+                "per_active_frame_exact_equal_all_runs": normalized_all_equal,
+                "normalized_rep1": normalized_traversal(base_c),
             },
             "visibility_rep1": {
                 "baseline_globals": base_c["visibility_globals"],
@@ -639,11 +667,17 @@ def main() -> int:
                 "baseline_classes": base_c["visibility_classes"],
                 "tile_local_classes": tile_c["visibility_classes"],
                 "exact_equal": visibility_exact_equal,
+                "note": ("Visibility counters accumulate across all rendered "
+                         "frames (including pre-ready frames) and vary "
+                         "run-to-run; compare per-active-frame normalized "
+                         "analysis and same-frame-count repeats."),
             },
             "run_to_run": [
                 {
                     "run": r["name"],
+                    "active_frames": active_frames(r),
                     "traversal": r["traversal"],
+                    "normalized_traversal": normalized_traversal(r),
                     "visibility_globals": r["visibility_globals"],
                     "visibility_totals": r["visibility_totals"],
                     "visibility_classes": r["visibility_classes"],
@@ -652,6 +686,7 @@ def main() -> int:
         }
         summary["counters_equal"] = traversal_all_equal and visibility_exact_equal
         summary["traversal_counters_exact_equal"] = traversal_all_equal
+        summary["traversal_counters_raw_totals_exact_equal"] = traversal_raw_all_equal
         summary["visibility_counters_exact_equal"] = visibility_exact_equal
 
         # Default-off proof: unset vs explicit 0 with identical short budget.
@@ -752,7 +787,10 @@ def main() -> int:
                                 encoding="utf-8")
         print(f"M7 GPU experiment complete: {out}")
         print(f"  counters_equal={summary['counters_equal']} "
-              f"traversal_equal={summary['traversal_counters_exact_equal']} "
+              f"traversal_normalized_equal="
+              f"{summary['traversal_counters_exact_equal']} "
+              f"traversal_raw_equal="
+              f"{summary['traversal_counters_raw_totals_exact_equal']} "
               f"visibility_exact={summary['visibility_counters_exact_equal']}")
         print(f"  validation_clean={summary['validation_clean']}")
         print(f"  parity_within_noise={summary.get('parity', {}).get('within_noise')}")
