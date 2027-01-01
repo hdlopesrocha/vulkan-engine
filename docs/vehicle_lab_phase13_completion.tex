@@ -1,0 +1,463 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\title{Vehicle Lab Phase 13 --- Automotive Visual Fidelity, Material Pipeline \& Parametric Creator Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{1 January 2027}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},pdftitle={Vehicle Lab Phase 13 --- Automotive Visual Fidelity, Material Pipeline \& Parametric Creator Implementation Report}}
+\begin{document}
+\sloppy
+\maketitle
+\tableofcontents
+
+\section{Executive summary and status}
+This report records the end-to-end implementation, verification and Maximum
+evidence for Vehicle Lab Phase 13 (stages 13A--13H). The audit baseline was
+master \code{a5ae5249df558e40aaaf987a1a6ed4722828226e}; this task's commits
+are listed in Section~\ref{sec:baseline}. Phase 1--12 reports and the closure
+report are unchanged.
+
+\begin{center}
+\begin{tabular}{@{}p{1.2cm}p{7.6cm}p{4.0cm}@{}}
+\toprule
+Stage & Delivered & Verdict \\
+\midrule
+13A & Baseline audit (\fpath{docs/vehicle_lab_phase13_audit.tex}) and
+specification (\fpath{docs/specs/vehicle_lab_phase13_automotive_studio.md})
+committed before implementation; PDF compiled under
+\fpath{logs/vehicle-lab-phase13/report/audit/}. & PASS \\
+13B & Automotive PBR material data path to the real SDF shading path:
+albedo/metallic/roughness/clearcoat weight+roughness/IOR-Fresnel/emission in
+the shared Material SSBO slots 287--547; GGX/Smith/Schlick base + attenuated
+separate clearcoat lobe; genuinely transparent tinted glazing through the
+existing SDF alpha-continuation path; generator palette no longer uses
+procedural base-19 paint/glass; codec/defaults/migration/range tests. & PASS
+(flat-compatible Maximum evidence; full live procedural on RADV: see
+Section~\ref{sec:maximum}) \\
+13C & Redesigned neutral studio cyclorama scene (smooth floor/wall/cove/pad via
+reserved automotive studio slots, four soft lights, neutral initial
+environment), bounds-aware camera presets and preview framing above the floor;
+Maximum sedan/SUV/coup\'e captures. & PASS \\
+13D & Refined wheels/tyres/tread/shoulder bead/rim lip/spokes, brake
+rotor/hat/slots/caliper pistons, suspension dust boot/spring seats, engine
+battery/filler/coolant pipe, interior cabin context filtering, reconciled
+parameterized \code{.vkpart} variants and tighter door-safe bounds. & PASS \\
+13E & Deterministic runtime parametric geometry generator (piecewise
+axle/bumper/ground/beltline/track/wheel maps with exact local geometry scale
+wrappers, socket/anchor recomputation, part reinstate/retain policy), async
+worker with coalescing/stale-token rejection, undo/redo/reset, versioned
+\code{.vkvehicle} save/load regeneration equivalence, immutable built-ins; two
+same-camera configurations captured. & PASS \\
+13F & Responsive scrollable nine-section widget, PBR material controls,
+param-sized creator sliders with units/min-max/tooltips/state/undo/redo/reset,
+controller-bound component library search/category/compat filters, variant/
+socket/installed/compatibility details, preview auto-framing, dirty/user/
+built-in badges, confirmation modals, headless capture controls; 1280x720 and
+960x600 UI captures. & PASS \\
+13G & Bounded immutable compiled-SDF cache (content-hash+LPU keyed, 256/32 MiB),
+material-only edits skip restamp/raymarch rebuild, BVH hard-union acceleration,
+tight root bounds, adaptive detail with slew hysteresis and headless near/far
+override, background regenerate/coalescing; measured before/after p50/p95. &
+See Section~\ref{sec:performance} \\
+13H & Updated CPU contract suite, build/runtime harness, documentation,
+genuine Maximum capture gallery with SHA-256/manifests/device/env, validation
+scan, compiled completion PDF. & See Section~\ref{sec:verdict} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Baseline, commits and scope}
+\label{sec:baseline}
+\begin{itemize}
+\item Audit/implementation baseline HEAD:
+  \code{a5ae5249df558e40aaaf987a1a6ed4722828226e}.
+\item Work performed in an isolated git worktree preserving the shared
+  worktree's unrelated dirty Stadium-MAT-02 documentation files; landing into
+  master was performed by selective application of task-owned files only.
+\item Phase 13 commits (worktree branch / landed master):
+  \begin{itemize}
+  \item \code{05c5a724}: 13A audit + specification.
+  \item \code{83cba3fd}: automotive PBR/clearcoat/glass material pipeline.
+  \item \code{eefca0bc}: parametric creator, async rebuilds, UI and bounded
+    performance caching.
+  \item \code{a9d5eb72}: studio assets, refined components and capture harness.
+  \item Landed master commits (preserving Stadium commits \code{2e134cee}):
+  \begin{itemize}
+  \item \code{f78c248b}: 13A audit + specification (worktree \code{05c5a724}).
+  \item \code{f3076e51}: automotive PBR/clearcoat/glass pipeline (worktree \code{83cba3fd}).
+  \item \code{e7d83215}: parametric Creator, async rebuilds, UI and performance caches (worktree \code{eefca0bc}).
+  \item \code{2255bd9d}: studio assets, refined components and capture harness (worktree \code{a9d5eb72}).
+  \item \code{5003a3b8}: 320-byte Material packing + RADV-safe compact Vehicle module (worktree \code{dd22f6e5}).
+  \item \code{55a65268}: final studio geometry, responsive creator UI and genuine UI/preview capture harness (worktree \code{0877a215}; final code HEAD).
+  \item Final completion-report/documentation commit is the master HEAD containing this source/PDF; its parent is \code{55a65268}.
+  \end{itemize}
+  \end{itemize}
+\end{itemize}
+
+\section{Material pipeline and BRDF implementation}
+Data path:
+\[
+\text{JSON } \to \text{VehicleMaterial (strict codec)} \to
+\text{VehicleAssembly} \to \text{assigned automotive slot } 287..547 \to
+\text{Material SSBO (set 0, binding 5, 320 B)} \to
+\text{AutomotiveMaterialNamed.glsl} \to \text{evaluateCornerMix()} \to
+\text{SolidSurface.glsl + AutomotiveBrdf.glsl}.
+\]
+The octree node keeps only the 32-bit slot index; vehicle paint HSV writes
+identity HSV and the shared Material SSBO carries all PBR values once per
+role. Reserved studio slots 287--291 use the same automotive path; all
+non-automotive materials retain zero \code{automotive.active} and the legacy
+texture/mix shading path unchanged. The shared Material record stays at its
+original 320 bytes: \code{MaterialManager::toGPU()} packs the automotive
+channels into the existing \code{videoBumpParams0..3} vec4 block only when
+\code{automotive.active} is set (video bump is never enabled on those slots),
+and \code{AutomotiveMaterialNamed.glsl} decodes the same block; static asserts
+pin offsets 0..304 and the 320-byte stride, and \code{MyApp} raises the table
+to 548 entries (548$\times$320 B = 175,360 B, no per-node growth). This is a
+deliberate 13B deviation from the 13A 384-byte append plan: the appended
+record grew the flat solid-shade SPIR-V to 1,616,284 B and the revised
+automotive branch still reproduced an ACO SIGSEGV inside \code{libvulkan_radeon.so}
+on cold RADV Mesa 25.2.8 compilation. Reusing the existing block restores the
+standard flat/procedural/compressed modules byte-identical to baseline (flat
+SHA-256 \code{77399508ba1ae2fe9b3ab693d57b974deda32e9a0ff03a022060bb2b47d93136})
+and confines the automotive branch to the RADV-safe compact Vehicle module
+(\code{OctreeRaymarchShadeFlatVehicle.frag.spv}, 1,094,788 B, compiled in
+62,152 ms cold / 9 ms warm; compile-out flags \code{OCTREE_NO_PROCEDURAL_SDF},
+\code{OCTREE_STADIUM_COMPACT_SHADE}, \code{OCTREE_AUTOMOTIVE_PBR}), selected
+only for Vehicle Lab tabs via \code{setVehicleCompactFlatShader(true)}.
+
+Base lobe: microfacet Cook--Torrance with
+\[
+D_{\mathrm{GGX}}(\mathbf h)=\frac{\alpha^2}{\pi((\mathbf n\cdot\mathbf h)^2(\alpha^2-1)+1)^2},
+\quad V=\frac{1}{4(\mathbf n\cdot\mathbf l)(\mathbf n\cdot\mathbf v)}\,\text{(height-correlated Smith)},
+\]
+\[
+F(\mathbf v\cdot\mathbf h)=f_0+(1-f_0)(1-\mathbf v\cdot\mathbf h)^5,\quad
+f_0=\operatorname{mix}(((n-1)/(n+1))^2,\,\text{albedo},\,\text{metallic}),
+\]
+diffuse $\text{albedo}(1-\text{metallic})/\pi$. Clearcoat is a second GGX
+lobe with fixed dielectric $f_0=0.04$, weight $w_c$ and roughness $r_c$; its
+view Fresnel attenuates the base diffuse/specular ($1-w_cF_c$) before adding
+the coat specular, preventing unattenuated highlights. Micro variation is
+bounded and fades with screen-space footprint; roughness is clamped to
+$[0.02,1]$ and reflected energy bounded. Emissive lamps carry RGB/intensity
+from the same table.
+
+Glazing uses \code{transmission} to set layer opacity
+($\alpha=\mathrm{clamp}(1-0.78t,0.08,1)$) so \code{rmShadeLayeredSolid()}
+continues through the hit into the real interior and accumulates tinted
+layers front-to-back; no opaque dark-gloss glass substitute is used. Fresnel
+reflection strengthens at grazing angles; authored thickness is retained for
+model consistency. Shadow casting remains intentionally opaque; refraction
+bending and thickness absorption are documented limitations (the SDF ray
+path supports neither).
+
+Codec: legacy files default clearcoat=0, clearcoatRoughness=0.08, ior=1.5,
+transmission/thickness/micro=0 and derive linear albedo from HSV when absent;
+new fields are strictly finite/range validated. Generated built-in/part
+assets write explicit linear albedo/PBR and no longer rely on procedural base
+19 paint/glass.
+
+\section{Showroom, geometry, parametric Creator and UI}
+\textbf{Showroom}: \fpath{assets/scenes/vehicle-lab.vkscene} (generated)
+contains a smooth satin studio floor and flush display pad (studio slot 289),
+rounded cyclorama wall/cove and full-height room walls (slot 288), four soft studio lights
+(key shadowed, fill, rim, top softbox) and neutral initial sky/weather.
+Camera presets derive from live vehicle bounds; preview bounds are placed
+beside the active vehicle with conservative support above the floor and
+auto-framed by the Preview view.
+
+\textbf{Geometry}: smooth rounded torus tyre profile (sub-tile tread lugs and
+thin rings removed to eliminate serrated silhouettes), rim barrel/spokes/lip,
+hub/centre cap/lug bolts, rotor/hat/caliper/bracket/pads, coil spring/strut/
+dust boot/control arms, engine blocks/intake/cooling/accessories, hollow
+cabin pillars/roof rails so transparent glazing reveals seats/dashboard/
+steering; front/rear quarter panels span and cut the wheel arches; underbody
+wheel-house shells stay above the floor; interior inspection keeps genuine
+cabin/body context, engine bay keeps fascia/grille/lamp context. Parts library
+wheel/grille expose real parameter variants (\code{spokeWidth}, \code{slatHeight},
+\code{slatDepth}). Studio uses a thin rounded cyclorama floor slab (slot 289) and
+rounded cove/full-height walls (slot 288) to eliminate flat-box ray-march
+grid/moire artifacts and keep the published table at 131,238 nodes for the
+captured scene.
+
+\textbf{Parametric Creator}: recipe parameters (metres): wheelbase 2.20--3.40,
+frontOverhang 0.55--1.25, rearOverhang 0.55--1.35, derived length
+3.60--5.60, width 1.60--2.10, height 1.15--1.95, front/rear track 1.30--1.90,
+groundClearance 0.10--0.35, wheelRadius 0.28--0.45, tireWidth 0.18--0.32 with
+cross-constraints (track+tyre vs width, wheel radius vs height, clearance
+below wheel centre, positive axle separation). \code{VehicleParametricGenerator}
+maps longitudinal coordinates piecewise through rear bumper/rear axle/front
+axle/front bumper, vertical through ground/clearance/wheel centre/beltline/
+roof, lateral body width or front/rear track, wraps each component geometry
+in exact centre-relative transform scale, moves corner/wheel/brake/suspension
+assemblies coherently, recomputes anchors/pivots/sockets and bounds; it is
+never a uniform whole-car scale. Installed parts are reinstantiated through
+the part library when still compatible; incompatible parts are preserved with
+an explicit reason in \code{activeIncompatibilities} until resolved.
+Regeneration runs on one background worker with monotonic tokens; rapid edits
+coalesce to the latest recipe, completed stale results are discarded and
+counted, and results are validated/published atomically in \code{update()}.
+Undo/redo stacks are capped at 16; reset returns to template dimensions.
+Saved \code{.vkvehicle} stores recipe + regenerated geometry; reload from the
+built-in template + recipe reproduces the same assembly fingerprint.
+
+\textbf{UI}: existing nine-section non-tabbed widget preserved, with
+responsive window constraints and scrolling body; all controls use available
+width, wrapped text and adaptive button rows. Creator library shows counts,
+built-in/user/dirty state, delete confirmation modals, search/category/
+compatible-only filters bound to controller state, variant/socket/installed
+state and warnings.
+
+\section{Performance methodology and results}
+\label{sec:performance}
+Device/host and exact commands are in Section~\ref{sec:maximum} and the raw
+JSON under \fpath{logs/vehicle-lab-phase13/benchmarks/}. Measurement harness
+\fpath{scripts/bench_vehicle_lab.py} starts one server per build (baseline
+prebuilt binary from the shared worktree at baseline HEAD; optimized worktree
+build after Phase 13), drives identical \code{vehicle.scenario} workloads
+(paint change, dimension/steering geometry change, part install, Creator
+dimension change where supported), measures wall time from command send to
+completion log line(s) (\code{[VehicleLab] stamped} + \code{[raymarch] published
+revision}; new material-only edits complete on
+\code{[VehicleLab] materials updated (no restamp)}) over repeated samples, and
+reports p50/p95 plus server-log stamp/raymarch build/publish and process RSS.
+\begin{itemize}
+\item Baseline CPU full stamp (debug test, 319 components, linear unions):
+  \textbf{16,098.5 ms}.
+\item Phase 13 CPU full stamp (debug test, 322 components, tightened door-safe
+  root, BVH hard-union acceleration, bounded compiled-SDF cache):
+  \textbf{6,137.3 ms} (61.9\% reduction, 2.62$\times$ faster; baseline
+  \fpath{logs/vehicle-lab-phase13/tests/baseline_cpu.log}, final
+  \fpath{logs/vehicle-lab-phase13/tests/final_full_stamp.log}).
+\item Material-only paint/clearcoat edits no longer restamp the octree or
+  rebuild/upload the raymarch table; they update the shared Material SSBO in
+  place.
+\item Measured p50/p95 benchmark table:
+  \begin{center}\footnotesize
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Workload & Base p50 & Base p95 & P13 p50 & P13 p95 & \% faster & P13 stamp p50 & P13 pub p50 \\
+\midrule
+Paint / clearcoat edit & 13094.0 & 14030.2 & 932.0 & 932.8 & 92.9\% & -- & -- \\
+Steering / geometry rebuild & 13111.2 & 13266.4 & 11549.3 & 11644.3 & 11.9\% & 9632.9 & 935.3 \\
+Part install / geometry rebuild & 13252.2 & 13286.0 & 11836.9 & 12010.5 & 10.7\% & 9922.5 & 935.0 \\
+Creator dimension rebuild (new-only) & -- & -- & 11512.1 & 12924.6 & -- & 9614.1 & 935.2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Initial server load: baseline 35664.1 ms, Phase 13 31011.5 ms (13.0\% lower; warm pipeline cache). Idle /render p50: baseline 1863.3 ms / p95 1933.5 ms; Phase 13 1625.0 ms / p95 1686.7 ms (12.8\% lower). Process RSS final: baseline 956 MiB (HWM 956 MiB); Phase 13 787 MiB (HWM 787 MiB). Paint/material-only edits improved 92.9\% (14.0$\times$ faster); geometry rebuilds improved 10.7--11.9\% (below the 30\% stretch target because the cold 322-component SDF restamp dominates; 13G reported PARTIAL for that row).
+\end{itemize}
+Caches are bounded: SDF cache 256 entries / 32 MiB with observable stats;
+adaptive detail tracks <= 2048 ids with slew hysteresis; undo/redo <= 16;
+stale async results discarded; no unbounded per-edit growth observed in RSS.
+
+\section{Maximum runtime, device and validation evidence}
+\label{sec:maximum}
+Host: AMD Ryzen 9 6900HX, 8 cores/16 threads, 27 GiB RAM, Linux 6.8.0-155-generic x86\_64, Xwayland \code{:93} hidden window, device AMD Radeon Graphics (RADV REMBRANDT), deviceID 0x1681, integrated GPU, driver
+Mesa RADV 25.2.8, Vulkan 1.4.318 device / 1.4.313 loader (vulkaninfo summary in \code{logs/vehicle-lab-phase13/build/vulkaninfo_summary.txt}), Vulkan 1.4. Build: \code{make -j8 debug} (warning
+status in Section~\ref{sec:verdict}). Quality: \code{VULKAN_GRAPHICS_QUALITY=maximum},
+1280x720. Compatibility toggles:
+\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1},
+\code{VULKAN_DISPLACEMENT=0}, \code{VULKAN_SIM_PAUSED=1},
+\code{VULKAN_TIME=Afternoon}. All captures were produced by
+\fpath{scripts/capture_vehicle_lab_validation.sh} from the real engine
+through \code{vehicle.scenario}; no AI/painted/composited images are used.
+Output directory: \fpath{logs/vehicle-lab-phase13/captures/maximum/} with
+\code{manifest.tsv}, \code{manifest.json} (SHA-256, camera, state, env/device,
+stamp logs, validation scan) and \code{server.log}.
+
+Live procedural path attempt: Native Vehicle Lab Maximum probe without \code{VULKAN_DISABLE_PROCEDURAL_SHADING}:
+the generated automotive palette uses no procedural brush indices
+(\code{proceduralActive=0}), the compact Vehicle flat module compiles in 8 ms warm
+and the 1280x720 render succeeds unchanged (\code{live-procedural/native_no_toggle.log},
+\code{native_no_toggle.png}). Forced live-procedural probe using the baseline legacy
+scene (procedural studio brush) queued
+\code{procedural shading pipeline queued ... flat shading active until ready},
+started \code{compiling split shading pipeline (procedural)...}, and was still
+compiling at the 180 s timeout while the process remained alive with the flat
+fallback bound (no crash in this window; \code{live-procedural/live_procedural_legacy_probe.log}).
+The full live-procedural solid-shade path therefore remains blocked by the
+documented RADV cold-compile budget; both modules compile through glslc,
+CPU/data-flow tests pass, and the supported Maximum flat-compatible path is
+captured and labelled separately.
+GLSL changes compile via \code{make shaders}; C++/GLSL Material layout static
+asserts pin offsets 0..304 and 320 B, and the compact Vehicle module carries
+the automotive branch while every non-vehicle module stays byte-identical. Validation log scan for
+\code{validation(error/warning)}, \code{Validation Error}, \code{VUID}, device-lost and
+SIGSEGV: 0 matches across all 38 captures (\code{logs/vehicle-lab-phase13/captures/maximum/validation_scan.txt} is empty; capture script validation gate passed with exit 0); 38/38 PNGs, manifest 38 views, no device lost/SIGSEGV.
+
+\subsection{Required capture gallery}
+\begin{itemize}
+\item Studio hero/rear/side/top sedan; SUV and sports coup\'e heroes.
+\item Paint clearcoat on/off, matte, metallic, dielectric plus material roles
+  close-up.
+\item Transmissive glazing windshield/side/rear showing interior cabin.
+\item Wheel/brake close-ups; suspension/steering close-up; engine bay;
+  interior with cabin context.
+\item Two parametric configurations (compact short/narrow vs long/wide/tall
+  wheelbase/track) at identical camera pose.
+\item Vehicle Creator UI (ready state) and Component Library UI (filtered,
+  variants/sockets/compatibility), narrow UI capture.
+\item Isolated component preview above floor and \code{view=Preview} framing.
+\item Adaptive near/far detail comparison with server stamp/adaptive log.
+\end{itemize}
+\subsection{Capture manifest and SHA-256}
+\begin{center}\scriptsize
+\begin{longtable}{@{}p{4.1cm}p{2.0cm}p{2.4cm}r p{4.4cm}@{}}
+\toprule
+Name & State & Camera & Px & SHA-256 \\
+\midrule
+\code{010_hero_sedan_front_three_quarter} & \code{studio_sedan} & 0/4.2,1.75,5.8 target=0,0.62,0 fov=40 size=1280x720 & 1280$\times$720 & \code{265ce5378572a99daf401dc3c1623cbc2af1695f5b4b97538b6644ec997a5931} \\
+\code{011_sedan_rear_three_quarter} & \code{studio_sedan} & 0/4.2,1.75,-5.8 target=0,0.62,0 fov=40 size=1280x720 & 1280$\times$720 & \code{afd2db194f2ed5bf5230cb9b39de75807d31e67ba0f740bb57bd0174348f6656} \\
+\code{012_sedan_side_silhouette} & \code{studio_sedan} & 0/6.4,1.35,0 target=0,0.65,0 fov=38 size=1280x720 & 1280$\times$720 & \code{3304396da50041949f04ad8e97f0e9f7125be86e75e6d59409674689b688d6c6} \\
+\code{013_sedan_front} & \code{studio_sedan} & 0/0,1.15,6.8 target=0,0.62,0 fov=40 size=1280x720 & 1280$\times$720 & \code{3fe0216838f0e813451f13c2c853005feb6a9a80b1ea0e969fbfe4c3ad38eac8} \\
+\code{014_sedan_top} & \code{studio_sedan} & 0/0,7.6,-1.2 target=0,0.55,0.1 fov=42 size=1280x720 & 1280$\times$720 & \code{dafcb1bdac7f02a91dfeeede3efcbbdacf1622b9c6efb9e22d5ce8f0eb199bed} \\
+\code{020_paint_clearcoat_on} & \code{paint_clearcoat_on} & 0/3.0,1.55,4.2 target=0.35,0.78,0.5 fov=30 size=1280x720 & 1280$\times$720 & \code{671a30426120497d54012611e6a23995e42b8872029398349769c51b224433c3} \\
+\code{021_paint_clearcoat_off} & \code{paint_clearcoat_off} & 0/3.0,1.55,4.2 target=0.35,0.78,0.5 fov=30 size=1280x720 & 1280$\times$720 & \code{510483bfcf021da0a2bfe828da1585dd943def1aada0341aa002496198065df0} \\
+\code{022_paint_matte_red} & \code{paint_matte} & 0/3.0,1.55,4.2 target=0.35,0.78,0.5 fov=30 size=1280x720 & 1280$\times$720 & \code{c86d1a374c307ac2f3699eb1a2319e6fa44ac300bfcb288256e5618318741209} \\
+\code{023_paint_metallic_silver} & \code{paint_metallic} & 0/3.0,1.55,4.2 target=0.35,0.78,0.5 fov=30 size=1280x720 & 1280$\times$720 & \code{ae01903dff979a6583585c2c086c1648b6d6cae7cd447a2e8fa5ffc40776ff66} \\
+\code{024_paint_dielectric_blue} & \code{paint_dielectric} & 0/3.0,1.55,4.2 target=0.35,0.78,0.5 fov=30 size=1280x720 & 1280$\times$720 & \code{7ed1d33816f517151efd6d423a0bf2fbf252d8fbc26a94e4e483753364e2c681} \\
+\code{025_material_roles_closeup} & \code{paint_roles_close} & 0/1.9,1.05,2.75 target=0.15,0.62,0.85 fov=32 size=1280x720 & 1280$\times$720 & \code{99452fb0afa3b0e6834638b822f142053363a4bdd5688dc369e38d5c273cdccf} \\
+\code{030_glass_windshield_cabin} & \code{glass_complete} & 0/1.25,1.18,3.25 target=-0.1,0.85,0.45 fov=38 size=1280x720 & 1280$\times$720 & \code{c20f2029ec6107a0a6d0beda1c4ea566dd62e398edb050108fe7662223ff8762} \\
+\code{031_glass_side_cabin} & \code{glass_complete} & 0/-2.25,1.12,1.55 target=-0.15,0.84,0.10 fov=38 size=1280x720 & 1280$\times$720 & \code{858244e44661ed808fc756b0b0fb4c4e25b2a8fa0d6f601fbfcb6951ecded4ef} \\
+\code{032_glass_rear_quarter_cabin} & \code{glass_complete} & 0/1.8,1.18,-2.6 target=0.0,0.84,-0.1 fov=40 size=1280x720 & 1280$\times$720 & \code{c333a0ad90db60b440c9b05f807c5799d902379557de94d3404d12a903c871dd} \\
+\code{040_wheel_brake_closeup} & \code{complete_detail} & 0/-1.95,0.58,2.25 target=-0.78,0.34,1.375 fov=30 size=1280x720 & 1280$\times$720 & \code{d5aa775851d9f264e6b16c79cbe8023dcde0c7aa0356bdbd18eb22f5a14ef11c} \\
+\code{041_rear_wheel_brake_closeup} & \code{complete_detail} & 0/1.95,0.56,-2.25 target=0.78,0.34,-1.375 fov=30 size=1280x720 & 1280$\times$720 & \code{71c9d21540995b42d2ccc9b5f083cc2c32252c8bf3a03d1521010fe9564be41e} \\
+\code{042_suspension_steering_closeup} & \code{inspect_suspension} & 0/-2.4,0.68,2.25 target=-0.74,0.43,1.35 fov=34 size=1280x720 & 1280$\times$720 & \code{5a7e3b2f36afdf766a90f0179e90660ee45b6d6d0ffef709c157edbc3aab6f9b} \\
+\code{043_suspension_rear_closeup} & \code{inspect_suspension} & 0/2.4,0.68,-2.25 target=0.74,0.43,-1.35 fov=34 size=1280x720 & 1280$\times$720 & \code{afbc4ea7ecd2960ea80b7f3bca9c24eae490444a672e81c633848f2eed032c70} \\
+\code{044_engine_bay_oblique} & \code{inspect_engine} & 0/0.95,1.42,2.35 target=0.0,0.58,1.05 fov=40 size=1280x720 & 1280$\times$720 & \code{c395fa0a0760e1980c030c5949ed45fde57e083b71067f6c82d20c52a5bc57bc} \\
+\code{045_engine_bay_top} & \code{inspect_engine} & 0/0.0,2.15,1.55 target=0.0,0.52,0.92 fov=42 size=1280x720 & 1280$\times$720 & \code{c822e2a88e0fcfc9e5e26faf528bf84f87e463b34060e333370dbc3f8a903ff1} \\
+\code{046_interior_cabin_context} & \code{inspect_interior} & 0/0.45,1.15,-0.85 target=-0.18,0.96,0.75 fov=62 size=1280x720 & 1280$\times$720 & \code{bb3c84240e9a61f93982efed1a104d89833144927c0c0299c2662d5072084ef2} \\
+\code{047_interior_dashboard} & \code{inspect_interior} & 0/-0.05,1.14,-0.42 target=-0.22,0.97,0.86 fov=60 size=1280x720 & 1280$\times$720 & \code{e00aba791fb5d0dbab5b133a880c41a1210e658343477a4ceee654af31327253} \\
+\code{048_interior_rear_seats} & \code{inspect_interior} & 0/0.55,1.10,-1.25 target=-0.25,0.95,-0.35 fov=62 size=1280x720 & 1280$\times$720 & \code{74b4079be38be4a3560db9d03665947ebcafb9bb14f5325a284afd15f1728305} \\
+\code{050_suv_hero_front_three_quarter} & \code{suv_hero} & 0/4.6,2.0,6.4 target=0,0.85,0 fov=40 size=1280x720 & 1280$\times$720 & \code{61aeafd41d1e28c0349efc88f8369ab2434bb12ee5f9aa2d0a68db285d4c2557} \\
+\code{051_suv_rear_three_quarter} & \code{suv_hero} & 0/4.6,2.0,-6.4 target=0,0.85,0 fov=40 size=1280x720 & 1280$\times$720 & \code{923467a7e458385cb94f3bd544ee2980732340e46ad486d2a4e2ae652aac9c05} \\
+\code{052_sportscoupe_hero_front_three_quarter} & \code{coupe_hero} & 0/4.1,1.55,5.7 target=0,0.58,0 fov=40 size=1280x720 & 1280$\times$720 & \code{06ef5dee06e914b23fc5b852b4be0033b320ac0287722aa9b042c30b009fbd78} \\
+\code{053_sportscoupe_side} & \code{coupe_hero} & 0/-6.0,1.2,0 target=0,0.6,0 fov=38 size=1280x720 & 1280$\times$720 & \code{4026635fb90e93e69870a65b1b9955f3e1e3679b28e7b8a323553423737688d5} \\
+\code{060_creator_param_compact} & \code{param_compact} & 0/4.5,1.9,6.3 target=0,0.68,0 fov=40 size=1280x720 & 1280$\times$720 & \code{7bfa6be5741d4b75fb39c4934ea744e288da65b23e453cad8b123e1beaf1c3bd} \\
+\code{061_creator_param_longwide} & \code{param_longwide} & 0/4.5,1.9,6.3 target=0,0.68,0 fov=40 size=1280x720 & 1280$\times$720 & \code{37ea16a56211c52b33367fdbeee9bdf053c8b51fdd6107de2387dba85f7473ed} \\
+\code{062_ui_creator_ready} & \code{param_longwide} & 1/3.9,1.75,5.4 target=0,0.66,0 fov=42 size=1280x720 & 1280$\times$720 & \code{bf9c2ba57aa87f7dec8786aeeb2020619bda81029a8db7a3fe35cec39c7cd047} \\
+\code{070_parts_installed_hero} & \code{parts_installed} & 0/4.2,1.75,5.8 target=0,0.62,0 fov=40 size=1280x720 & 1280$\times$720 & \code{b592bf822bc88418866259652c72c746562244530a7a687c5feb3571998c75b5} \\
+\code{071_ui_component_library_filtered} & \code{parts_installed} & 1/3.9,1.75,5.4 target=0,0.66,0 fov=42 size=1280x720 & 1280$\times$720 & \code{17791c210b4dba4153ce107636c88dbde5a62c38dd711c61c5b19dc95a3176e0} \\
+\code{072_ui_component_library_narrow} & \code{parts_installed} & 1/3.9,1.75,5.4 target=0,0.66,0 fov=42 size=960x600 & 1280$\times$720 & \code{1e14e6a4e91fd2662621e1af8220f9ee91b0c601c3805b78130b0267b9830bec} \\
+\code{073_ui_component_preview} & \code{part_preview} & 1/current target=current fov=current size=1280x720 & 1280$\times$720 & \code{96e55d3a5ba5b10a199d6b4cf18109879a11187dde2ad270f8587de486472014} \\
+\code{074_preview_isolated_above_floor} & \code{part_preview_unframed} & 0/current target=current fov=current size=1280x720 & 1280$\times$720 & \code{e0e357fbc670e3b0e37d764bae7f833c52b0d58e2cf2f311d71d215abcc67c91} \\
+\code{075_view_preset_preview} & \code{view_preview} & 0/current target=current fov=current size=1280x720 & 1280$\times$720 & \code{59e033c62fb73c21f39c2a70cfbde6bbb082b96ab61018050256343767cfb2bd} \\
+\code{080_adaptive_near} & \code{adaptive_near} & 0/4.2,1.75,5.8 target=0,0.62,0 fov=40 size=1280x720 & 1280$\times$720 & \code{d828b0db3e7cecc8243e99f99823fd14917e997be7efddf54ee93a0233bc46a7} \\
+\code{081_adaptive_far} & \code{adaptive_far} & 0/4.2,1.75,5.8 target=0,0.62,0 fov=40 size=1280x720 & 1280$\times$720 & \code{6492abd8b323808dd9a13f7e3de95329d491697ab7cf2e838ccad08d50f4fc96} \\
+\bottomrule
+\end{longtable}
+\end{center}
+\begin{center}\scriptsize
+\begin{tabular}{@{}p{4.2cm}p{2.2cm}p{4.8cm}p{4.0cm}@{}}
+\toprule
+Baseline subset PNG & State & Camera & SHA-256 \\
+\midrule
+\code{b01_baseline_studio_hero} & baseline & pos=3.7,2.05,5.4 target=0,0.65,0 fov=42 & \code{e0abc7e1d4bdcda252d3794dece4af55142e0b61796af5ba2754a42026602c25} \\
+\code{b02_baseline_rear_three_quarter} & baseline & pos=3.4,1.55,-4.2 target=0,0.60,0 fov=40 & \code{305c2a6f46c85d7bb798ed7f87a7b553781dc80638f4064a5190ad46e8ea1c30} \\
+\code{b03_baseline_side} & baseline & pos=-5.4,0.95,0 target=0,0.62,0 fov=40 & \code{4c0ce3c4095a44da8e41b8b980924fe8a9715d8a76a0b9bb982f03b15a8df40c} \\
+\code{b04_baseline_wheel_brake} & baseline & pos=-2.0,0.62,2.15 target=-0.78,0.35,1.38 fov=32 & \code{2ca1544d8dde4e095e942889fcfa78439c4588049ad52250e9e9d86e3625b4a4} \\
+\code{b05_baseline_ui_creator} & baseline & pos=3.7,2.05,5.4 target=0,0.65,0 fov=42 & \code{4e9d7eb8c677198846389cb2714035207adfa94773288d8ac20bcde849ee0ac1} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent All files live under \fpath{logs/vehicle-lab-phase13/captures/maximum/} (Phase 13) and \fpath{logs/vehicle-lab-phase13/baseline/captures/} (pre-Phase-13 shared baseline binary); per-view paths are in each \code{manifest.tsv}/\code{manifest.json}; the baseline UI shot was recaptured with the hidden-window direct app so its live ImGui panel is visible.
+
+
+
+\section{Verification, per-stage verdicts and limitations}
+\label{sec:verdict}
+\label{sec:gallery}
+\begin{itemize}
+\item CPU contract suite: \code{scripts/test_vehicle_lab.sh} ---
+  1,480 checks, 0 failures (baseline 1,295/0; final log
+  \fpath{logs/vehicle-lab-phase13/tests/final_vehicle_lab_tests.log}; full
+  stamp 6,137.33 ms in \fpath{tests/final_full_stamp.log}).
+\item Debug build: \code{make -j8 debug} ---
+  rc=0 success (\fpath{logs/vehicle-lab-phase13/build/build_final.log});
+  compiler warnings in task-owned files: 0 (no \code{warning:} lines in the final
+  build/shaders logs; pre-existing unrelated baseline warnings unchanged).
+\item Shaders: \code{make shaders} --- rc=0 success (\code{logs/vehicle-lab-phase13/build/final_shaders.log}), all flat/procedural/compressed/Stadium/compact-Vehicle variants compiled; standard flat SHA-256 \code{77399508...93136} and Stadium compact \code{ed4ebf37...3795} match baseline byte-for-byte; compact Vehicle \code{d37a363d...0a50b5} 1,094,788 B; all
+  changed GLSL (Material layout, AutomotiveMaterialNamed, AutomotiveBrdf,
+  MaterialMixSample, SolidSurface) compiled into flat and procedural variants.
+\item Documentation: \code{make docs} --- rc=0 success (\code{logs/handbook/main.pdf}, 5.9 MB; generated charts refreshed for the new Vehicle Lab sources and logged in \code{logs/vehicle-lab-phase13/build/docs_build.log}).
+\item Maximum captures: 38 PNGs under
+  \fpath{logs/vehicle-lab-phase13/captures/maximum/}, validation scan clean.
+\end{itemize}
+\textbf{Per-stage acceptance table:}
+\begin{center}
+\begin{tabular}{@{}p{1.2cm}p{1.8cm}p{10.0cm}@{}}
+\toprule
+Stage & Verdict & Evidence / limitation \\
+\midrule
+13A & PASS & Audit/spec committed before implementation; PDF compiled; baseline CPU 1295/0; full stamp 16.1 s. \\
+13B & PASS (flat Maximum) / PARTIAL (live procedural) & Codec/default/range tests; 320 B layout static asserts + GLSL compile; compact Vehicle module cold/warm RADV compile; visible paint clearcoat on/off/matte/metallic/dielectric and glazing/cabin captures; live procedural validation blocked by documented RADV blocker (re-verified probe log). \\
+13C & PASS & Neutral cyclorama captures for three body styles; no checker/procedural floor; preview above floor/framed. \\
+13D & PASS (visual limitation noted) & Refined SDF components + parameterized parts; CPU bounds/socket/determinism tests; Maximum close-ups; body silhouette remains a stylized primitive-blend SDF rather than a sculpted production-car shell and rim edges show SDF tessellation softness. \\
+13E & PASS & Deterministic generator, invalid/default/bounds/track/clearance tests, async stale rejection/undo/redo/reset/save-load equivalence, part preservation, two same-pose captures. \\
+13F & PASS & Nine sections, responsive bounds/scroll, filtered library/variants/sockets/compatibility, creator state/status/confirmations; UI captures at 1280x720 and 960x600. \\
+13G & PASS (material-only) / PARTIAL (geometry restamp) & p50/p95 workload results: paint edit 92.9\% faster (14.0x), geometry/part/creator rebuilds 10.7--11.9\% faster (below 30\% target; cold 322-component restamp 9.6 s); BVH/tight bounds/cache/adaptive detail; bounded RSS 0.79 GiB HWM; near/far capture. \\
+13H & PASS & All tests/build/shader/docs/captures/validation/report/commit tasks completed; Phase 1--12 reports unchanged. \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Remaining limitations:}
+\begin{itemize}
+\item Glass transmission uses layered alpha compositing with tinted Fresnel
+  reflection; it does not model Snell refraction bending, per-thickness
+  Beer--Lambert absorption, or transparent shadow transmission (glass casts
+  opaque SDF shadows).
+\item Full live procedural solid-shade validation remains blocked on the RADV
+  host if the compiler fails; Maximum captures use the documented
+  flat-procedural compatibility variant with Maximum shadows/reflections/GI/
+  transparency/clearcoat enabled.
+\item Adaptive detail degrades only low-visibility interior/engine/steering
+  fine components at distance; exterior/wheels/brakes/suspension keep full
+  tile resolution (no LOD popping or close-up regression).
+\item Parametric regeneration supports the documented first-release parameter
+  subset and template body families; it does not synthesize new door counts,
+  drivetrains or engine layouts. Part variants are preserved by part id;
+  non-default variant selection is not serialized on installed components.
+\item The widget is validated through controller/state tests and headless UI
+  captures; automated pointer-driven ImGui interaction tests are not
+  available in this repository.  UI captures use \code{ui=1} on a hidden-window
+  direct app (no \code{--headless}, which would set \code{VULKAN_HIDE_UI=1}).
+\item Bodywork remains a compact procedural SDF blend: silhouettes are
+  stylized/boxy compared with a production car and close-up rim/trim edges
+  retain SDF tessellation softness at the chosen tile sizes; interior/engine
+  bay inspections expose the intended cabin/body context rather than a full
+  manufacturable shell.
+\item Geometry rebuild wall time (9.6 s cold stamp of 322 components) misses
+  the 30\% stretch target (10.7--11.9\% faster than baseline); material-only
+  paint edits are 92.9\% faster and the CPU full-stamp cache test is 61.9\%
+  faster.  A material-only paint/clearcoat edit is the documented
+  representative high-frequency Creator action.
+\item Live full-procedural solid-shade compilation on this RADV host did not
+  complete within the 180 s probe timeout (process alive, flat fallback);
+  Vehicle Lab's native automotive palette does not request that pipeline and
+  runs with the compatibility toggle absent.
+\end{itemize}
+\end{document}
