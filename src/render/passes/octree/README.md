@@ -149,9 +149,11 @@ iterations, `fieldEvals`, `carryHits`, `discardSkips`, `childSkips`,
 `lodStops`, `bisectEvals`, `waterSecondary`, ring counters,
 `materialClassify`, `gradientEvals`, `maxIters`, `rays`, `hits`) in the
 128-word stats buffer, printed at shutdown. Traversal counters are written
-only by the telemetry module (`OCTREE_TRAVERSAL_STATS`); production
-trace/shade paths compile the calls to no-ops. Visibility and stats buffer
-sizes are logged with the hit-record target line on init/resize.
+only by the telemetry module (`OCTREE_TRAVERSAL_STATS`) in production (and by
+the opt-in Task M7 `OctreeRaymarchTraceStatsFlat.frag.spv` artifact for the
+counter instrumentation arm); production trace/shade paths compile the calls to
+no-ops. Visibility and stats buffer sizes are logged with the hit-record target
+line on init/resize.
 
 ## Exact traversal and shading optimization controls (19 December 2026)
 
@@ -267,11 +269,40 @@ for math, cache invalidation, synchronization, benchmark matrix and measured
 results. The exact shadow-march `(node,t)` carry-forward sample reuse is
 unconditional (not gated on SVSO) and bit-identical.
 
+## Task M7 opt-in tile-local primary-ordering prototype (default off)
+
+`VULKAN_TILE_LOCAL_PRIMARY=1` enables a bounded, default-off primary traversal
+path for the Task M7 GPU evaluation. `TileLocalPrimaryOrder` defines the fixed
+16x16 pixel tile contract: tiles are visited in ascending transient 2D Morton
+key order over a 128x128 padded tile field (x in even key bits, y in odd key
+bits, 16384 padded instances, 98304 six-vertex tile quads, max extent
+2048x2048), with deterministic row-major pixels inside each tile and exact
+once-per-pixel coverage. The GPU vertex stage (`TileLocalTrace.vert`) emits one
+screen-aligned quad per padded instance; out-of-grid instances are degenerate.
+The production flat `OctreeRaymarchTrace.frag` fragment module, descriptor sets,
+72 B push payload, hit-record/depth outputs and production shading pass are
+reused unchanged; an isolated opt-in pipeline layout makes the 72 B push block
+visible to vertex+fragment stages. The default production fullscreen pipeline,
+layout, cache identity and behavior are untouched when the switch is off/0.
+Any unsupported extent, non-flat/virtual trace, missing shader/pipeline or
+failed opt-in layout logs one fallback and records the unchanged production
+`Fullscreen.vert` trace. `VULKAN_TILE_LOCAL_PRIMARY_STATS=1` additionally uses
+`OctreeRaymarchTraceStatsFlat.frag.spv` (same flat trace source with
+`OCTREE_TRAVERSAL_STATS=1`) for both baseline and tile-local instrumentation
+arms; normal trace/shade modules stay counter-free. `MyApp`'s
+`VULKAN_TILE_LOCAL_PRIMARY_BENCH=1` emits a `[M7 Bench]` shutdown line with
+mean/median/p95/min/max/stddev/IQR for traversal, total GPU and split shading
+samples. Canonical Morton, Phase 6B, secondary rays and all production defaults
+are unchanged. The bounded GPU evaluation and explicit Option B no-go decision
+are in [`docs/morton_coherent_ray_batching_gpu_tile_local_prototype.tex`](../../../docs/morton_coherent_ray_batching_gpu_tile_local_prototype.tex)
+(evidence under `logs/morton-coherent-ray-batching/m7-gpu-tile-local-prototype/`).
+
 ## Contents
 
 | File | Purpose |
 |---|---|
 | `OctreeRaymarchRenderer.hpp`, `.cpp` | Table upload and revision tracking (node table plus revision-shared compressed scene table), set-2 layout/descriptors (binding 2 compressed table + zeroed dummy), traversal/shading split, compressed shader variant requests, telemetry-only debug pass, derive compute dispatch, the raymarch draws and experimental SVSO controls/cache/statistics resources. |
+| `TileLocalPrimaryOrder.hpp`, `.cpp` | Task M7 CPU-side tile-local ordering contract/test mirror: fixed 16x16 tiles, 7-bit 128x128 padded Morton field, transient 2D tile Morton key/instance decode, deterministic pixel visit order, dimension eligibility/fallback and scheduled work-count helpers. Never changes canonical Morton or default rendering. |
 
 ## Notes
 
@@ -293,7 +324,7 @@ unconditional (not gated on SVSO) and bit-identical.
 - **Shader variant selection** — `MyApp::preRenderPass()` passes the published raymarch table's raw referenced brush indices (`OctreeRaymarchTable::activeBrushIndices`, collected while building the table from stored nodes) to the generator, which expands procedural brushes and explicit Texture Mixer entries with per-entry MSB into the active procedural material set. It then asks `OctreeRaymarchRenderer::setProceduralShaderRequired()` for the trace (procedural CSG geometry when displacement is enabled + active relief) and shade (live procedural 3D shading when an active procedural brush/profile is enabled) variants. The renderer logs `shader variant trace=<flat|procedural> shade=<flat|procedural> selected` once per change. Loaded-only scenes stay `trace=flat shade=flat` and never request a procedural module; a procedural request logs `procedural ... pipeline queued (asynchronous compile, High priority)` (trace and solid shading independently; water shading only when `VULKAN_PROCEDURAL_WATER=1`) and selects the procedural variant once the corresponding job's handle is published; procedural Minimal flat uses `trace=flat shade=procedural`. `proceduralPipelinesPending()` reports unresolved requested variants so headless `VULKAN_BENCH_EXIT_AFTER` captures and benchmark sampling wait for the requested variant (including opt-in water shading) instead of exiting on flat fallback frames.
 - **Compact live-stadium module for RADV Mesa 25.2.8** — the full procedural solid-shade module (`OctreeRaymarchShade.frag`, 1,854,024 B) reproducibly SIGSEGVs inside `libvulkan_radeon.so` during RADV Mesa 25.2.8 ACO cold compilation on the reference Rembrandt host, while the same SPIR-V creates a pipeline on llvmpipe. `ProceduralShadeMode.{hpp,cpp}` selects `ProceduralShadeMode::StadiumCompact` only when the active scene is Football Stadium and the queried driver is `radv` with `Mesa 25.2.8` in `driverInfo`; every other driver/scene keeps the full module. The compact variant is the same source compiled by the Makefile target `OctreeRaymarchShadeStadium.frag.spv` with `OCTREE_NO_LEGACY_PROCEDURAL=1 -DOCTREE_STADIUM_COMPACT_SHADE=1`: it compiles out the unused dynamic-SDF evaluator, Surface Effects/Graph runtime and generic Graph interpreter, and adds a live stadium overlay (`proc3ApplyStadiumLiveOverlay` in `MaterialMixSample.glsl`) over the generated procedural cache layer for dedicated bases 199..252 / profiles 113..166 (microgeometry, geometry-aware weathering, optical clamps and LED emission from the live profile table record). It is still a live procedural live-mode pipeline (never a flat/baked fallback): compile logs tag `(procedural, compact-stadium)`, adoption logs `procedural shading pipeline adopted (live mode=compact-stadium, module=..., handle=...)`, and selection logs `shade=procedural live_mode=compact-stadium`. The flat module remains bound only while the async compile is pending or if the live job genuinely fails; failure logs `fallback=flat` explicitly. The compact overlay also applies live-profile metallic from `surfaceA.z/surfaceA.w` for metal ids (the flat cache has no metallic channel), models translucent acrylic roof panels with profile-glaze-driven opacity/diffuse reduction and a Fresnel/sky-reflection floor (`proc3StadiumCompactAcrylicOptical`) while preserving tint/panel detail, and uses `Proc3StadiumCompact.glsl` strict half-Nyquist filtering (`proc3StadiumDetailFade`, full <=0.20 and zero at 0.50 cycles/pixel) for all micro/weathering/LED waves. Full procedural and flat SPIR-V stay byte-identical.
 - **Flat/procedural module split and trace-size guard** — flat modules (`OctreeRaymarch*Flat.frag.spv`) compile with `OCTREE_NO_PROCEDURAL_SDF` and exclude the legacy Proc3 evaluator/branches but keep the generic Graph runtime used by Surface Effects and Graph-driven materials; the procedural trace/telemetry base modules compile with the trace source's `OCTREE_PROCEDURAL_GEOMETRY_ONLY` (geometry-only SDF, no shading fBm). `scripts/bench_procedural_testshape.sh` and the GPU path of `scripts/test_procedural_materials.sh` fail if `OctreeRaymarchTraceFlat.frag.spv` exceeds 600,000 B or `OctreeRaymarchTrace.frag.spv` exceeds 740,000 B (or if flat is not smaller than procedural). The guard was raised from 340,000/600,000 B for the 19 December exact-traversal/telemetry pass and to 600,000/740,000 B for the Graph/Surface Effects field core in `RaymarchField.glsl`/`SurfaceEffectField.glsl`. Current sizes after the Graph/Surface Effects update are 554,388 B flat trace, 616,156 B procedural trace, 1,279,796 B flat/1,387,672 B procedural solid shade, 1,098,120 B flat/1,246,040 B procedural water shade, 640,776 B flat/702,576 B procedural telemetry, 649,716 B virtual trace and 1,628 B virtual debug. The full procedural solid module disables the compact geometry-aware indirect branch (`RaymarchCompactTrace.glsl`) and the water-only module skips Graph-backed appearance requests in `SurfaceEffectShading.glsl` to avoid a RADV/Rembrandt ACO segfault; the flat solid/water pipelines keep the Graph runtime and geometry field. Warm cache pipeline creation is 0–34 ms; cold RADV compiles remain expensive and are lazy/asynchronous.
-- Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` (via `rmHitDepth()`, strictly below the 1.0 miss sentinel) plus a per-pixel hit record; `OctreeRaymarchShade.frag` (solid) and `OctreeRaymarchWaterShade.frag` (water) read that record and run the shared shading body with pinned-depth `VK_COMPARE_OP_GREATER` miss rejection (depth write off; `VULKAN_SHADE_DEPTH_REJECT=0` restores the legacy depth-disabled pipelines). Both are built as flat (`OCTREE_NO_PROCEDURAL_SDF`) and procedural compile-time modules; loaded-only frames bind the flat trace/shade/water pair, procedural Minimal flat binds flat trace + procedural shading, and active procedural CSG binds procedural geometry trace + procedural shading. While a procedural job is still compiling, the pass uses the flat module(s). The water pipeline defaults to the flat water module with the baked procedural texture fallback; `VULKAN_PROCEDURAL_WATER=1` additionally queues the full procedural water-only module (`OctreeRaymarchWaterShade.frag`, ~1.2 MB SPIR-V) whose RADV cold compile ran for over 8 minutes and drove the 27 GiB reference machine into host-memory exhaustion/OOM, so it is never compiled unless requested. The 13 march-telemetry views instead use the `OctreeRaymarchTelemetry.frag` shader, which marches the primary ray, emits only those debug views, and is the only module carrying opt-in traversal attribution counters; the dormant `OctreeRaymarch.frag` monolithic fallback is not compiled or loaded.
+- Shipped path is two passes: `OctreeRaymarchTrace.frag` marches and writes `gl_FragDepth` (via `rmHitDepth()`, strictly below the 1.0 miss sentinel) plus a per-pixel hit record; `OctreeRaymarchShade.frag` (solid) and `OctreeRaymarchWaterShade.frag` (water) read that record and run the shared shading body with pinned-depth `VK_COMPARE_OP_GREATER` miss rejection (depth write off; `VULKAN_SHADE_DEPTH_REJECT=0` restores the legacy depth-disabled pipelines). Both are built as flat (`OCTREE_NO_PROCEDURAL_SDF`) and procedural compile-time modules; loaded-only frames bind the flat trace/shade/water pair, procedural Minimal flat binds flat trace + procedural shading, and active procedural CSG binds procedural geometry trace + procedural shading. While a procedural job is still compiling, the pass uses the flat module(s). The water pipeline defaults to the flat water module with the baked procedural texture fallback; `VULKAN_PROCEDURAL_WATER=1` additionally queues the full procedural water-only module (`OctreeRaymarchWaterShade.frag`, ~1.2 MB SPIR-V) whose RADV cold compile ran for over 8 minutes and drove the 27 GiB reference machine into host-memory exhaustion/OOM, so it is never compiled unless requested. The 13 march-telemetry views instead use the `OctreeRaymarchTelemetry.frag` shader, which marches the primary ray, emits only those debug views, and is the module carrying production opt-in traversal attribution counters (the opt-in M7 stats flat trace artifact also compiles them for instrumentation); the dormant `OctreeRaymarch.frag` monolithic fallback is not compiled or loaded.
 - **T10 shader iteration.** `init()` reports every OctreeRaymarch pipeline separately at default verbosity:
   `compiling split traversal pipeline...` → `traversal pipeline=<h> (compiled in <ms> ms)`,
   `compiling split shading pipeline...` → `shading pipeline=<h> (compiled in <ms> ms)`,

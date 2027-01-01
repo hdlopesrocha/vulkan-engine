@@ -101,7 +101,9 @@ counters (\code{rootTests}, \code{earlyRoots}, \code{rootMarches},
 \code{bisectEvals}, \code{waterSecondary}, ring descents/cells/duplicates,
 \code{materialClassify}, \code{gradientEvals}, \code{maxIters} and
 \code{rays}); they are compiled only into \code{OctreeRaymarchTelemetry.frag}
-via \code{OCTREE_TRAVERSAL_STATS}, so production trace/shade modules keep the
+via \code{OCTREE_TRAVERSAL_STATS} in production (plus the opt-in Task M7
+\code{OctreeRaymarchTraceStatsFlat.frag.spv} build artifact used by the
+bounded tile-local experiment), so production trace/shade modules keep the
 call sites as zero-cost no-ops. Every counter is atomic and gated by
 \code{rvmStatsEnabled()}.
 

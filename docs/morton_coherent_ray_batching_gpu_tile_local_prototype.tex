@@ -1,0 +1,642 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  frame=single,
+  framesep=3pt,
+  xleftmargin=3pt,
+  xrightmargin=3pt,
+  backgroundcolor=\color{gray!7},
+  rulecolor=\color{gray!45},
+  aboveskip=5pt,
+  belowskip=5pt,
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\EvV}{\textbf{[V]}}
+\newcommand{\EvH}{\textbf{[H]}}
+\newcommand{\EvP}{\textbf{[P]}}
+\newcommand{\EvE}{\textbf{[E]}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.65em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{2pt}
+\sloppy
+
+\title{Vulkan Engine --- Morton-Coherent Ray Batching\\\large Task M7 Bounded GPU Tile-Local Primary-Ordering Prototype and Honest GPU Evaluation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{1 January 2027}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Morton-Coherent Ray Batching: Task M7 Bounded GPU Tile-Local Primary-Ordering Prototype and Honest GPU Evaluation},
+  pdfauthor={Henrique Lopes Rocha}
+}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabularx}{\textwidth}{L{0.24\textwidth}Y}
+\toprule
+Document type & Task M7 bounded GPU tile-local primary-ordering prototype, correctness/validation evidence and honest GPU timing/counter evaluation report \\
+Scope & Smallest credible bounded GPU experiment comparing production fullscreen primary pixel order with a default-off, deterministic 16$\times$16 tile-local Morton-ordered primary traversal path using real production flat trace traversal math, Maximum 1280$\times$720 captures, GPU timestamps, work counters and validation. No production default change, no global GPU sort/wavefront, no secondary-ray semantics change and no canonical Morton/Phase 6B change \\
+Implementation & Added \fpath{src/render/passes/octree/TileLocalPrimaryOrder.hpp/.cpp}, \fpath{shaders/renderer/octree/TileLocalTrace.vert}, opt-in renderer path/layout/pipeline selection in \fpath{OctreeRaymarchRenderer.cpp/.hpp}, opt-in stats flat trace build target in \fpath{Makefile}, opt-in \code{[M7 Bench]} summary in \fpath{src/app/MyApp.hpp}, \fpath{scripts/test_tile_local_primary_order.sh}, \fpath{scripts/bench_morton_tile_local_primary_gpu.py}, \fpath{tests/tile_local_primary_order_test.cpp}; docs/report rows and handbook updates. Canonical Morton linked read-only and unchanged \\
+Base revisions & M6 baseline \code{6bf1e461051efd4ba074f83602fe508a445461e4}; implementation \code{4c6b5397a6f30df9cadc2e6504ab38a5041a36c5}; harness amendment \code{5693a60fbdca5ddebf3995997e51023c8fed539f} (full GPU run revision); post-run harness normalization/isolation \code{a2848b7e}; branch \code{master} \\
+Evidence & \fpath{logs/morton-coherent-ray-batching/m7-gpu-tile-local-prototype/}: preregistration and addendum, environment/device logs, build/test/regression logs, SPIR-V validation, full warm-cache GPU run under \fpath{gpu-primary/} (22 app logs, captures, timing CSV/JSON, counter logs/normalized analysis, validation scan) and preserved failed/smoke attempts \fpath{failed-attempts/} \\
+Verdict & \textbf{PASS WITH LIMITATIONS} (bounded experiment executed, correctness/validation/parity pass with declared limitations; negative performance result) \\
+Recommendation & \textbf{Option B --- bounded prototype validates pipeline correctness/parity/validation but no meaningful GPU benefit observed $\to$ stop/no-go}; prototype remains default off, no production adoption \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent\textbf{Evidence convention.} \EvV\ = verified current-run source fact,
+CPU test, GPU measurement or validation result from the committed implementation
+and preserved evidence; \EvH\ = historical M1--M6 context; \EvP\ = proposed
+future work; \EvE\ = hypothesis/unverified expectation. GPU timestamps are
+genuine Vulkan query facts; traversal/visibility counters are GPU atomic
+software counters; hardware L1/L2 cache, memory-transaction and SIMD-divergence
+counters are unavailable and are never fabricated. No CPU timing is
+extrapolated to GPU.
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+Task M7 executed the bounded GPU tile-local primary-ordering prototype
+requested by the M6 Option 1 recommendation without changing production
+rendering defaults. The chosen least-invasive path is an opt-in/default-off
+16$\times$16 tile-local trace vertex stage: \fpath{TileLocalTrace.vert} emits
+one screen-aligned six-vertex quad per padded tile instance in ascending 2D
+Morton tile-key order over a fixed 128$\times$128 padded tile field while the
+unchanged production flat \fpath{OctreeRaymarchTrace.frag} fragment module,
+descriptor sets, 72\,B push payload, traversal mathematics, hit-record/depth
+outputs, visibility contract and production shading pass are reused. When the
+env switch is unset or \code{0}, production pipelines, layouts, cache identity,
+shaders and output are untouched; unsupported extents, non-flat/virtual traces
+or unavailable opt-in pipelines log once and fall back to the unchanged
+production fullscreen trace.
+
+\textbf{What was verified \EvV.}
+\begin{itemize}
+\item CPU contract \fpath{scripts/test_tile_local_primary_order.sh}: 75 checks,
+  0 failures (default-off env parser, eligibility/fallback, transient 2D tile
+  Morton key, padded instance decode, exact once-per-pixel permutation with no
+  drops/duplicates, deterministic row-major within-tile order, scheduled work
+  counts 3600 valid tiles / 921600 pixels / 16384 instances / 98304 vertices)
+  plus static instrumentation-layout/source checks.
+\item Genuine Maximum 1280$\times$720 debug-build GPU run on AMD Radeon
+  Graphics (RADV REMBRANDT), Vulkan 1.4.318, Mesa 25.2.8 on the fixed clean
+  Test scene/camera, 5 interleaved timing repetitions $\times$ 32 ready frames,
+  2 interleaved counter repetitions per arm $\times$ 16 ready frames,
+  default-off unset/zero pair $\times$ 8 ready frames and GPU-assisted
+  validation pair $\times$ 4 ready frames. All 22 app runs exited rc 0; 0
+  validation errors/VUIDs/device-loss diagnostics across all logs including the
+  GPU-assisted pair.
+\item Pixel parity baseline vs tile-local rep 1: mean 0.0005, differing
+  0.0017\%, max 345, inside the measured run-to-run noise floor (same-arm
+  baseline/tile reps and default-off unset-vs-zero pair mean 0.0003--0.0007,
+  differing 0.0016--0.0018\%, max 255--349). Genuine PNG captures are preserved
+  and inspected by pixel statistics; default-off pair uses the production
+  \code{trace=flat} pipeline with no M7 shader/pipeline/log activation.
+\item Traversal attribution counters (words 80..100) normalized per active
+  rendered frame are \emph{exact equal} across all four counter runs (baseline
+  20/20 active frames, tile-local 18/20 pre-ready active frames; per active
+  frame: rays 921600, hits 241097, root tests 1843200, root marches 921600,
+  node visits 8486352, field evals 241199, leaf iterations 241199, non-leaf
+  iterations 12750844, child skips 7393133, LOD stops 241199, gradient evals
+  241201, max iterations 91). Visibility stats counters accumulate over all
+  rendered frames and vary slightly run-to-run even between baseline repeats;
+  they are reported honestly and not used as an exact parity gate.
+\item GPU timing shows \textbf{no benefit and a measurable regression} for the
+  tile-local path on this bounded test: across-run median of per-run traversal
+  medians 39.357\,ms (tile-local) vs 27.357\,ms (baseline), ratio 1.4387
+  (+43.9\%); mean of run medians 43.434 vs 27.816\,ms (+56.1\%); across-run
+  median total GPU 220.880 vs 207.907\,ms (+6.2\%). One tile-local run
+  (rep 3, traversal median 59.601\,ms, total GPU median 299.910\,ms) showed a
+  global all-pass slowdown consistent with shared-host load and is retained,
+  not excluded; even the fastest tile-local traversal run (39.151\,ms) is
+  slower than the slowest quiet baseline (27.282--29.622\,ms).
+\item Build/regressions/docs: \code{make -j8 debug} warning-free; affected
+  SPIR-V modules pass \code{spirv-val}; Morton spatial-index test+benchmark,
+  progressive raymarch/Task H/streaming/LOD/residency, scene docs, renderer
+  world/chunk residency, camera priority and hierarchical work-queue
+  regressions pass; \code{make docs} builds; READMEs and handbook decision
+  register updated.
+\end{itemize}
+
+\textbf{Decision \EvV.} \textbf{Option B --- stop/no-go.} The bounded prototype
+validates pipeline implementation, exact traversal work and visual/validation
+correctness, but tile-local primary ordering produced no meaningful GPU
+benefit and was slower in both traversal and total GPU time under the fixed
+scene/camera/profile/resolution/frame budget. No production adoption, no
+global GPU sort/wavefront, and no claims about L1/L2 cache hits,
+memory-transaction reduction, SIMD divergence or production frame-time speedup
+are made.
+
+\section{Baseline, repository state and changed files}
+
+The task started from clean \code{master} at M6 merge
+\code{6bf1e461051efd4ba074f83602fe508a445461e4} (M6 implementation
+\code{0265d14a}, report \code{f494027a}). The implementation was committed via
+\code{MSG="perf: prototype bounded GPU tile-local primary ordering"
+ALERT\_MODE=off make commit} as \code{4c6b5397} and a harness amendment
+\code{5693a60f}; the full GPU evidence run records \code{git\_head=5693a60f}
+and an empty \code{git status --short} in \fpath{gpu-primary/summary.json}.
+After observing the cumulative-counter active-frame-count issue in the full
+run, the driver was updated in \code{a2848b7e} to normalize per active frame and
+to copy (rather than symlink) the persistent cache store for future isolated
+runs; binary and shaders were unchanged by that post-run script edit.
+
+Task-owned files: new \fpath{src/render/passes/octree/TileLocalPrimaryOrder.hpp},
+\fpath{TileLocalPrimaryOrder.cpp}, \fpath{shaders/renderer/octree/TileLocalTrace.vert},
+\fpath{tests/tile_local_primary_order_test.cpp},
+\fpath{scripts/test_tile_local_primary_order.sh},
+\fpath{scripts/bench_morton_tile_local_primary_gpu.py}; modified
+\fpath{Makefile}, \fpath{src/render/passes/octree/OctreeRaymarchRenderer.cpp/.hpp},
+\fpath{src/app/MyApp.hpp}; documentation/report/README/handbook updates.
+Canonical Morton sources/contracts, Phase 6B scheduling/streaming/Task H,
+secondary/reflection/refraction/GI/shadow semantics and unrelated systems were
+not modified. Existing production shader sources, production trace/shade
+pipelines and their cache identity remain unchanged; the opt-in stats trace
+module is a separate build artifact from the same flat trace source.
+
+\section{Audit of the production primary-ray path and infrastructure}
+
+The production primary path is the two-pass split octree SDF raymarcher
+\EvV:
+\begin{itemize}
+\item Pass 1 \fpath{OctreeRaymarchTrace.frag} includes
+  \fpath{RaymarchPrelude.glsl} and \fpath{RaymarchPrimary.glsl}; it reconstructs
+  rays from \code{gl\_FragCoord} and the inverse view-projection UBO, calls
+  the same \code{rmTraversePrimary}/\code{rmMarchRoot} traversal mathematics,
+  writes depth via \code{rmHitDepth()} and writes a 48\,B/px hit record into
+  three RGBA32F colour attachments (position+t, normal+node, root+material+
+  flags+iterations). Misses discard, leaving cleared records.
+\item The trace pipeline is built from \fpath{Fullscreen.vert} plus the flat
+  trace fragment module, with descriptor sets 0 (scene), 1 (empty slot for
+  trace), 2 (octree node/root/dynamic/compressed/water/character tables), 3
+  (hit-record samplers + per-frame visibility map + shared 128-word stats
+  buffer), a 72\,B FRAGMENT push range and depth test/write
+  \code{VK\_COMPARE\_OP\_LESS}. The production shading pass consumes the hit
+  record/depth and writes final colour; misses are depth-rejected via pinned
+  viewport depth \code{[1,1]} and \code{GREATER}.
+\item Traversal GPU time is measured by the production \code{GpuProfiler}
+  timestamp slots 0/1 (traversal) and 2/3 combined shading (4/5 solid, 6/7
+  water); \code{VULKAN\_BENCH\_REPORT=1} prints \code{[Bench]} means/median/
+  p95 at shutdown. \code{VULKAN\_BENCH\_EXIT\_AFTER=N} waits for scene content,
+  raymarch table and requested pipeline readiness, counts N ready frames and
+  requests clean exit with the exit screenshot.
+\item Production trace/shade modules compile \code{OCTREE\_TRAVERSAL\_STATS}
+  counter calls as no-ops; only the telemetry-only debug module compiles
+  traversal attribution atomics words 80..100. Visibility per-class/global
+  counters (128-word stats buffer, \code{VULKAN\_VISIBILITY\_STATS=1}) are
+  runtime-gated in the production shaders.
+\item Debug builds enable Khronos validation layers plus synchronization
+  validation by default; \code{VULKAN\_GPU\_ASSISTED=1} enables GPU-assisted
+  validation and reserve binding slot. The validation callback aborts on
+  errors/warnings; the harness scans every log for Validation Error, VUID,
+  device-loss and error diagnostics.
+\item Hardware L1/L2 cache, memory-transaction and SIMD-divergence counters
+  are unavailable on this host (\code{perf\_event\_paranoid=4}, no
+  \code{rgp}/\code{umr}/\code{CAP\_PERFMON}), as recorded in M1/M6 \EvH.
+\end{itemize}
+
+\section{Chosen experiment and rejected alternatives}
+
+\textbf{Chosen Option A variant (least invasive) \EvV.} An opt-in/default-off
+vertex-shader path for the existing production trace fragment pipeline:
+\begin{itemize}
+\item \fpath{TileLocalTrace.vert} generates a 6-vertex quad for each padded
+  tile instance, using the same NDC mapping as the production fullscreen
+  triangle and the same 72\,B \code{OctreeRaymarchPush} block (viewport used
+  by the vertex stage; fragment block unchanged). Padded/out-of-grid instances
+  emit degenerate \code{vec4(2,2,0,1)} vertices and cover no pixels.
+\item The production flat \fpath{OctreeRaymarchTrace.frag} fragment module and
+  exact production hit-record/depth/visibility outputs are reused, and the
+  existing production solid/water shading pass reads the same attachments.
+  Only the trace vertex stage and an isolated opt-in pipeline layout (same four
+  descriptor set layouts, 72\,B push visible to VERTEX$\vert$FRAGMENT) differ.
+\item \code{VULKAN\_TILE\_LOCAL\_PRIMARY=1} (exact \code{"1"} only) builds the
+  opt-in layout/pipeline. Default/unset/\code{0} never creates them or loads
+  their shader modules. Unsupported extent ($>$2048 or zero), non-flat active
+  trace variant, virtual trace or unavailable opt-in pipeline falls back to
+  the unchanged production fullscreen trace with a one-time log.
+\item \code{VULKAN\_TILE\_LOCAL\_PRIMARY\_STATS=1} selects the opt-in
+  \fpath{OctreeRaymarchTraceStatsFlat.frag.spv} artifact (same flat trace
+  source compiled with \code{OCTREE\_TRAVERSAL\_STATS=1}) for both baseline
+  and tile-local counter arms; production trace modules remain counter-free.
+\item \code{VULKAN\_TILE\_LOCAL\_PRIMARY\_BENCH=1} makes \code{MyApp} print an
+  opt-in \code{[M7 Bench]} line with per-frame traversal/total/split-shading
+  mean/median/p95/min/max/stddev/IQR; no rendering behavior changes.
+\end{itemize}
+
+\textbf{Rejected alternatives (recorded).}
+\begin{itemize}
+\item \emph{Compute/indirect primary traversal path}: the production set-0/2/3
+  descriptor layouts are largely FRAGMENT-stage resources, so a compute path
+  would need new compute-compatible descriptor layouts/resources, output-image
+  storage/depth bridge and duplicate shading parity handling — materially more
+  invasive than reusing the production fragment pipeline.
+\item \emph{Isolated developer compute microbenchmark (Option B standalone)}:
+  would require duplicating scene/node-table/camera plumbing and risked
+  divergence from production traversal math; the chosen path runs the real
+  production fragment traversal on the real scene/table/camera.
+\item \emph{Option C BLOCKED}: not selected because the bounded opt-in path
+  built, validated and produced genuine GPU evidence on this host.
+\end{itemize}
+
+\section{Tile-local ordering, mapping and bounds}
+
+\textbf{Fixed ordering contract \EvV.}
+\begin{itemize}
+\item Tile dimensions: 16$\times$16 pixels. Padded tile field: 7 bits per axis
+  (128$\times$128 padded tile grid, maximum supported extent 2048$\times$2048).
+  Padded instance count: $2^{14}=16384$; \code{gl\_InstanceIndex} equals the
+  transient 2D Morton tile key with tile x bits in even key bits and tile y
+  bits in odd key bits. This key is local to the experiment and does not
+  change canonical \code{MortonCode}.
+\item Valid tiles: $\lceil W/16\rceil \times \lceil H/16\rceil$; at 1280$\times$720
+  this is 80$\times$45 = 3600 valid tiles from 16384 padded instances, with
+  edge tiles clipped to the screen extent (720 is divisible by 16; test also
+  covers 13$\times$7, 17$\times$33 and 1$\times$1).
+\item Deterministic within-tile pixel order: row-major pixels inside each tile.
+  Each pixel is mapped to its original pixel ID exactly once; the CPU contract
+  checks exact once-per-pixel permutation/no drops/no duplicates and verifies
+  tile instance order is strictly ascending Morton key.
+\item GPU draw: \code{vkCmdDraw(cmd, 6, 16384, 0, 0)} = 98,304 scheduled vertex
+  invocations per frame (6 vertices per padded tile instance), covering the
+  screen by non-overlapping screen-aligned quads; tile submission order is
+  ascending Morton key.
+\item Bounds/fallback: only extents in $[1,2048]$ per axis and the flat trace
+  variant with available opt-in pipeline are eligible; everything else falls
+  back to the production fullscreen trace (CPU test covers disabled env,
+  missing pipeline, zero and $>$2048 extents; GPU logs record active vs
+  fallback).
+\item Scheduling caveat: the prototype controls primitive/instance submission
+  order; actual GPU rasterizer/wavefront scheduling may reorder or parallelize
+  primitives across tiles. This is an explicit limitation, not a claim of
+  hardware wave ordering or cache behavior.
+\end{itemize}
+
+\section{Instrumentation and counter availability}
+
+\begin{itemize}
+\item \textbf{Genuine GPU timing:} production \code{GpuProfiler} timestamp
+  query pools (3 frames in flight, Vulkan synchronization2
+  \code{vkCmdWriteTimestamp2} \code{ALL\_COMMANDS}; slots 0/1 bracket
+  \code{recordTraversalPass}, total GPU and split shading from production
+  slots). Warmup and measured frames are separate; measured windows are 32
+  ready frames per repetition, 5 interleaved repetitions. Both arms use
+  identical timestamp instrumentation; timing logs do not enable visibility/
+  traversal stats atomics.
+\item \textbf{Work/instrumentation counters:} counter arms use the identical
+  opt-in \fpath{OctreeRaymarchTraceStatsFlat.frag.spv} fragment module in both
+  arms with \code{VULKAN\_TILE\_LOCAL\_PRIMARY\_STATS=1} and
+  \code{VULKAN\_VISIBILITY\_STATS=1}; the only difference is the trace vertex
+  stage. Traversal counters occupy words 80..100 of the existing 128-word
+  stats buffer (root tests, early roots, root marches, node visits, leaf/
+  non-leaf iterations, field evals, carry hits, discard/child skips, hits, LOD
+  stops, bisect/gradient evals, ring/water counters, max iterations, rays).
+  Visibility counters occupy words 0..72 (per-class generated/rejected/entered/
+  terminated/steps, globals, transport). Counter-arm timing is not primary
+  timing evidence because atomics add instrumentation overhead; both arms pay
+  identical instrumentation.
+\item \textbf{Counter caveat:} the visibility/stats buffer is shared and
+  cumulative across all rendered frames, including pre-ready frames, and is
+  not reset per frame; the number of active pre-ready frames can vary with
+  startup timing (observed 18 vs 20 active frames). Traversal counts are
+  therefore normalized per active frame (rays/921,600) for parity, and
+  visibility counters are reported with run-to-run deltas and caveats rather
+  than as an unqualified exact parity gate.
+\item \textbf{Unavailable measurements:} hardware L1/L2 hit rates, memory
+  transactions, cache-line requests, SIMD divergence/wavefront efficiency and
+  vendor performance counters are unavailable; no proxy is represented as a
+  hardware counter. Reported timing is bounded empirical GPU timestamp
+  observation, not a production frame-time or cache-speedup claim.
+\end{itemize}
+
+\section{Correctness, parity, visual and validation results}
+
+\subsection{CPU contract}
+
+\fpath{scripts/test_tile_local_primary_order.sh} compiles/runs
+\fpath{tests/tile_local_primary_order_test.cpp} with
+\code{-Wall -Wextra -Wshadow -Werror}: \textbf{75 checks, 0 failures}, plus
+static checks of counter layout words 80..100 / 128-word buffer, production
+trace free of default counter atomics, opt-in stats build rule, env/module
+paths and vertex shader contract. Log:
+\fpath{tests/test_tile_local_primary_order.log} and
+\fpath{...-final.log}.
+
+\subsection{Default-off proof}
+
+Recorded in \fpath{gpu-primary/default-off/unset.log},
+\fpath{zero.log}, \fpath{unset.png}, \fpath{zero.png} and summary:
+\begin{itemize}
+\item Both runs report \code{shader variant trace=flat shade=flat}, the same
+  production pipeline variant fingerprint
+  \code{1f35b6ce63b1b34c} over the unchanged six production modules, no
+  \code{tile-local primary prototype} / active / compile / fallback lines, and
+  no opt-in stats trace activation.
+\item The unset vs explicit \code{0} captures compare at
+  \code{pixels=1280x720 mean=0.0005 differing=0.0016\% max=276}, matching the
+  engine run-to-run capture noise floor (baseline-vs-baseline repeat
+  mean=0.0007, differing=0.0018\%, max=349).
+\item Baseline measured logs likewise contain no tile-local activation; the
+  tile-local arm logs exactly one \code{tile-local primary active}
+  line (ext 1280$\times$720, validTiles=3600, instances=16384, vertices=98304,
+  order=tile-morton-xy).
+\end{itemize}
+
+\subsection{Pixel parity and captures}
+
+Genuine Maximum 1280$\times$720 exit screenshots were captured for every
+measured run and copied to \fpath{gpu-primary/captures/}; canonical images
+are \fpath{baseline.png} and \fpath{tile_local_morton.png}. The preserved
+\fpath{scripts/png_diff.py} statistics are:
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.31\textwidth}L{0.11\textwidth}L{0.15\textwidth}L{0.16\textwidth}Y}
+\toprule
+Pair & Pixels & Mean diff & Differing \% & Max channel-sum diff \\
+\midrule
+baseline rep1 vs tile-local rep1 & 1280$\times$720 & 0.0005 & 0.0017 & 345 \\
+baseline rep1 vs baseline rep2 & 1280$\times$720 & 0.0007 & 0.0018 & 349 \\
+tile-local rep1 vs tile-local rep2 & 1280$\times$720 & 0.0003 & 0.0016 & 255 \\
+default-off unset vs explicit 0 & 1280$\times$720 & 0.0005 & 0.0016 & 276 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The baseline-vs-tile-local difference is within the measured run-to-run
+noise floor (pre-registered amended parity gate: mean $\le \max(0.05,
+1.5\times$noise mean), differing $\le \max(0.10,1.5\times$noise differing),
+max $\le \max(512,$noise max); \code{within\_noise=true}). Pixel outputs are
+visually equivalent within the engine's existing nondeterministic capture
+behaviour; no dropped/duplicated/remapped coverage appeared in image
+comparison or traversal counters. The same production shading pass consumes
+the same hit-record/depth attachments in both arms; direct hit-record/depth
+attachment readback was not implemented in this bounded experiment (listed as
+a limitation), and parity is established through final shaded image
+comparison, exact traversal work counters and the CPU raster coverage
+contract.
+
+\subsection{Traversal and visibility work counters}
+
+Counter matrix: 2 interleaved repeats per arm $\times$ 16 ready frames. Raw
+cumulative logs are in \fpath{gpu-primary/counters/}; normalized counters are in
+\fpath{gpu-primary/counters-normalized-analysis.json}. Active frames were
+derived from traversal \code{rays/921600}:
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.18\textwidth}L{0.10\textwidth}Y}
+\toprule
+Run & Active frames & Normalized traversal extract (per active frame) \\
+\midrule
+baseline.1 & 20 & rays 921600, hits 241097, rootTests 1843200, rootMarches 921600, nodeVisits 8486352, leafIters 241199, nonLeafIters 12750844, fieldEvals 241199, childSkips 7393133, lodStops 241199, gradientEvals 241201, maxIters 91 \\
+baseline.2 & 20 & identical all count fields \\
+tile-local.1 & 18 & identical all count fields per active frame \\
+tile-local.2 & 20 & identical all count fields per active frame \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+All traversal count fields divide exactly by active frames and are exact equal
+across all four runs (root tests/rays/hits/visits/field evals/early termination
+etc.); raw totals differ only because one counter run rendered 18 active
+pre-ready+ready frames instead of 20. This validates no dropped/duplicated
+primary traversal work and exact parity of the primary traversal math.
+
+Visibility stats global/class counters (in \fpath{counter-normalized-analysis.json})
+are cumulative across all rendered frames (including pre-ready frames) and vary
+slightly run-to-run. In the three same-20-active-frame runs, normalized per
+active frame total generated rays were baseline.1 2,351,340.9, baseline.2
+2,351,341.2 and tile-local.2 2,351,342.25: baseline-vs-baseline delta 0.30
+generated/frame (0.000013\%) and baseline-vs-tile delta 1.35 generated/frame
+(0.000057\%); shadow rejected delta 0.10 vs 0.45/frame; steps delta 2.15 vs
+10.55/frame. Because baseline repeats already differ and pre-ready active-frame
+mix varies (18 vs 20 frames), visibility counters are reported as
+run-to-run-sensitive supporting counters, not an exact parity gate. No
+primary traversal work difference exists: traversal counters are exact.
+
+\subsection{Validation and device status}
+
+\fpath{gpu-primary/validation-scan.txt} scans all 22 app logs (4 warmup, 10
+timing, 4 counter, 2 default-off, 2 validation): 0 matches for Validation
+Error, VUID, DEVICE\_LOST, device lost, context lost or ERROR, all runs exit
+rc 0. Dedicated GPU-assisted validation pair
+(\code{VULKAN\_GPU\_ASSISTED=1}, Maximum 1280$\times$720, 4 ready frames):
+baseline rc 0, tile-local rc 0, tile-local active, baseline inactive, both
+0 validation diagnostics. Validation layers are enabled in the debug build
+(1.4.313) with synchronization validation and GPU-assisted feature enabled for
+the pair. No device loss, no failed frames, no unresolved VUIDs/errors.
+
+\section{GPU timing, work measurements and dispersion}
+
+Fixed conditions: clean Test scene (Cube), Maximum graphics quality,
+1280$\times$720, static scene-default camera (exit pose 120,100,150; forward
+$-0.538,-0.511,-0.671$), frozen cloud clock, paused simulation, private nested
+Xwayland (DRI3/Present real RADV), debug build. Timing arms: 5 interleaved
+repetitions (odd reps baseline then tile-local, even reps reversed) $\times$ 32
+ready frames, \code{VULKAN\_TILE\_LOCAL\_PRIMARY\_BENCH=1}, no visibility/
+traversal stats atomics. Values below are per-run \code{[M7 Bench]} medians of
+the 32 per-frame GPU timestamp samples (ms), plus across-run dispersion of
+those per-run medians.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.075\textwidth}L{0.15\textwidth}Y Y Y Y}
+\toprule
+Rep & Arm & Traversal mean & Traversal median & Total GPU mean & Total GPU median \\
+\midrule
+1 & baseline & 27.532 & 27.480 & 207.896 & 207.907 \\
+2 & baseline & 27.341 & 27.336 & 207.756 & 208.410 \\
+3 & baseline & 27.392 & 27.282 & 206.667 & 207.189 \\
+4 & baseline & 29.494 & 29.622 & 219.449 & 221.166 \\
+5 & baseline & 27.390 & 27.357 & 206.714 & 207.258 \\
+1 & tile-local & 39.166 & 39.151 & 219.662 & 220.478 \\
+2 & tile-local & 39.284 & 39.297 & 219.446 & 219.802 \\
+3 & tile-local & 58.934 & 59.601 & 297.015 & 299.910 \\
+4 & tile-local & 39.739 & 39.357 & 222.653 & 220.880 \\
+5 & tile-local & 40.249 & 39.765 & 230.244 & 224.115 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.27\textwidth}Y Y}
+\toprule
+Across-run statistic (5 per-run medians, ms) & Baseline & Tile-local \\
+\midrule
+Traversal min / median / mean / max / stddev / IQR / p95 & 27.282 / 27.357 / 27.816 / 29.622 / 1.012 / 0.144 / 29.194 & 39.151 / 39.357 / 43.434 / 59.601 / 9.040 / 0.468 / 55.634 \\
+Total GPU min / median / mean / max / stddev / IQR / p95 & 207.189 / 207.907 / 210.386 / 221.166 / 6.047 / 1.152 / 218.615 & 219.802 / 220.880 / 237.037 / 299.910 / 35.186 / 3.637 / 284.751 \\
+Solid shading median min / median / mean / max / stddev / IQR & 174.060 / 174.723 / 176.835 / 185.865 / 5.077 / 1.275 & 174.714 / 175.579 / 187.203 / 231.566 / 24.843 / 3.032 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Possible ratio observations \EvV: traversal across-run median ratio
+tile/baseline $=39.357/27.357=1.4387$ (+43.9\%); traversal mean-of-run-medians
+ratio $=43.434/27.816=1.5615$ (+56.1\%); total GPU median ratio
+$=220.880/207.907=1.0624$ (+6.2\%). Four tile-local runs have traversal medians
+39.151--40.249\,ms vs baseline 27.282--29.622\,ms; the tile-local rep-3
+outlier (59.601\,ms traversal, 299.910\,ms total) also increased solid shading
+(231.566 vs quiet ~174--176\,ms), post-process and CPU record times
+proportionally, consistent with shared-host contention; post-run host load
+average was 5.79/9.86/7.61. It is retained in all aggregate statistics; no run
+was excluded. Even excluding any outlier, tile-local is slower, so the
+pre-registered Option A gate (tile-local traversal median improving $\ge$5\%
+with separated repetitions and total GPU median not regressing $>2\%$) is not
+met; the result is a clear regression/absence of benefit.
+
+Workload/GPU explanation \EvE: the production fullscreen triangle already lets
+the rasterizer tile/schedule screen fragments efficiently, while the
+tile-local path adds 3600 visible quads / 16384 padded instances and per-tile
+primitive/vertex setup inside the same pixel-heavy traversal pass; no
+work-counter reduction occurs (traversal work counters are identical),
+consistent with the observed traversal regression. This is an interpretation,
+not a hardware counter claim.
+
+\section{Cold/warm pipeline cache notes}
+
+Warmup logs are preserved under \fpath{gpu-primary/warmup/}; measured runs
+were warm-cache (pipeline cache load lines and 0\,ms warmup compile lines).
+The full run's isolated CWD copied \fpath{bin/pipeline_cache.bin} but symlinked
+\fpath{bin/cache}; an earlier smoke attempt (\fpath{failed-attempts/smoke-02})
+had first-compiled the new opt-in pipelines and updated the shared cache store,
+so the full run compiled the opt-in pipelines in 0\,ms warmup lines. Preserved
+first-cold compile observations from smoke-02 on the same binary/shaders:
+tile-local flat 11,544\,ms, stats flat 11,704\,ms, tile-local stats 12,176\,ms;
+smoke-01 shows the initial stale-X11 startup failure (0-byte log, no render)
+before the harness switched to private nested Xwayland. The post-run script
+\code{a2848b7e} copies the cache store into run-cwd so future run groups are
+fully isolated and cannot mutate \fpath{bin/cache}; measured timing evidence
+is explicitly warm-cache and no cold-vs-warm speedup is claimed.
+
+\section{Build, tests, regressions and documentation}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.36\textwidth}Y}
+\toprule
+Check & Result \\
+\midrule
+\code{make -j8 debug} (under \fpath{/tmp/opencode/vulkan-build-gpu.lock}, ALERT\_MODE=off) & success, 0 warnings in \fpath{logs/build.log} (copied to \fpath{build/make-debug.log}) \\
+\code{spirv-val --target-env vulkan1.3} on \fpath{TileLocalTrace.vert.spv} and \fpath{OctreeRaymarchTraceStatsFlat.frag.spv} & pass (\fpath{spirv-val.log}: SPIRV\_VAL\_OK) \\
+\fpath{tests/tile_local_primary_order_test.cpp} + static contract & 75 checks, 0 failures (log in \fpath{tests/}) \\
+\fpath{scripts/test_morton_spatial_index.sh} & 74,112 checks, 0 failures \\
+\fpath{scripts/bench_morton_spatial_index.sh} & ran unchanged; JSON/log copied to \fpath{regressions/} \\
+\fpath{scripts/test_progressive_raymarch_integration.sh} & 70 checks, 0 failures, PASS \\
+\fpath{scripts/test_progressive_task_h.sh} & 53 checks, 0 failures, PASS \\
+\fpath{scripts/test_progressive_gpu_streaming.sh} & 197 checks, 0 failures, PASS \\
+\fpath{scripts/test_progressive_lod_refinement.sh} & 990 checks, 0 failures, PASS \\
+\fpath{scripts/test_progressive_residency_integration.sh} & 184 checks, 0 failures, PASS \\
+\fpath{scripts/test_scene_documents.sh} & 436 checks, 0 failures \\
+\fpath{scripts/test_renderer_world_chunk_residency.sh} & 22 checks, 0 failures \\
+\fpath{scripts/test_camera_priority.sh} & 6,373 checks, 0 failures \\
+\fpath{scripts/test_hierarchical_work_queue.sh} & 3,670 checks, 0 failures, PASS \\
+\code{make docs} & rebuilt handbook charts and \fpath{logs/handbook/main.pdf} successfully; handbook chapters/decision register updated \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Documentation updated in the same task: \fpath{src/render/passes/octree/README.md} and
+\fpath{API.md}, \fpath{shaders/renderer/octree/README.md} and \fpath{API.md},
+\fpath{shaders/includes/octree/README.md} and \fpath{API.md},
+\fpath{src/app/README.md} and \fpath{API.md}, \fpath{tests/README.md},
+\fpath{scripts/README.md}, \fpath{docs/README.md}, and handbook chapters
+geometry 10/12, quality 25 and decision register ADR-66 (plus generated
+handbook charts). All task-owned files were committed through the required
+\code{make commit} target; no push or timeline updates were performed by this
+task.
+
+\section{Limitations}
+
+\begin{itemize}
+\item Shared-host contention/clock variation produced one tile-local timing
+  outlier (rep 3) and one slower counter-arm run; all runs are retained with
+  full dispersion. The regression is qualitatively consistent across quiet
+  repetitions, but absolute ms values are host-dependent.
+\item Warm shared pipeline cache was used for the full run (with smoke first
+  compilation times recorded separately); cold-cache timing comparison was not
+  captured. Post-run harness fixed cache isolation for future runs.
+\item Hardware L1/L2 cache, memory-transaction, cache-line and SIMD-divergence
+  counters are unavailable; no cache/divergence/frame-time speedup claims and
+  no global GPU sort/wavefront claims.
+\item Tile-local primitive submission order is controlled, but actual GPU
+  rasterizer/wavefront scheduling is not observable and may reorder tiles.
+\item Visibility stats counters are cumulative and run-to-run/active-frame-mix
+  sensitive; only traversal attribution counters are exact per active frame.
+  Exact visibility counter equality is not achieved (baseline-vs-tile
+  differences are small and baseline repeats also differ; reported explicitly).
+\item Direct hit-record/depth/normal attachment readback was not added; parity
+  is evidenced by final shaded PNG comparison within the measured noise floor,
+  exact traversal work counters and the CPU raster/pixel permutation contract;
+  both arms share the same production hit-record/depth/shading contract.
+\item Prototype covers the flat trace variant only; procedural/compressed/
+  virtual traces and extents outside 2048 fall back to production unchanged.
+  The test scene is small/fixed; results are not extrapolated to Lisbon/
+  Madeira or production frame time.
+\item GPU-assisted validation pair ran 4 ready frames per arm (plus all timing
+  and counter logs validation-enabled); no device loss/validation diagnostics
+  were observed, but this is bounded validation, not an exhaustive soak.
+\end{itemize}
+
+\section{Decision and recommendation}
+
+\textbf{Verdict: PASS WITH LIMITATIONS} for the bounded experiment (it was
+implemented safely, validated, measured on genuine Vulkan GPU and reported
+honestly with limitations). \textbf{Decision/recommendation: Option B ---
+stop/no-go.} Bounded tile-local primary ordering validated pipeline/work
+correctness and visual parity but observed no meaningful GPU benefit: tile-local
+traversal median 39.357\,ms vs baseline 27.357\,ms across runs (+43.9\%), mean
+of run medians 43.434 vs 27.816\,ms (+56.1\%), total GPU median 220.880 vs
+207.907\,ms (+6.2\%), with zero work reduction (exact identical traversal
+counters). Do not adopt tile-local primary ordering in production, do not
+advance to global GPU ray sorting/wavefront based on this evidence, and keep
+the prototype default off. Revisit only if hardware cache/divergence counters
+or a materially different bounded compute/scheduling design with lower
+per-tile setup overhead becomes available; no such work is recommended now.
+
+\section{Evidence index}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{L{0.42\textwidth}Y}
+\toprule
+Evidence path under \fpath{logs/morton-coherent-ray-batching/m7-gpu-tile-local-prototype/} & Contents \\
+\midrule
+\fpath{preregistration.txt}, \fpath{preregistration-addendum.txt} & Pre-run design/matrix/gates and pre-measurement smoke amendment; preserved failed/smoke attempts \fpath{failed-attempts/smoke-01}, \fpath{smoke-02} \\
+\fpath{environment.txt}, \fpath{vulkaninfo-summary.txt}, \fpath{glxinfo-B.txt} & Host/CPU/GPU/Vulkan/driver/validation layer/device identity and warm-cache/load notes \\
+\fpath{spirv-val.log}, \fpath{build/make-debug.log}, \fpath{tests/}, \fpath{regressions/} & SPIR-V validation, warning-free debug build, M7 CPU contract log and copied regression logs/JSON \\
+\fpath{gpu-primary/summary.json}, \fpath{gpu-primary/timings/results.csv} & Full raw run metadata, per-run parsing, timing matrix/dispersion, parity/default-off/validation summary \\
+\fpath{gpu-primary/captures/}, \fpath{gpu-primary/timings/}, \fpath{gpu-primary/default-off/}, \fpath{gpu-primary/validation/} & Genuine Maximum 1280$\times$720 PNG captures, 22 app logs (warmup/timing/counters/default-off/GPU-assisted validation) and error scan \\
+\fpath{gpu-primary/counters/counters-normalized-analysis.json}, \fpath{gpu-primary/validation-scan.txt} & Per-active-frame normalized traversal counters, visibility run-to-run deltas and 0-diagnostic validation scan \\
+\fpath{docs/morton_coherent_ray_batching_gpu_tile_local_prototype.tex} & This report source (PDF archived under \fpath{logs/reports/morton-coherent-ray-batching/}) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}

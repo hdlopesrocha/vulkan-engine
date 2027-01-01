@@ -314,6 +314,34 @@ that mention ``five telemetry views'' predate the current list and are stale.
 Experimental SVSO diagnostic views 138--147 use their own virtual trace and
 display pipelines; they do not change the normal split layout.
 
+\subsection{Opt-in tile-local primary-ordering prototype (Task M7)}
+
+The default-off \code{VULKAN_TILE_LOCAL_PRIMARY=1} experiment replaces only
+the trace vertex stage with \file{TileLocalTrace.vert}: one screen-aligned
+6-vertex quad per padded tile instance, indexed by a transient 2D Morton key
+over a fixed 128$\times$128 field of 16$\times$16 pixel tiles (16{,}384 padded
+instances, 98{,}304 vertex invocations, extent $\le$2048). The production flat
+\file{OctreeRaymarchTrace.frag} fragment module, descriptor sets, 72\,B push
+payload, hit-record/depth contract, shading pass and traversal mathematics are
+reused unchanged; the isolated opt-in pipeline layout makes the 72\,B push
+visible to vertex and fragment stages. Unsupported extent, non-flat/virtual
+trace, missing pipeline or failed layout falls back to the unchanged
+production fullscreen trace. The \code{TileLocalPrimaryOrder} CPU class mirrors
+the tile/Morton/pixel permutation, extent eligibility/fallback and work-count
+contract; \code{VULKAN_TILE_LOCAL_PRIMARY_STATS=1} compiles the identical flat
+trace source with \code{OCTREE_TRAVERSAL_STATS} for both experiment arms
+(production trace/shade modules remain counter-free), and
+\code{VULKAN_TILE_LOCAL_PRIMARY_BENCH=1} prints the \code{[M7 Bench]}
+dispersion summary. On the fixed Maximum 1280$\times$720 clean Test scene and
+camera the bounded GPU evaluation found exact per-active-frame traversal
+counters and image parity within the default-off run-to-run noise floor, but
+tile-local traversal was slower than the production fullscreen trace (across-run
+median 39.36 vs 27.36\,ms; mean of run medians 43.43 vs 27.82\,ms across all 5
+repetitions; across-run total GPU median 220.88 vs 207.91\,ms). The explicit decision was
+Option B --- stop/no-go, no production adoption. Full evidence, validation,
+limitations and unavailable hardware-counter caveat are in
+\fpath{docs/morton_coherent_ray_batching_gpu_tile_local_prototype.tex}.
+
 \begin{invariantbox}[Hit-record and barrier contract]
 The traversal pass is the only writer of \code{gl_FragDepth}; shading passes
 read the record with depth write disabled and, by default, pinned-depth

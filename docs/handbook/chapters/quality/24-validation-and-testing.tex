@@ -1181,3 +1181,19 @@ verdicts are recorded in
 \fpath{logs/memory-geology-validation/}. Full 32\,GB host saturation was
 intentionally not attempted; budgets were safely capped at up to 192\,MiB in
 the measured progressive runs.
+
+\paragraph{Task M7 bounded GPU tile-local primary-ordering prototype.}
+\fpath{scripts/test_tile_local_primary_order.sh} covers the default-off
+16$\times$16 tile-local Morton ordering contract, permutation/pixel mapping,
+eligibility/fallback and work counts (75 checks, 0 failures plus static
+instrumentation checks). \fpath{scripts/bench_morton_tile_local_primary_gpu.py}
+drives the bounded Maximum 1280$\times$720 GPU experiment (warmups, 5
+interleaved baseline/tile-local timing repetitions, 2 counter repetitions,
+default-off proof pair, GPU-assisted validation pair, PNG captures/diffs) on a
+private nested Xwayland display and writes evidence under
+\fpath{logs/morton-coherent-ray-batching/m7-gpu-tile-local-prototype/}. The
+run validated exact per-active-frame traversal counters and parity within the
+default-off noise floor but measured slower tile-local traversal (across-run
+median 39.36 vs 27.36\,ms; total GPU median 220.88 vs 207.91\,ms), leading to
+Option B stop/no-go with the prototype left default off. Full report:
+\fpath{docs/morton_coherent_ray_batching_gpu_tile_local_prototype.tex}.

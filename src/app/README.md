@@ -104,6 +104,12 @@ scene loading.
   `shade_solid` and `shade_water` means. The frame count is tied to the
   update-side ready counter, so `VULKAN_BENCH_EXIT_AFTER=N` reports `frames=N`
   (T9).
+- With `VULKAN_TILE_LOCAL_PRIMARY_BENCH=1` (Task M7 opt-in) the shutdown
+  output also prints one `[M7 Bench] frames=... tile_local=... stats=...
+  traversal_mean/median/p95/min/max/stddev/iqr=... gpu_... solid_shade...
+  water_shade...` line over the same ready-frame samples; the env only adds
+  summary samples and never changes rendering. The production default
+  `[Bench]` fields are unchanged.
 - **Sky-probe cache signature (19 December 2026):** `MyApp::preRenderPass()`
   replaced the hand-maintained sky/cloud/atmosphere field list with an FNV-1a
   hash of the actual `SkyUniform` bytes (zeroing `invScreenSize` and
