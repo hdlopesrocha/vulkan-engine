@@ -30,3 +30,5 @@ Shared GLSL value types: the canonical SDF scene structs, smoke/bullet state, wa
 - The `*Named` views are built once at the point where the packed value is obtained and passed by value; the compiler keeps them in registers and drops unread fields, so the SSBO layout is untouched.
 - Primitive and operation ids are stable: retired values (for example the old rock primitive) stay as gaps so the remaining ids do not shift.
 - Consumers: [`shaders/renderer/sdf/`](../renderer/sdf/), [`includes/sdf/`](../includes/sdf/), [`includes/weather/`](../includes/weather/) and the debug renderers.
+
+`AutomotiveMaterialNamed.glsl`: constants `AUTOMOTIVE_MATERIAL_BASE = 287`, `AUTOMOTIVE_MATERIAL_END = 548`, `isAutomotiveMaterialBase()`, `AutomotiveMaterial` and `decodeAutomotiveMaterial(Material)` for the reserved automotive material slots.

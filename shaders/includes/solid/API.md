@@ -108,3 +108,13 @@ The stage interfaces use the location constants from [`../Locations.glsl`](../Lo
 - Contributions are normalized and capped at four; albedo blends all of them, normals only those carrying at least `max(dominantWeight * 0.35, 0.02)`, and roughness/AO only the dominant one. Material parameters are weighted per corner and barycentric-blended by `shadeSolidSurface()`, never inherited from a single material. Procedural component percentages (`componentA`) are resolved per procedural contribution, and the hierarchical mix weights multiply them across biome/ground contributions.
 - The four mixing bindings must always be written, even before `MaterialMixManager` is ready: `SceneRenderer` binds valid fallbacks at init (the texture arrays and materials buffer) and replaces them on the texture-refresh path.
 - Related API: [`../API.md`](../API.md), [`../noise/API.md`](../noise/API.md), [`../octree/API.md`](../octree/API.md), [`../brush/API.md`](../brush/API.md), [`../../ssbo/API.md`](../../ssbo/API.md).
+
+
+### Automotive BRDF (`AutomotiveBrdf.glsl`)
+
+- `AutomotiveMaterial decodeAutomotiveMaterial(Material)` (from `shaders/types/AutomotiveMaterialNamed.glsl`) decodes `autoBase/autoLayers/autoGlass/autoEmission`; `isAutomotiveMaterialBase(int base)` matches `[287, 548)`.
+- `float autoD_GGX(float NoH, float alpha)`, `float autoV_SmithGGX(float NoV, float NoL, float alpha)`, `vec3 autoF_Schlick(vec3 f0, float u)`, `float autoF_SchlickScalar(float f0, float u)`.
+- `float autoMicroVariation(vec3 p, float amount, float pixelWorld)` — bounded metallic-flake variation with footprint fade.
+- `vec3 autoEvaluateDirect(AutomotiveMaterial, vec3 N, vec3 V, vec3 L, vec3 albedo, float micro)` — base diffuse+specular plus attenuated clearcoat lobe for one light (caller applies radiance/lit/NdotL).
+- `vec3 autoEvaluateEnvironment(AutomotiveMaterial, vec3 N, vec3 V, vec3 sky, vec3 skyAverage, vec3 albedo, float micro)` — base + clearcoat environment reflection with Fresnel and transmission tint scaling.
+- `SolidSurface.glsl` builds a weighted `AutomotiveMaterial` from `CornerMix` when `autoShade`, uses `autoEvaluateDirect()` in the shared shadowed light loop, `autoEvaluateEnvironment()` plus analytic studio softbox cues in the environment block, skips legacy metallic post-scaling/HSV tint, and keeps the legacy path unchanged for non-automotive materials.

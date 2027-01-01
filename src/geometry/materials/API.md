@@ -625,3 +625,17 @@ public:
 
 `SceneMaterialTable` loads `assets/materials/scene.vktextures` and
 `assets/materials/scene.vkmixers` once and caches the ordered vectors.
+
+
+## SceneMaterialTable automotive range constants
+
+```cpp
+inline constexpr uint32_t kStudioMaterialBase = 287;   // 5 studio blocker slots
+inline constexpr uint32_t kStudioMaterialCount = 5;
+inline constexpr uint32_t kVehicleMaterialBase = 292;  // 256 dynamic vehicle slots
+inline constexpr uint32_t kVehicleMaterialCount = 256;
+inline constexpr uint32_t kAutomotiveMaterialBase = 287;
+inline constexpr uint32_t kAutomotiveMaterialCount = 261;
+inline constexpr uint32_t kAutomotiveMaterialLimit = 548;
+```
+`sceneMaterialProperties()` initializes studio slots 287..291 as smooth neutral automotive materials (floor/cyclorama/plinth/trim); `MyApp` raises the material table count to `kAutomotiveMaterialLimit` and writes vehicle roles per stamped instance.

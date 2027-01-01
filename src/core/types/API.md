@@ -98,3 +98,18 @@ Per-brush image table uploaded to the GPU as a `(type, index)` table.
 - `BrushIndex.hpp` constants/helpers must stay in sync with `shaders/includes/BrushIndex.glsl`; the octree stores one `int` per vertex (MSB = procedural counterpart), material-table lookups mask the MSB with `brushBaseIndex()` and texture sampling resolves MSB-set indices through `BrushMap[kProceduralBrushMapOffset + base]`.
 - `MaterialProperties` reuses `TextureType` from `src/core/math/TextureType.hpp` (see [src/core/math/API.md](../math/API.md)); material mapping modes and the per-vertex painter enum intentionally share values.
 - See [../utils/API.md](../utils/API.md) for the material table and settings command that consume these types.
+
+
+## AutomotivePbrParams (`AutomotivePbrParams.hpp`)
+
+```cpp
+struct AutomotivePbrParams {
+    bool active = false;
+    glm::vec3 albedo{0.5f}; float metallic = 0.0f; float roughness = 0.5f;
+    float clearcoat = 0.0f; float clearcoatRoughness = 0.08f; float f0 = 0.04f;
+    float transmission = 0.0f; float opacity = 1.0f; float thickness = 0.0f;
+    float microVariation = 0.0f;
+    glm::vec3 emission{0.0f}; float emissionIntensity = 0.0f;
+};
+```
+`MaterialProperties::automotive` carries this block; `MaterialManager` appends it to the 384-byte `Material` SSBO record (`autoBase`, `autoLayers`, `autoGlass`, `autoEmission`).

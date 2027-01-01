@@ -207,6 +207,15 @@ static Material toGPU(const MaterialProperties &m) {
                                      m.videoBump.spatialScale,
                                      std::clamp(m.surfaceOpacity, 0.0f, 1.0f),
                                      0.0f);
+    out.autoBase = glm::vec4(m.automotive.albedo, m.automotive.metallic);
+    out.autoLayers = glm::vec4(m.automotive.roughness, m.automotive.clearcoat,
+                               m.automotive.clearcoatRoughness,
+                               m.automotive.f0);
+    out.autoGlass = glm::vec4(m.automotive.transmission, m.automotive.opacity,
+                              m.automotive.thickness,
+                              m.automotive.microVariation);
+    out.autoEmission = glm::vec4(m.automotive.emission,
+                                 m.automotive.emissionIntensity);
     return out;
 }
 

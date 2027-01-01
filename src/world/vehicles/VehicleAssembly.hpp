@@ -94,6 +94,11 @@ public:
     bool setScale(size_t index, const glm::vec3& scale);
     bool setMaterial(size_t index, const std::string& materialName);
     bool setMaterialHsv(const std::string& materialName, const glm::vec3& hsv);
+    bool setMaterialAppearance(const std::string& materialName,
+                               const glm::vec3& albedo, float roughness,
+                               float metallic, float clearcoat,
+                               float clearcoatRoughness, float transmission,
+                               float ior, float microVariation);
     bool setPaintHsv(const glm::vec3& hsv);
     void notifyChanged() { ++revision_; cacheValid_ = false; }
     void setRevision(uint64_t revision) { revision_ = revision; }

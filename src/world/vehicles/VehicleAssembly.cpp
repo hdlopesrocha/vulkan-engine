@@ -350,6 +350,41 @@ bool VehicleAssembly::setMaterialHsv(const std::string& materialName,
                     std::isfinite(hsv.z)))
         return false;
     entry->hsv = hsv;
+    entry->albedo = vehicleHsvToLinearRgb(hsv);
+    ++revision_;
+    return true;
+}
+
+bool VehicleAssembly::setMaterialAppearance(
+    const std::string& materialName, const glm::vec3& albedo, float roughness,
+    float metallic, float clearcoat, float clearcoatRoughness,
+    float transmission, float ior, float microVariation) {
+    VehicleMaterial* entry = material(materialName);
+    if (!entry) return false;
+    auto finite = [](const glm::vec3& v) {
+        return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    };
+    if (!finite(albedo) || albedo.x < 0.0f || albedo.x > 1.0f ||
+        albedo.y < 0.0f || albedo.y > 1.0f || albedo.z < 0.0f ||
+        albedo.z > 1.0f)
+        return false;
+    auto inRange = [](float v, float lo, float hi) {
+        return std::isfinite(v) && v >= lo && v <= hi;
+    };
+    if (!inRange(roughness, 0.0f, 1.0f) || !inRange(metallic, 0.0f, 1.0f) ||
+        !inRange(clearcoat, 0.0f, 1.0f) ||
+        !inRange(clearcoatRoughness, 0.0f, 1.0f) ||
+        !inRange(transmission, 0.0f, 1.0f) || !inRange(ior, 1.0f, 2.5f) ||
+        !inRange(microVariation, 0.0f, 1.0f))
+        return false;
+    entry->albedo = albedo;
+    entry->roughness = roughness;
+    entry->metallic = metallic;
+    entry->clearcoat = clearcoat;
+    entry->clearcoatRoughness = clearcoatRoughness;
+    entry->transmission = transmission;
+    entry->ior = ior;
+    entry->microVariation = microVariation;
     ++revision_;
     return true;
 }

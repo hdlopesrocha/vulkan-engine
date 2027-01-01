@@ -56,7 +56,7 @@ precomputed seamless noise slices.
 
 `SurfaceEffectLayer` / `SurfaceEffectStack` model reusable, ordered post-hit
 appearance effects and geometric SDF layers independent of the existing
-320-byte `Material` record. Visual layers never enter the field march; their
+384-byte `Material` record. Reserved slots 287..547 carry automotive studio/vehicle PBR entries (`kStudioMaterialBase` 287, `kVehicleMaterialBase` 292, 256 vehicle slots) configured by `sceneMaterialProperties` (studio blockers) and `MyApp::uploadVehicleLabMaterials` (vehicle roles). Visual layers never enter the field march; their
 shader composition lives in `shaders/includes/surfaceeffects/` and is applied
 per material contribution in `MaterialMixSample.glsl::evaluateCornerMix()`.
 Geometric layers (`SurfaceEffectMode::Geometric` or `SmoothSdf`), including

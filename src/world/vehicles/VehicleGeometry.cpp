@@ -1,5 +1,10 @@
 #include "src/world/vehicles/VehicleGeometry.hpp"
 
+#include <cstring>
+#include <unordered_set>
+
+#include "src/geometry/sdf/operations/MultiUnionDistanceFunction.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -476,6 +481,41 @@ private:
     float smoothness_;
 };
 
+// Hard union with a flat bounding-volume hierarchy (MultiUnionDistanceFunction)
+// over referenced child fields. Used for flat N-input hard unions (wheel/rim
+// spokes, tread blocks, interior clusters) to skip distant operands while
+// keeping the exact min() sign/occupancy semantics.
+class VehicleBvhUnionDistanceFunction final : public SignedDistanceFunction {
+public:
+    explicit VehicleBvhUnionDistanceFunction(
+        std::vector<std::unique_ptr<SignedDistanceFunction>> children)
+        : children_(std::move(children)) {
+        std::vector<const SignedDistanceFunction*> shapes;
+        shapes.reserve(children_.size());
+        for (const auto& child : children_)
+            if (child) shapes.push_back(child.get());
+        union_ = std::make_unique<MultiUnionDistanceFunction>(shapes);
+        m_center = union_->getCenter();
+        m_sphere = union_->getSphere(Transformation(), 0.0f);
+    }
+    float distance(const glm::vec3& p) const override {
+        return union_->distance(p);
+    }
+    ContainmentType check(const BoundingCube& cube) const override {
+        return union_->check(cube);
+    }
+    bool isContained(const BoundingCube& cube) const override {
+        return union_->isContained(cube);
+    }
+    bool isInfinite() const override { return union_->isInfinite(); }
+    BoundingSphere getSphere(const Transformation&, float) const override {
+        return m_sphere;
+    }
+private:
+    std::vector<std::unique_ptr<SignedDistanceFunction>> children_;
+    std::unique_ptr<MultiUnionDistanceFunction> union_;
+};
+
 class VehicleTransformDistanceFunction final : public SignedDistanceFunction {
 public:
     VehicleTransformDistanceFunction(
@@ -560,6 +600,77 @@ private:
     float minScale_ = 1.0f;
 };
 
+
+class VehicleAttachedMatrixDistanceFunction final : public SignedDistanceFunction {
+public:
+    VehicleAttachedMatrixDistanceFunction(
+        const SignedDistanceFunction& child, const glm::mat4& worldFromLocal)
+        : child_(&child), inverse_(glm::inverse(worldFromLocal)) {
+        const glm::vec3 c0 = glm::vec3(worldFromLocal[0]);
+        const glm::vec3 c1 = glm::vec3(worldFromLocal[1]);
+        const glm::vec3 c2 = glm::vec3(worldFromLocal[2]);
+        const float l0 = glm::length(c0);
+        const float l1 = glm::length(c1);
+        const float l2 = glm::length(c2);
+        minScale_ = std::min(l0, std::min(l1, l2));
+        const float maxScale = std::max(l0, std::max(l1, l2));
+        m_center = glm::vec3(worldFromLocal[3]);
+        float radius = 0.0f;
+        const BoundingSphere& sphere = child_->getBoundingSphere();
+        m_center = glm::vec3(worldFromLocal * glm::vec4(sphere.center, 1.0f));
+        radius = maxScale * sphere.radius;
+        m_sphere = BoundingSphere(m_center, radius);
+    }
+    float distance(const glm::vec3& p) const override {
+        const glm::vec3 local = glm::vec3(inverse_ * glm::vec4(p, 1.0f));
+        return child_->distance(local) * minScale_;
+    }
+    BoundingSphere getSphere(const Transformation&, float) const override {
+        return m_sphere;
+    }
+private:
+    const SignedDistanceFunction* child_ = nullptr;
+    glm::mat4 inverse_{1.0f};
+    float minScale_ = 1.0f;
+};
+
+uint64_t hashMix(uint64_t hash, uint64_t value) {
+    hash ^= value + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
+    return hash;
+}
+
+uint64_t hashFloat(uint64_t hash, float value) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return hashMix(hash, bits);
+}
+
+uint64_t hashNode(uint64_t hash, const VehicleGeometry::Node& node) {
+    hash = hashMix(hash, static_cast<uint64_t>(node.type));
+    for (int i = 0; i < 3; ++i) {
+        hash = hashFloat(hash, node.position[i]);
+        hash = hashFloat(hash, node.rotationDeg[i]);
+        hash = hashFloat(hash, node.scale[i]);
+        hash = hashFloat(hash, node.half[i]);
+        hash = hashFloat(hash, node.radii[i]);
+    }
+    hash = hashFloat(hash, node.radius);
+    hash = hashFloat(hash, node.cornerRadius);
+    hash = hashFloat(hash, node.height);
+    hash = hashFloat(hash, node.halfLength);
+    hash = hashFloat(hash, node.r1);
+    hash = hashFloat(hash, node.r2);
+    hash = hashFloat(hash, node.majorRadius);
+    hash = hashFloat(hash, node.minorRadius);
+    hash = hashMix(hash, static_cast<uint64_t>(node.sides));
+    hash = hashFloat(hash, node.prismHalfDepth);
+    hash = hashFloat(hash, node.smoothness);
+    hash = hashMix(hash, node.children.size());
+    for (const VehicleGeometry::Node& child : node.children)
+        hash = hashNode(hash, child);
+    return hash;
+}
+
 std::unique_ptr<SignedDistanceFunction> buildNode(
     const VehicleGeometry::Node& node, float bias, std::string& error) {
     const Transformation model(glm::vec3(1.0f), node.position, node.rotationDeg.x,
@@ -627,6 +738,11 @@ std::unique_ptr<SignedDistanceFunction> buildNode(
                 if (!child) return nullptr;
                 children.push_back(std::move(child));
             }
+            if (node.type == VehicleGeometry::Type::Union &&
+                children.size() >= 6) {
+                return std::make_unique<VehicleBvhUnionDistanceFunction>(
+                    std::move(children));
+            }
             return std::make_unique<VehicleCsgDistanceFunction>(
                 node.type, std::move(children), node.smoothness);
         }
@@ -670,6 +786,109 @@ const char* VehicleGeometry::typeName(Type type) {
         case Type::Transform: return "transform";
     }
     return "none";
+}
+
+
+geojson::Value VehicleGeometry::nodeToJson(const Node& node) {
+    geojson::Value obj;
+    obj.type = geojson::Value::Type::Object;
+    auto addNumber = [&](const char* key, double value) {
+        geojson::Value v;
+        v.type = geojson::Value::Type::Number;
+        v.number = value;
+        obj.object.emplace_back(key, std::move(v));
+    };
+    auto addString = [&](const char* key, const std::string& value) {
+        geojson::Value v;
+        v.type = geojson::Value::Type::String;
+        v.string = value;
+        obj.object.emplace_back(key, std::move(v));
+    };
+    auto addVec3 = [&](const char* key, const glm::vec3& value) {
+        geojson::Value arr;
+        arr.type = geojson::Value::Type::Array;
+        for (int i = 0; i < 3; ++i) {
+            geojson::Value n;
+            n.type = geojson::Value::Type::Number;
+            n.number = value[i];
+            arr.array.push_back(std::move(n));
+        }
+        obj.object.emplace_back(key, std::move(arr));
+    };
+    addString("type", typeName(node.type));
+    addVec3("position", node.position);
+    addVec3("rotationDeg", node.rotationDeg);
+    switch (node.type) {
+        case Type::Box:
+            addVec3("half", node.half);
+            break;
+        case Type::RoundedBox:
+            addVec3("half", node.half);
+            addNumber("cornerRadius", node.cornerRadius);
+            break;
+        case Type::Ellipsoid:
+            addVec3("radii", node.radii);
+            break;
+        case Type::Sphere:
+            addNumber("radius", node.radius);
+            break;
+        case Type::Cylinder:
+            addNumber("radius", node.radius);
+            addNumber("height", node.height);
+            break;
+        case Type::Capsule:
+            addNumber("radius", node.radius);
+            addNumber("halfLength", node.halfLength);
+            break;
+        case Type::TaperedCapsule:
+            addNumber("radiusA", node.r1);
+            addNumber("radiusB", node.r2);
+            addNumber("halfLength", node.halfLength);
+            break;
+        case Type::Torus:
+            addNumber("majorRadius", node.majorRadius);
+            addNumber("minorRadius", node.minorRadius);
+            break;
+        case Type::Prism:
+            addNumber("sides", static_cast<double>(node.sides));
+            addNumber("radius", node.radius);
+            addNumber("halfDepth", node.prismHalfDepth);
+            break;
+        case Type::Transform:
+            addVec3("scale", node.scale);
+            break;
+        case Type::Union:
+        case Type::SmoothUnion:
+        case Type::Intersection:
+        case Type::SmoothIntersection:
+        case Type::Subtraction:
+        case Type::SmoothSubtraction:
+            addNumber("smoothness", node.smoothness);
+            break;
+        case Type::None:
+            break;
+    }
+    if (!node.children.empty()) {
+        if (node.type == Type::Transform) {
+            geojson::Value child = nodeToJson(node.children[0]);
+            obj.object.emplace_back("child", std::move(child));
+        } else {
+            geojson::Value arr;
+            arr.type = geojson::Value::Type::Array;
+            for (const Node& child : node.children)
+                arr.array.push_back(nodeToJson(child));
+            obj.object.emplace_back("children", std::move(arr));
+        }
+    }
+    return obj;
+}
+
+void VehicleGeometry::syncSourceFromRoot() {
+    if (root.type == Type::None) {
+        source = geojson::Value{};
+        return;
+    }
+    source = nodeToJson(root);
 }
 
 bool VehicleGeometry::parse(const geojson::Value& json, VehicleGeometry& out,
@@ -760,4 +979,17 @@ std::unique_ptr<SignedDistanceFunction> VehicleGeometry::wrapMatrix(
     const glm::mat4& worldFromLocal) {
     return std::make_unique<VehicleMatrixDistanceFunction>(
         std::move(child), worldFromLocal);
+}
+
+std::unique_ptr<SignedDistanceFunction> VehicleGeometry::wrapMatrixRef(
+    const SignedDistanceFunction& child,
+    const glm::mat4& worldFromLocal) {
+    return std::make_unique<VehicleAttachedMatrixDistanceFunction>(
+        child, worldFromLocal);
+}
+
+uint64_t VehicleGeometry::contentHash() const {
+    uint64_t hash = 1469598103934665603ull;
+    hash = hashMix(hash, 0x56454745u); // "VEGE"
+    return hashNode(hash, root);
 }

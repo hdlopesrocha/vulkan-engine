@@ -463,5 +463,52 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
         mat.invertHeight = true;
         mat.reflectionStrength = 0.2f;
     }
+    // Neutral automotive-studio blocker slots (287..291): clean smooth matte
+    // / satin surfaces with no procedural texture, evaluated by the shared
+    // automotive BRDF so the showroom never samples a noisy placeholder atlas.
+    if (materials.size() > kStudioMaterialBase) {
+        struct StudioInit { uint32_t slot; float r, g, b, rough, coat, coatRough; };
+        static constexpr StudioInit kStudio[] = {
+            {0u, 0.185f, 0.19f, 0.20f, 0.42f, 0.18f, 0.14f}, // cyclorama floor
+            {1u, 0.255f, 0.26f, 0.275f, 0.78f, 0.0f, 0.5f}, // cyclorama wall
+            {2u, 0.115f, 0.12f, 0.13f, 0.34f, 0.25f, 0.10f},// display plinth
+            {3u, 0.30f, 0.305f, 0.32f, 0.55f, 0.10f, 0.20f}, // studio edge trim
+            {4u, 0.04f, 0.042f, 0.045f, 0.30f, 0.60f, 0.06f}, // dark floor seam
+        };
+        for (const StudioInit& si : kStudio) {
+            const uint32_t slot = kStudioMaterialBase + si.slot;
+            if (slot >= materials.size()) continue;
+            MaterialProperties& mat = materials[slot];
+            mat.surfaceMappingMode = SurfaceMappingMode::Triplanar;
+            mat.mappingMode = false;
+            mat.tessLevel = 1.0f;
+            mat.tessMinLevel = 1.0f;
+            mat.tessMaxLevel = 1.0f;
+            mat.tessHeightScale = 0.0f;
+            mat.ambientFactor = 0.35f;
+            mat.specularStrength = 0.5f;
+            mat.shininess = 48.0f;
+            mat.roughnessFactor = 1.0f;
+            mat.aoFactor = 1.0f;
+            mat.useAO = true;
+            mat.surfaceOpacity = 1.0f;
+            mat.kind = MaterialKind::Texture;
+            mat.textureIndex = 7;
+            mat.automotive.active = true;
+            mat.automotive.albedo = glm::vec3(si.r, si.g, si.b);
+            mat.automotive.metallic = 0.0f;
+            mat.automotive.roughness = si.rough;
+            mat.automotive.clearcoat = si.coat;
+            mat.automotive.clearcoatRoughness = si.coatRough;
+            mat.automotive.f0 = 0.04f;
+            mat.automotive.transmission = 0.0f;
+            mat.automotive.opacity = 1.0f;
+            mat.automotive.thickness = 0.0f;
+            mat.automotive.microVariation = 0.0f;
+            mat.automotive.emission = glm::vec3(0.0f);
+            mat.automotive.emissionIntensity = 0.0f;
+        }
+    }
+
     return materials;
 }

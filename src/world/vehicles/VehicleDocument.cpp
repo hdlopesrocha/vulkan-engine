@@ -114,6 +114,28 @@ bool VehicleDocument::validate(std::string* error,
         if (!finiteVec3(material.hsv) || !std::isfinite(material.painterScale) ||
             material.painterScale <= 0.0f)
             return fail("material '" + material.name + "' has invalid values");
+        if (!finiteVec3(material.albedo) || material.albedo.x < 0.0f ||
+            material.albedo.x > 1.0f || material.albedo.y < 0.0f ||
+            material.albedo.y > 1.0f || material.albedo.z < 0.0f ||
+            material.albedo.z > 1.0f)
+            return fail("material '" + material.name + "' albedo out of range");
+        auto inRange = [](float v, float lo, float hi) {
+            return std::isfinite(v) && v >= lo && v <= hi;
+        };
+        if (!inRange(material.roughness, 0.0f, 1.0f) ||
+            !inRange(material.metallic, 0.0f, 1.0f) ||
+            !inRange(material.clearcoat, 0.0f, 1.0f) ||
+            !inRange(material.clearcoatRoughness, 0.0f, 1.0f) ||
+            !inRange(material.ior, 1.0f, 2.5f) ||
+            !inRange(material.transmission, 0.0f, 1.0f) ||
+            !inRange(material.thickness, 0.0f, 0.2f) ||
+            !inRange(material.microVariation, 0.0f, 1.0f) ||
+            !finiteVec3(material.emission) || material.emission.x < 0.0f ||
+            material.emission.y < 0.0f || material.emission.z < 0.0f ||
+            !std::isfinite(material.emissionIntensity) ||
+            material.emissionIntensity < 0.0f)
+            return fail("material '" + material.name +
+                        "' PBR parameters out of range");
     }
     if (materials.empty() || findMaterial(paintMaterial) == nullptr)
         return fail("paint material '" + paintMaterial + "' is not defined");

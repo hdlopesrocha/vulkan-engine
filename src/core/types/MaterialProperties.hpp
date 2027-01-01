@@ -10,6 +10,7 @@
 #include "src/core/types/SecondarySdfOperation.hpp"
 #include "src/core/types/SurfaceMappingMode.hpp"
 #include "src/core/types/VideoBumpSettings.hpp"
+#include "src/core/types/AutomotivePbrParams.hpp"
 
 // Material properties per texture (extracted from TextureManager.hpp)
 struct MaterialProperties {
@@ -186,4 +187,8 @@ struct MaterialProperties {
     // Albedo frame. All values are edited in the Video Textures widget and
     // uploaded through the packed Material SSBO (see VideoBumpSettings).
     VideoBumpSettings videoBump;
+
+    // Automotive PBR appearance for the reserved vehicle/studio material
+    // slots (default inactive; legacy materials never read it).
+    AutomotivePbrParams automotive;
 };

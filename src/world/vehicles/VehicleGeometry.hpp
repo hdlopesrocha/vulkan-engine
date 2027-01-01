@@ -73,6 +73,9 @@ public:
                       std::string* error = nullptr);
     bool validate(std::string* error = nullptr) const;
     std::string summary() const;
+    // Serializes `root` back into `source` after procedural/parametric edits.
+    void syncSourceFromRoot();
+    static geojson::Value nodeToJson(const Node& node);
 
     // Compiles the recipe into existing engine SDF classes. The returned
     // function owns its composed operands for the lifetime of the stamp call.
@@ -90,9 +93,18 @@ public:
     static std::unique_ptr<SignedDistanceFunction> wrapMatrix(
         std::unique_ptr<SignedDistanceFunction> child,
         const glm::mat4& worldFromLocal);
+    // Non-owning matrix wrapper for cached immutable SDFs; the caller keeps
+    // the referenced compiled field alive for the synchronous stamp call.
+    static std::unique_ptr<SignedDistanceFunction> wrapMatrixRef(
+        const SignedDistanceFunction& child, const glm::mat4& worldFromLocal);
 
     // Number of primitive leaves (diagnostics/tests).
     size_t primitiveCount() const;
+
+    // Stable content hash over the recipe tree (type/fields/children), used as
+    // the compiled-SDF cache key. Transforms/parent hierarchy are not part of
+    // the geometry recipe and are folded by the stamper separately.
+    uint64_t contentHash() const;
 
     static const char* typeName(Type type);
 };

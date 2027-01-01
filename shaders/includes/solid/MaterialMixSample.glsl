@@ -2,6 +2,7 @@
 #define MATERIAL_MIX_SAMPLE_GLSL
 
 #include "MaterialMixCore.glsl"
+#include "../types/AutomotiveMaterialNamed.glsl"
 #ifndef OCTREE_NO_PROCEDURAL_SDF
 #include "../procedural/ProceduralMaterialScene.glsl"
 #endif
@@ -103,6 +104,14 @@ struct CornerMix {
     // Live procedural graph height (weighted) used by the octree shade path
     // for cheap screen-space bump normal perturbation.
     float procHeight;
+    // Automotive PBR extra parameters (0 for legacy/non-vehicle materials).
+    float autoActive;
+    float autoClearcoat;
+    float autoClearcoatRoughness;
+    float autoF0;
+    float autoTransmission;
+    float autoThickness;
+    float autoMicro;
 };
 
 #ifdef OCTREE_STADIUM_COMPACT_SHADE
@@ -217,6 +226,45 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
     result.emissive = vec3(0.0);
     result.height = 0.0;
     result.procHeight = 0.0;
+    result.autoActive = 0.0;
+    result.autoClearcoat = 0.0;
+    result.autoClearcoatRoughness = 0.08;
+    result.autoF0 = 0.04;
+    result.autoTransmission = 0.0;
+    result.autoThickness = 0.0;
+    result.autoMicro = 0.0;
+
+    const int autoBaseIdx = brushBaseIndex(brush);
+    if (isAutomotiveMaterialBase(autoBaseIdx)) {
+        // Automotive PBR material path: values come from the shared material
+        // table slot (no texture/blending/catalogue sampling at all). CornerMix
+        // carries the scalar appearance channels; SolidSurface evaluates the
+        // microfacet BRDF and separate clearcoat/transmission lobes.
+        const Material autoMat = materials[autoBaseIdx];
+        const AutomotiveMaterial a = decodeAutomotiveMaterial(autoMat);
+        result.albedo = a.albedo;
+        result.opacity = a.opacity;
+        result.normal = normalize(surfaceN);
+        result.roughness = a.roughness;
+        result.ao = 1.0;
+        result.metallic = a.metallic;
+        result.materialFlags = vec4(0.0, 0.0, 0.30, 0.0);
+        result.roughnessAOParams = vec4(1.0, 1.0, 1.0, 1.0);
+        result.specularParams = vec4(1.0, 64.0, 1.0, 0.0);
+        result.reflectionStrength = 1.0;
+        result.dominantMaterial = autoBaseIdx;
+        result.dominantGroup = -1;
+        result.contributionCount = 1;
+        result.emissive = a.emission * a.emissionIntensity;
+        result.autoActive = 1.0;
+        result.autoClearcoat = a.clearcoat;
+        result.autoClearcoatRoughness = a.clearcoatRoughness;
+        result.autoF0 = a.f0;
+        result.autoTransmission = a.transmission;
+        result.autoThickness = a.thickness;
+        result.autoMicro = a.microVariation;
+        return result;
+    }
 
     const MaterialMixResult mixResult = mixEvaluateBrush(brush, pos, geomN, pos.y);
     result.contributionCount = mixResult.count;

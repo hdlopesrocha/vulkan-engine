@@ -8,6 +8,7 @@
 #include "../vegetation/VegetationClump.glsl"
 #include "../TextureMapping.glsl"
 #include "MaterialMixSample.glsl"
+#include "AutomotiveBrdf.glsl"
 #include "../lighting/SceneLighting.glsl"
 // Snow coverage computed by the raymarch hit (base-normal driven). The raster
 // path leaves this at -1 and computes it from the geometry normal below.
@@ -173,6 +174,27 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // carry alpha = 1, so the existing scenes stay fully opaque.
     float albedoOpacity = clamp(c0.opacity * w.x + c1.opacity * w.y +
                                 c2.opacity * w.z, 0.0, 1.0);
+
+    // Automotive PBR activation (vehicle/studio reserved material slots).
+    const float autoActive = c0.autoActive * w.x + c1.autoActive * w.y +
+                             c2.autoActive * w.z;
+    const bool autoShade = autoActive > 0.5;
+    const float autoClearcoatWeight =
+        c0.autoClearcoat * w.x + c1.autoClearcoat * w.y +
+        c2.autoClearcoat * w.z;
+    const float autoClearcoatRough =
+        c0.autoClearcoatRoughness * w.x + c1.autoClearcoatRoughness * w.y +
+        c2.autoClearcoatRoughness * w.z;
+    const float autoF0 =
+        c0.autoF0 * w.x + c1.autoF0 * w.y + c2.autoF0 * w.z;
+    const float autoTransmission =
+        c0.autoTransmission * w.x + c1.autoTransmission * w.y +
+        c2.autoTransmission * w.z;
+    const float autoThickness =
+        c0.autoThickness * w.x + c1.autoThickness * w.y +
+        c2.autoThickness * w.z;
+    const float autoMicroAmount =
+        c0.autoMicro * w.x + c1.autoMicro * w.y + c2.autoMicro * w.z;
 
     if (sampleNormals) {
         worldNormal = normalize(c0.normal * w.x + c1.normal * w.y + c2.normal * w.z);
@@ -490,6 +512,28 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     vec3 directDiffuse = vec3(0.0);
     vec3 directSpecular = vec3(0.0);
 
+    // Automotive surface record: built from the resolved/weighted channels so
+    // snow/wetness overlays above remain coherent if ever applied.
+    AutomotiveMaterial autoMat;
+    autoMat.albedo = clamp(albedoColor, 0.0, 1.0);
+    autoMat.metallic = clamp(metallicValue, 0.0, 1.0);
+    autoMat.roughness = clamp(roughnessValue, 0.02, 1.0);
+    autoMat.clearcoat = clamp(autoClearcoatWeight, 0.0, 1.0);
+    autoMat.clearcoatRoughness = clamp(autoClearcoatRough, 0.02, 1.0);
+    autoMat.f0 = clamp(autoF0, 0.0, 0.16);
+    autoMat.transmission = clamp(autoTransmission, 0.0, 1.0);
+    autoMat.opacity = clamp(albedoOpacity, 0.05, 1.0);
+    autoMat.thickness = max(autoThickness, 0.0);
+    autoMat.microVariation = clamp(autoMicroAmount, 0.0, 1.0);
+    autoMat.emission = max(emissiveValue, vec3(0.0));
+    autoMat.emissionIntensity = 0.0;
+    const float autoPixelWorld = rmPixelWorldSize(
+        length(fragPosWorld - ubo.viewPosition));
+    const float autoMicro = autoShade
+        ? autoMicroVariation(fragPosWorldNotDisplaced,
+                             autoMat.microVariation, autoPixelWorld)
+        : 0.0;
+
     // Directional lights. Index 0 is the scene's primary sun and is the only
     // one that receives the volumetric cloud shadow (the cloud model is
     // authored for that direction). Each light owns its shadow opt-in.
@@ -593,13 +637,21 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         }
         float lit = 1.0 - visibility;
         if (moonDirectional) moonShadowVisibility = lit;
-        directDiffuse += albedoColor * radiance * ndl * lit;
-        vec3 reflectDir = reflect(-L, worldNormal);
-        float spec = (ndl > 0.0) ? pow(max(dot(viewDir, reflectDir), 0.0), specPower) : 0.0;
-        // Contact/cavity occlusion also attenuates direct specular; the
-        // diffuse term keeps its own albedo/AO energy.
-        directSpecular += radiance * spec * lit * blendedSpec.x *
-                          mix(1.0, aoBlend, 0.55);
+        if (autoShade) {
+            // Energy-conscious automotive base + clearcoat direct lighting.
+            const vec3 autoLobe =
+                autoEvaluateDirect(autoMat, worldNormal, viewDir, L,
+                                   albedoColor, autoMicro);
+            directSpecular += radiance * lit * ndl * autoLobe;
+        } else {
+            directDiffuse += albedoColor * radiance * ndl * lit;
+            vec3 reflectDir = reflect(-L, worldNormal);
+            float spec = (ndl > 0.0) ? pow(max(dot(viewDir, reflectDir), 0.0), specPower) : 0.0;
+            // Contact/cavity occlusion also attenuates direct specular; the
+            // diffuse term keeps its own albedo/AO energy.
+            directSpecular += radiance * spec * lit * blendedSpec.x *
+                              mix(1.0, aoBlend, 0.55);
+        }
     }
     totalShadow = 1.0 - (1.0 - shadow) * (1.0 - cloudShadow);
 
@@ -638,20 +690,14 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                                    surfaceWaterWetness > 0.001 ||
                                    riverSurfaceOverlay
                                        ? worldNormal : fragNormal);
+            if (autoShade) reflN = normalize(worldNormal);
             vec3 reflV = normalize(viewDir);
             float cosTheta = clamp(dot(reflN, reflV), 0.0, 1.0);
-#ifdef OCTREE_NO_PROCEDURAL_SDF
-            float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
-#endif
             float rough = clamp(roughnessValue * roughnessFactor, 0.0, 1.0);
             vec3 reflDir = reflect(-reflV, reflN);
             vec3 reflD = normalize(reflDir);
             vec3 skyApprox = atmosphereSkyEnvironment(
                 reflD, toLight, fragPosWorld.y);
-            // Rough-lobe prefilter approximation: blend the mirror sample
-            // toward the average sky/horizon radiance as roughness rises
-            // instead of multiplying the reflection away to zero. This keeps
-            // broad rough-surface energy while smoothing the sky gradient.
             vec3 skyAverage = mix(sky.horizonColor, sky.zenithColor, 0.5) *
                               (0.70 + 0.30 * aoBlend);
             skyApprox = mix(skyApprox, skyAverage, clamp(rough, 0.0, 1.0) * 0.72);
@@ -663,21 +709,42 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                     aoBlend * (1.0 - rough * 0.5);
             }
             skyApprox += lightningSkyRadiance(reflD);
-            // Metals tint their environment reflection by the base albedo;
-            // dielectric/glass reflections remain untinted.
+            if (autoShade) {
+                // Structured studio softbox reflection cues derived from the
+                // live directional lights: a broad low-frequency lobe so paint
+                // and clearcoat show readable studio reflections instead of a
+                // flat sky gradient. Kept analytic and bounded.
+                vec3 studioCue = vec3(0.0);
+                for (uint li = 0u; li < directionalCount; ++li) {
+                    DirectionalLightData dl = ubo.directionalLights[li];
+                    vec3 ldir = -normalize(dl.directionEnabled.xyz);
+                    vec3 ld = normalize(reflect(-ldir, reflN));
+                    float soft = pow(max(dot(reflD, ld), 0.0), 18.0);
+                    studioCue += dl.colorShadow.rgb * dl.params.x * soft * 0.55;
+                }
+                skyApprox += studioCue * aoBlend;
+                envReflection = autoEvaluateEnvironment(
+                    autoMat, normalize(worldNormal), viewDir, skyApprox,
+                    skyAverage, albedoColor, autoMicro);
+                envFresnelFactor = 1.0;
+            } else {
+                // Legacy textured/catalogue reflection path (unchanged).
 #ifndef OCTREE_NO_PROCEDURAL_SDF
-            vec3 metalTint = mix(vec3(1.0),
-                clamp(albedoColor * 1.6 + vec3(0.12), 0.0, 1.0),
-                clamp(metallicValue * 0.72, 0.0, 0.72));
-            envReflection = skyApprox * metalTint;
-            envFresnelFactor = sceneReflectionMix(
-                blendedRefStrength, metallicValue, rough, cosTheta,
-                clamp(aoBlend, 0.0, 1.0));
+                vec3 metalTint = mix(vec3(1.0),
+                    clamp(albedoColor * 1.6 + vec3(0.12), 0.0, 1.0),
+                    clamp(metallicValue * 0.72, 0.0, 0.72));
+                envReflection = skyApprox * metalTint;
+                envFresnelFactor = sceneReflectionMix(
+                    blendedRefStrength, metallicValue, rough, cosTheta,
+                    clamp(aoBlend, 0.0, 1.0));
 #else
-            envReflection = skyApprox;
-            envFresnelFactor = mix(fresnel, 1.0, clamp(blendedRefStrength, 0.0, 1.0))
-                * mix(1.0, 0.28, clamp(rough, 0.0, 1.0));
+                float fresnel = 0.04 + 0.96 * pow(1.0 - cosTheta, 5.0);
+                envReflection = skyApprox;
+                envFresnelFactor = mix(fresnel, 1.0,
+                    clamp(blendedRefStrength, 0.0, 1.0)) *
+                    mix(1.0, 0.28, clamp(rough, 0.0, 1.0));
 #endif
+            }
         }
     }
 
@@ -1619,15 +1686,21 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
 #endif
 
     // Metallic response is preserved through the composed material sample:
-    // metallic surfaces shift energy from diffuse to tinted specular.
-    directDiffuse *= (1.0 - 0.60 * metallicValue);
-    directSpecular *= mix(1.0, 1.8, metallicValue);
+    // metallic surfaces shift energy from diffuse to tinted specular. The
+    // automotive path already applies its own energy-conserving base/coat
+    // split, so the legacy post-scale is skipped there.
+    if (!autoShade) {
+        directDiffuse *= (1.0 - 0.60 * metallicValue);
+        directSpecular *= mix(1.0, 1.8, metallicValue);
+    }
 
     // Energy-conserving blend between lit color and environment reflection.
     // reflectionStrength=0 → lit color only; =1 → physical Fresnel mirror
     // (~4% at normal incidence, full mirror at grazing angles).
     vec3 litColor = ambient + directDiffuse + directSpecular;
-    vec3 finalColor = mix(litColor, envReflection, envFresnelFactor) + emissiveValue;
+    vec3 finalColor = autoShade
+        ? (litColor + envReflection + emissiveValue)
+        : (mix(litColor, envReflection, envFresnelFactor) + emissiveValue);
 
     // REMOVE mode: smoothly fade between red tint and brush texture at 1Hz
     if (brushRedFade > 0.0) {
@@ -1649,7 +1722,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // (Simple/NormalBrush paintHSV) and brush-tint pixels still convert; the
     // compare is uniform wherever the tint is uniform, and inexact
     // interpolation safely falls into the conversion path.
-    if (hsvColor.x != 0.0 || hsvColor.y != 0.5 || hsvColor.z != 0.5) {
+    if (!autoShade && (hsvColor.x != 0.0 || hsvColor.y != 0.5 || hsvColor.z != 0.5)) {
         vec3 texHSV = rgbToHsv(finalColor);
         texHSV.x = mod(texHSV.x + hsvColor.x, 360.0);
         texHSV.y = clamp(texHSV.y * (hsvColor.y * 2.0), 0.0, 1.0);

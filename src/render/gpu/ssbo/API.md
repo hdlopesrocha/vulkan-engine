@@ -10,7 +10,7 @@ This folder declares no classes.
 
 | Type | Header | Size / stride | Binding | GLSL twin |
 |---|---|---|---|---|
-| `Material` | `Material.hpp` | 320 B | set 0, binding 5 | `../../shaders/ssbo/Material.glsl` |
+| `Material` | `Material.hpp` | 384 B | set 0, binding 5 | `../../shaders/ssbo/Material.glsl` |
 | `SurfaceWaterParams` | `SurfaceWaterGpu.hpp` | 208 B (13 x vec4) | compute set 0 binding 0 / octree set 2 binding 6 | `../../shaders/includes/weather/SurfaceWaterCommon.glsl` |
 | `SurfaceWaterTile` | `SurfaceWaterGpu.hpp` | 16 B | embedded in main SSBO header region | `SurfaceWaterCommon.glsl` |
 | `SurfaceWaterCell` | `SurfaceWaterGpu.hpp` | 48 B | embedded cell array | `SurfaceWaterCommon.glsl` |
@@ -72,7 +72,7 @@ Experimental Shared Virtual SDF Octree cache record: `uint32_t key0..key5`
 keyed by real node, depth/octant path and material/revision in the shader.
 See `docs/specs/virtual_sdf_octree.md`.
 
-### `Material` (320 B)
+### `Material` (384 B)
 
 Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 
@@ -98,8 +98,12 @@ Every field is a `glm::vec4`; offsets are sequential from 0 in 16-byte steps.
 | `videoBumpParams1` | 272 | x smoothstep edge 0, y smoothstep edge 1, z threshold, w normalized height offset. |
 | `videoBumpParams2` | 288 | x levels minimum, y levels maximum, z contrast multiplier, w bump strength. |
 | `videoBumpParams3` | 304 | x signed world height scale (metres), y world-space spatial scale (metres), z/w reserved. |
+| `autoBase` | 320 | rgb linear automotive albedo, a metallic. |
+| `autoLayers` | 336 | x roughness, y clearcoat weight, z clearcoat roughness, w dielectric F0 from IOR. |
+| `autoGlass` | 352 | x transmission, y layer opacity (transparent SDF continuation), z authored thickness (m), w micro variation. |
+| `autoEmission` | 368 | rgb linear emission, a emission intensity. |
 
-`static_assert` pins the size to 320 bytes and every listed offset. Shaders decode the struct through the split named views (`MaterialMappingNamed`, `MaterialSurfaceNamed`, `MaterialDisplacementNamed`, `MaterialPatternNamed`, `MaterialVideoBumpNamed` under `shaders/types/`). The four `videoBump*` blocks are edited by the Video Textures widget; the shader clamps them to the widget ranges.
+`static_assert` pins the size to 384 bytes and every listed offset. Shaders decode the struct through the split named views (`MaterialMappingNamed`, `MaterialSurfaceNamed`, `MaterialDisplacementNamed`, `MaterialPatternNamed`, `MaterialVideoBumpNamed` under `shaders/types/`). The four `videoBump*` blocks are edited by the Video Textures widget; the shader clamps them to the widget ranges.
 
 ### `WaterParams` (1104 B)
 

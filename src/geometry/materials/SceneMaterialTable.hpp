@@ -41,6 +41,21 @@ constexpr uint32_t kSceneTextureMixerBrushCount = 32;
 inline constexpr uint32_t kSurfaceEffectLabMaterialBase = 254;
 inline constexpr uint32_t kSurfaceEffectLabMaterialCount = 33;
 
+// Reserved automotive material range appended after the Surface Effects Lab
+// slots (287..547). The blocker occupies 287..291 (studio floor / cyclorama /
+// plinth / accent) and dynamic vehicle material slots start at 292 (256
+// slots, assigned per stamped instance material). Nodes keep only the compact
+// material slot index; the shared Material SSBO carries the PBR values.
+inline constexpr uint32_t kStudioMaterialBase = 287;
+inline constexpr uint32_t kStudioMaterialCount = 5;
+inline constexpr uint32_t kVehicleMaterialBase = 292;
+inline constexpr uint32_t kVehicleMaterialCount = 256;
+inline constexpr uint32_t kAutomotiveMaterialBase = kStudioMaterialBase;
+inline constexpr uint32_t kAutomotiveMaterialCount =
+    kVehicleMaterialBase + kVehicleMaterialCount - kAutomotiveMaterialBase;
+inline constexpr uint32_t kAutomotiveMaterialLimit =
+    kVehicleMaterialBase + kVehicleMaterialCount;
+
 // Extra material slots the app appends after the editable paint layer: four
 // video materials plus one demo material. The shared texture-mixer brush slots
 // and then the secondary-SDF pattern materials follow them, so both ranges

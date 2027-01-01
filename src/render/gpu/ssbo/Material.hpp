@@ -63,8 +63,14 @@ struct Material {
     // x = signed world height scale (metres), y = world-space spatial scale
     // (metres), z/w = reserved.
     glm::vec4 videoBumpParams3;
+    // Automotive PBR appearance (reserved slots 287..547, mirror of the
+    // GLSL AutomotiveMaterialNamed view). Zeroed for non-vehicle materials.
+    glm::vec4 autoBase;      // rgb linear albedo, a metallic
+    glm::vec4 autoLayers;    // x roughness, y clearcoat, z clearcoatRoughness, w dielectric F0
+    glm::vec4 autoGlass;     // x transmission, y layer opacity, z thickness m, w micro variation
+    glm::vec4 autoEmission;  // rgb linear emission, a intensity
 };
-static_assert(sizeof(Material) == 320, "Material must be 320 bytes");
+static_assert(sizeof(Material) == 384, "Material must be 384 bytes");
 static_assert(offsetof(Material, materialFlags) == 0, "materialFlags offset");
 static_assert(offsetof(Material, mappingParams) == 16, "mappingParams offset");
 static_assert(offsetof(Material, specularParams) == 32, "specularParams offset");
@@ -85,3 +91,7 @@ static_assert(offsetof(Material, videoBumpParams0) == 256, "videoBumpParams0 off
 static_assert(offsetof(Material, videoBumpParams1) == 272, "videoBumpParams1 offset");
 static_assert(offsetof(Material, videoBumpParams2) == 288, "videoBumpParams2 offset");
 static_assert(offsetof(Material, videoBumpParams3) == 304, "videoBumpParams3 offset");
+static_assert(offsetof(Material, autoBase) == 320, "autoBase offset");
+static_assert(offsetof(Material, autoLayers) == 336, "autoLayers offset");
+static_assert(offsetof(Material, autoGlass) == 352, "autoGlass offset");
+static_assert(offsetof(Material, autoEmission) == 368, "autoEmission offset");
