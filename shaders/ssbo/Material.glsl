@@ -54,13 +54,6 @@ struct Material {
     // x = signed world height scale (metres), y = world-space spatial scale
     // (metres), z/w = reserved.
     vec4 videoBumpParams3;
-    // Automotive PBR appearance (reserved slots 287..547; see
-    // shaders/types/AutomotiveMaterialNamed.glsl). Zeroed for all other
-    // materials and never read on the legacy path.
-    vec4 autoBase;      // rgb linear albedo, a metallic
-    vec4 autoLayers;    // x roughness, y clearcoat, z clearcoatRoughness, w dielectric F0
-    vec4 autoGlass;     // x transmission, y layer opacity, z thickness m, w micro variation
-    vec4 autoEmission;  // rgb linear emission, a intensity
 };
 
 #endif // MATERIAL_GLSL

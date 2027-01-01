@@ -2,7 +2,9 @@
 #define MATERIAL_MIX_SAMPLE_GLSL
 
 #include "MaterialMixCore.glsl"
+#ifdef OCTREE_AUTOMOTIVE_PBR
 #include "../types/AutomotiveMaterialNamed.glsl"
+#endif
 #ifndef OCTREE_NO_PROCEDURAL_SDF
 #include "../procedural/ProceduralMaterialScene.glsl"
 #endif
@@ -104,6 +106,7 @@ struct CornerMix {
     // Live procedural graph height (weighted) used by the octree shade path
     // for cheap screen-space bump normal perturbation.
     float procHeight;
+#ifdef OCTREE_AUTOMOTIVE_PBR
     // Automotive PBR extra parameters (0 for legacy/non-vehicle materials).
     float autoActive;
     float autoClearcoat;
@@ -112,9 +115,10 @@ struct CornerMix {
     float autoTransmission;
     float autoThickness;
     float autoMicro;
+#endif
 };
 
-#ifdef OCTREE_STADIUM_COMPACT_SHADE
+#if defined(OCTREE_STADIUM_COMPACT_SHADE) && !defined(OCTREE_NO_PROCEDURAL_SDF)
 // Compact RADV live-stadium shading: the dedicated stadium profiles
 // (material bases 199..252) have no GPU SDF definition graph in the base
 // procedural variant. Their runtime-generated procedural cache layer supplies
@@ -226,6 +230,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
     result.emissive = vec3(0.0);
     result.height = 0.0;
     result.procHeight = 0.0;
+#ifdef OCTREE_AUTOMOTIVE_PBR
     result.autoActive = 0.0;
     result.autoClearcoat = 0.0;
     result.autoClearcoatRoughness = 0.08;
@@ -265,6 +270,7 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         result.autoMicro = a.microVariation;
         return result;
     }
+#endif // OCTREE_AUTOMOTIVE_PBR
 
     const MaterialMixResult mixResult = mixEvaluateBrush(brush, pos, geomN, pos.y);
     result.contributionCount = mixResult.count;
@@ -532,12 +538,14 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         albedoAlpha.rgb = sampleAlbedo;
 #else
         vec3 sampleAlbedo = albedoAlpha.rgb;
+#if defined(OCTREE_STADIUM_COMPACT_SHADE) && !defined(OCTREE_NO_PROCEDURAL_SDF)
         proc3ApplyStadiumLiveOverlay(
             m, pos, normalize(surfaceN), uvScale, s, effectPixelWorld,
             ubo.surfaceRuntime, sampleAlbedo, sampleRough, sampleMetal,
             sampleAo, sampleWet, sampleWater, sampleRefl, sampleEmissive,
             sampleHeight, albedoAlpha.a);
         procHeightAccum += clamp(sampleHeight, 0.0, 1.0) * cw;
+#endif
         albedoAlpha.rgb = sampleAlbedo;
 #endif
 

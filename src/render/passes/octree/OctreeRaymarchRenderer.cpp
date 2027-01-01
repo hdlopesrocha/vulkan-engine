@@ -125,6 +125,8 @@ constexpr std::array<const char*, 4> kShadeModulePaths = {
     "shaders/renderer/octree/OctreeRaymarchShadeCompressedFlat.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchShadeCompressed.frag.spv",
 };
+constexpr const char* kVehicleCompactFlatShadePath =
+    "shaders/renderer/octree/OctreeRaymarchShadeFlatVehicle.frag.spv";
 constexpr std::array<const char*, 4> kWaterShadeModulePaths = {
     "shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv",
@@ -385,7 +387,8 @@ ProceduralShadeMode queryProceduralShadeMode(VulkanApp* app,
 VkPipeline createSolidShadePipeline(VulkanApp* app, VkPipelineLayout layout,
                                     VkFormat colorFormat, uint32_t variant,
                                     bool compileLog, bool depthReject,
-                                    const char* shadePathOverride = nullptr) {
+                                    const char* shadePathOverride = nullptr,
+                                    const char* modeLabel = nullptr) {
     if (!app || static_cast<size_t>(variant) >= kShadeModulePaths.size() ||
         layout == VK_NULL_HANDLE)
         return VK_NULL_HANDLE;
@@ -411,11 +414,12 @@ VkPipeline createSolidShadePipeline(VulkanApp* app, VkPipelineLayout layout,
     }
     const RendererUtils::FullscreenPipelineOpts shadeOpts =
         shadePipelineOpts(colorFormat, depthReject);
+    const char* overrideLabel =
+        modeLabel ? modeLabel : (shadePathOverride ? ", compact-stadium" : "");
     if (compileLog) {
         std::cout << "[OctreeRaymarchRenderer] compiling split shading pipeline ("
-                  << shaderVariantName(variant)
-                  << (shadePathOverride ? ", compact-stadium" : "")
-                  << ")..." << std::endl;
+                  << shaderVariantName(variant) << overrideLabel << ")..."
+                  << std::endl;
     }
     const auto shadeCompileStart = std::chrono::steady_clock::now();
     VkPipeline solid = RendererUtils::buildFullscreenPipeline(
@@ -425,8 +429,7 @@ VkPipeline createSolidShadePipeline(VulkanApp* app, VkPipelineLayout layout,
     if (compileLog) {
         std::cout << "[OctreeRaymarchRenderer] shading pipeline="
                   << solid << " ("
-                  << shaderVariantName(variant)
-                  << (shadePathOverride ? ", compact-stadium" : "")
+                  << shaderVariantName(variant) << overrideLabel
                   << ", compiled in "
                   << elapsedMs(shadeCompileStart) << " ms)" << std::endl;
     }
@@ -2251,6 +2254,9 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         if (tileLocalPipelineLayout_ != VK_NULL_HANDLE) {
             app->releasePipelineLayout(tileLocalPipelineLayout_);
         }
+        if (vehicleCompactFlatShadingPipeline_ != VK_NULL_HANDLE) {
+            app->releasePipeline(vehicleCompactFlatShadingPipeline_);
+        }
         if (emptySetLayout_ != VK_NULL_HANDLE) {
             app->releaseDescriptorSetLayout(emptySetLayout_);
         }
@@ -2293,6 +2299,9 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     proceduralTraceRequested_.store(false, std::memory_order_release);
     proceduralShadeRequested_.store(false, std::memory_order_release);
     stadiumCompactShaderRequested_.store(false, std::memory_order_release);
+    vehicleCompactFlatShaderRequested_.store(false, std::memory_order_release);
+    vehicleCompactFlatShadingPipeline_ = VK_NULL_HANDLE;
+    vehicleCompactFlatShaderAttempted_ = false;
     proceduralTraceReady_.store(false, std::memory_order_release);
     proceduralTraceFailed_.store(false, std::memory_order_release);
     proceduralShadeReady_.store(false, std::memory_order_release);
@@ -5258,8 +5267,32 @@ void OctreeRaymarchRenderer::recordShadeDraw(
     // Shading rays never use the primary-camera frustum mask; mask all roots.
     const PushConstants pc = buildPushConstants(rev, width, height, 0u,
                                                 0xFFFFFFFFu);
+    VkPipeline vehicleCompactPipe = VK_NULL_HANDLE;
+    if (!waterPipeline && shadeVariant == kShaderVariantFlat &&
+        vehicleCompactFlatShaderRequested_.load(std::memory_order_acquire)) {
+        if (vehicleCompactFlatShadingPipeline_ == VK_NULL_HANDLE &&
+            !vehicleCompactFlatShaderAttempted_) {
+            vehicleCompactFlatShaderAttempted_ = true;
+            vehicleCompactFlatShadingPipeline_ = createSolidShadePipeline(
+                app, shadingLayout_, app->getSwapchainImageFormat(),
+                kShaderVariantFlat, true, shadeDepthReject_,
+                kVehicleCompactFlatShadePath, ", compact-vehicle");
+            if (vehicleCompactFlatShadingPipeline_ != VK_NULL_HANDLE) {
+                std::cout << "[OctreeRaymarchRenderer] vehicle compact flat "
+                             "shading pipeline active (module="
+                          << kVehicleCompactFlatShadePath << ")" << std::endl;
+            } else {
+                std::cerr << "[OctreeRaymarchRenderer] vehicle compact flat "
+                             "shading pipeline unavailable; using standard flat "
+                             "module" << std::endl;
+            }
+        }
+        vehicleCompactPipe = vehicleCompactFlatShadingPipeline_;
+    }
     const VkPipeline pipeline = waterPipeline
-        ? waterPipe : shadingPipeline_[shadeVariant];
+        ? waterPipe
+        : (vehicleCompactPipe != VK_NULL_HANDLE ? vehicleCompactPipe
+                                                : shadingPipeline_[shadeVariant]);
     if (waterPipeline) {
         // Water shade statically ignores set 1; bind set 0 and the set 2/3 tail.
         VkDescriptorSet bindSets[3] = { mainSet, sets_[fi],

@@ -1454,6 +1454,12 @@ public:
             throw std::runtime_error("material table exceeded reserved Surface Effects Lab range");
         materialCount = static_cast<size_t>(kSurfaceEffectLabMaterialBase) +
                         static_cast<size_t>(kSurfaceEffectLabMaterialCount);
+        // Append the reserved automotive studio/vehicle range (287..547)
+        // after the Surface Effects Lab slots so Vehicle Lab nodes can store
+        // compact studio/vehicle material indices (the table stays at 320 B
+        // per entry; see MaterialManager::toGPU).
+        materialCount = std::max(materialCount,
+                                 static_cast<size_t>(kAutomotiveMaterialLimit));
         // Same per-layer overrides the Blender exporter publishes.
         materials = sceneMaterialProperties(materialCount, patternMaterialBase_);
         if (labMaterialSlot < materials.size()) {

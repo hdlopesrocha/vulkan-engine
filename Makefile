@@ -295,6 +295,7 @@ OUT_SPVS = \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceStatsFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlatVehicle.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv \
@@ -400,6 +401,12 @@ $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceStatsFlat.frag.spv: shader
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_TRAVERSAL_STATS=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_TRAVERSAL_STATS=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
+# Compact RADV-safe flat shading module for Vehicle Lab: keeps the flat near
+# shading path (shadows/reflections/GI/transparency/automotive PBR+clearcoat)
+# while compiling out unused dynamic-SDF, Surface Effects/Graph runtime and
+# debug-heavy stubs so RADV ACO cold compilation stays under its crash limit.
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlatVehicle.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_STADIUM_COMPACT_SHADE=1 -DOCTREE_AUTOMOTIVE_PBR=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_STADIUM_COMPACT_SHADE=1 --D OCTREE_AUTOMOTIVE_PBR=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)

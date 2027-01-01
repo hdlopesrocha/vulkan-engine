@@ -666,7 +666,7 @@ that describe a live terrain raster pipeline should not be repeated.
 Any material slot can own an ordered \code{SurfaceEffectStack} of post-hit
 appearance layers and geometric SDF layers, evaluated GPU-only through the
 same material sampler, Procedural SDF Studio graph tables, octree field and
-compact water secondary shading. The 384-byte \code{Material} record is
+compact water secondary shading. The 320-byte \code{Material} record is
 unchanged; effect state lives in set-0 bindings 47 and 48 owned by
 \code{MaterialManager}: a 32-byte per-material \code{SurfaceEffectStackGpu}
 directory (layer offset/count, geometry layer count/flags, conservative
@@ -882,8 +882,7 @@ with \code{deviceWaitIdle()}, writes changed ranges/tail zeros incrementally,
 caches rejected revision+hash and preserves the last valid state. Incremental
 host-visible writes still lack an explicit barrier and fence-based
 generation retirement.
-\item The 384-byte Material layout (legacy 320-byte prefix unchanged) and all existing scene formats remain
-compatible; V8 is an appended bundle tail.
+\item The 320-byte Material layout remains byte-identical for every non-automotive material (active automotive slots reuse the four \code{videoBumpParams} vec4s) and all existing scene formats remain compatible; V8 is an appended bundle tail.
 \end{itemize}
 \end{invariantbox}
 
@@ -1038,25 +1037,35 @@ not part of the current shading path. The GPU placement compute shader
 the live terrain placement path (terrain has no GPU chunk mesh; CPU
 placement drives vegetation).
 \end{retiredbox}\subsection{Automotive PBR materials and studio slots (Phase 13)}
-Reserved material slots 287--547 extend the shared \code{Material} SSBO
-with four appended vec4 blocks (\code{autoBase}, \code{autoLayers},
-\code{autoGlass}, \code{autoEmission}); slots 287--291 are configured as a
-neutral studio blocker (floor/cyclorama/plinth) in
-\code{sceneMaterialProperties}, and slots 292--547 are written per stamped
-vehicle instance by \code{MyApp::uploadVehicleLabMaterials()} from
-\code{VehicleMaterial::toAutomotiveParams()}. Octree nodes still store only
-the compact 32-bit material slot index (paint HSV is identity and
+Reserved material slots 287--547 reuse the shared 320-byte \code{Material}
+SSBO without growing it: \code{MaterialManager::toGPU()} packs the four
+automotive channel vec4s into the existing \code{videoBumpParams0..3} block
+only when \code{MaterialProperties::automotive.active} is set (video bump is
+never used on those slots), so every legacy material and every non-vehicle
+shader stays byte-identical. \code{AutomotiveMaterialNamed.glsl} decodes the
+same block. Slots 287--291 are configured as a neutral studio blocker
+(floor/cyclorama/plinth) in \code{sceneMaterialProperties}, and slots
+292--547 are written per stamped vehicle instance by
+\code{MyApp::uploadVehicleLabMaterials()} from
+\code{VehicleMaterial::toAutomotiveParams()}; \code{MyApp} raises the material
+table to \code{kAutomotiveMaterialLimit}=548 entries. Octree nodes still store
+only the compact 32-bit material slot index (paint HSV is identity and
 \code{TriplanarMappingPainter} remains unchanged), so no per-node material
-duplication is added and all non-automotive entries remain zero/inactive.
-\code{MaterialMixSample.glsl::evaluateCornerMix()} early-outs for
-\code{isAutomotiveMaterialBase()} (mirroring
-\code{shaders/types/AutomotiveMaterialNamed.glsl}), and
+duplication is added. \code{MaterialMixSample.glsl::evaluateCornerMix()}
+early-outs for \code{isAutomotiveMaterialBase()}, and
 \code{SolidSurface.glsl} evaluates \code{AutomotiveBrdf.glsl}: base
 Cook--Torrance GGX/Smith/Schlick with metallic energy split, a separate
 dielectric clearcoat GGX lobe whose view-dependent Fresnel attenuates the base
 lobe, subtle footprint-faded micro variation, emissive lamps and transparent
 glazing through the existing front-to-back alpha continuation path (tinted
 layer compositing reveals the cabin; no opaque dark-gloss substitute).
-Legacy textured materials, water, terrain, vegetation and stadium slots are
-untouched. Non-vehicle shading and the Maximum preset toggles are unchanged.
+The automotive branch is compiled only when \code{OCTREE_AUTOMOTIVE_PBR} is
+defined for \code{OctreeRaymarchShadeFlatVehicle.frag.spv}
+(\code{-DOCTREE_NO_PROCEDURAL_SDF -DOCTREE_STADIUM_COMPACT_SHADE
+-DOCTREE_AUTOMOTIVE_PBR}, 1{,}094{,}788 B, 62{,}152 ms RADV cold compile), which
+\code{OctreeRaymarchRenderer::setVehicleCompactFlatShader(true)} selects while
+the active tab is Vehicle Lab. The standard flat, procedural and compressed
+octree solid-shade modules stay byte-identical to the pre-Phase-13 modules, as
+do legacy textured materials, water, terrain, vegetation and stadium slots.
+Non-vehicle shading and the Maximum preset toggles are unchanged.
 

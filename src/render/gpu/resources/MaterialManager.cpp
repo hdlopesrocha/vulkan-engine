@@ -193,29 +193,39 @@ static Material toGPU(const MaterialProperties &m) {
     out.tessLevelParams.w = m.displacementBounds;
     // Video bump/carving parameters. The shader consumes these directly; the
     // UI and GPU therefore share one set of defaults and ranges.
-    out.videoBumpParams0 = glm::vec4(m.videoBump.enabled ? 1.0f : 0.0f,
-                                     static_cast<float>(m.videoBump.extraction),
-                                     static_cast<float>(m.videoBump.transform),
-                                     m.videoBump.powerExponent);
-    out.videoBumpParams1 = glm::vec4(m.videoBump.smoothstepEdge0,
-                                     m.videoBump.smoothstepEdge1,
-                                     m.videoBump.threshold,
-                                     m.videoBump.heightOffset);
-    out.videoBumpParams2 = glm::vec4(m.videoBump.levelsMin, m.videoBump.levelsMax,
-                                     m.videoBump.contrast, m.videoBump.bumpStrength);
-    out.videoBumpParams3 = glm::vec4(m.videoBump.worldHeightScale,
-                                     m.videoBump.spatialScale,
-                                     std::clamp(m.surfaceOpacity, 0.0f, 1.0f),
-                                     0.0f);
-    out.autoBase = glm::vec4(m.automotive.albedo, m.automotive.metallic);
-    out.autoLayers = glm::vec4(m.automotive.roughness, m.automotive.clearcoat,
-                               m.automotive.clearcoatRoughness,
-                               m.automotive.f0);
-    out.autoGlass = glm::vec4(m.automotive.transmission, m.automotive.opacity,
-                              m.automotive.thickness,
-                              m.automotive.microVariation);
-    out.autoEmission = glm::vec4(m.automotive.emission,
-                                 m.automotive.emissionIntensity);
+    if (m.automotive.active) {
+        // Reserved automotive slots reuse the video-bump vec4 block (video
+        // bump/carving is never enabled on automotive materials), keeping the
+        // legacy Material SSBO layout byte-identical at 320 bytes for every
+        // non-vehicle shader scene.
+        out.videoBumpParams0 = glm::vec4(m.automotive.albedo,
+                                         m.automotive.metallic);
+        out.videoBumpParams1 = glm::vec4(m.automotive.roughness,
+                                         m.automotive.clearcoat,
+                                         m.automotive.clearcoatRoughness,
+                                         m.automotive.f0);
+        out.videoBumpParams2 = glm::vec4(m.automotive.transmission,
+                                         m.automotive.opacity,
+                                         m.automotive.thickness,
+                                         m.automotive.microVariation);
+        out.videoBumpParams3 = glm::vec4(m.automotive.emission,
+                                         m.automotive.emissionIntensity);
+    } else {
+        out.videoBumpParams0 = glm::vec4(m.videoBump.enabled ? 1.0f : 0.0f,
+                                         static_cast<float>(m.videoBump.extraction),
+                                         static_cast<float>(m.videoBump.transform),
+                                         m.videoBump.powerExponent);
+        out.videoBumpParams1 = glm::vec4(m.videoBump.smoothstepEdge0,
+                                         m.videoBump.smoothstepEdge1,
+                                         m.videoBump.threshold,
+                                         m.videoBump.heightOffset);
+        out.videoBumpParams2 = glm::vec4(m.videoBump.levelsMin, m.videoBump.levelsMax,
+                                         m.videoBump.contrast, m.videoBump.bumpStrength);
+        out.videoBumpParams3 = glm::vec4(m.videoBump.worldHeightScale,
+                                         m.videoBump.spatialScale,
+                                         std::clamp(m.surfaceOpacity, 0.0f, 1.0f),
+                                         0.0f);
+    }
     return out;
 }
 

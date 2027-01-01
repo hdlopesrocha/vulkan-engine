@@ -469,11 +469,11 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
     if (materials.size() > kStudioMaterialBase) {
         struct StudioInit { uint32_t slot; float r, g, b, rough, coat, coatRough; };
         static constexpr StudioInit kStudio[] = {
-            {0u, 0.185f, 0.19f, 0.20f, 0.42f, 0.18f, 0.14f}, // cyclorama floor
-            {1u, 0.255f, 0.26f, 0.275f, 0.78f, 0.0f, 0.5f}, // cyclorama wall
-            {2u, 0.115f, 0.12f, 0.13f, 0.34f, 0.25f, 0.10f},// display plinth
-            {3u, 0.30f, 0.305f, 0.32f, 0.55f, 0.10f, 0.20f}, // studio edge trim
-            {4u, 0.04f, 0.042f, 0.045f, 0.30f, 0.60f, 0.06f}, // dark floor seam
+            {0u, 0.040f, 0.042f, 0.046f, 0.86f, 0.0f, 0.5f}, // cyclorama floor
+            {1u, 0.080f, 0.083f, 0.090f, 0.90f, 0.0f, 0.5f}, // cyclorama wall
+            {2u, 0.028f, 0.030f, 0.034f, 0.66f, 0.08f, 0.25f},// display plinth
+            {3u, 0.14f, 0.145f, 0.155f, 0.50f, 0.10f, 0.18f}, // studio edge trim
+            {4u, 0.020f, 0.021f, 0.023f, 0.35f, 0.50f, 0.10f}, // dark floor seam
         };
         for (const StudioInit& si : kStudio) {
             const uint32_t slot = kStudioMaterialBase + si.slot;

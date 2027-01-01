@@ -300,6 +300,11 @@ public:
     void setStadiumCompactShader(bool enabled) {
         stadiumCompactShaderRequested_.store(enabled, std::memory_order_release);
     }
+    // Vehicle Lab compact flat shading module selection (RADV ACO-safe flat
+    // module with automotive PBR/clearcoat/transmission retained).
+    void setVehicleCompactFlatShader(bool enabled) {
+        vehicleCompactFlatShaderRequested_.store(enabled, std::memory_order_release);
+    }
 
     // True while a requested procedural variant is still compiling
     // asynchronously (or its handle has not been adopted yet). Headless
@@ -943,6 +948,9 @@ private:
     std::atomic<bool> proceduralTraceRequested_{false};
     std::atomic<bool> proceduralShadeRequested_{false};
     std::atomic<bool> stadiumCompactShaderRequested_{false};
+    std::atomic<bool> vehicleCompactFlatShaderRequested_{false};
+    VkPipeline vehicleCompactFlatShadingPipeline_ = VK_NULL_HANDLE;
+    bool vehicleCompactFlatShaderAttempted_ = false;
     bool proceduralTraceAttempted_ = false;
     bool proceduralShadeAttempted_ = false;
     // Whether the currently queued live procedural solid-shade job uses the

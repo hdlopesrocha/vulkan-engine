@@ -32,18 +32,20 @@ struct AutomotiveMaterial {
 
 AutomotiveMaterial decodeAutomotiveMaterial(Material m) {
     AutomotiveMaterial a;
-    a.albedo = clamp(m.autoBase.rgb, 0.0, 1.0);
-    a.metallic = clamp(m.autoBase.a, 0.0, 1.0);
-    a.roughness = clamp(m.autoLayers.x, 0.02, 1.0);
-    a.clearcoat = clamp(m.autoLayers.y, 0.0, 1.0);
-    a.clearcoatRoughness = clamp(m.autoLayers.z, 0.02, 1.0);
-    a.f0 = clamp(m.autoLayers.w, 0.0, 0.16);
-    a.transmission = clamp(m.autoGlass.x, 0.0, 1.0);
-    a.opacity = clamp(m.autoGlass.y, 0.05, 1.0);
-    a.thickness = max(m.autoGlass.z, 0.0);
-    a.microVariation = clamp(m.autoGlass.w, 0.0, 1.0);
-    a.emission = max(m.autoEmission.rgb, vec3(0.0));
-    a.emissionIntensity = max(m.autoEmission.a, 0.0);
+    // Automotive slots reuse the videoBumpParams block of the unchanged
+    // 320-byte Material record (see MaterialManager::toGPU).
+    a.albedo = clamp(m.videoBumpParams0.rgb, 0.0, 1.0);
+    a.metallic = clamp(m.videoBumpParams0.a, 0.0, 1.0);
+    a.roughness = clamp(m.videoBumpParams1.x, 0.02, 1.0);
+    a.clearcoat = clamp(m.videoBumpParams1.y, 0.0, 1.0);
+    a.clearcoatRoughness = clamp(m.videoBumpParams1.z, 0.02, 1.0);
+    a.f0 = clamp(m.videoBumpParams1.w, 0.0, 0.16);
+    a.transmission = clamp(m.videoBumpParams2.x, 0.0, 1.0);
+    a.opacity = clamp(m.videoBumpParams2.y, 0.05, 1.0);
+    a.thickness = max(m.videoBumpParams2.z, 0.0);
+    a.microVariation = clamp(m.videoBumpParams2.w, 0.0, 1.0);
+    a.emission = max(m.videoBumpParams3.rgb, vec3(0.0));
+    a.emissionIntensity = max(m.videoBumpParams3.a, 0.0);
     return a;
 }
 

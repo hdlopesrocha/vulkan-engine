@@ -3914,6 +3914,8 @@ void MyApp::prepareSceneViewFrame(uint32_t frameIdx) {
                                       viewCamera.getPosition());
         state.renderer->setStadiumCompactShader(
             state.tab->typeId() == scene::kFootballStadiumType);
+        state.renderer->setVehicleCompactFlatShader(
+            state.tab->typeId() == scene::kVehicleLabType);
         state.renderer->setProceduralShaderRequired(proceduralShaderTrace_,
                                                     proceduralShaderShade_);
         state.renderer->uploadTable(frameIdx);
@@ -5879,7 +5881,8 @@ bool MyApp::uploadVehicleLabMaterials(std::vector<uint32_t>* instanceBaseOut) {
     if (instanceBaseOut) instanceBaseOut->assign(
         vehicleLabController_.instanceCount(), UINT32_MAX);
     if (materials.size() < static_cast<size_t>(kAutomotiveMaterialLimit)) {
-        std::cerr << "[VehicleLab] material table smaller than automotive range\n";
+        std::cerr << "[VehicleLab] material table smaller than automotive range ("
+                  << materials.size() << " < " << kAutomotiveMaterialLimit << ")\n";
         return false;
     }
     uint32_t nextSlot = 0;
@@ -6066,6 +6069,8 @@ void MyApp::syncVehicleLabRuntime(float deltaTimeSeconds) {
         if (type && type->document) document = type->document.get();
     }
     const bool active = activeSceneIsVehicleLab();
+    if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer)
+        sceneRenderer->octreeRaymarchRenderer->setVehicleCompactFlatShader(active);
     if (vehicleLabWidget) vehicleLabWidget->setAvailable(active);
     if (!active) {
         if (vehicleLabController_.configured()) {

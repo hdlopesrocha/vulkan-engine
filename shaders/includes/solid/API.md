@@ -112,7 +112,7 @@ The stage interfaces use the location constants from [`../Locations.glsl`](../Lo
 
 ### Automotive BRDF (`AutomotiveBrdf.glsl`)
 
-- `AutomotiveMaterial decodeAutomotiveMaterial(Material)` (from `shaders/types/AutomotiveMaterialNamed.glsl`) decodes `autoBase/autoLayers/autoGlass/autoEmission`; `isAutomotiveMaterialBase(int base)` matches `[287, 548)`.
+- `AutomotiveMaterial decodeAutomotiveMaterial(Material)` (from `shaders/types/AutomotiveMaterialNamed.glsl`) decodes the reused `videoBumpParams0..3` vec4 block (albedo/metallic, roughness/clearcoat/clearcoatRoughness/F0, transmission/opacity/thickness/microVariation, emission/intensity); `isAutomotiveMaterialBase(int base)` matches `[287, 548)`. The automotive branch in `MaterialMixSample.glsl`/`SolidSurface.glsl` is compiled only when `OCTREE_AUTOMOTIVE_PBR` is defined (the `OctreeRaymarchShadeFlatVehicle.frag.spv` module); all other octree shade modules stay byte-identical to the pre-Phase-13 shaders.
 - `float autoD_GGX(float NoH, float alpha)`, `float autoV_SmithGGX(float NoV, float NoL, float alpha)`, `vec3 autoF_Schlick(vec3 f0, float u)`, `float autoF_SchlickScalar(float f0, float u)`.
 - `float autoMicroVariation(vec3 p, float amount, float pixelWorld)` — bounded metallic-flake variation with footprint fade.
 - `vec3 autoEvaluateDirect(AutomotiveMaterial, vec3 N, vec3 V, vec3 L, vec3 albedo, float micro)` — base diffuse+specular plus attenuated clearcoat lobe for one light (caller applies radiance/lit/NdotL).

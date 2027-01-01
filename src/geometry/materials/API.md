@@ -638,4 +638,4 @@ inline constexpr uint32_t kAutomotiveMaterialBase = 287;
 inline constexpr uint32_t kAutomotiveMaterialCount = 261;
 inline constexpr uint32_t kAutomotiveMaterialLimit = 548;
 ```
-`sceneMaterialProperties()` initializes studio slots 287..291 as smooth neutral automotive materials (floor/cyclorama/plinth/trim); `MyApp` raises the material table count to `kAutomotiveMaterialLimit` and writes vehicle roles per stamped instance.
+`sceneMaterialProperties()` initializes studio slots 287..291 as smooth neutral automotive materials (floor/cyclorama/plinth/trim); `MyApp` raises the material table count to `kAutomotiveMaterialLimit` (548) and writes vehicle roles per stamped instance. The material SSBO stride stays 320 bytes: active automotive entries reuse the `videoBumpParams0..3` vec4 block in `MaterialManager::toGPU()` and `AutomotiveMaterialNamed.glsl` decodes it there.
