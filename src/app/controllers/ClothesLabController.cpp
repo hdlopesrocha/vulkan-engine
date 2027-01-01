@@ -1696,15 +1696,16 @@ bool ClothesLabController::updateBody(
 
 bool ClothesLabController::updatePose(const CharacterSkeleton& skeleton,
                                       const SkeletonPose& pose,
-                                      std::string* error) {
+                                      std::string* error,
+                                      const CharacterSdfModel* collisionBody) {
     std::string localError;
-    if (!runtime_.deformOutfit(skeleton, pose, &localError)) {
+    if (!runtime_.deformOutfit(skeleton, pose, &localError, collisionBody)) {
         if (error) *error = localError;
         setError(localError);
         return false;
     }
     if (previewActive_ &&
-        !previewRuntime_.deformOutfit(skeleton, pose, &localError)) {
+        !previewRuntime_.deformOutfit(skeleton, pose, &localError, collisionBody)) {
         if (error) *error = localError;
         setError(localError);
         return false;

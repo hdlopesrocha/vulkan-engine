@@ -38,6 +38,8 @@
 // animation preview pose evaluation and packed dynamic-SDF render state.
 // All garment operations delegate to the existing Phase 1-6 systems; no
 // duplicate garment/material/outfit backend exists here.
+class CharacterSdfModel;
+
 class ClothesLabController {
 public:
     ClothesLabController();
@@ -220,7 +222,8 @@ public:
                                 std::string* error = nullptr);
     bool updatePose(const CharacterSkeleton& skeleton,
                     const SkeletonPose& pose,
-                    std::string* error = nullptr);
+                    std::string* error = nullptr,
+                    const CharacterSdfModel* collisionBody = nullptr);
     bool composeRender(const std::vector<DynamicSdfBodyGpu>& baseBodies,
                        const std::vector<glm::vec4>& baseWords,
                        std::string* error = nullptr);

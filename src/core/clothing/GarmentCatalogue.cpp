@@ -421,6 +421,8 @@ void addShoe(GarmentDefinition& def, float soleHeight, float heelHeight,
     upper.setParameter("heightScale", upperHeight);
     upper.setParameter("toeScale", toeScale);
     upper.setParameter("soleHeight", soleHeight);
+    upper.setParameter("length", length);
+    upper.setParameter("width", width);
     if (shaftHeight > 0.02f) {
         GarmentComponent& shaft = addComponent(def, "shaft",
                                                GarmentComponentType::ShoeShaft,
@@ -536,8 +538,18 @@ GarmentDefinition addFullTop(const std::string& id, const std::string& name,
         const bool pocketMirrored = subcat == GarmentSubcategory::Shirt ||
                                     subcat == GarmentSubcategory::Jacket ||
                                     subcat == GarmentSubcategory::Coat;
+        float pocketOffsetY = 0.20f;
+        if (subcat == GarmentSubcategory::Coat) {
+            // Coat patch pockets belong at the hip/waist, not on the chest.
+            pocketOffsetY = 0.43f;
+        } else if (subcat == GarmentSubcategory::Hoodie ||
+                   subcat == GarmentSubcategory::Sweatshirt) {
+            pocketOffsetY = 0.30f;
+        } else if (subcat == GarmentSubcategory::Jacket) {
+            pocketOffsetY = 0.25f;
+        }
         addPocket(def, pocketId, "torso", "torso", pocketMirrored, 0.16f,
-                  0.12f, 0.20f, 0.0f, 0, "body", pocketStyle, flap,
+                  0.12f, pocketOffsetY, 0.0f, 0, "body", pocketStyle, flap,
                   flapButton, corner, opening, topStitch, angleDeg);
     }
 

@@ -284,6 +284,12 @@ static void testDetailGeometryConstruction(const GarmentCatalogue& catalogue) {
     // Pocket styles produce distinct geometry and real protruding bodies.
     map<int, uint64_t> pocketHashes;
     map<int, size_t> pocketCounts;
+    GarmentDefinition torsoOnly = baseDef(
+        "garment.test.torso", GarmentCategory::UpperBody,
+        GarmentLayerClass::InnerUpper, GarmentSubcategory::Shirt);
+    addTestTorso(torsoOnly);
+    const size_t torsoPrimitiveCount =
+        buildDef(torsoOnly, body, fit).primitives.size();
     for (int style = 0; style <= 5; ++style) {
         GarmentDefinition def = baseDef("garment.test.pocket", GarmentCategory::UpperBody,
                                         GarmentLayerClass::InnerUpper,
@@ -307,7 +313,7 @@ static void testDetailGeometryConstruction(const GarmentCatalogue& catalogue) {
                      "pocket style " + to_string(style) + " builds valid geometry");
         pocketHashes[style] = tpl.computeContentHash();
         pocketCounts[style] = tpl.primitives.size();
-        clothesCheck(tpl.primitives.size() > 5,
+        clothesCheck(tpl.primitives.size() > torsoPrimitiveCount,
                      "pocket style " + to_string(style) +
                          " adds detail primitives beyond torso");
     }
@@ -1076,6 +1082,90 @@ static void testDetailValidationScene() {
                  "validation scene lists articulated poses");
 }
 
+
+static void testRuntimePlacementAndShellIntegrity(
+    const GarmentCatalogue& catalogue,
+    const GarmentFabricLibrary& fabrics) {
+    (void)fabrics;
+    CharacterSkeleton skeleton;
+    BodyProportions props;
+    props.sanitize();
+    GarmentBodyMeasurements m = GarmentBodyMeasurements::fromRestPose(
+        skeleton, props);
+    auto build = [&](const char* id) {
+        const GarmentCatalogueEntry* e = catalogue.find(id);
+        if (!e) return GarmentGeometryTemplate{};
+        return GarmentBodyFitter::fit(e->definition, m,
+                                      e->definition.defaultFit);
+    };
+    auto groupCenter = [](const GarmentGeometryTemplate& tpl,
+                          const char* comp) {
+        const uint32_t group = tpl.groupForComponent(comp);
+        glm::vec3 c(0.0f);
+        int n = 0;
+        for (const CharacterPrimitive& p : tpl.primitives)
+            if (p.surfaceGroup == group) { c += p.center; ++n; }
+        return n > 0 ? c / static_cast<float>(n) : glm::vec3(0.0f);
+    };
+    auto groupMin = [](const GarmentGeometryTemplate& tpl, const char* comp,
+                       const glm::vec3& p) {
+        const uint32_t group = tpl.groupForComponent(comp);
+        if (group == 0u) return 1.0e9f;
+        return tpl.evaluate(p);
+    };
+    // Cargo thigh pockets must sit on the fitted thigh surface, not buried
+    // inside the hollow leg cavity or floating far off the cloth.
+    const GarmentGeometryTemplate cargo =
+        build("garment.bottom.trousers.cargo");
+    clothesCheck(cargo.valid(), "cargo trousers build for placement test");
+    const glm::vec3 cargoPocket = groupCenter(cargo, "pocket.cargo.left");
+    clothesCheck(cargoPocket.z > 0.128f && cargoPocket.z < 0.190f,
+                 "cargo pocket sits on the fitted thigh surface (z=" +
+                     to_string(cargoPocket.z) + ")");
+    // Knee reinforcement panels are centred on the leg axis.
+    const glm::vec3 kneePanel = groupCenter(cargo, "panel.knee.left");
+    clothesCheck(std::abs(kneePanel.x - m.knee[0].x) < 0.035f,
+                 "cargo knee panel centred on the knee axis");
+    // Ankle boot sole follows the foot Z axis (not the ankle height).
+    const GarmentGeometryTemplate boot = build("garment.foot.boot.ankle");
+    clothesCheck(boot.valid(), "ankle boot builds for placement test");
+    const glm::vec3 soleCenter = groupCenter(boot, "sole.left");
+    clothesCheck(soleCenter.z > 0.005f && soleCenter.z < 0.095f &&
+                     soleCenter.z < m.ankle[0].y,
+                 "boot sole is aligned with the foot, not shifted by ankle height");
+    // The hollow boot upper keeps a real top wall at the instep.
+    float instepMin = 1.0e9f;
+    for (float y = 0.040f; y <= 0.135f; y += 0.004f) {
+        instepMin = std::min(instepMin,
+            boot.evaluate(glm::vec3(m.ankle[0].x, y,
+                                    m.ankle[0].z + 0.015f)));
+    }
+    clothesCheck(instepMin < -0.0001f,
+                 "boot upper retains a fabric shell across the instep (min=" +
+                     to_string(instepMin) + ")");
+    // Torso shell retains real cloth across the chest front (no cut-through
+    // erosion from oversized cavity cuts / smooth subtraction).
+    const GarmentGeometryTemplate tee = build("garment.top.tshirt.crew");
+    clothesCheck(tee.valid(), "T-shirt builds for shell integrity test");
+    bool chestCloth = false;
+    for (float x : {-0.10f, -0.05f, 0.0f, 0.05f, 0.10f}) {
+        float minV = 1.0e9f;
+        for (float z = 0.075f; z <= 0.150f; z += 0.0025f)
+            minV = std::min(minV, tee.evaluate(glm::vec3(x, 1.30f, z)));
+        if (minV < -0.0001f) chestCloth = true;
+    }
+    clothesCheck(chestCloth,
+                 "T-shirt chest shell retains fabric across the pectoral front");
+    const GarmentGeometryTemplate coat = build("garment.top.coat.winter");
+    clothesCheck(coat.valid(), "winter coat builds for shell integrity test");
+    // Coat pockets belong on the waist/hip, not the chest.
+    const glm::vec3 coatPocket = groupCenter(coat, "pocket.coat.left");
+    clothesCheck(coatPocket.y < 1.10f && coatPocket.y > 0.80f,
+                 "coat pocket sits at waist/hip height (y=" +
+                     to_string(coatPocket.y) + ")");
+    (void)groupMin;
+}
+
 int main() {
     testDetailTypesAndKeys();
     GarmentCatalogue catalogue = GarmentCatalogue::createBuiltin();
@@ -1085,6 +1175,7 @@ int main() {
     testFittingDeformationSerializationAndLod(catalogue, fabrics);
     testControllerDetailIntegration(catalogue, fabrics);
     testDetailValidationScene();
+    testRuntimePlacementAndShellIntegrity(catalogue, fabrics);
     std::cout << (gClothesFailures == 0 ? "PASS" : "FAIL") << ": "
               << gClothesChecks << " checks, " << gClothesFailures
               << " failures\n";

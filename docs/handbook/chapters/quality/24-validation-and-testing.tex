@@ -406,6 +406,37 @@ Script(s) & Kind & Evidence and checks \\
 \bottomrule
 \end{longtable}
 
+\paragraph{Clothes Lab runtime closure (Phases 0--10).}
+The SDF-first garment stack (\fpath{src/core/clothing/},
+\fpath{src/geometry/clothing/}, \fpath{src/world/clothing/},
+\code{ClothesLabController}/render packer and Clothes Lab scenes) was
+validated end-to-end in the Clothes Lab runtime closure report
+(\fpath{docs/clothes_lab_runtime_validation_closure.tex}). The CPU contract
+runner \code{scripts/test_clothes_lab.sh all} plus
+\code{scripts/test_clothes_lab_showcase.sh} passed 5{,}244 checks
+(0 failures) across geometry, fitting, animation, catalogue (52 entries and
+synchronised \fpath{assets/clothing/*.vkclothing}), fabric records, outfit,
+interface, details, stress and showcase children; related human
+character/studio suites passed 3{,}250 checks (0 failures); \code{make -j8
+debug} completed with zero warnings. Real Maximum-quality RADV
+(REMBRANDT/Mesa 25.2.8) validation captured 59 manifest scenarios / 117
+1280$\times$720 PNGs through \code{scripts/capture_clothes_lab_validation.py}
+with zero validation/VUID/device-loss diagnostics, including multi-layer
+outfits, fit profiles, construction close-ups, pose/skinning sets,
+display/layer/LOD modes, human/anatomy scene references and live hidden-window
+ImGui workspace captures. Offline showcase rendering produced the canonical
+4.0\,s/120-frame and extended 8.0\,s/240-frame H.264 Maximum videos with
+sample frames, manifests and projects. Concrete fixes covered local-profile
+swept cavities and GPU kind-4 swept-tube cuts, calibrated anatomical/fitted
+clearances and slim-scale clamps, shoulder/cuff ring alignment, crotch rise,
+pocket/panel placement, footwear foot-frame alignment and synchronised
+catalogue assets, plus an opt-in runtime collision-correction hook.
+Documented limits remain: live fabric-shader appearance is not wired and
+captures use flat category colours; deformation is rigid/linear-blend with
+residual extreme-pose folds/gaps; leather lapels, boot construction and
+closed-shirt front-opening cut remain stylised; per-frame GPU garment cost is
+not instrumented.
+
 \paragraph{Note on transport validation.} There is no standalone
 \code{test_unified_transport.sh}; the unified ray-transport A--F acceptance
 and timing runner is \code{scripts/bench_unified_ray_transport.sh}, which

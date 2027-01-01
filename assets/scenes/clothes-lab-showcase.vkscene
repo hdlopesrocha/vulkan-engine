@@ -2455,7 +2455,7 @@
           "canonical": "clothes_lab_showcase_4s.mp4",
           "extended": "clothes_lab_showcase_8s.mp4"
         },
-        "capturePending": true
+        "capturePending": false
       }
     }
   },

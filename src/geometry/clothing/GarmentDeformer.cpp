@@ -61,19 +61,6 @@ glm::quat blendedRotation(const glm::mat3& linear, const glm::quat& rest) {
     return len > 1.0e-8f ? q / len : rest;
 }
 
-glm::vec3 bodyGradient(const CharacterSdfModel& body,
-                       const glm::vec3& point) {
-    const float eps = 0.0015f;
-    const glm::vec3 k1(1.0f, -1.0f, -1.0f);
-    const glm::vec3 k2(-1.0f, -1.0f, 1.0f);
-    const glm::vec3 k3(-1.0f, 1.0f, -1.0f);
-    const glm::vec3 k4(1.0f, 1.0f, 1.0f);
-    const glm::vec3 g = k1 * body.evaluate(point + k1 * eps) +
-                        k2 * body.evaluate(point + k2 * eps) +
-                        k3 * body.evaluate(point + k3 * eps) +
-                        k4 * body.evaluate(point + k4 * eps);
-    return safeNormalize(g, glm::vec3(0.0f, 1.0f, 0.0f));
-}
 
 void recomputeSweepAggregate(CharacterPrimitive& p) {
     if (p.sweep.empty()) return;
@@ -283,24 +270,17 @@ bool GarmentDeformer::applyPose(
         outTemplate = deformed_;
         return true;
     }
-    if (changedGroups.empty() && deformed_.valid() && posedBody != nullptr) {
-        // Pose unchanged but caller requested body clearance validation;
-        // avoid re-deforming all primitives, only run local corrections on a
-        // copy of the cached deformed geometry.
-        GarmentGeometryTemplate corrected = deformed_;
-        uint32_t correctedSamples = 0;
-        if (!applyLocalClearanceCorrections(corrected, *posedBody,
-                                            clearanceMargin,
-                                            &correctedSamples, error))
-            return false;
-        deformed_ = std::move(corrected);
-        outTemplate = deformed_;
+    if (changedGroups.empty() && deformed_.valid()) {
+        // Unchanged pose: reuse the cached corrected geometry. Re-evaluating
+        // the full body SDF every static frame would make idle playback pay
+        // per-frame clearance cost without any geometry change.
         ++stats_.updateCount;
         ++stats_.skippedUnchangedUpdates;
         stats_.changedComponentCount = 0;
         stats_.deformedPrimitiveCount = 0;
-        stats_.correctedSampleCount = correctedSamples;
+        stats_.correctedSampleCount = 0;
         stats_.lastUpdateMs = 0.0f;
+        outTemplate = deformed_;
         return true;
     }
 
@@ -464,10 +444,6 @@ bool GarmentDeformer::applyLocalClearanceCorrections(
     }
     const float safeMargin = std::max(0.0f, std::isfinite(margin) ? margin : 0.0f);
     uint32_t corrected = 0u;
-    // Accumulate per-group average displacement to shift companion cut
-    // primitives coherently while outer sweeps receive local station motion.
-    std::map<uint32_t, glm::vec3> groupDisplacementSum;
-    std::map<uint32_t, uint32_t> groupDisplacementCount;
     const size_t primitiveCount = garment.primitives.size();
     if (primitiveCount == 0u) return true;
     for (size_t pi = 0; pi < primitiveCount; ++pi) {
@@ -475,13 +451,19 @@ bool GarmentDeformer::applyLocalClearanceCorrections(
         if (p.subtractive ||
             p.kind != CharacterPrimitiveKind::SweptTube || p.sweep.empty())
             continue;
+        // Only major shell/limb tubes need body-clearance expansion; tiny
+        // seam/drawstring/piping sweeps stay attached to their cloth shell.
+        float maxRadius = 0.0f;
+        for (const CharacterSweepSample& s : p.sweep)
+            maxRadius = std::max(maxRadius,
+                std::max(s.radii.x, s.radii.y));
+        if (maxRadius < 0.020f) continue;
         std::vector<glm::vec3> worldPoints(p.sweep.size());
         for (size_t s = 0; s < p.sweep.size(); ++s)
             worldPoints[s] = p.center + p.rotation * p.sweep[s].position;
         for (size_t s = 0; s < p.sweep.size(); ++s) {
             const glm::vec3 p0 = worldPoints[s];
-            const glm::vec3 prev =
-                s == 0 ? p0 : worldPoints[s - 1];
+            const glm::vec3 prev = s == 0 ? p0 : worldPoints[s - 1];
             const glm::vec3 next =
                 s + 1 < worldPoints.size() ? worldPoints[s + 1] : p0;
             const glm::vec3 tangent =
@@ -491,54 +473,30 @@ bool GarmentDeformer::applyLocalClearanceCorrections(
             up = safeNormalize(up, glm::vec3(0.0f, 0.0f, 1.0f));
             const glm::vec3 side = safeNormalize(glm::cross(tangent, up),
                                                  glm::vec3(1.0f, 0.0f, 0.0f));
-            glm::vec3 totalPush(0.0f);
-            int penetrationDirections = 0;
-            for (int dir = 0; dir < 6; ++dir) {
+            float worstPenetration = 0.0f;
+            for (int dir = 0; dir < 8; ++dir) {
                 const float angle = 2.0f * kPi *
-                                    static_cast<float>(dir) / 6.0f;
+                                    static_cast<float>(dir) / 8.0f;
                 const glm::vec3 radial =
                     side * (std::cos(angle) * p.sweep[s].radii.x) +
                     up * (std::sin(angle) * p.sweep[s].radii.y);
                 const glm::vec3 shellPoint = p0 + radial;
                 const float bodyDistance = posedBody.evaluate(shellPoint);
                 if (bodyDistance >= safeMargin) continue;
-                const float penetration = safeMargin - bodyDistance;
-                const glm::vec3 normal = bodyGradient(posedBody, shellPoint);
-                totalPush += normal * penetration;
-                ++penetrationDirections;
+                worstPenetration = std::max(worstPenetration,
+                                            safeMargin - bodyDistance);
             }
-            if (penetrationDirections == 0) continue;
-            glm::vec3 push = totalPush / static_cast<float>(penetrationDirections);
-            const float pushLen = glm::length(push);
-            const float maxPush = 0.05f;
-            if (pushLen > maxPush) push *= maxPush / std::max(pushLen, 1.0e-6f);
-            if (pushLen > 1.0e-5f) {
-                worldPoints[s] += push;
-                ++corrected;
-                groupDisplacementSum[p.surfaceGroup] += push;
-                ++groupDisplacementCount[p.surfaceGroup];
-            }
+            if (worstPenetration <= 1.0e-5f) continue;
+            // Expand the local section radii (not the station centre): moving
+            // a station centre only shifts the tube and exposes the opposite
+            // side, while radial expansion keeps the limb axis centred and
+            // pushes the whole cloth wall outside the body.
+            const float grow = std::min(0.025f, worstPenetration * 1.35f);
+            p.sweep[s].radii.x = std::min(p.sweep[s].radii.x + grow, 0.45f);
+            p.sweep[s].radii.y = std::min(p.sweep[s].radii.y + grow, 0.45f);
+            ++corrected;
         }
-        // Rebuild primitive samples around the displaced world stations.
-        glm::vec3 centroid(0.0f);
-        for (const glm::vec3& q : worldPoints) centroid += q;
-        centroid /= static_cast<float>(worldPoints.size());
-        p.center = centroid;
-        p.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-        for (size_t s = 0; s < p.sweep.size(); ++s)
-            p.sweep[s].position = worldPoints[s] - centroid;
         recomputeSweepAggregate(p);
-    }
-    // Shift companion subtractive primitives by the group's average local
-    // correction so hollow-shell cavities stay aligned with displaced shells.
-    for (CharacterPrimitive& p : garment.primitives) {
-        if (!p.subtractive) continue;
-        const auto it = groupDisplacementSum.find(p.surfaceGroup);
-        const auto countIt = groupDisplacementCount.find(p.surfaceGroup);
-        if (it == groupDisplacementSum.end() || countIt == groupDisplacementCount.end() ||
-            countIt->second == 0u)
-            continue;
-        p.center += it->second / static_cast<float>(countIt->second);
     }
     if (corrected > 0u) {
         garment.buildModel();

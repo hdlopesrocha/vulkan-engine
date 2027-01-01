@@ -167,8 +167,10 @@
         ],
         "parameters": {
           "heightScale": 1,
+          "length": 0.27000001072883606,
           "soleHeight": 0.03200000151991844,
-          "toeScale": 0.9800000190734863
+          "toeScale": 0.9800000190734863,
+          "width": 0.10199999809265137
         },
         "boneBindings": []
       },

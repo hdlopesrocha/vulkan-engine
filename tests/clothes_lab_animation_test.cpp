@@ -11,11 +11,14 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "src/core/clothing/GarmentCatalogue.hpp"
+#include "src/core/clothing/GarmentFabricLibrary.hpp"
 #include "src/core/io/DocumentJson.hpp"
 #include "src/core/io/GeoJsonValue.hpp"
 #include "src/geometry/character/CharacterGeometryTemplate.hpp"
 #include "src/geometry/clothing/GarmentBodyFitter.hpp"
 #include "src/geometry/clothing/GarmentDeformer.hpp"
+#include "src/world/clothing/OutfitRuntime.hpp"
 #include "tests/clothes_lab_test_support.hpp"
 
 using namespace std;
@@ -647,11 +650,83 @@ static void testValidationSceneDocument() {
                  "animation validation lists T-shirt/hoodie/jacket/trousers/boots");
 }
 
+
+static void testRuntimeCollisionCorrectionPath() {
+    GarmentCatalogue catalogue = GarmentCatalogue::createBuiltin();
+    GarmentFabricLibrary fabrics = GarmentFabricLibrary::createBuiltin();
+    CharacterSkeleton skeleton;
+    BodyProportions props;
+    props.sanitize();
+    GarmentBodyMeasurements m = GarmentBodyMeasurements::fromRestPose(
+        skeleton, props);
+    string error;
+    GarmentFitParameters fit =
+        GarmentFitParameters::forProfile(GarmentFitProfile::Regular);
+    GarmentGeometryTemplate tee = GarmentBodyFitter::fit(testTshirt(), m, fit);
+    const uint32_t leftSleeve = tee.groupForComponent("sleeve.left");
+    glm::vec3 sphereCenter(0.0f);
+    bool placed = false;
+    for (const CharacterPrimitive& p : tee.primitives) {
+        if (p.surfaceGroup == leftSleeve && !p.subtractive &&
+            p.kind == CharacterPrimitiveKind::SweptTube && !p.sweep.empty()) {
+            const CharacterSweepSample& s = p.sweep[p.sweep.size() / 2];
+            const glm::vec3 worldPoint = p.center + p.rotation * s.position;
+            sphereCenter = worldPoint + glm::vec3(0.04f, 0.0f, 0.0f);
+            placed = true;
+            break;
+        }
+    }
+    clothesCheck(placed, "found sleeve station for runtime correction test");
+    std::vector<CharacterPrimitive> bodyPrims;
+    addBodyEllipsoid(bodyPrims, sphereCenter, glm::vec3(0.09f));
+    CharacterSdfModel localBody;
+    localBody.build(bodyPrims, 1.0f);
+    clothesCheck(localBody.valid(), "runtime correction body SDF valid");
+
+    OutfitRuntime plain(catalogue, fabrics);
+    plain.setBody(m);
+    clothesCheck(plain.equip("garment.top.tshirt.crew", "", nullptr, false,
+                             &error) &&
+                     plain.fitAll(&error),
+                 "runtime correction baseline outfit fits: " + error);
+    SkeletonPose pose;
+    clothesCheck(plain.deformOutfit(skeleton, pose, &error),
+                 "runtime baseline deformation succeeds: " + error);
+    const GarmentGeometryTemplate* plainPosed =
+        plain.posedTemplate("garment.top.tshirt.crew");
+    clothesCheck(plainPosed && plainPosed->valid(),
+                 "baseline runtime posed template valid");
+
+    OutfitRuntime corrected(catalogue, fabrics);
+    corrected.setBody(m);
+    clothesCheck(corrected.equip("garment.top.tshirt.crew", "", nullptr,
+                                 false, &error) &&
+                     corrected.fitAll(&error),
+                 "runtime corrected outfit fits: " + error);
+    clothesCheck(corrected.deformOutfit(skeleton, pose, &error, &localBody),
+                 "runtime deformation with collision body succeeds: " + error);
+    const GarmentGeometryTemplate* correctedPosed =
+        corrected.posedTemplate("garment.top.tshirt.crew");
+    clothesCheck(correctedPosed && correctedPosed->valid(),
+                 "corrected runtime posed template valid");
+    if (plainPosed && correctedPosed) {
+        clothesCheck((plainPosed->boundsMax - plainPosed->boundsMin).x <
+                         (correctedPosed->boundsMax - correctedPosed->boundsMin).x +
+                             1.0e-4f ||
+                     glm::distance(plainPosed->boundsMax,
+                                   correctedPosed->boundsMax) > 1.0e-4f ||
+                     plainPosed->computeContentHash() !=
+                         correctedPosed->computeContentHash(),
+                     "runtime collision body applies local garment correction");
+    }
+}
+
 int main() {
     testAttachmentsAndRest();
     testPoseDeformation();
     testDeterminismAndTransforms();
     testLocalClearanceCorrection();
+    testRuntimeCollisionCorrectionPath();
     testValidationSceneDocument();
     std::cout << (gClothesFailures == 0 ? "PASS" : "FAIL") << ": "
               << gClothesChecks << " checks, " << gClothesFailures

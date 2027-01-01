@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include "src/geometry/character/CharacterSdfModel.hpp"
 #include "src/core/animation/AnimationValue.hpp"
 #include "src/core/character/AnatomicalLandmark.hpp"
 #include "src/core/character/CharacterAnatomyProfile.hpp"
@@ -116,6 +117,11 @@ public:
                             const JointConstraint& joint);
 
     const std::vector<DynamicSdfBodyGpu>& bodies() const { return bodies_; }
+    // Body SDF model of the currently published visible anatomy layers, used
+    // by garment deformation clearance correction against the real character.
+    const CharacterSdfModel& characterFieldModel() const {
+        return characterFieldModel_;
+    }
     const std::vector<glm::vec4>& characterSdfWords() const {
         return characterWords_;
     }
@@ -556,6 +562,7 @@ private:
     bool hasLowerLimbMotion_ = false;
     std::vector<DynamicSdfBodyGpu> bodies_;
     std::vector<glm::vec4> characterWords_;
+    CharacterSdfModel characterFieldModel_;
     CharacterDiagnostics diagnostics_;
     const SceneDocument* document_ = nullptr;
     bool configured_ = false;

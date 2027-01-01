@@ -142,3 +142,17 @@ scene snapshot through `MyApp::startRaymarchSamples`; null preserves prior
 placement.
 
 Phase 5: `RendererChunkQuiescenceGate.hpp/.cpp` is the CPU-only production `ChunkExternalConsumerGate` + `ChunkLifecycleListener` (callback-driven policy; no Vulkan resources). See `docs/reports/renderer_world_chunk_residency_implementation.tex`.
+
+## Clothes Lab runtime validation hooks
+
+`MyApp::syncClothesLabRuntime` configures the Clothes Lab controller from the
+scene document's `clothesLab` block (default outfit/directory) and applies the
+narrow `VULKAN_CLOTHES_CAPTURE_*` validation overrides listed in
+[`API.md`](API.md). `HumanCharacterStudioController::characterFieldModel()` exposes the published
+anatomy `CharacterSdfModel` for the optional collision-aware path of
+`ClothesLabController::updatePose`/`OutfitRuntime::deformOutfit`; the default
+sync passes `nullptr` in the closure baseline so captures use the calibrated
+geometric fit margins without runtime radius over-expansion (the collision
+path is covered by a CPU regression). See
+`docs/clothes_lab_runtime_validation_closure.tex` and
+`docs/specs/clothes-lab.md` §15 for the closure matrix and evidence paths.

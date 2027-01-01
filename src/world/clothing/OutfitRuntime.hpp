@@ -28,6 +28,8 @@
 // incrementally, validates inter-garment clearance and deforms equipped
 // garments with the character skeleton. No geometry is duplicated per outfit;
 // saved outfits store only stable IDs and instance configuration.
+class CharacterSdfModel;
+
 class OutfitRuntime {
 public:
     OutfitRuntime(const GarmentCatalogue& catalogue,
@@ -142,13 +144,15 @@ public:
     const GarmentMaterialSet* materials(const std::string& instanceId) const;
 
     bool deformOutfit(const CharacterSkeleton& skeleton,
-                      const SkeletonPose& pose, std::string* error = nullptr);
+                      const SkeletonPose& pose, std::string* error = nullptr,
+                      const CharacterSdfModel* collisionBody = nullptr);
 
     uint32_t fitBuildCount() const { return fitBuildCount_; }
     uint32_t fitReuseCount() const { return fitReuseCount_; }
     uint32_t materialBuildCount() const { return materialBuildCount_; }
     uint32_t materialUpdateCount() const { return materialUpdateCount_; }
     uint32_t deformationUpdateCount() const { return deformationUpdateCount_; }
+    uint32_t lastCorrectedSampleCount() const;
     ClothesLabProfiler& profiler() { return profiler_; }
     const ClothesLabProfiler& profiler() const { return profiler_; }
     uint32_t compatibilityCheckCount() const {
