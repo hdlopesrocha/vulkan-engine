@@ -405,6 +405,73 @@ pre-final captures and corrected before the final capture set:
   Interior and Underside views now frame the expected vehicle regions.
 \end{enumerate}
 
+\section{Visual evidence gallery}
+\label{sec:gallery}
+The following figures are genuine Maximum-quality 1280$\times$720 captures
+from the final capture set (RADV Rembrandt, Maximum preset, compatibility
+flags documented in Section~\ref{sec:gpu-procedure}). The three plates
+are clearly labelled derived navigation composites of nine individual PNGs
+each; the individual original 1280$\times$720 captures remain under
+\fpath{logs/vehicle-lab-validation/captures/}. Every image is taken from the
+actual Vulkan application; no synthetic or externally composed image is used.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\textwidth]{logs/vehicle-lab-validation/plates/plate_exterior.png}
+\caption{Derived navigation plate (3$\times$3 thumbnails of individual
+1280$\times$720 captures): exterior views -- studio authored car, front, rear,
+left side, front/rear three-quarter, environment wide, SUV off-road
+three-quarter and side.}
+\label{fig:vehicle-exterior}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\textwidth]{logs/vehicle-lab-validation/plates/plate_details.png}
+\caption{Derived navigation plate: wheels/rims/arches/brake caliper/underbody
+close-ups and inspection modes (exterior, wheels/brakes, suspension,
+drivetrain rear, engine bay).}
+\label{fig:vehicle-details}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\textwidth]{logs/vehicle-lab-validation/plates/plate_interior_ui.png}
+\caption{Derived navigation plate: interior dashboard/seats/seat close-up,
+panel-open interaction, steering/wheels, creator custom vehicle, and live
+ImGui panels (overview, vehicle library, component library).}
+\label{fig:vehicle-interior-ui}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.49\textwidth]{logs/vehicle-lab-validation/captures/001_studio_authored.png}\hfill
+\includegraphics[width=0.49\textwidth]{logs/vehicle-lab-validation/captures/006_front_three_quarter.png}
+\caption{Full-resolution individual captures: studio authored vehicle (left)
+and front three-quarter exterior (right).}
+\label{fig:vehicle-studio-full}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.49\textwidth]{logs/vehicle-lab-validation/captures/014_brake_caliper_close.png}\hfill
+\includegraphics[width=0.49\textwidth]{logs/vehicle-lab-validation/captures/041_inspection_engine_bay.png}
+\caption{Full-resolution individual captures: brake/caliper close-up (left)
+and engine-bay inspection mode (right).}
+\label{fig:vehicle-brake-engine}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.49\textwidth]{logs/vehicle-lab-validation/captures/044_inspection_interior_dashboard.png}\hfill
+\includegraphics[width=0.49\textwidth]{logs/vehicle-lab-validation/captures/061_creator_custom_front.png}
+\caption{Full-resolution individual captures: interior dashboard inspection
+(left) and custom vehicle creator result (right).}
+\label{fig:vehicle-interior-creator}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=0.49\textwidth]{logs/vehicle-lab-validation/captures/070_ui_overview.png}\hfill
+\includegraphics[width=0.49\textwidth]{logs/vehicle-lab-validation/captures/073_ui_vehicle_library.png}
+\caption{Full-resolution individual captures: live Vehicle Lab ImGui overview
+(left) and vehicle library panel (right).}
+\label{fig:vehicle-ui-full}
+\end{figure}
+
 \section{Per-phase validation status}
 \label{sec:phases}
 \begin{longtable}{@{}p{0.8cm} L{3.2cm} L{1.6cm} L{8.0cm}@{}}
