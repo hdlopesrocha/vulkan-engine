@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # CPU-only standalone benchmark/correctness runner for Morton-coherent ray
-# batching feasibility prototype (Task M2 facility, optimized in M3/M4/M5).
+# batching feasibility prototype (Task M2 facility, optimized in M3/M4/M5/M6).
 # No Vulkan/GPU/app/renderer dependency.
 # Default invocation runs the manageable smoke matrix; pass --full for the
 # explicit full matrix, --representative for the 1M-ray representative matrix,
 # --correctness for the automated correctness suite only. Evidence defaults to
-# the M5 directory so existing M2/M3/M4 evidence is never overwritten.
+# the M6 directory so existing M2/M3/M4/M5 evidence is never overwritten.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 MODE_DEFAULT="--smoke"
 HAS_MODE=0
-LOG_DIR="logs/morton-coherent-ray-batching/m5-cpu-gate-c-refinement/runner-default"
+LOG_DIR="logs/morton-coherent-ray-batching/m6-cpu-payload-gather-refinement/runner-default"
 ARGS=("$@")
 for ((i=0; i<${#ARGS[@]}; ++i)); do
     a="${ARGS[$i]}"
@@ -35,7 +35,7 @@ if [ "${MORTON_RAY_BATCHING_SANITIZE:-0}" = "1" ]; then
     export UBSAN_OPTIONS="${UBSAN_OPTIONS:-halt_on_error=1:print_stacktrace=1}"
 fi
 
-BASELINE="${MORTON_RAY_BATCHING_BASELINE_COMMIT:-7d2d9c53e24b5977ec0a226d4ab53beb9cf3e5d6}"
+BASELINE="${MORTON_RAY_BATCHING_BASELINE_COMMIT:-d7ba87ab03ef7a268aa0a639da1fce7dcbbfc15d}"
 SOURCE_REV="${MORTON_RAY_BATCHING_SOURCE_REVISION:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}"
 if [ -z "${MORTON_RAY_BATCHING_SOURCE_REVISION:-}" ] && ! git diff --quiet 2>/dev/null; then
     SOURCE_REV="${SOURCE_REV}-dirty"
@@ -64,11 +64,11 @@ capture_env() {
 }
 capture_env start > "$LOG_DIR/environment_start.txt"
 {
-    echo "# M5 Morton-coherent ray batching CPU feasibility/optimization environment"
+    echo "# M6 Morton-coherent ray batching CPU feasibility/optimization environment"
     cat "$LOG_DIR/environment_start.txt"
 } > "$LOG_DIR/environment.txt"
 
-echo "[m5] compiling tests/morton_ray_batching_bench.cpp"
+echo "[m6] compiling tests/morton_ray_batching_bench.cpp"
 g++ "${FLAGS[@]}" -I. -Ithird_party \
     tests/morton_ray_batching_bench.cpp \
     src/geometry/octree/morton/MortonCode.cpp \

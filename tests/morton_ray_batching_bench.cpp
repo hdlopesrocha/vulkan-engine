@@ -41,7 +41,7 @@
 
 namespace {
 
-constexpr const char* kBenchmarkVersion = "m5-cpu-gate-c-refinement-v1";
+constexpr const char* kBenchmarkVersion = "m6-cpu-payload-gather-refinement-v1";
 constexpr const char* kGeneratorVersion = "raygen-v1";
 constexpr uint32_t kMaxPixelBits = 12;      // 4096 x 4096 coordinate limit
 constexpr uint32_t kMaxOriginBits = 12;     // per-axis quantisation limit
@@ -1138,6 +1138,43 @@ inline bool quantizeDirectionFast(const Vec3d& direction,
     return true;
 }
 
+// M6 exact-division guard tier for non-power-of-two/boundary frames: performs
+// the exact same IEEE double sequence as quantizeOrigin3D (division, multiply,
+// floor, range checks) and uses the verified canonical-equivalent bit spread.
+// It is used only after the reciprocal PO2/guarded fast path declines; all
+// unsupported/ambiguous/invalid/overflow/ChunkLocal/root-invalid cases remain
+// on the untouched reference generateRayKey fallback.
+inline KeyState quantizeOriginExactFast(const Frame& frame, uint32_t bits,
+                                        const Vec3d& origin,
+                                        uint64_t& spatialCode) {
+    if (!finiteVec(origin)) return KeyState::InvalidInput;
+    if (bits == 0u || bits > kMaxOriginBits || !frameIsWellFormed(frame))
+        return KeyState::InvalidFrame;
+    const uint32_t limit = 1u << bits;
+    const double base[3] = {frame.origin.x, frame.origin.y, frame.origin.z};
+    const double coords[3] = {origin.x, origin.y, origin.z};
+    uint32_t cell[3] = {0u, 0u, 0u};
+    for (int axis = 0; axis < 3; ++axis) {
+        const double rel = (coords[axis] - base[axis]) / frame.extent;
+        if (!std::isfinite(rel)) return KeyState::InvalidInput;
+        if (rel < 0.0 || rel >= 1.0) return KeyState::OutOfFrame;
+        const double scaled = rel * static_cast<double>(limit);
+        if (!std::isfinite(scaled) || scaled < 0.0 ||
+            scaled >= static_cast<double>(limit))
+            return KeyState::OutOfFrame;
+        const double floored = std::floor(scaled);
+        if (!std::isfinite(floored) || floored < 0.0 ||
+            floored >= static_cast<double>(limit))
+            return KeyState::OutOfFrame;
+        const int64_t c = static_cast<int64_t>(floored);
+        if (c < 0 || c >= static_cast<int64_t>(limit))
+            return KeyState::OutOfFrame;
+        cell[axis] = static_cast<uint32_t>(c);
+    }
+    spatialCode = morton3DInterleaveFast(cell[0], cell[1], cell[2], bits);
+    return KeyState::Valid;
+}
+
 // Produces the same key/state contract as generateRayKey. The common valid
 // path uses precomputed frame transforms and exact bit-spreading; any boundary,
 // invalid, overflow, frame-error or unsupported case falls back to the
@@ -1209,6 +1246,53 @@ inline KeyState generateRayKeyIntoImpl(const BatchRay& ray, uint64_t ordinal,
                         }
                         if constexpr (TrackFallback) *usedFallback = false;
                         return KeyState::Valid;
+                    }
+                }
+            }
+        }
+    }
+    // M6 exact-division boundary/out-of-frame tier for Scene/RootLocal
+    // spatial strategies after the reciprocal fast path declines.
+    if (ctx.layoutFast && !ctx.pixelBased && ctx.spatialFast &&
+        ray.rayClass < kRayClassCount && finiteVec(ray.origin)) {
+        const Frame* exactFrame = nullptr;
+        if (cfg.frameMode == FrameMode::Scene) {
+            exactFrame = &ctx.frames.scene;
+        } else if (cfg.frameMode == FrameMode::RootLocal &&
+                   ray.rootId < ctx.frames.roots.size()) {
+            exactFrame = &ctx.frames.roots[ray.rootId];
+        }
+        if (exactFrame != nullptr && frameIsWellFormed(*exactFrame)) {
+            double sq = 0.0;
+            if (directionValidFast(ray.direction, sq)) {
+                uint64_t spatial = 0;
+                const KeyState qst = quantizeOriginExactFast(
+                    *exactFrame, cfg.bitsPerAxis, ray.origin, spatial);
+                if (qst == KeyState::Valid || qst == KeyState::OutOfFrame) {
+                    uint8_t dirBucket = 0;
+                    bool dirOk = true;
+                    if (cfg.id == StrategyId::S3_OriginDirection)
+                        dirOk = quantizeDirectionFast(ray.direction, ctx, sq,
+                                                      dirBucket);
+                    if (dirOk) {
+                        if (qst != KeyState::Valid) {
+                            spatial = 0;
+                            dirBucket = 0;
+                        }
+                        out.inputOrdinal = ordinal;
+                        out.packedKey = packKeyFast(
+                            ctx, static_cast<uint8_t>(qst), ray.rootId, 0,
+                            spatial, dirBucket, ray.rayClass);
+                        if (outFields != nullptr) {
+                            outFields->state = static_cast<uint8_t>(qst);
+                            outFields->rootId = ray.rootId;
+                            outFields->chunkId = 0;
+                            outFields->spatialCode = spatial;
+                            outFields->directionBucket = dirBucket;
+                            outFields->rayClass = ray.rayClass;
+                        }
+                        if constexpr (TrackFallback) *usedFallback = false;
+                        return qst;
                     }
                 }
             }
@@ -3175,11 +3259,10 @@ void performCompaction(const StrategyConfig& cfg, PipelineBuffers& p) {
 template <size_t S>
 inline void copyFixedBytes(uint8_t* dst, const uint8_t* src) {
     static_assert(S % 8u == 0u, "fixed copy stride multiple of 8");
-    for (size_t i = 0; i < S / 8u; ++i) {
-        uint64_t word = 0;
-        std::memcpy(&word, src + i * 8u, 8u);
-        std::memcpy(dst + i * 8u, &word, 8u);
-    }
+    // Fixed-size memcpy lets the compiler inline vectorized 16-byte moves for
+    // 32/64/96 B strides instead of explicit 8-byte word loops; payload bytes,
+    // ordering and output addresses are identical.
+    std::memcpy(dst, src, S);
 }
 
 template <size_t S>
@@ -3211,6 +3294,7 @@ void reconstructStride(const Dataset& d,
                 const uint8_t* np = src + static_cast<size_t>(nidx) * S;
                 __builtin_prefetch(np, 0, 2);
                 __builtin_prefetch(np + 64, 0, 2);
+                __builtin_prefetch(inIds + nidx, 0, 2);
             }
 #else
             (void)prefetch;
@@ -5166,8 +5250,8 @@ void testQuantizationAndKeys(TestReport& tr) {
             const KeyState nst = generateRayKeyIntoDiag(nray, 0, nctx, nfast,
                                                         nfb);
             tr.check(nst == nref2.state &&
-                         nfast.packedKey == nref2.key.packedKey && nfb,
-                     "M4 non-PO2 exact boundary falls back to reference exactly");
+                         nfast.packedKey == nref2.key.packedKey && !nfb,
+                     "M6 non-PO2 exact boundary uses exact guard tier matching reference");
             (void)nref;
             // Invalid/non-finite/degenerate and overflow-safe rejection.
             for (const Vec3d& bad : {
@@ -5660,6 +5744,109 @@ void testSortingAndReconstruction(TestReport& tr) {
         tr.check(ad == 11u &&
                      ad == chooseAdaptiveRadixDigitBits(repRecs, 50u),
                  "M5 adaptive radix selects deterministic 11-bit winner");
+    }
+
+    // M6 exact-division boundary/out-of-frame keygen equivalence against the
+    // untouched reference generator across non-PO2 frames, roots, boundaries,
+    // invalid classes/directions and all spatial/direction strategies.
+    {
+        FrameSet fs = secondaryFrames();
+        fs.roots.push_back(Frame{true, {512.0, 0.0, 512.0}, 256.0});
+        fs.roots.push_back(Frame{true, {-256.0, -128.0, -256.0}, 256.0});
+        struct M6RaySpec {
+            Vec3d origin;
+            Vec3d dir;
+            uint8_t cls;
+            uint8_t root;
+            uint8_t pixelValid;
+            uint32_t px, py;
+            bool finiteOrigin;
+        };
+        const Vec3d goodDir{0.4, 0.8, 0.3};
+        std::vector<M6RaySpec> specs;
+        const double eps = 1e-12;
+        specs.push_back({{0.0, 2.0, 0.0}, goodDir, 0, 0, 1, 0, 0, true}); // camera exact boundary on 52 scene
+        specs.push_back({{-26.0, -10.0, -26.0}, goodDir, 0, 0, 0, 0, 0, true});
+        specs.push_back({{26.0 - eps, 42.0 - eps, 26.0 - eps}, goodDir, 1, 0, 0, 0, 0, true});
+        specs.push_back({{-26.0 - eps, 0.0, 0.0}, goodDir, 2, 1, 0, 0, 0, true});
+        specs.push_back({{26.0, 0.0, 0.0}, goodDir, 3, 1, 0, 0, 0, true});
+        specs.push_back({{0.0, 2.0, 0.0}, {0.0, 0.0, 0.0}, 0, 0, 0, 0, 0, true});
+        specs.push_back({{0.0, 2.0, 0.0}, {1.0e-13, 0.0, 0.0}, 1, 0, 0, 0, 0, true});
+        specs.push_back({{0.0, 2.0, 0.0}, goodDir, 6, 0, 0, 0, 0, true});
+        specs.push_back({{0.0, 0.0, 0.0}, goodDir, 4, 2, 0, 0, 0, true});
+        specs.push_back({{512.0 + 512.0 - eps, 0.0, 512.0 + 512.0 - eps}, goodDir, 5, 3, 0, 0, 0, true});
+        specs.push_back({{-260.0, 0.0, 0.0}, goodDir, 1, 0, 0, 0, 0, true});
+        specs.push_back({{0.0, 2.0, 0.0}, goodDir, 0, 0, 1, 4095, 4095, true});
+        specs.push_back({{0.0, 2.0, 0.0}, {1.0, 0.0, 0.0}, 0, 0, 1, 0, 0, true});
+        // Include exact out-of-frame / negative / y-boundary variants.
+        specs.push_back({{-26.0 + 0.0, 42.0, 0.0}, goodDir, 2, 0, 0, 0, 0, true});
+        specs.push_back({{0.0, -10.0 - 1e-9, 0.0}, goodDir, 4, 1, 0, 0, 0, true});
+        std::vector<BatchRay> rays;
+        for (size_t i = 0; i < specs.size(); ++i) {
+            const M6RaySpec& sp = specs[i];
+            BatchRay r;
+            r.id = i;
+            r.origin = sp.origin;
+            r.direction = sp.dir;
+            r.rayClass = sp.cls;
+            r.rootId = sp.root;
+            r.pixelValid = sp.pixelValid;
+            r.pixelX = sp.pixelValid ? sp.px : kNoPixel;
+            r.pixelY = sp.pixelValid ? sp.py : kNoPixel;
+            r.maxDistance = 100.0f;
+            r.stepBudget = 64;
+            r.parentId = kNoParent;
+            rays.push_back(r);
+        }
+        Dataset exactDs = makeDataset("m6_exact_boundary", fs, std::move(rays));
+        exactDs.info.gridWidth = 1280;
+        exactDs.info.gridHeight = 720;
+        // Also use the standard edge and stress datasets where available.
+        Dataset edgeX = makeEdgeCaseDataset();
+        std::vector<StrategyConfig> exactCfgs;
+        for (uint32_t bits : {8u, 10u, 12u}) {
+            for (FrameMode fm : {FrameMode::Scene, FrameMode::RootLocal}) {
+                exactCfgs.push_back(makeS2(StrategyConfig{}, bits, fm,
+                                           SortAlg::Radix8, "m6x"));
+                exactCfgs.push_back(makeS3(StrategyConfig{}, bits, 6u, fm,
+                                           SortAlg::Radix8, "m6x"));
+            }
+        }
+        exactCfgs.push_back(makeS3(StrategyConfig{}, 10, 0u,
+                                   FrameMode::RootLocal, SortAlg::Radix8,
+                                   "m6x"));
+        exactCfgs.push_back(makeS4(StrategyConfig{}, GroupOrder::Morton,
+                                   WithinOrder::Morton, 16, 8, "m6x"));
+        exactCfgs.push_back(makeS5(StrategyConfig{}, false, 0, 10,
+                                   FrameMode::RootLocal, "m6x"));
+        exactCfgs.push_back(makeS5(StrategyConfig{}, true, 3, 10,
+                                   FrameMode::RootLocal, "m6x"));
+        for (const Dataset* ds : {&exactDs, &edgeX}) {
+            for (const StrategyConfig& cfg : exactCfgs) {
+                const KeygenContext ctx =
+                    makeKeygenContext(ds->info.frames, cfg);
+                for (size_t i = 0; i < ds->rays.size(); ++i) {
+                    RayKey fast;
+                    ExpectedKeyFields f;
+                    const KeyState st = generateRayKeyIntoFields(
+                        ds->rays[i], i, ctx, fast, f);
+                    const KeyGenOutcome ref = generateRayKey(
+                        ds->rays[i], i, ds->info.frames, cfg, ctx.layout);
+                    tr.check(st == ref.state &&
+                                 fast.packedKey == ref.key.packedKey &&
+                                 fast.inputOrdinal == ref.key.inputOrdinal &&
+                                 f.state == ref.fields.state &&
+                                 f.rootId == ref.fields.rootId &&
+                                 f.chunkId == ref.fields.chunkId &&
+                                 f.spatialCode == ref.fields.spatialCode &&
+                                 f.directionBucket ==
+                                     ref.fields.directionBucket &&
+                                 f.rayClass == ref.fields.rayClass,
+                             "M6 exact boundary/out-of-frame keygen matches reference " +
+                                 cfg.name + "/" + ds->info.name);
+                }
+            }
+        }
     }
 }
 
