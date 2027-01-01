@@ -133,7 +133,7 @@ std::vector<GeologicalEvent> scheduledEvents() const;
   width/height, showWater/showSurfaceLine/showStructures; `sanitize()`.
 - `GeologicalCrossSection`: static `render(state, settings, rgbaPixels)`,
   `sampleColumn(state,x,z,out)`.
-- `enum class GeologicalDebugChannel : std::uint8_t { Elevation, TectonicUplift, TectonicSubsidence, Folding, Faulting, ErosionDepth, DepositionThickness, SedimentThickness, Weathering, StrataAge, SurfaceMaterial, GlacierExtent, GlacierThickness, CoastalErosion, CoastalDeposition, VolcanicDeposit, SeaLevelShoreline, Resistance, Count }`
+- `enum class GeologicalDebugChannel : std::uint8_t { Elevation, TectonicUplift, TectonicSubsidence, Folding, Faulting, ErosionDepth, DepositionThickness, SedimentThickness, Weathering, StrataAge, SurfaceMaterial, GlacierExtent, GlacierThickness, CoastalErosion, CoastalDeposition, VolcanicDeposit, SeaLevelShoreline, Resistance, BedrockRockType, Porosity, Permeability, WeatheringSusceptibility, RiverIncision, SoilDepth, Drainage, Count }`
   - `kGeologicalDebugChannelCount`, `geologicalDebugChannelName`.
 - `GeologicalDebugMap`: static `render(state, channel, resolution, rgbaPixels)`.
 
@@ -160,7 +160,7 @@ std::vector<GeologicalEvent> scheduledEvents() const;
 - `GeologicalRegionProfile`: nested `LayerSummary`; fields `valid`, `bounds`, `cells`, `dominantRockType`, elevation/uplift/subsidence/folding/fault/resistance/porosity/permeability/weathering means, `foldCount`, `faultCount`, `eventCount`, `layers`; `memoryBytes()`.
 - `GeologicalState` additions: `sampleRockProperties(...)`, `sedimentBudget()`, `regionProfile(region)`; sample structs add `rockProperties`/`currentSurfaceRockProperties`/`surfaceRockProperties`.
 - `GeologicalTimelineConfig`: `substrateRockType`.
-- `GeologicalDebugChannel` adds `BedrockRockType`, `Porosity`, `Permeability`, `WeatheringSusceptibility`.
+- `GeologicalDebugChannel` adds `BedrockRockType`, `Porosity`, `Permeability`, `WeatheringSusceptibility`, and Task 29 validation channels `RiverIncision`, `SoilDepth`, `Drainage` (all backed by actual `GeologicalState` samples).
 - `GeologicalTimeMachine`: `setMemoryBudgetController`, `memoryBudgetController`, `memoryUsageBytes`, `lastBudgetDiagnostic`.
 
 ## Task 29 additions
@@ -183,3 +183,4 @@ std::vector<GeologicalEvent> scheduledEvents() const;
   - diagnostics/memory: `memoryUsageBytes`, `checkpointMemoryBytes(branch)`, `regionCacheMemoryBytes`, `historyStorageBytes`, `evaluationCount`, `replayEventsTotal`, `checkpointsUsedTotal`.
   - serialization: `serializeHistory()`, `restoreHistory(document,terrain,bounds,inputs={},error=nullptr)`.
 - `GeologicalTimeMachine::simulateFromStateToElapsedYears(baseState, startEventIndex, elapsedYears, cancel=nullptr, progress={})`.
+- `GeologicalHistoryDiagnostics` (`GeologicalHistoryDiagnostics.hpp/.cpp`): `valid`, `budgetDenied`, `error`, `lines`, `text()`; free function `buildGeologicalHistoryDiagnostics(config, initialTerrain, bounds, inputs, MemoryBudgetController* budget)` runs the real `GeologicalHistoryTimeline` API (epochs, forward/backward random access, repeated-timestamp determinism, checkpoint-assisted vs scratch reconstruction, branching/isolation/deletion, region cache/chunk boundary continuity, initial-vs-final terrain/river/soil/resistance comparison, rock/soil/exposure response, cancellation, serialization round-trip and memory accounting) and returns a compact runtime diagnostic summary. Used by the env-gated Open World validation overlay; all temporary states are released before return.

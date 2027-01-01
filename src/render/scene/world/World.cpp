@@ -1,7 +1,7 @@
 #include "src/render/scene/world/World.hpp"
 
-World::World()
-    : scene_(std::make_unique<LocalScene>())
+World::World(MemoryBudgetController* memoryBudget)
+    : scene_(std::make_unique<LocalScene>(memoryBudget))
 {
 }
 

@@ -65,6 +65,8 @@ public:
     std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution()
         const override;
     std::shared_ptr<const GeologicalState> geologicalState() const override;
+    std::shared_ptr<const GeologicalHistoryDiagnostics>
+    geologicalHistoryDiagnostics() const override;
     std::shared_ptr<const HydrologyEvolutionResult> hydrologicalEvolution()
         const override;
     std::shared_ptr<const HydrologyEvolutionField> hydrologyEvolutionField()

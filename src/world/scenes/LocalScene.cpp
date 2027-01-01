@@ -738,14 +738,30 @@ size_t raymarchTableBuildUnits(size_t layerCount, bool& fromEnv) {
 }
 } // namespace
 
-LocalScene::LocalScene()
-    : threadPool(std::thread::hardware_concurrency()) {
+LocalScene::LocalScene(MemoryBudgetController* memoryBudget)
+    : threadPool(std::thread::hardware_concurrency()),
+      memoryBudgetController_(memoryBudget) {
     // Only per-scene layers are created here. MyApp adopts the nine global
     // tree layers (ids 3..11) into every scene through addGlobalLayers().
     layers_.reserve(4 + kTreeFamilyCount * kTreeGenerations);
     addLayer("Opaque", LayerRendererType::Solid);
     addLayer("Transparent", LayerRendererType::Water);
     addLayer("Video", LayerRendererType::Video);
+}
+
+void LocalScene::setMemoryBudgetController(
+    MemoryBudgetController* controller) {
+    std::vector<std::shared_ptr<Layer>> layers;
+    {
+        std::lock_guard<std::mutex> lock(layersMutex_);
+        memoryBudgetController_ = controller;
+        layers = layers_;
+    }
+    for (const auto& layer : layers) {
+        if (!layer) continue;
+        if (auto tree = layer->octreeRef())
+            tree->setMemoryBudgetController(controller);
+    }
 }
 
 LocalScene::~LocalScene() {
@@ -909,7 +925,8 @@ Layer* LocalScene::addLayerLocked(Layer::Id id, const std::string& name,
     }
     auto layer = std::make_shared<Layer>(
         id, name.empty() ? ("Layer " + std::to_string(id)) : name, renderer,
-        std::make_shared<Octree>(BoundingCube(rootMin, rootLen), chunkSize));
+        std::make_shared<Octree>(BoundingCube(rootMin, rootLen), chunkSize,
+                                 memoryBudgetController_));
     layers_.push_back(layer);
     nextLayerId_ = std::max(nextLayerId_, id + 1);
     return layer.get();
@@ -2165,7 +2182,9 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
             const Layer::Id id = nextLayerId_++;
             layers_.push_back(std::make_shared<Layer>(
                 id, "Layer " + std::to_string(id), LayerRendererType::Solid,
-                std::make_shared<Octree>(BoundingCube(glm::vec3(0.0f), 30.0f), glm::pow(2, 9))));
+                std::make_shared<Octree>(BoundingCube(glm::vec3(0.0f), 30.0f),
+                                         glm::pow(2, 9),
+                                         memoryBudgetController_)));
         }
         OctreeFile opaqueLoader(layers_[0]->octree(), "opaque");
         OctreeFile transparentLoader(layers_[1]->octree(), "transparent");
@@ -2251,7 +2270,8 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
                                        : LayerRendererType::Solid);
             auto layer = std::make_shared<Layer>(
                 id, layerName, rendererType,
-                std::make_shared<Octree>());
+                std::make_shared<Octree>(BoundingCube(glm::vec3(0.0f), 1.0f),
+                                         1.0f, memoryBudgetController_));
             layer->setEnabled(en != 0);
             OctreeFile loader(layer->octree(), layerName);
             loader.readFromStream(raw);
@@ -2270,7 +2290,8 @@ void LocalScene::load(const std::string& filePath, Settings* settings) {
                         : (id == 2 ? LayerRendererType::Video
                                    : LayerRendererType::Solid),
                 std::make_shared<Octree>(BoundingCube(glm::vec3(0.0f), 30.0f),
-                                         std::pow(2, 9))));
+                                         std::pow(2, 9),
+                                         memoryBudgetController_)));
         }
         for (auto& layer : base) layers_.push_back(std::move(layer));
         for (auto& layer : globalLayers_) layers_.push_back(layer);

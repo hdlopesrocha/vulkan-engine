@@ -174,10 +174,17 @@ checkpoint interval/max; simulation speed; fallback temperature; event
 add/remove/select + per-type editor with enabled/intensity/start/duration/
 spatial influence; timeline preview play/pause/reset, age scrub, snapshot
 selector, checkpoint marker create/restore, location sample/column/layer/
-event history; cross-section line controls/render; 18-channel cached CPU
-debug map. All previews use actual `GeologicalEvolutionResult` states; no new
-GPU pass/texture. `OpenWorldTerrainWidget::setGeologicalEvolution()` accepts
-the active result.
+event history; cross-section line controls/render; 22-channel cached CPU
+debug map (including RiverIncision, SoilDepth and Drainage).
+All previews use actual `GeologicalEvolutionResult` states; no new GPU
+pass/texture. `OpenWorldTerrainWidget::setGeologicalEvolution()` accepts the
+active result and `setGeologicalHistoryDiagnostics()` accepts the Task 29
+runtime timeline diagnostics. Setting `VULKAN_GEOLOGY_VALIDATION_VIEW` (with
+optional `VULKAN_GEOLOGY_SNAPSHOT_INDEX`, `VULKAN_GEOLOGY_DEBUG_CHANNEL`,
+`VULKAN_GEOLOGY_DEBUG_RES`) opens the compact validation overlay used by the
+Memory/Geology runtime closure captures. The **Performance Stats** widget
+renders the Task 27 memory budget snapshot/octree rows and is auto-shown when
+`VULKAN_MEMORY_WIDGET` is set.
 
 
 Phase 13 **Dynamic Hydrological Landscapes and River Evolution** section

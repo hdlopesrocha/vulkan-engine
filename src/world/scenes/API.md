@@ -38,7 +38,7 @@ and scene helpers. Include the owning header directly.
 - `Scene` (`Scene.hpp`): abstract layer storage,
   `loadScene(SceneContentBuilder&, handlers...)`, SDF/raymarch table builders,
   light collection, scene environment, SDF compression config/documents.
-- `LocalScene` (`LocalScene.hpp`): octree-backed scene, `.scene` V1–V9
+- `LocalScene` (`LocalScene.hpp`): `explicit LocalScene(MemoryBudgetController* memoryBudget = nullptr)` and `setMemoryBudgetController(MemoryBudgetController*)`/`memoryBudgetController()` share one optional Task 27 controller across all layer octrees (add/load/global layers); octree-backed scene, `.scene` V1–V9
   bundles, incremental raymarch tables, scene-forest late-binding drain,
   `kSceneRootBudget = 32`, `kRendererRootLimit = 32`. Optional default-off
   Phase 4 residency: `enableChunkResidency(const ChunkResidencyConfig&, MemoryBudgetController* = nullptr)`, `shutdownChunkResidency()`, `chunkResidencyEnabled()`, `chunkResidency()`, `registerChunkInLayer(Layer&, const ChunkKey&)` (rejects global/Video layers), `pollChunkResidency()`. `World::chunkResidency()` delegates to the local scene. Reset/load/removeLayer/stopPools/destructor shut down pager workers and clear callbacks before octrees/layers die.
@@ -104,7 +104,7 @@ See `components/API.md` for `HeightmapIslandTerrain`, `OpenWorldTerrain`,
   (`terrainConfiguration.worldGenesis`) and `SurfaceFormationConfig surfaceFormation;`
   (`terrainConfiguration.surfaceFormation`), both default disabled, plus
   `WorldGenerationConfig toWorldGenerationConfig() const` snapshot conversion.
-- `scene::LoadOptions`: optional `std::shared_ptr<WorldGenerationCache> worldGenerationCache;`
+- `scene::LoadOptions`: optional `std::shared_ptr<WorldGenerationCache> worldGenerationCache;` and `MemoryBudgetController* memoryBudgetController = nullptr` (app-wide Task 27 controller passed into the new tab's `World`/`LocalScene` octrees).
   shared across Open World rebuilds for selective reuse/progress/cancellation;
   `OpenWorldTerrain` constructor accepts it as an optional third argument.
 - `SceneContentBuilder`/`SceneDocumentScene`: virtual `surfaceFormationField()`,
@@ -152,7 +152,7 @@ Phase 12: `OpenWorldTerrainSettings::geologicalTime`
 (`GeologicalTimelineConfig`, default disabled, `terrainConfiguration.geologicalTime`
 codec, included in `toWorldGenerationConfig()`); `OpenWorldTerrain::geologicalEvolution()`,
 `geologicalState()`, `geologicalEvolvedSurface()`; `SceneContentBuilder`/
-`SceneDocumentScene` forward `geologicalEvolution()`/`geologicalState()`; `LoadOptions::worldGenerationCache` unchanged.
+`SceneDocumentScene` forward `geologicalEvolution()`/`geologicalState()` and optional `geologicalHistoryDiagnostics()` (Task 29 runtime diagnostics built when `VULKAN_GEOLOGY_VALIDATION_VIEW` is set); `LoadOptions::worldGenerationCache` unchanged.
 
 
 Phase 13: `OpenWorldTerrainSettings::hydrologicalEvolution`

@@ -26,8 +26,11 @@ Open World, Lisbon and Madeira pass/use `1.0`.
 
 Phase 12: `OpenWorldTerrain` forwards `geologicalEvolution()` (shared
 `GeologicalEvolutionResult`), `geologicalState()` (final shared
-`GeologicalState`), `geologicalEvolvedSurface()`; the constructor keeps the
-optional `shared_ptr<WorldGenerationCache>` argument; `createMutableEnvironmentField`/
+`GeologicalState`), `geologicalEvolvedSurface()` and optional
+`geologicalHistoryDiagnostics()` (Task 29 runtime validation summary, built
+only when `VULKAN_GEOLOGY_VALIDATION_VIEW` is set); the GeologicalTimeMachine
+shares the owning layer octree's Task 27 `MemoryBudgetController`; the
+constructor keeps the optional `shared_ptr<WorldGenerationCache>` argument; `createMutableEnvironmentField`/
 `createEnvironmentField` add an optional final `const GeologicalExposureProvider*`
 argument. In legacy mode with World Genesis disabled but `geologicalTime.enabled`,
 the timeline runs before final environment/hydrology and direct Phase 6

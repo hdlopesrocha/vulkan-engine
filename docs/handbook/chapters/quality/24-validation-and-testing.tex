@@ -1126,3 +1126,27 @@ checks and writes logs, PNGs and manifests under
 \fpath{logs/civilization-labs-validation/}. See
 \fpath{docs/civilization_labs_runtime_validation_closure.tex} for the audit,
 per-scenario PASS/PARTIAL/NOT VERIFIED matrix and RADV crash analysis.
+
+\paragraph{Memory management and geological deep-time runtime closure (Tasks 27--29).}
+The app-wide Task 27 \code{MemoryBudgetController} is now owned by
+\code{MyApp}, published to the Vulkan resource tracker and shared through
+\code{LoadOptions::memoryBudgetController} with every \code{World}/
+\code{LocalScene} layer octree, \code{GlobalTrees}, \code{BiomeTreeCache},
+chunk residency and the Open World \code{GeologicalTimeMachine}; one-time
+live-slab accounting migration keeps the unified snapshot exact. The existing
+Stats widget renders CPU/GPU accounting, pressure, admission/eviction,
+categories, regions, reclaimable caches and per-layer octree node/payload/pool
+rows. Task 28/29 runtime exposure adds the \code{RiverIncision}/\code{SoilDepth}/
+\code{Drainage} CPU debug channels, \code{GeologicalHistoryDiagnostics} over
+the real Task 29 timeline API and the env-gated
+\code{OpenWorldTerrainWidget} validation overlay. All memory/geology/timeline/
+allocator/residency CPU suites pass (4\,867 explicit checks plus bounded
+scale-1/2/3 stress; fixed 28 standalone scripts that lacked
+\code{GeologicalRockType.cpp}); \code{make -j8 debug} is warning-free in the
+final build. Genuine Maximum-quality 1280$\times$720 validation-layer captures,
+the constrained-budget run, bounded stress/perf measurements and per-scenario
+verdicts are recorded in
+\fpath{docs/memory_geology_runtime_validation_closure.tex} and
+\fpath{logs/memory-geology-validation/}. Full 32\,GB host saturation was
+intentionally not attempted; budgets were safely capped at up to 192\,MiB in
+the measured progressive runs.

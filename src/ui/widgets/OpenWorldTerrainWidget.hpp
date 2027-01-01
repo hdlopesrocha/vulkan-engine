@@ -33,6 +33,7 @@
 #include "src/world/vegetation/VegetationDensityField.hpp"
 #include "src/world/worldgen/WorldGenerationStage.hpp"
 #include "src/world/geotime/GeologicalEvolutionResult.hpp"
+#include "src/world/geotime/GeologicalHistoryDiagnostics.hpp"
 #include "src/world/geotime/GeologicalCrossSectionSettings.hpp"
 #include "src/world/geotime/GeologicalDebugMap.hpp"
 #include "src/world/hydrology/HydrologyEvolutionResult.hpp"
@@ -235,6 +236,7 @@ public:
             geologicalEvolution_ = std::move(evolution);
             geologicalPreviewIndex_ = 0;
             geologicalTimelinePlaying_ = false;
+            geologicalValidationApplied_ = false;
             geotimeDebugMapDirty_ = true;
             geologicalCrossSectionDirty_ = true;
         }
@@ -242,6 +244,17 @@ public:
     const std::shared_ptr<const GeologicalEvolutionResult>&
     geologicalEvolution() const {
         return geologicalEvolution_;
+    }
+    void setGeologicalHistoryDiagnostics(
+        std::shared_ptr<const GeologicalHistoryDiagnostics> diagnostics) {
+        if (geologicalHistoryDiagnostics_.get() != diagnostics.get()) {
+            geologicalHistoryDiagnostics_ = std::move(diagnostics);
+            geologicalValidationApplied_ = false;
+        }
+    }
+    const std::shared_ptr<const GeologicalHistoryDiagnostics>&
+    geologicalHistoryDiagnostics() const {
+        return geologicalHistoryDiagnostics_;
     }
 
     // Read-only Phase 13 dynamic hydrological landscape result.
@@ -409,6 +422,10 @@ private:
     bool worldGenesisDebugMapDirty_ = true;
 
     std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution_;
+    std::shared_ptr<const GeologicalHistoryDiagnostics>
+        geologicalHistoryDiagnostics_;
+    bool geologicalValidationApplied_ = false;
+    void drawGeologicalValidationOverlay();
     int geologicalSelectedEvent_ = 0;
     int geologicalPreviewIndex_ = 0;
     bool geologicalTimelinePlaying_ = false;

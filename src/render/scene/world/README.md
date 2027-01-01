@@ -10,8 +10,8 @@ indirect draw slots; the class itself contains no Vulkan code.
 
 | File / folder | Purpose |
 | --- | --- |
-| `World.hpp` | Declares `World`: non-copyable owner of `LocalScene` (all layer octrees) and `ChunkManager`, plus `stopPools()`, `scene()`, `activeScene()` and `chunkManager()` accessors. |
-| `World.cpp` | Constructs the owned `LocalScene`, forwards `stopPools()` to it, and relies on normal member destruction for teardown. |
+| `World.hpp` | Declares `World`: non-copyable owner of `LocalScene` (all layer octrees) and `ChunkManager`, plus `stopPools()`, `scene()`, `activeScene()` and `chunkManager()` accessors. Optional `MemoryBudgetController*` constructor argument forwards the app-wide Task 27 controller to `LocalScene`. |
+| `World.cpp` | Constructs the owned `LocalScene` with the optional controller, forwards `stopPools()` to it, and relies on normal member destruction for teardown. |
 
 ## Notes
 

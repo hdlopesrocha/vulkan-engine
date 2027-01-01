@@ -483,8 +483,13 @@ erosion pass, updates the selected water level to the final simulated sea
 level, exposes `geologicalEvolution()`/`geologicalState()`, and attaches the
 final `GeologicalState` exposure provider to `EnvironmentalField`. The widget
 adds timeline/event editing, preview/checkpoint navigation, cross-section,
-location history and 18-channel CPU debug controls. See
-[`geological-time-machine.md`](geological-time-machine.md).
+location history and 25-channel CPU debug controls (including Task 29 river
+incision/soil depth/drainage channels). Setting `VULKAN_GEOLOGY_VALIDATION_VIEW`
+at scene load builds Task 29 `GeologicalHistoryDiagnostics` and opens the
+compact validation overlay used by the runtime closure captures. The Open World
+layer octrees and `GeologicalTimeMachine` share the app-wide Task 27
+`MemoryBudgetController` passed through `LoadOptions::memoryBudgetController`.
+See [`geological-time-machine.md`](geological-time-machine.md).
 
 
 ## Phase 13 dynamic hydrological evolution block

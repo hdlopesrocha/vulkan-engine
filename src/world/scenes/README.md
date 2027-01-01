@@ -25,7 +25,7 @@ live in `src/app/scenes/`.
 | File / folder | Purpose |
 |---|---|
 | `Scene.hpp/.cpp` | Abstract scene: dynamic layers, content entry point, SDF/raymarch tables, per-scene lights/environment/compression state. |
-| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: layer ownership, `.scene` bundles, incremental raymarch tables, scene-local forest late-binding drain, layer event listeners and optional default-off Phase 4 persistence-aware chunk residency manager (`enableChunkResidency`/`registerChunkInLayer`/`pollChunkResidency`/`shutdownChunkResidency`; global/Video layers rejected). |
+| `LocalScene.hpp/.cpp` | Octree-backed `Scene`: layer ownership, optional Task 27 `MemoryBudgetController` shared by every layer octree (`setMemoryBudgetController`/`memoryBudgetController`), `.scene` bundles, incremental raymarch tables, scene-local forest late-binding drain, layer event listeners and optional default-off Phase 4 persistence-aware chunk residency manager (`enableChunkResidency`/`registerChunkInLayer`/`pollChunkResidency`/`shutdownChunkResidency`; global/Video layers rejected). |
 | `RemoteScene.hpp/.cpp` | Chunk-streaming remote `Scene`. |
 | `SceneContentBuilder.hpp`, `SceneCameraPose.hpp` | Generic content-builder interface (layers/handlers, impostor/foliage bindings, event listener, camera pose). |
 | `SceneType.hpp` | Registry entry (`id`, `displayName`, presentation flags, `makeBuilder`, `cameraPose`, authoritative `SceneDocument`). |

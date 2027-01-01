@@ -82,6 +82,17 @@ levels with hysteresis, region residency tracking and diagnostics.
 - `VulkanResourceManager` / `VulkanApp`: records VMA buffer/image lifetimes,
   driver heap budgets and staging usage into `GpuMemoryAccounting`; `VulkanApp`
   exposes `gpuMemorySnapshot()` and accepts a central controller.
+- App-wide wiring (Tasks 27--29 closure): `MyApp` owns one
+  `MemoryBudgetController` and passes it to `VulkanApp`, `BiomeTreeCache`,
+  `GlobalTrees`, every `scene::LoadOptions` load (`World`/`LocalScene`/layer
+  octrees), the chunk-residency hook and the Open World `GeologicalTimeMachine`.
+  `Octree::setMemoryBudgetController()` migrates existing private-controller
+  live slab bytes once into the shared controller. `StatsOverlayData`/
+  `StatsWidget` render the unified snapshot, region/cache list and active-scene
+  octree pool rows (`VULKAN_MEMORY_WIDGET=1` auto-shows the panel);
+  `scripts/test_memory_geology_runtime_stress.sh` adds bounded progressive
+  scale-1..4 stress/perf coverage. See
+  `docs/memory_geology_runtime_validation_closure.tex`.
 
 ## Pressure levels and hysteresis
 

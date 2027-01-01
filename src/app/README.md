@@ -212,8 +212,25 @@ Thunderstorm/surface-water integration: `MyApp` prepares the `app::SurfaceWaterC
 
 Phase 12: `MyApp::syncOpenWorldTerrainWidget()` also forwards the active
 builder's `geologicalEvolution()` to `OpenWorldTerrainWidget::setGeologicalEvolution()`
-(and clears it on non-Open World scenes); applied `.vkscene` saves include
+(and clears it on non-Open World scenes) and Task 29 runtime diagnostics via
+`setGeologicalHistoryDiagnostics()`; applied `.vkscene` saves include
 `terrainConfiguration.geologicalTime`.
+
+Task 27-29 runtime closure: `MyApp` owns one app-wide
+`MemoryBudgetController`, publishes it to `VulkanApp`/`VulkanResourceManager`,
+passes it through `LoadOptions::memoryBudgetController` to
+`World`/`LocalScene`/every layer octree, `GlobalTrees`, `BiomeTreeCache`, the
+Open World `GeologicalTimeMachine` and the chunk-residency hook, and publishes
+its CPU/GPU accounting, pressure, admission/eviction, region/cache and octree
+pool rows in `StatsWidget` (`VULKAN_MEMORY_WIDGET=1` auto-shows the panel;
+constrained budgets use `VULKAN_MEMORY_*`). `VULKAN_GEOLOGY_VALIDATION_VIEW`
+builds `GeologicalHistoryDiagnostics` (Task 29 timeline API) and opens the
+compact geology validation overlay in `OpenWorldTerrainWidget`
+(`VULKAN_GEOLOGY_SNAPSHOT_INDEX`/`VULKAN_GEOLOGY_DEBUG_CHANNEL`/
+`VULKAN_GEOLOGY_DEBUG_RES`). Runtime evidence/captures:
+`scripts/capture_memory_geology_validation.py` and
+`docs/memory_geology_runtime_validation_closure.tex`; bounded CPU stress/perf:
+`scripts/test_memory_geology_runtime_stress.sh`.
 
 Phase 13: `MyApp::syncOpenWorldTerrainWidget()` also forwards the active Open
 World builder's `hydrologicalEvolution()` result to

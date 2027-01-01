@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <numbers>
 
 #include <imgui.h>
@@ -169,6 +170,7 @@ void OpenWorldTerrainWidget::loadApplied(
     worldGenesisDebugMapDirty_ = true;
     geologicalPreviewIndex_ = 0;
     geologicalTimelinePlaying_ = false;
+    geologicalValidationApplied_ = false;
     geologicalPreviewAgeMa_ = draft_.geologicalTime.startAgeMa;
     geotimeDebugMapDirty_ = true;
     geologicalCrossSectionDirty_ = true;
@@ -6696,8 +6698,277 @@ void OpenWorldTerrainWidget::drawPhase9AtmosphereControls() {
     }
 }
 
+void OpenWorldTerrainWidget::drawGeologicalValidationOverlay() {
+    if (!geologicalValidationApplied_) {
+        geologicalValidationApplied_ = true;
+        if (const char* idx = std::getenv("VULKAN_GEOLOGY_SNAPSHOT_INDEX"))
+            geologicalPreviewIndex_ = std::max(0, std::atoi(idx));
+        if (const char* channel = std::getenv("VULKAN_GEOLOGY_DEBUG_CHANNEL"))
+            geotimeDebugChannel_ = std::max(0, std::atoi(channel));
+        if (const char* res = std::getenv("VULKAN_GEOLOGY_DEBUG_RES"))
+            geotimeDebugResolution_ = std::clamp(std::atoi(res), 16, 96);
+        geologicalCrossSectionSettings_.startX = -3200.0f;
+        geologicalCrossSectionSettings_.startZ = 0.0f;
+        geologicalCrossSectionSettings_.endX = 3200.0f;
+        geologicalCrossSectionSettings_.endZ = 0.0f;
+        geologicalCrossSectionSettings_.showWater = true;
+        geotimeDebugMapDirty_ = true;
+        geologicalCrossSectionDirty_ = true;
+    }
+
+    ImGui::SetNextWindowPos(ImVec2(16.0f, 50.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(700.0f, 660.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.94f);
+    static bool overlayOpen = true;
+    WindowGuard guard("Geology & Timeline Validation (Tasks 27-29)", &overlayOpen,
+                      ImGuiWindowFlags_NoCollapse);
+    if (!guard.visible()) return;
+    ImGui::PushID("geology-validation-overlay");
+
+    const GeologicalTimelineConfig& time = applied_.geologicalTime.enabled
+                                               ? applied_.geologicalTime
+                                               : draft_.geologicalTime;
+    ImGui::Text("Scenario: %s  |  preset=%s  events=%zu  seed=%u",
+                geologicalPresetName(time.preset),
+                geologicalPresetKey(time.preset), time.events.size(),
+                static_cast<unsigned>(time.seed));
+    ImGui::Text("Timeline: %.2f -> %.2f Ma, resolution=%.0f m, maxCheckpoints=%d, checkpointInterval=%.2f Myr",
+                time.startAgeMa, time.endAgeMa, time.resolutionMeters,
+                time.maxCheckpoints, time.checkpointIntervalYears / 1.0e6);
+
+    if (!geologicalEvolution_ || !geologicalEvolution_->valid ||
+        !geologicalEvolution_->initialState ||
+        !geologicalEvolution_->finalState) {
+        ImGui::TextDisabled("No applied geological evolution for this scene.");
+        ImGui::PopID();
+        return;
+    }
+
+    std::vector<const GeologicalState*> states;
+    std::vector<std::string> labels;
+    std::vector<double> ages;
+    states.push_back(geologicalEvolution_->initialState.get());
+    labels.push_back("Initial");
+    ages.push_back(geologicalEvolution_->initialState->currentAgeMa());
+    for (const GeologicalCheckpoint& checkpoint :
+         geologicalEvolution_->checkpoints) {
+        states.push_back(&checkpoint.state);
+        labels.push_back(checkpoint.name);
+        ages.push_back(checkpoint.ageMa);
+    }
+    states.push_back(geologicalEvolution_->finalState.get());
+    labels.push_back("Final");
+    ages.push_back(geologicalEvolution_->finalState->currentAgeMa());
+    const int stateCount = static_cast<int>(states.size());
+    geologicalPreviewIndex_ =
+        std::clamp(geologicalPreviewIndex_, 0, stateCount - 1);
+    geologicalPreviewAgeMa_ =
+        ages[static_cast<std::size_t>(geologicalPreviewIndex_)];
+
+    if (ImGui::Button("<< Prev")) {
+        geologicalPreviewIndex_ =
+            (geologicalPreviewIndex_ + stateCount - 1) % stateCount;
+        geologicalPreviewAgeMa_ =
+            ages[static_cast<std::size_t>(geologicalPreviewIndex_)];
+        geotimeDebugMapDirty_ = true;
+        geologicalCrossSectionDirty_ = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Next >>")) {
+        geologicalPreviewIndex_ = (geologicalPreviewIndex_ + 1) % stateCount;
+        geologicalPreviewAgeMa_ =
+            ages[static_cast<std::size_t>(geologicalPreviewIndex_)];
+        geotimeDebugMapDirty_ = true;
+        geologicalCrossSectionDirty_ = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Initial")) {
+        geologicalPreviewIndex_ = 0;
+        geologicalPreviewAgeMa_ = ages.front();
+        geotimeDebugMapDirty_ = true;
+        geologicalCrossSectionDirty_ = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Final")) {
+        geologicalPreviewIndex_ = stateCount - 1;
+        geologicalPreviewAgeMa_ = ages.back();
+        geotimeDebugMapDirty_ = true;
+        geologicalCrossSectionDirty_ = true;
+    }
+    ImGui::SameLine();
+    std::vector<const char*> snapshotPtrs;
+    for (const std::string& label : labels) snapshotPtrs.push_back(label.c_str());
+    int snapshotChoice = geologicalPreviewIndex_;
+    if (ImGui::Combo("Snapshot", &snapshotChoice, snapshotPtrs.data(),
+                     stateCount)) {
+        geologicalPreviewIndex_ = snapshotChoice;
+        geologicalPreviewAgeMa_ =
+            ages[static_cast<std::size_t>(geologicalPreviewIndex_)];
+        geotimeDebugMapDirty_ = true;
+        geologicalCrossSectionDirty_ = true;
+    }
+
+    const GeologicalState* state = geologicalInspectionState();
+    if (!state) {
+        ImGui::TextDisabled("Selected snapshot unavailable.");
+        ImGui::PopID();
+        return;
+    }
+    ImGui::Text("Viewing '%s': age %.2f Ma  elapsed %.2f Myr  events %zu  layers %zu  sea %.1f m  state %zu B  sim %.2f ms",
+                labels[static_cast<std::size_t>(geologicalPreviewIndex_)].c_str(),
+                state->currentAgeMa(), state->elapsedTimeYears() / 1.0e6,
+                state->eventRecords().size(), state->layers().size(),
+                state->seaLevelMeters(), state->memoryBytes(),
+                geologicalEvolution_->simulationMs);
+
+    const GeologicalStateComparison cmp =
+        compareGeologicalStates(*geologicalEvolution_->initialState, *state);
+    if (cmp.valid) {
+        ImGui::Text("Initial vs selected: dH max %.1f m meanAbs %.1f meanSigned %.1f | river %.2f soil %.2f erosion %.1f resistance %.3f | strataSame=%s",
+                    cmp.maxHeightDifferenceMeters,
+                    cmp.meanHeightDifferenceMeters,
+                    cmp.signedMeanHeightDifferenceMeters,
+                    cmp.maxRiverIncisionDifferenceMeters,
+                    cmp.maxSoilDepthDifferenceMeters,
+                    cmp.maxErosionDifferenceMeters,
+                    cmp.meanResistanceDifference,
+                    cmp.identicalStratigraphy ? "yes" : "no");
+    }
+
+    // Cross-section and debug map (same deterministic CPU renderers as the
+    // interactive Phase 12 controls, drawn larger for native-resolution review).
+    refreshGeologicalCrossSection();
+    if (!geologicalCrossSectionPixels_.empty()) {
+        const int w = 64;
+        const int h = 28;
+        const float cell = 4.0f;
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        if (static_cast<int>(geologicalCrossSectionPixels_.size()) == w * h) {
+            for (int row = 0; row < h; ++row) {
+                for (int col = 0; col < w; ++col) {
+                    const std::uint32_t rgba =
+                        geologicalCrossSectionPixels_[
+                            static_cast<std::size_t>(row) * w + col];
+                    const ImU32 color = IM_COL32(
+                        static_cast<int>(rgba & 0xffu),
+                        static_cast<int>((rgba >> 8u) & 0xffu),
+                        static_cast<int>((rgba >> 16u) & 0xffu), 255);
+                    const ImVec2 a(origin.x + col * cell,
+                                   origin.y + row * cell);
+                    draw->AddRectFilled(
+                        a, ImVec2(a.x + cell + 0.5f, a.y + cell + 0.5f),
+                        color);
+                }
+            }
+            draw->AddRect(origin, ImVec2(origin.x + w * cell,
+                                         origin.y + h * cell),
+                          IM_COL32(180, 190, 204, 255));
+            ImGui::Dummy(ImVec2(w * cell, h * cell));
+            ImGui::SameLine();
+            ImGui::BeginGroup();
+            ImGui::TextUnformatted("Cross-section (X -3200..3200, Z 0)");
+            const int channelCount =
+                static_cast<int>(GeologicalDebugChannel::Count);
+            std::vector<const char*> channelPtrs;
+            for (int i = 0; i < channelCount; ++i)
+                channelPtrs.push_back(geologicalDebugChannelName(
+                    static_cast<GeologicalDebugChannel>(i)));
+            int channel = std::clamp(geotimeDebugChannel_, 0,
+                                     channelCount - 1);
+            if (ImGui::Combo("Debug channel", &channel,
+                             channelPtrs.data(), channelCount)) {
+                geotimeDebugChannel_ = channel;
+                geotimeDebugMapDirty_ = true;
+            }
+            if (ImGui::Button("Refresh maps")) {
+                geotimeDebugMapDirty_ = true;
+                geologicalCrossSectionDirty_ = true;
+            }
+            refreshGeotimeDebugMap();
+            if (!geotimeDebugMap_.empty()) {
+                const int res = std::clamp(geotimeDebugResolution_, 16, 96);
+                const float mapCell = 124.0f / static_cast<float>(res);
+                ImDrawList* mapDraw = ImGui::GetWindowDrawList();
+                const ImVec2 mapOrigin = ImGui::GetCursorScreenPos();
+                for (int row = 0; row < res; ++row) {
+                    for (int col = 0; col < res; ++col) {
+                        const std::uint32_t rgba = geotimeDebugMap_[
+                            static_cast<std::size_t>(row) * res + col];
+                        const ImU32 color = IM_COL32(
+                            static_cast<int>(rgba & 0xffu),
+                            static_cast<int>((rgba >> 8u) & 0xffu),
+                            static_cast<int>((rgba >> 16u) & 0xffu), 255);
+                        const ImVec2 a(mapOrigin.x + col * mapCell,
+                                       mapOrigin.y + row * mapCell);
+                        mapDraw->AddRectFilled(
+                            a, ImVec2(a.x + mapCell + 0.5f,
+                                      a.y + mapCell + 0.5f),
+                            color);
+                    }
+                }
+                ImGui::Dummy(ImVec2(124.0f, 124.0f));
+            }
+            ImGui::EndGroup();
+        }
+    }
+
+    // Rock/soil/environment probe at the map centre.
+    const glm::vec3 center = state->bounds().getCenter();
+    GeologicalSample sample;
+    GeologicalRockSample rock;
+    GeologicalExposureSample exposure;
+    GeologicalColumnSample column;
+    if (state->sample(center.x, center.z, sample) && sample.valid) {
+        state->sampleRockProperties(center.x, center.z,
+                                    sample.elevationMeters, rock);
+        state->sampleGeologicalExposure(center.x, center.z,
+                                        sample.elevationMeters, exposure);
+        state->sampleColumn(center.x, center.z, column, 256.0f);
+        ImGui::Text("Centre probe: surface %.1f m (initial %.1f) uplift %.1f erosion %.1f river %.1f deposit %.1f soil %.1f",
+                    sample.elevationMeters, sample.initialElevationMeters,
+                    sample.tectonicUpliftMeters, sample.erosionDepthMeters,
+                    sample.riverIncisionMeters, sample.depositionHeightMeters,
+                    sample.soilDepthMeters);
+        ImGui::Text("Rock/soil response: %s strength %.2f drainage %.2f exposure=%s surface=%s layers=%zu",
+                    rock.valid
+                        ? geologicalRockTypeName(rock.properties.rockType)
+                        : "?",
+                    rock.properties.rockStrength, rock.properties.drainage,
+                    exposure.valid ? "valid" : "none",
+                    geologicalDepositTypeName(column.currentSurfaceDeposit),
+                    column.layers.size());
+    }
+
+    ImGui::SeparatorText("Task 29 deterministic timeline diagnostics");
+    if (geologicalHistoryDiagnostics_) {
+        if (!geologicalHistoryDiagnostics_->error.empty())
+            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s",
+                               geologicalHistoryDiagnostics_->error.c_str());
+        if (ImGui::BeginChild("##history-diagnostics",
+                              ImVec2(0.0f, 225.0f), true)) {
+            for (const std::string& line :
+                 geologicalHistoryDiagnostics_->lines) {
+                ImGui::TextWrapped("%s", line.c_str());
+            }
+        }
+        ImGui::EndChild();
+    } else {
+        ImGui::TextDisabled(
+            "Task 29 runtime diagnostics unavailable (enable "
+            "VULKAN_GEOLOGY_VALIDATION_VIEW at scene load).");
+    }
+    ImGui::PopID();
+}
+
 void OpenWorldTerrainWidget::render() {
     if (!sceneActive_) return;
+    static const bool validationView =
+        std::getenv("VULKAN_GEOLOGY_VALIDATION_VIEW") != nullptr;
+    if (validationView) {
+        drawGeologicalValidationOverlay();
+        return;
+    }
     WindowGuard guard(displayTitle().c_str(), &open_);
     if (!guard.visible()) return;
 

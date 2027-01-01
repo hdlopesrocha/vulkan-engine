@@ -187,6 +187,17 @@ bool GeologicalDebugMap::render(const GeologicalState& state,
                         color = heat(sample.surfaceRockProperties
                                          .weatheringSusceptibility);
                         break;
+                    case GeologicalDebugChannel::RiverIncision:
+                        color = heat(std::clamp(
+                            sample.riverIncisionMeters / 32.0f, 0.0f, 1.0f));
+                        break;
+                    case GeologicalDebugChannel::SoilDepth:
+                        color = heat(std::clamp(
+                            sample.soilDepthMeters / 6.0f, 0.0f, 1.0f));
+                        break;
+                    case GeologicalDebugChannel::Drainage:
+                        color = heat(sample.surfaceRockProperties.drainage);
+                        break;
                     default:
                         break;
                 }

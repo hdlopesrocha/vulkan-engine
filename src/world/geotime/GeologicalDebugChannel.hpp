@@ -27,6 +27,9 @@ enum class GeologicalDebugChannel : std::uint8_t {
     Porosity,
     Permeability,
     WeatheringSusceptibility,
+    RiverIncision,
+    SoilDepth,
+    Drainage,
     Count
 };
 
@@ -68,6 +71,9 @@ inline const char* geologicalDebugChannelName(
         case GeologicalDebugChannel::Permeability: return "Rock Permeability";
         case GeologicalDebugChannel::WeatheringSusceptibility:
             return "Weathering Susceptibility";
+        case GeologicalDebugChannel::RiverIncision: return "River Incision";
+        case GeologicalDebugChannel::SoilDepth: return "Soil Depth";
+        case GeologicalDebugChannel::Drainage: return "Drainage";
         default: return "?";
     }
 }

@@ -55,6 +55,7 @@
 #include "src/world/geotime/GeologicalEvolutionResult.hpp"
 #include "src/world/geotime/GeologicalEvolvedTerrainSurface.hpp"
 #include "src/world/geotime/GeologicalTimeMachine.hpp"
+#include "src/world/geotime/GeologicalHistoryDiagnostics.hpp"
 #include "src/world/geotime/GeologicalState.hpp"
 #include "src/world/hydrology/HydrologyEvolutionResult.hpp"
 #include "src/world/hydrology/HydrologyEvolvedTerrainSurface.hpp"
@@ -195,6 +196,12 @@ public:
     std::shared_ptr<const GeologicalEvolvedTerrainSurface>
     geologicalEvolvedSurface() const {
         return geologicalEvolvedSurface_;
+    }
+    // Optional Task 29 runtime timeline diagnostics captured when
+    // VULKAN_GEOLOGY_VALIDATION_VIEW is set (null otherwise).
+    std::shared_ptr<const GeologicalHistoryDiagnostics>
+    geologicalHistoryDiagnostics() const {
+        return geologicalHistoryDiagnostics_;
     }
     std::shared_ptr<const HydrologyEvolutionResult> hydrologicalEvolution()
         const override {
@@ -825,7 +832,16 @@ public:
             timeInputs.hydrologyConfig = timeHydroConfig;
             timeInputs.environmentConfig = timeEnvConfig;
             timeInputs.erosionConfig = settings.erosion;
+            // Preserve the pre-evolution surface for the optional Task 29
+            // history diagnostics and share the app-wide Task 27 controller.
+            const std::shared_ptr<const HeightFunction> initialTimeSurface =
+                heightSurface;
+            MemoryBudgetController* memoryBudget =
+                !octrees.empty() && octrees[0] != nullptr
+                    ? octrees[0]->memoryBudgetController()
+                    : nullptr;
             GeologicalTimeMachine machine;
+            machine.setMemoryBudgetController(memoryBudget);
             if (!machine.initialize(timeline, heightSurface, mapBox,
                                     timeInputs) ||
                 !machine.simulate()) {
@@ -852,6 +868,25 @@ public:
                 std::make_shared<const GeologicalEvolutionResult>(
                     std::move(evolution));
             geologicalEvolvedSurface_ = evolved;
+            if (std::getenv("VULKAN_GEOLOGY_VALIDATION_VIEW") != nullptr) {
+                geologicalHistoryDiagnostics_ =
+                    buildGeologicalHistoryDiagnostics(
+                        timeline, initialTimeSurface, mapBox, timeInputs,
+                        memoryBudget);
+                if (geologicalHistoryDiagnostics_) {
+                    std::cout << "\tOpenWorld.loadScene: Task29 timeline "
+                                 "diagnostics valid="
+                              << (geologicalHistoryDiagnostics_->valid ? 1 : 0)
+                              << " lines="
+                              << geologicalHistoryDiagnostics_->lines.size()
+                              << std::endl;
+                    for (const std::string& line :
+                         geologicalHistoryDiagnostics_->lines) {
+                        std::cout << "[geology-validation] " << line
+                                  << std::endl;
+                    }
+                }
+            }
             heightSurface = evolved;
             distanceSurface = evolved;
             selectedWaterLevel =
@@ -2020,6 +2055,8 @@ private:
     std::shared_ptr<const GeologicalEvolutionResult> geologicalEvolution_;
     std::shared_ptr<const GeologicalEvolvedTerrainSurface>
         geologicalEvolvedSurface_;
+    std::shared_ptr<const GeologicalHistoryDiagnostics>
+        geologicalHistoryDiagnostics_;
     std::shared_ptr<const HydrologyEvolutionResult> hydrologicalEvolution_;
     std::shared_ptr<const HydrologyEvolvedTerrainSurface>
         hydrologicalEvolvedSurface_;

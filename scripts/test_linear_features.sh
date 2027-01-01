@@ -67,6 +67,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -ffunction-sections -fdata-sections \
     src/world/geotime/GeologicalSpatialInfluence.cpp \
     src/world/geotime/GeologicalEvent.cpp \
     src/world/geotime/GeologicalTimelineConfig.cpp \
+    src/world/geotime/GeologicalRockType.cpp \
     src/world/geotime/GeologicalPreset.cpp \
     src/world/environment/SurfaceFormationField.cpp \
     src/world/ecosystem/EcosystemConfig.cpp \

@@ -36,6 +36,7 @@
 #include "src/geometry/octree/OctreeNodePayload.hpp"
 #include "src/geometry/octree/OctreeFile.hpp"
 #include "src/geometry/octree/Simplifier.hpp"
+#include "src/geometry/octree/UniqueChangeCollector.hpp"
 #include "src/geometry/sdf/operations/AddSignedDistanceOperation.hpp"
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
 
@@ -825,6 +826,64 @@ void testOctreeMemoryProtection() {
     diagController.unregisterReclaimProvider(&diagProvider);
 }
 
+void testConstrainedChangeCollectorSafety() {
+    // Regression: when a budget denial aborts a parent apply, any child node
+    // already reported through updateHandler must be reported deleted before
+    // its slab slot is recycled. Otherwise a later change-collector dispatch
+    // dereferences a freed/uninitialized node (observed as "OctreeNode payload
+    // not initialized" under a constrained Open World runtime capture).
+    MemoryBudgetController baselineController(smallConfig(4 * kMiB));
+    Octree baseline(BoundingCube(glm::vec3(-4.0f), 8.0f), 2.0f,
+                    &baselineController);
+    buildBoxOctree(baseline, 0.25f, 3);
+    const std::uint64_t rootBytes = baseline.memoryStats().reservedBytes;
+    const std::uint64_t constrainedBudget =
+        rootBytes > 4 * kKiB ? rootBytes + rootBytes / 4 : 256 * kKiB;
+    MemoryBudgetController constrained(smallConfig(constrainedBudget));
+    UniqueChangeCollector collector;
+    bool staleAdd = false;
+    {
+        Octree tree(BoundingCube(glm::vec3(-4.0f), 8.0f), 2.0f,
+                    &constrained);
+        for (int round = 0; round < 12; ++round) {
+            const Simplifier simplifier(0.0f);
+            const TriplanarMappingPainter painter;
+            const glm::vec3 center(
+                static_cast<float>((round % 3) - 1) * 0.7f, 0.0f,
+                static_cast<float>(((round / 3) % 3) - 1) * 0.7f);
+            const glm::vec3 half(0.6f + 0.05f * static_cast<float>(round % 3));
+            const Transformation model(
+                BoundingBox(center - half, center + half), 0.0f, 0.0f, 0.0f);
+            const BoxDistanceFunction function(model, 0.0f);
+            tree.apply(AddSignedDistanceOperation(), function,
+                       SimpleBrush(1 + (round % 3)), painter, 0.25f,
+                       simplifier, collector.updateHandler,
+                       collector.deleteHandler);
+        }
+        check(tree.reducedApplyCount() > 0 ||
+                  tree.memoryStats().budgetDeniedCount > 0,
+              "collector-safety fixture reaches budget degradation");
+        collector.dispatch(
+            [&](const OctreeNodeData& data) {
+                if (!data.node) {
+                    staleAdd = true;
+                    return;
+                }
+                try {
+                    (void)data.node->getBrush();
+                    (void)data.node->getType();
+                    (void)data.node->getHSV();
+                    (void)data.node->sdfData()[0];
+                } catch (...) {
+                    staleAdd = true;
+                }
+            },
+            [](const OctreeNodeData&) {});
+        check(!staleAdd,
+              "constrained apply cleanup cancels stale pending node updates");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -834,6 +893,7 @@ int main() {
     testPressureAndHysteresis();
     testRegionResidencyAndGpuAccounting();
     testOctreeMemoryProtection();
+    testConstrainedChangeCollectorSafety();
     std::cout << "memory_budget_test: " << checks << " checks, " << failures
               << " failures" << std::endl;
     return failures == 0 ? 0 : 1;

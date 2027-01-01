@@ -20,7 +20,8 @@
 #include "src/world/scenes/Scene.hpp"
 
 GlobalTrees::GlobalTrees(
-    std::shared_ptr<sceneforest::BiomeTreeCache> treeCache)
+    std::shared_ptr<sceneforest::BiomeTreeCache> treeCache,
+    MemoryBudgetController* memoryBudget)
     : treeCache_(std::move(treeCache)) {
     if (!treeCache_) treeCache_ = std::make_shared<sceneforest::BiomeTreeCache>();
     static_assert(kLayerCount == treebiome::kFamilyCount * treebiome::kGenerations,
@@ -34,7 +35,7 @@ GlobalTrees::GlobalTrees(
              ++generation) {
             const auto familyId = static_cast<treebiome::Family>(family);
             auto octree = std::make_shared<Octree>(
-                BoundingCube(glm::vec3(0.0f), 30.0f), 512.0f);
+                BoundingCube(glm::vec3(0.0f), 30.0f), 512.0f, memoryBudget);
             auto layer = std::make_shared<Layer>(
                 treeLayerId(family, generation),
                 treebiome::layerName(familyId, generation),

@@ -14,6 +14,7 @@
 
 class Settings;
 class SceneDocument;
+class MemoryBudgetController;
 
 namespace sceneforest {
 class BiomeTreeCache;
@@ -63,6 +64,11 @@ struct LoadOptions {
     // rebuilds so compatible stages can be reused and progress/cancellation
     // observed by the widget.
     std::shared_ptr<WorldGenerationCache> worldGenerationCache;
+    // App-owned central memory budget controller (Task 27). Passed to every
+    // LocalScene octree and geological timeline so CPU/GPU accounting and
+    // admission share one bounded controller; null keeps per-octree private
+    // controllers for standalone/legacy callers.
+    MemoryBudgetController* memoryBudgetController = nullptr;
     // Procedural Texture Lab viewer state (shape/object transform/mapping).
     // Copied on the main thread; the lab loader stamps the selected shape with
     // the reserved lab brush and never touches app-global material profiles.

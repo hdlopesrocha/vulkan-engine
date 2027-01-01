@@ -1736,11 +1736,21 @@ runs reuse the cached result. \code{OpenWorldTerrainWidget} adds preset/seed/
 age/resolution/checkpoint/speed controls, event add/remove/edit with
 type-specific parameters, timeline age scrub/snapshot/play-pause/reset/
 checkpoint-marker controls, location column/layer/event history, cross-section
-line preview/render and an 18-channel cached CPU debug map (elevation, uplift/
+line preview/render and a 25-channel cached CPU debug map (elevation, uplift/
 subsidence, folding, faulting, erosion/deposition/sediment, weathering, strata
 age, surface material, glacier extent/thickness, coastal erosion/deposition,
-volcanic deposit, sea-level/shoreline, resistance). No GPU pass/texture/resource
-is added.
+volcanic deposit, sea-level/shoreline, resistance, rock type, porosity,
+permeability, weathering susceptibility, river incision, soil depth and
+drainage). No GPU pass/texture/resource is added. Task 28 extends the same
+geological state/presets with rock properties, weathering proxies, sediment
+budget and compact region profiles. Task 29 adds the deterministic
+integer-tick \code{GeologicalHistoryTimeline} (epochs, shared immutable
+checkpoints, checkpoint-assisted random access, branching, region caches,
+history serialization) and \code{GeologicalHistoryDiagnostics}; the app-wide
+Task 27 \code{MemoryBudgetController} is shared by every scene octree and the
+geological time machine. \code{VULKAN_GEOLOGY_VALIDATION_VIEW} opens a compact
+validation overlay (snapshot navigation, initial-vs-selected comparison,
+cross-section, debug map, rock/soil probe and Task 29 diagnostics).
 
 \paragraph{Evidence.}
 The dedicated suite \fpath{scripts/test_geological_time_machine.sh} passes 227

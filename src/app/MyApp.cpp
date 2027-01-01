@@ -46,6 +46,7 @@
 #include "src/core/character/FacialAction.hpp"
 #include "src/core/character/FacialExpression.hpp"
 #include "src/core/character/PosePreset.hpp"
+#include "src/core/character/PosePresetCatalogue.hpp"
 #include "src/app/controllers/MadeiraCinematicProject.hpp"
 #include "src/app/controllers/BrushShowcaseProject.hpp"
 #include "src/app/controllers/StadiumHumanWalkProject.hpp"
@@ -3177,6 +3178,7 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
     options.foliage = settings.foliage;
     options.treeCache = biomeTreeCache_;
     options.plantCache = plantCache_;
+    options.memoryBudgetController = &memoryBudgetController_;
     // The tree editor snapshot is the UI source of truth for a Test build
     // (the tab's copy is restored on tab switches, which keeps this in sync).
     options.treeParams = treeParams_;
@@ -5411,7 +5413,7 @@ void MyApp::syncClothesLabRuntime(const SceneDocument* document,
         }
         if (!clothesLabController_.updatePose(
                 skeleton, humanCharacterController_.character().pose(),
-                &error)) {
+                &error, &humanCharacterController_.characterFieldModel())) {
             std::cerr << "[ClothesLab] pose sync failed: " << error << "\n";
             return;
         }
@@ -5419,28 +5421,152 @@ void MyApp::syncClothesLabRuntime(const SceneDocument* document,
                 humanCharacterController_.bodies(),
                 humanCharacterController_.characterSdfWords(), &error)) {
             std::cerr << "[ClothesLab] render pack failed: " << error << "\n";
+        } else if (!clothesLabStatsLogged_ &&
+                   clothesLabController_.renderReady()) {
+            const ClothesLabRenderStats& stats =
+                clothesLabController_.renderStats();
+            std::cout << "[ClothesLab] renderPack baseBodies="
+                      << stats.baseBodyCount << " garmentBodies="
+                      << stats.garmentBodyCount << " previewBodies="
+                      << stats.previewBodyCount << " primitives="
+                      << stats.primitiveCount << " fabricRecords="
+                      << stats.fabricRecordCount << " words="
+                      << stats.wordCount << " baseBytes="
+                      << stats.baseBodyBytes << " garmentBytes="
+                      << stats.garmentBodyBytes << " wordBytes="
+                      << stats.wordBytes << " skipped="
+                      << stats.skippedInstanceCount << " correctedSamples="
+                      << clothesLabController_.runtime()
+                             .lastCorrectedSampleCount()
+                      << " packMs=" << stats.packMilliseconds << std::endl;
+            clothesLabStatsLogged_ = true;
         }
         return;
     }
     if (!clothesLabController_.configured() ||
         clothesLabConfiguredDocument_ != document) {
+        const geojson::Value* clothesConfig = document->configObject("clothesLab");
+        auto configString = [&](const char* key,
+                                const std::string& fallback) {
+            if (!clothesConfig) return fallback;
+            const geojson::Value* value = clothesConfig->find(key);
+            if (!value) return fallback;
+            const std::string* text = value->asString();
+            return (text && !text->empty()) ? *text : fallback;
+        };
+        const char* outfitEnv =
+            std::getenv("VULKAN_CLOTHES_CAPTURE_OUTFIT");
+        const std::string defaultOutfit =
+            (outfitEnv && *outfitEnv)
+                ? std::string(outfitEnv)
+                : configString("defaultOutfit", "outfit.casual");
+        const std::string outfitDirectory = configString("outfitDirectory",
+                                                         "assets/outfits");
         std::string error;
-        if (!clothesLabController_.configure(
-                "outfit.casual", "assets/outfits", &error)) {
+        if (!clothesLabController_.configure(defaultOutfit, outfitDirectory,
+                                             &error)) {
             std::cerr << "[ClothesLab] configuration failed: " << error
                       << "\n";
             return;
+        }
+        // Narrow headless validation/capture overrides. They drive the same
+        // controller/runtime paths as the workspace UI and never affect runs
+        // without the environment variables.
+        if (const char* garments =
+                std::getenv("VULKAN_CLOTHES_CAPTURE_GARMENTS");
+            garments && *garments) {
+            clothesLabController_.clearOutfit();
+            std::string list(garments);
+            size_t start = 0;
+            while (start <= list.size()) {
+                const size_t comma = list.find(',', start);
+                const std::string id = list.substr(
+                    start, comma == std::string::npos
+                               ? std::string::npos : comma - start);
+                if (!id.empty()) {
+                    clothesLabController_.selectCatalogueEntry(id);
+                    std::string equipError;
+                    if (!clothesLabController_.equipSelected(true,
+                                                             &equipError)) {
+                        std::cerr << "[ClothesLab] capture outfit garment '"
+                                  << id << "' failed: " << equipError << "\n";
+                    }
+                }
+                if (comma == std::string::npos) break;
+                start = comma + 1;
+            }
+        }
+        if (const char* fitEnv = std::getenv("VULKAN_CLOTHES_CAPTURE_FIT");
+            fitEnv && *fitEnv) {
+            GarmentFitProfile profile;
+            if (garmentFitProfileFromKey(fitEnv, profile)) {
+                for (const GarmentInstanceConfig& config :
+                     clothesLabController_.runtime().instances()) {
+                    std::string fitError;
+                    if (!clothesLabController_.runtime().setFitProfile(
+                            config.instanceId, profile, &fitError)) {
+                        std::cerr << "[ClothesLab] capture fit failed: "
+                                  << fitError << "\n";
+                    }
+                }
+                std::string fitAllError;
+                (void)clothesLabController_.runtime().fitAll(&fitAllError);
+            }
+        }
+        if (const char* layerEnv =
+                std::getenv("VULKAN_CLOTHES_CAPTURE_LAYER_MODE");
+            layerEnv && *layerEnv) {
+            ClothesLabLayerMode mode;
+            if (clothesLabLayerModeFromKey(layerEnv, mode))
+                clothesLabController_.setLayerMode(mode);
+        }
+        if (const char* displayEnv =
+                std::getenv("VULKAN_CLOTHES_CAPTURE_DISPLAY_MODE");
+            displayEnv && *displayEnv) {
+            ClothesLabDisplayMode mode;
+            if (clothesLabDisplayModeFromKey(displayEnv, mode))
+                clothesLabController_.setDisplayMode(mode);
+        }
+        if (const char* lodEnv = std::getenv("VULKAN_CLOTHES_CAPTURE_DETAIL_LOD");
+            lodEnv && *lodEnv) {
+            GarmentDetailLod lod;
+            if (garmentDetailLodFromKey(lodEnv, lod)) {
+                std::string lodError;
+                (void)clothesLabController_.setDetailLod(lod, &lodError);
+            }
+        }
+        if (const char* cameraEnv =
+                std::getenv("VULKAN_CLOTHES_CAPTURE_CAMERA");
+            cameraEnv && *cameraEnv) {
+            ClothesLabCameraView view;
+            if (clothesLabCameraViewFromKey(cameraEnv, view))
+                clothesLabController_.requestCameraView(view);
+        }
+        if (const char* animationEnv =
+                std::getenv("VULKAN_CLOTHES_CAPTURE_ANIMATION");
+            animationEnv && *animationEnv) {
+            ClothesLabAnimationPreset preset;
+            if (clothesLabAnimationPresetFromKey(animationEnv, preset))
+                clothesLabController_.setAnimationPreset(preset);
+        }
+        if (const char* rotationEnv =
+                std::getenv("VULKAN_CLOTHES_CAPTURE_ROTATION");
+            rotationEnv && *rotationEnv) {
+            clothesLabController_.setCharacterRotationDeg(
+                static_cast<float>(std::atof(rotationEnv)));
         }
         clothesLabConfiguredDocument_ = document;
         clothesLabCameraInitialized_ = false;
         clothesLabAppliedCameraSerial_ = 0u;
         clothesLabHasSceneTime_ = false;
+        clothesLabStatsLogged_ = false;
         std::cout << "[ClothesLab] configured catalogue="
                   << clothesLabController_.catalogue().size()
                   << " outfits=" << clothesLabController_.outfitLibrary().size()
                   << " equipped="
                   << clothesLabController_.runtime().instances().size()
-                  << std::endl;
+                  << " defaultOutfit=" << defaultOutfit
+                  << " directory=" << outfitDirectory << std::endl;
     }
     float deltaSeconds = 0.0f;
     if (clothesLabHasSceneTime_) {
@@ -5474,6 +5600,13 @@ void MyApp::syncClothesLabRuntime(const SceneDocument* document,
         humanCharacterController_.character().skeleton(),
         humanCharacterController_.character().pose(),
         clothesLabController_.animationTime(), previewPose);
+    if (const char* poseEnv = std::getenv("VULKAN_CLOTHES_CAPTURE_POSE");
+        poseEnv && *poseEnv) {
+        PosePreset preset;
+        if (posePresetFromKey(poseEnv, preset)) {
+            PosePresetCatalogue::apply(preset, previewPose);
+        }
+    }
     SkeletonPose& livePose = humanCharacterController_.character().pose();
     bool differs = glm::distance(livePose.rootPosition,
                                  previewPose.rootPosition) > 1.0e-5f ||
@@ -6296,6 +6429,7 @@ bool MyApp::applyOpenWorldTerrain(
     scene::LoadOptions options;
     options.openWorldTerrain = snapshot;
     options.worldGenerationCache = worldGenerationCache_;
+    options.memoryBudgetController = &memoryBudgetController_;
     options.keepCamera = true;
     sceneManager_->requestGenerate(scene::kOpenWorldType, options);
     std::cout << "[OpenWorld] terrain regeneration requested algorithm="
@@ -6636,6 +6770,7 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->setInsectEcologyWorld(nullptr);
         openWorldTerrainWidget->setSurfaceFormationField(nullptr);
         openWorldTerrainWidget->setGeologicalEvolution(nullptr);
+        openWorldTerrainWidget->setGeologicalHistoryDiagnostics(nullptr);
         openWorldTerrainWidget->setHydrologicalEvolution(nullptr);
         openWorldTerrainWidget->setWorldGenerationState(nullptr, nullptr);
         openWorldTerrainWidget->setAtmosphereWeatherLive(
@@ -6685,6 +6820,9 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         tab->builder() ? tab->builder()->surfaceFormationField() : nullptr);
     openWorldTerrainWidget->setGeologicalEvolution(
         tab->builder() ? tab->builder()->geologicalEvolution() : nullptr);
+    openWorldTerrainWidget->setGeologicalHistoryDiagnostics(
+        tab->builder() ? tab->builder()->geologicalHistoryDiagnostics()
+                       : nullptr);
     openWorldTerrainWidget->setHydrologicalEvolution(
         tab->builder() ? tab->builder()->hydrologicalEvolution() : nullptr);
     std::shared_ptr<const WorldGenerationManifest> worldManifest;
@@ -6709,8 +6847,16 @@ void MyApp::syncOpenWorldTerrainWidget(bool forceReload) {
         openWorldTerrainWidget->loadApplied(tab->openWorldTerrain());
         openWorldTerrainWidget->setStatus(
             "Loaded this Open World tab's terrain settings.");
-        if (!openWorldTerrainWidget->isVisible())
+        // Memory-budget capture mode shows only the Performance Stats panel;
+        // do not let the long Open World Terrain editor cover it.
+        static const bool memoryWidgetCapture =
+            std::getenv("VULKAN_MEMORY_WIDGET") != nullptr;
+        if (memoryWidgetCapture) {
+            if (openWorldTerrainWidget->isVisible())
+                openWorldTerrainWidget->hide();
+        } else if (!openWorldTerrainWidget->isVisible()) {
             openWorldTerrainWidget->show();
+        }
     } else if (forceReload && !openWorldTerrainWidget->dirty()) {
         openWorldTerrainWidget->loadApplied(tab->openWorldTerrain());
     }
@@ -12611,7 +12757,8 @@ void MyApp::pumpChunkResidencyRuntimeValidation() {
         config.pager.codec.maxStoredBytes = 64ull << 20;
         config.pager.maxSaveScratchBytes = 256ull << 20;
         config.pager.maxLoadScratchBytes = 256ull << 20;
-        ChunkResult enabled = local->enableChunkResidency(config, nullptr);
+        ChunkResult enabled = local->enableChunkResidency(
+            config, &memoryBudgetController_);
         if (!enabled.success) {
             std::cerr << "[residency-runtime] enable failed: "
                       << enabled.error.message << std::endl;

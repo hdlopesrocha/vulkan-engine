@@ -42,7 +42,7 @@ public:
                   "together)");
 
 public:
-    LocalScene();
+    explicit LocalScene(MemoryBudgetController* memoryBudget = nullptr);
     ~LocalScene();
 
     // ── Scene dynamic-layer interface ──
@@ -82,6 +82,14 @@ public:
     // Explicitly stop all thread pools (LocalScene + every layer Octree).
     // Must be called before any objects captured by enqueued tasks are destroyed.
     void stopPools();
+
+    // App-wide central memory budget controller (Task 27). Existing layer
+    // octrees and every later addLayer/load octree share this controller;
+    // null restores per-octree private controllers.
+    void setMemoryBudgetController(MemoryBudgetController* controller);
+    MemoryBudgetController* memoryBudgetController() const {
+        return memoryBudgetController_;
+    }
 
     ChunkTopologyStatus buildChunkTopology(Layer& layer, OctreeNodeData& data, uint8_t chunkLod,
                                            uint32_t version, OctreeTopologyInput& out) override;
@@ -256,6 +264,9 @@ private:
     std::string pendingLoadedSurfaceEffectDocument_;
     bool hasPendingLoadedSurfaceEffectDocument_ = false;
     std::vector<std::shared_ptr<Layer>> layers_;
+    // Non-owning app-wide Task 27 memory budget controller shared by every
+    // layer octree created or loaded by this scene.
+    MemoryBudgetController* memoryBudgetController_ = nullptr;
     // MyApp-owned shared layers, also present in layers_. Kept separately for
     // save/reset/stop filtering and for the Layers widget's global section.
     std::vector<std::shared_ptr<Layer>> globalLayers_;

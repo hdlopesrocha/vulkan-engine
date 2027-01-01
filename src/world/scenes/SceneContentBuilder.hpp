@@ -29,6 +29,7 @@ class WorldGenerationManifest;
 class WorldGenerationProgress;
 class GeologicalEvolutionResult;
 class GeologicalState;
+struct GeologicalHistoryDiagnostics;
 class HydrologyEvolutionResult;
 class HydrologyEvolutionField;
 class HydrologyEvolvedTerrainSurface;
@@ -203,6 +204,10 @@ public:
         return {};
     }
     virtual std::shared_ptr<const GeologicalState> geologicalState() const {
+        return {};
+    }
+    virtual std::shared_ptr<const GeologicalHistoryDiagnostics>
+    geologicalHistoryDiagnostics() const {
         return {};
     }
     // Optional Phase 13 dynamic hydrological landscape result/field/surface.

@@ -39,12 +39,15 @@ struct LayerFoliage;
 // dirty.
 class MaterialVegetationContext;
 
+class MemoryBudgetController;
+
 class GlobalTrees {
 public:
     static constexpr size_t kLayerCount = 9;
 
     explicit GlobalTrees(
-        std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {});
+        std::shared_ptr<sceneforest::BiomeTreeCache> treeCache = {},
+        MemoryBudgetController* memoryBudget = nullptr);
     ~GlobalTrees();
 
     GlobalTrees(const GlobalTrees&) = delete;

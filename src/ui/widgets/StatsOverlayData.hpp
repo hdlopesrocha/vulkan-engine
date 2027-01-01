@@ -3,7 +3,10 @@
 #include <cstdint>
 #include <vector>
 
+#include "src/core/memory/GpuMemoryAccounting.hpp"
+#include "src/core/memory/MemoryAccountingSnapshot.hpp"
 #include "src/ui/widgets/StatsMemoryBudget.hpp"
+#include "src/ui/widgets/StatsOctreeMemory.hpp"
 
 class SceneRenderer;
 
@@ -35,5 +38,13 @@ struct StatsOverlayData {
     float cpuRecordBarrier = 0.0f;
     uint64_t totalSubmitted = 0;
     std::vector<StatsMemoryBudget> memoryBudgets;
+    // Task 27 central memory budget snapshot (CPU/GPU accounting, pressure,
+    // admission/eviction counters, regions/caches) and active-scene octree
+    // pool/capacity rows. Filled from MyApp's MemoryBudgetController; no
+    // MyApp back-pointer crosses into the widget.
+    bool memorySnapshotValid = false;
+    MemoryAccountingSnapshot memorySnapshot;
+    GpuMemoryAccounting::Snapshot gpuMemorySnapshot;
+    std::vector<StatsOctreeMemory> octreeMemory;
 };
 

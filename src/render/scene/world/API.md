@@ -7,7 +7,7 @@ Ownership boundary for terrain and chunk state: `World` owns the SDF scene and t
 ### `World` (`World.hpp`)
 
 Non-copyable owner of `LocalScene` (all layer octrees) and `ChunkManager`; contains no Vulkan code.
-- `World()` / `~World()` — constructs the owned `LocalScene`; teardown relies on normal member destruction.
+- `explicit World(MemoryBudgetController* memoryBudget = nullptr)` / `~World()` — constructs the owned `LocalScene` with the optional app-wide Task 27 memory budget controller shared by every layer octree; teardown relies on normal member destruction.
 - `World(const World&) = delete` / `World& operator=(const World&) = delete` — no copying.
 - `void stopPools()` — explicitly stops all scene thread pools; must be called before objects captured by enqueued pool tasks are destroyed (for example before the `SceneRenderer` that registered change-handler callbacks).
 - `LocalScene& scene()` / `const LocalScene& scene() const` — the underlying local scene with octrees.

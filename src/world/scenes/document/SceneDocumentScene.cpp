@@ -1430,6 +1430,12 @@ std::shared_ptr<const GeologicalState> SceneDocumentScene::geologicalState()
         ? impl_->activeComponent->geologicalState() : nullptr;
 }
 
+std::shared_ptr<const GeologicalHistoryDiagnostics>
+SceneDocumentScene::geologicalHistoryDiagnostics() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->geologicalHistoryDiagnostics() : nullptr;
+}
+
 std::shared_ptr<const HydrologyEvolutionResult>
 SceneDocumentScene::hydrologicalEvolution() const {
     return impl_ && impl_->activeComponent

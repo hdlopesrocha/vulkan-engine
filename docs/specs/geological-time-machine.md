@@ -33,7 +33,9 @@ extensions to existing systems:
   `GeologicalSimulationInputs`, `GeologicalSimulationProgress`.
 - `GeologicalEvolvedTerrainSurface` conservative height/SDF wrapper.
 - `GeologicalCrossSection`/`GeologicalCrossSectionSettings`,
-  `GeologicalDebugChannel` (18 channels), `GeologicalDebugMap`.
+  `GeologicalDebugChannel` (25 channels, including bedrock rock type,
+  porosity, permeability, weathering susceptibility, river incision, soil
+  depth and drainage), `GeologicalDebugMap`.
 - `ErosionResistanceProvider` optional third constructor parameter on
   `ErosionField` (null preserves exact legacy behavior).
 - `ErosionSampleProvider` optional provider argument on
@@ -206,10 +208,20 @@ fallback temperature, event add/remove/select/edit (type, spatial influence,
 enable, intensity, start/duration and type-specific fields), timeline
 preview/age scrub/snapshot navigation, play/pause/reset preview, checkpoint
 marker create/restore, location sample with column/layer/event inspection,
-cross-section line controls/preview, and 18-channel CPU debug map. Previews
+cross-section line controls/preview, and 25-channel CPU debug map. Previews
 consume actual `GeologicalEvolutionResult` states; no GPU pass/texture is
 added. `MyApp` forwards `SceneContentBuilder::geologicalEvolution()` and
-exposes `geologicalState()`.
+exposes `geologicalState()`. Task 28 extends the same state/presets with rock
+properties/weathering/sediment budget/regional profiles and adds the
+`substrateRockType` configuration field; Task 29 adds the deterministic
+integer-tick `GeologicalHistoryTimeline` (epochs, shared checkpoints,
+checkpoint-assisted random access, branching, region profiles, history
+serialization) and `GeologicalHistoryDiagnostics` for runtime validation.
+`VULKAN_GEOLOGY_VALIDATION_VIEW` opens a compact snapshot/cross-section/debug-
+map/compare/response/Task-29 diagnostics overlay and `VULKAN_GEOLOGY_SNAPSHOT_INDEX`/
+`VULKAN_GEOLOGY_DEBUG_CHANNEL`/`VULKAN_GEOLOGY_DEBUG_RES` select its initial
+state; the timeline shares the app-wide Task 27 `MemoryBudgetController`
+through the Open World layer octree.
 
 ## Performance, tests and limitations
 

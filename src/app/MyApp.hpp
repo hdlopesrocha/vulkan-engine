@@ -61,6 +61,7 @@
 #include "src/render/passes/wind/WindRenderer.hpp"
 #include "src/render/passes/wind/WindRaymarchRenderer.hpp"
 #include "src/core/math/Math.hpp"
+#include "src/core/memory/MemoryBudgetController.hpp"
 #include "src/render/scene/SceneDescriptorLayout.hpp"
 #include "src/render/scene/SceneQueues.hpp"
 #include "src/render/scene/RendererUtils.hpp"
@@ -772,6 +773,10 @@ public:
     const scene::SceneTab* insectRuntimeTab_ = nullptr;
     float insectStepAccumulator_ = 0.0f;
     std::vector<DynamicSdfBodyGpu> combinedAnimalRenderBodies_;
+    // App-wide Task 27 CPU/GPU memory budget controller. Owned for the app
+    // lifetime and shared with Vulkan resource accounting, every scene octree,
+    // chunk residency and the geological timeline.
+    MemoryBudgetController memoryBudgetController_;
     std::shared_ptr<WorldGenerationCache> worldGenerationCache_ =
         std::make_shared<WorldGenerationCache>();
     const scene::SceneTab* lastOpenWorldWidgetTab_ = nullptr;
@@ -842,6 +847,7 @@ public:
     uint32_t clothesLabAppliedCameraSerial_ = 0u;
     float clothesLabLastSceneTime_ = 0.0f;
     bool clothesLabHasSceneTime_ = false;
+    bool clothesLabStatsLogged_ = false;
     VehicleLabController vehicleLabController_;
     CivilizationLabController civilizationLabController_;
     const SceneDocument* civilizationLabConfiguredDocument_ = nullptr;
@@ -1877,6 +1883,11 @@ public:
     // the whole setup is complete.
     bool setupStep() override {
         if (bootStage == BootStage::Env) {
+            // Task 27: publish the app-wide memory budget controller to the
+            // Vulkan resource tracker / GPU heap accounting before any scene
+            // or caches are created.
+            memoryBudgetController_.reconfigureFromEnvironment();
+            setMemoryBudgetController(&memoryBudgetController_);
             // T9: the [Bench] summary keeps mean/median/p95 over the same
             // ready frames; reserve the percentile sample vectors once here so
             // the steady-state record path never grows them. Long headless
@@ -3415,6 +3426,8 @@ public:
         if (!biomeTreeCache_) {
             biomeTreeCache_ = std::make_shared<sceneforest::BiomeTreeCache>();
         }
+        if (biomeTreeCache_)
+            biomeTreeCache_->setMemoryBudgetController(&memoryBudgetController_);
         if (biomeTreeCache_ && proceduralMaterials_ &&
             proceduralMaterials_->ready()) {
             biomeTreeCache_->setMaterialActivationCallback(
@@ -3432,7 +3445,9 @@ public:
             plantCache_ = std::make_shared<PlantCache>();
         }
         if (!globalTrees_) {
-            globalTrees_ = std::make_unique<GlobalTrees>(biomeTreeCache_);
+            globalTrees_ =
+                std::make_unique<GlobalTrees>(biomeTreeCache_,
+                                              &memoryBudgetController_);
         }
         world = &sceneManager_->activeWorld();
         camera = sceneManager_->activeCamera();
@@ -4043,6 +4058,8 @@ public:
         widgetManager.addWidget(graphicsQualityWidget);
         widgetManager.addWidget(profilingWidget);
         widgetManager.addWidget(statsWidget);
+        if (statsWidget && std::getenv("VULKAN_MEMORY_WIDGET") != nullptr)
+            statsWidget->show();
         widgetManager.addWidget(weatherWidget);
         widgetManager.addWidget(volumetricLightingWidget);
         widgetManager.addWidget(renderTargetsWidget);
@@ -8283,6 +8300,35 @@ public:
                 for (const MemoryHeapBudget& b : getMemoryBudgets()) {
                     statsData_.memoryBudgets.push_back(
                         {static_cast<uint64_t>(b.flags), b.usage, b.budget, b.size});
+                }
+                syncGpuMemoryAccounting();
+                statsData_.memorySnapshot = memoryBudgetController_.snapshot();
+                statsData_.gpuMemorySnapshot = gpuMemoryAccounting().snapshot();
+                statsData_.memorySnapshotValid = true;
+                statsData_.octreeMemory.clear();
+                if (world) {
+                    Scene& activeScene = world->activeScene();
+                    for (std::size_t i = 0; i < activeScene.layerCount(); ++i) {
+                        Layer* layer = activeScene.layerAt(i);
+                        if (!layer || !layer->hasOctree()) continue;
+                        std::shared_ptr<Octree> tree = layer->octreeRef();
+                        if (!tree) continue;
+                        const OctreeMemoryStats stats = tree->memoryStats();
+                        StatsOctreeMemory row;
+                        row.layerName = layer->name();
+                        row.nodeLive = stats.nodeLive;
+                        row.nodeCapacity = stats.nodeCapacity;
+                        row.payloadUnique = stats.payloadUnique;
+                        row.payloadLiveReferences = stats.payloadLiveReferences;
+                        row.payloadSharedBytesSaved =
+                            stats.payloadSharedBytesSaved;
+                        row.reservedBytes = stats.reservedBytes;
+                        row.usedBytes = stats.usedBytes;
+                        row.budgetDeniedCount = stats.budgetDeniedCount;
+                        row.emptySlabs = stats.emptySlabs;
+                        row.reclaimedSlabs = stats.reclaimedSlabs;
+                        statsData_.octreeMemory.push_back(std::move(row));
+                    }
                 }
             }
         }

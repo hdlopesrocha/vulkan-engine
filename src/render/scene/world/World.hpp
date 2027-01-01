@@ -11,9 +11,11 @@
 //   RENDERER owns: GPU resources, indirect draw, slot data
 //
 // The World knows nothing about Vulkan.
+class MemoryBudgetController;
+
 class World {
 public:
-    World();
+    explicit World(MemoryBudgetController* memoryBudget = nullptr);
     ~World();
 
     // No copying.

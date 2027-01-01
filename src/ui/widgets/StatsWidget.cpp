@@ -1,8 +1,14 @@
 #include "src/ui/widgets/StatsWidget.hpp"
 
+#include <algorithm>
+#include <cstdlib>
+
 #include <imgui.h>
 #include <vulkan/vulkan.h>
 
+#include "src/core/memory/MemoryCategory.hpp"
+#include "src/core/memory/MemoryPressureLevel.hpp"
+#include "src/core/memory/MemorySubsystem.hpp"
 #include "src/ui/widgets/components/WindowGuard.hpp"
 #include "src/render/scene/SceneRenderer.hpp"
 #include "src/render/passes/solid/SolidRenderer.hpp"
@@ -19,14 +25,122 @@ StatsWidget::StatsWidget(const StatsOverlayData* data,
 void StatsWidget::render() {
     if (!data_ || !data_->renderer) return;
     const StatsOverlayData& data = *data_;
+    static const bool memoryFocus =
+        std::getenv("VULKAN_MEMORY_WIDGET") != nullptr;
     // First-use position beside the Profiling widget under the menu/tab bar;
     // once moved, ImGui saves it.
     ImGui::SetNextWindowPos(
         ImVec2(350.0f, ImGui::GetFrameHeight() + data.sceneTabBarHeight + 6.0f),
         ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(460.0f, 480.0f), ImGuiCond_FirstUseEver);
+    if (memoryFocus) {
+        ImGui::SetNextWindowPos(ImVec2(24.0f, 64.0f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(700.0f, 620.0f), ImGuiCond_Always);
+    } else {
+        ImGui::SetNextWindowSize(ImVec2(460.0f, 480.0f), ImGuiCond_FirstUseEver);
+    }
     auto wg = WindowGuard(displayTitle().c_str(), &open_);
     if (!wg.visible()) return;
+    // ── Task 27 central memory budget diagnostics ──────────────────────────
+    if (data.memorySnapshotValid) {
+        const auto& mem = data.memorySnapshot;
+        const auto& gpu = data.gpuMemorySnapshot;
+        const auto MiB = [](std::uint64_t bytes) {
+            return static_cast<double>(bytes) / (1024.0 * 1024.0);
+        };
+        ImGui::SeparatorText("Memory Budget (Task 27)");
+        ImGui::Text("Pressure %s  %.1f%% usable  RMS %.1f / %.1f MiB",
+                    memoryPressureLevelName(mem.pressure),
+                    mem.pressureRatio * 100.0, MiB(mem.processResidentBytes),
+                    MiB(mem.hostAvailableBytes));
+        std::uint64_t cpuReserved = 0;
+        std::uint64_t cpuUsed = 0;
+        for (const auto& category : mem.categories) {
+            if (category.category == MemoryCategory::GpuResident) continue;
+            cpuReserved += category.usage.reservedBytes;
+            cpuUsed += category.usage.usedBytes;
+        }
+        ImGui::Text("CPU alloc %.2f / budget %.2f MiB (usable %.2f)  reserved %.2f  used %.2f",
+                    MiB(mem.cpuAllocatedBytes), MiB(mem.cpuBudgetBytes),
+                    MiB(mem.cpuUsableBytes), MiB(cpuReserved), MiB(cpuUsed));
+        ImGui::Text("GPU alloc %.2f / budget %.2f MiB (usable %.2f)  driver %.0f/%.0f MiB",
+                    MiB(mem.gpuAllocatedBytes), MiB(mem.gpuBudgetBytes),
+                    MiB(mem.gpuUsableBytes), MiB(gpu.driverHeapUsageBytes),
+                    MiB(gpu.driverHeapBudgetBytes));
+        ImGui::Text("Tracked GPU %.2f MiB  pending-destroy %.2f MiB  staging %.2f/%.2f MiB  uploads %u",
+                    MiB(gpu.trackedAllocatedBytes),
+                    MiB(gpu.pendingDestructionBytes),
+                    MiB(gpu.stagingInUseBytes), MiB(gpu.stagingCapacityBytes),
+                    gpu.uploadsInFlight);
+        ImGui::Text("Authoritative %.2f  reconstructible %.2f  transient %.2f  peak %.2f MiB",
+                    MiB(mem.authoritativeBytes), MiB(mem.reconstructibleBytes),
+                    MiB(mem.transientBytes), MiB(mem.peakAllocatedBytes));
+        ImGui::Text("Admission G %llu D %llu R %llu E %llu F %llu  evictions %llu / %.2f MiB  shared-saved %.2f MiB",
+                    static_cast<unsigned long long>(mem.admissionGranted),
+                    static_cast<unsigned long long>(mem.admissionDeferred),
+                    static_cast<unsigned long long>(mem.admissionReduced),
+                    static_cast<unsigned long long>(mem.admissionEvicted),
+                    static_cast<unsigned long long>(mem.admissionFailed),
+                    static_cast<unsigned long long>(mem.evictionCount),
+                    MiB(mem.evictedBytes), MiB(mem.sharedBytesSaved));
+        ImGui::Text("Pending admissions %.2f MiB  allocs/frees %llu/%llu  host %s",
+                    MiB(mem.pendingAdmissionBytes),
+                    static_cast<unsigned long long>(mem.allocationCount),
+                    static_cast<unsigned long long>(mem.deallocationCount),
+                    mem.hostMemoryReliable ? "reliable" : "approximate");
+        if (!mem.lastDiagnostic.empty())
+            ImGui::TextDisabled("Last: %s", mem.lastDiagnostic.c_str());
+        for (const auto& entry : mem.subsystems) {
+            if (entry.usage.allocatedBytes == 0 &&
+                entry.usage.reservedBytes == 0)
+                continue;
+            ImGui::BulletText("Subsystem %s: %.2f alloc / %.2f used / %.2f res MiB",
+                              memorySubsystemKey(entry.subsystem),
+                              MiB(entry.usage.allocatedBytes),
+                              MiB(entry.usage.usedBytes),
+                              MiB(entry.usage.reservedBytes));
+        }
+        if (!mem.regions.empty()) {
+            ImGui::Text("Regions (%zu):", mem.regions.size());
+            const std::size_t maxRegions =
+                std::min<std::size_t>(mem.regions.size(), 8);
+            for (std::size_t i = 0; i < maxRegions; ++i) {
+                const auto& region = mem.regions[i];
+                ImGui::BulletText("region %llu [%s] %.2f MiB %s",
+                                  static_cast<unsigned long long>(region.region),
+                                  memorySubsystemKey(region.subsystem),
+                                  MiB(region.usage.allocatedBytes),
+                                  region.regionLimitBytes > 0
+                                      ? "(region limit)"
+                                      : "");
+            }
+        }
+        if (!mem.caches.empty()) {
+            ImGui::Text("Reconstructible caches (%zu):", mem.caches.size());
+            for (const auto& cache : mem.caches) {
+                ImGui::BulletText("%s [%s]: %.2f MiB reclaimable %.2f MiB entries %llu",
+                                  cache.name ? cache.name : "cache",
+                                  memorySubsystemKey(cache.subsystem),
+                                  MiB(cache.bytes),
+                                  MiB(cache.reclaimableBytes),
+                                  static_cast<unsigned long long>(cache.entries));
+            }
+        }
+        if (!data.octreeMemory.empty()) {
+            ImGui::Text("Octree pools:");
+            for (const auto& o : data.octreeMemory) {
+                if (o.nodeLive == 0 && o.reservedBytes == 0) continue;
+                ImGui::BulletText("%s: nodes %llu/%llu payloads %llu(%llu refs) res/used %.2f/%.2f MiB denied %llu",
+                                  o.layerName.c_str(),
+                                  static_cast<unsigned long long>(o.nodeLive),
+                                  static_cast<unsigned long long>(o.nodeCapacity),
+                                  static_cast<unsigned long long>(o.payloadUnique),
+                                  static_cast<unsigned long long>(o.payloadLiveReferences),
+                                  MiB(o.reservedBytes), MiB(o.usedBytes),
+                                  static_cast<unsigned long long>(o.budgetDeniedCount));
+            }
+        }
+        ImGui::Separator();
+    }
     // Statistics: loaded/visible counts
     ImGui::Text("Textures Loaded (CPU): %u", data.loadedTextureLayers);
 

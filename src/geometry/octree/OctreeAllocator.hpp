@@ -30,6 +30,7 @@ public:
     MemoryBudgetController* memoryBudgetController() const {
         return memoryBudgetController_;
     }
+    MemoryRegionId memoryRegion() const { return memoryRegion_; }
 
     OctreeNode * allocate();
     void get(OctreeNode * nodes[8], uint indices[8]);

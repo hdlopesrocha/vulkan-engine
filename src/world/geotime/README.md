@@ -45,7 +45,8 @@ physical simulations or calibrated mineral identification.
 | `GeologicalSimulationProgress.hpp` | Event progress/pause/cancel/failure snapshot. |
 | `GeologicalEvolvedTerrainSurface.hpp/.cpp` | `HeightFunction` + `SignedDistanceFunction` wrapper baking the state heights into one conservative `TerrainColumnGrid`, preserving original base surfaces/SDF contract and supporting spatially limited `rebuildRegion`. |
 | `GeologicalCrossSectionSettings.hpp`, `GeologicalCrossSection.hpp/.cpp` | CPU vertical cross-section renderer consuming actual layer/strata/sea-level/weathering/fault data and RGBA pixels; column helper. |
-| `GeologicalDebugChannel.hpp`, `GeologicalDebugMap.hpp/.cpp` | 18 CPU diagnostic channels (elevation, uplift/subsidence, folding, faulting, erosion/deposition/sediment thickness, weathering, strata age, surface material, glacier extent/thickness, coastal erosion/deposition, volcanic deposit, sea-level/shoreline, resistance) over actual state samples. |
+| `GeologicalDebugChannel.hpp`, `GeologicalDebugMap.hpp/.cpp` | 25 CPU diagnostic channels (elevation, uplift/subsidence, folding, faulting, erosion/deposition/sediment thickness, weathering, strata age, surface material, glacier extent/thickness, coastal erosion/deposition, volcanic deposit, sea-level/shoreline, resistance, bedrock rock type, porosity, permeability, weathering susceptibility, river incision, soil depth, drainage) over actual state samples. |
+| `GeologicalHistoryDiagnostics.hpp/.cpp` | Task 29 runtime validation summary built from the real `GeologicalHistoryTimeline` API (epochs, random access, repeated-timestamp determinism, checkpoint-vs-scratch reconstruction, branching, region cache/chunk continuity, initial-vs-final elevation/river/soil/resistance comparison, environmental/rock response, cancellation, serialization round-trip, memory accounting); env-gated in the Open World validation overlay. |
 | `GeologicalCheckpoint.hpp` | Named/automatic snapshot (state copy, elapsed/age, next event index, automatic flag). |
 | `GeologicalEvolutionResult.hpp` | Complete result: valid flag, shared initial/final states, bounded checkpoints, event counts, simulation time/initial memory/error; checkpoint lookup. |
 | `GeologicalTimeMachine.hpp/.cpp` | Stateful timeline engine: initialize from initial terrain, deterministic topological/start schedule, apply all event kinds, existing `ErosionField` delegation with resistance/strata/weathering/glacial/coastal/volcanic updates, forward simulate, selected-age evaluation, pause/resume, step, reset, replay, cancellation/progress, create/restore/remove checkpoints, event enable/intensity editing, result/scheduled events. |
@@ -115,8 +116,11 @@ are enabled.
   `sedimentBudget()` and `regionProfile()`.
 - `GeologicalTimelineConfig::substrateRockType` (JSON `substrateRockType`)
   selects the initial substrate rock preset.
-- `GeologicalDebugChannel` adds BedrockRockType, Porosity, Permeability and
-  WeatheringSusceptibility CPU diagnostic channels.
+- `GeologicalDebugChannel` adds BedrockRockType, Porosity, Permeability,
+  WeatheringSusceptibility and (Task 29 closure) RiverIncision, SoilDepth and
+  Drainage CPU diagnostic channels.
+- `GeologicalHistoryDiagnostics` (`GeologicalHistoryDiagnostics.hpp/.cpp`)
+  exposes a bounded runtime validation summary from the Task 29 timeline API.
 - `GeologicalTimeMachine` integrates Task 27 `MemoryBudgetController`:
   `setMemoryBudgetController()`, `memoryUsageBytes()`, admission for initial
   state/checkpoints, accounting charged as ReconstructibleDerived/Geology and

@@ -361,8 +361,9 @@ void SceneManager::createTab(const std::string& typeId,
                 std::string(kTestShapeNames[static_cast<size_t>(options.testShape)]);
     }
 
-    auto tab = std::make_unique<SceneTab>(typeId, name,
-                                          std::make_unique<World>(), liveCamera_);
+    auto tab = std::make_unique<SceneTab>(
+        typeId, name,
+        std::make_unique<World>(options.memoryBudgetController), liveCamera_);
     tab->setTestShape(options.testShape);
     tab->setTreeParams(options.treeParams);
     tab->setTestTextConfig(options.testText);
@@ -568,6 +569,11 @@ void SceneManager::startLoad(const PendingLoad& load) {
     if (!fromBinaryFile) tab.setTestMaterialBrushes(options.testMaterialBrushes);
     if (host_) host_->prepareContentLoad(tab);
     if (host_) host_->prepareLoadOptions(options);
+    // prepareLoadOptions supplies the app-wide Task 27 memory budget
+    // controller; attach it to the tab's existing LocalScene/layer octrees
+    // before the content build creates/replaces any layers.
+    tab.world().scene().setMemoryBudgetController(
+        options.memoryBudgetController);
     // prepareLoadOptions may have filled the app-owned tree snapshot (menu /
     // environment requests arrive with default options). Keep the tab's copy
     // identical to what the loader is about to use, so the editor and the

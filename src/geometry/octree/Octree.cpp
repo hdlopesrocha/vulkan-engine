@@ -543,7 +543,26 @@ Octree::Octree() : Octree(glm::vec3(0.0f), 1.0f) {
 }
 
 void Octree::setMemoryBudgetController(MemoryBudgetController *controller) {
-    if (controller == nullptr) return;
+    if (controller == nullptr || controller == memoryBudgetController_) return;
+    // Migrate the existing live slab capacity from the private controller to
+    // the shared controller exactly once so the app-wide snapshot is accurate
+    // even for layers created before the controller was attached.
+    if (allocator != nullptr && ownedBudgetController_ != nullptr) {
+        const OctreeMemoryStats stats = allocator->memoryStats();
+        const MemoryRegionId region = allocator->memoryRegion();
+        auto migrate = [&](std::uint64_t reserved, std::uint64_t used,
+                           MemorySubsystem subsystem) {
+            if (reserved == 0 && used == 0) return;
+            controller->accounting().recordAllocation(
+                reserved, used, reserved, MemoryCategory::AuthoritativeWorld,
+                subsystem, region);
+        };
+        migrate(stats.nodeReservedBytes + stats.childReservedBytes,
+                stats.nodeLiveBytes + stats.childLiveBytes,
+                MemorySubsystem::Octree);
+        migrate(stats.payloadReservedBytes, stats.payloadUsedBytes,
+                MemorySubsystem::SdfPayload);
+    }
     memoryBudgetController_ = controller;
     ownedBudgetController_.reset();
     if (allocator != nullptr)
@@ -1691,6 +1710,17 @@ void Octree::shape(
                                 args.transaction->destroyCreatedSubtree(
                                     children[i].node);
                             else {
+                                // Report the aborted subtree as deleted so
+                                // change collectors cancel any update events
+                                // already emitted by the failed child before
+                                // its node memory is recycled.
+                                if (deleteHandler)
+                                    reportDeletedSubtree(
+                                        children[i].node,
+                                        frame.cube.getChild(
+                                            static_cast<uint>(i)),
+                                        frame.level + 1u, *allocator,
+                                        deleteHandler);
                                 children[i].node->clear(*allocator, NULL);
                                 allocator->deallocate(children[i].node);
                             }
@@ -1817,6 +1847,13 @@ void Octree::shape(
                                         args.transaction->destroyCreatedSubtree(
                                             children[c].node);
                                     else {
+                                        if (deleteHandler)
+                                            reportDeletedSubtree(
+                                                children[c].node,
+                                                frame.cube.getChild(
+                                                    static_cast<uint>(c)),
+                                                frame.level + 1u, *allocator,
+                                                deleteHandler);
                                         children[c].node->clear(*allocator, NULL);
                                         allocator->deallocate(children[c].node);
                                     }
@@ -1919,6 +1956,10 @@ void Octree::shape(
                                 if (args.transaction != nullptr)
                                     args.transaction->destroyCreatedSubtree(r.node);
                                 else {
+                                    if (deleteHandler)
+                                        reportDeletedSubtree(
+                                            r.node, frame.cube, frame.level,
+                                            *allocator, deleteHandler);
                                     r.node->clear(*allocator, NULL);
                                     allocator->deallocate(r.node);
                                 }
