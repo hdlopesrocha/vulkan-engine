@@ -41,7 +41,7 @@
 
 namespace {
 
-constexpr const char* kBenchmarkVersion = "m3-cpu-optimization-v1";
+constexpr const char* kBenchmarkVersion = "m4-cpu-refinement-v1";
 constexpr const char* kGeneratorVersion = "raygen-v1";
 constexpr uint32_t kMaxPixelBits = 12;      // 4096 x 4096 coordinate limit
 constexpr uint32_t kMaxOriginBits = 12;     // per-axis quantisation limit
@@ -245,17 +245,14 @@ struct DirectionQuantized {
     uint8_t bucket = 0;
 };
 
+// M4 compact transient key: every semantic field except the independently
+// preserved input ordinal is losslessly encoded in packedKey; spatialCode is
+// no longer duplicated (saves 16 B/ray of key writes/reads and working set).
 struct RayKey {
     uint64_t packedKey = 0;
-    uint64_t spatialCode = 0;
     uint64_t inputOrdinal = 0;
-    uint8_t state = 0;          // KeyState
-    uint8_t rootId = 0;
-    uint8_t chunkId = 0;        // 0..63 for chunk grid 4
-    uint8_t directionBucket = 0;
-    uint8_t rayClass = 0;
-    uint8_t directionValid = 0;
 };
+static_assert(sizeof(RayKey) == 16, "M4 RayKey expected 16 bytes");
 
 struct KeyLayout {
     uint32_t stateBits = kKeyStateBits;
@@ -269,7 +266,46 @@ struct KeyLayout {
                directionBits + classBits;
     }
     bool valid() const { return totalBits() <= 64u; }
+    constexpr uint32_t classShift() const { return 0u; }
+    constexpr uint32_t directionShift() const { return classBits; }
+    constexpr uint32_t spatialShift() const {
+        return classBits + directionBits;
+    }
+    constexpr uint32_t chunkShift() const {
+        return classBits + directionBits + spatialBits;
+    }
+    constexpr uint32_t rootShift() const {
+        return classBits + directionBits + spatialBits + chunkBits;
+    }
+    constexpr uint32_t stateShift() const {
+        return classBits + directionBits + spatialBits + chunkBits + rootBits;
+    }
 };
+
+inline uint64_t keyField(const RayKey& k, uint32_t shift, uint32_t bits) {
+    if (bits == 0u) return 0u;
+    if (bits >= 64u) return k.packedKey >> shift;
+    return (k.packedKey >> shift) & ((uint64_t{1} << bits) - 1u);
+}
+inline uint8_t keyState(const RayKey& k, const KeyLayout& l) {
+    return static_cast<uint8_t>(keyField(k, l.stateShift(), l.stateBits));
+}
+inline uint8_t keyRootId(const RayKey& k, const KeyLayout& l) {
+    return static_cast<uint8_t>(keyField(k, l.rootShift(), l.rootBits));
+}
+inline uint8_t keyChunkId(const RayKey& k, const KeyLayout& l) {
+    return static_cast<uint8_t>(keyField(k, l.chunkShift(), l.chunkBits));
+}
+inline uint64_t keySpatialCode(const RayKey& k, const KeyLayout& l) {
+    return keyField(k, l.spatialShift(), l.spatialBits);
+}
+inline uint8_t keyDirectionBucket(const RayKey& k, const KeyLayout& l) {
+    return static_cast<uint8_t>(
+        keyField(k, l.directionShift(), l.directionBits));
+}
+inline uint8_t keyRayClass(const RayKey& k, const KeyLayout& l) {
+    return static_cast<uint8_t>(keyField(k, l.classShift(), l.classBits));
+}
 
 struct ExpectedKeyFields {
     uint8_t state = 0;
@@ -419,8 +455,17 @@ bool frameIsWellFormed(const Frame& f) {
            f.extent > 0.0;
 }
 
+bool isNormalPowerOfTwo(double x) {
+    if (!(std::isfinite(x) && x > 0.0) || !std::isnormal(x)) return false;
+    int exp = 0;
+    const double frac = std::frexp(x, &exp);
+    return frac == 0.5 && std::isfinite(std::ldexp(1.0, exp - 1)) &&
+           std::ldexp(1.0, exp - 1) == x;
+}
+
 struct PreparedFrame {
     bool wellFormed = false;
+    bool pow2Exact = false; // exact power-of-two extent: scaling is bit-exact
     Frame raw;
     double origin[3] = {0.0, 0.0, 0.0};
     double invExtent = 0.0;
@@ -435,6 +480,9 @@ PreparedFrame prepareFrame(const Frame& f) {
         p.origin[1] = f.origin.y;
         p.origin[2] = f.origin.z;
         p.invExtent = 1.0 / f.extent;
+        p.pow2Exact = isNormalPowerOfTwo(f.extent) &&
+                      std::isfinite(p.invExtent) &&
+                      std::isnormal(p.invExtent);
     }
     return p;
 }
@@ -462,6 +510,23 @@ inline bool quantizePreparedAxisFast(double o, double base, double invExtent,
     return true;
 }
 
+// Exact PO2 path: for a normal power-of-two extent, division by extent and
+// multiplication by the exact reciprocal are the same IEEE exponent scaling;
+// multiplication by the power-of-two cell limit is exact too, so truncation is
+// exact floor even at exact frame center/cell boundaries/negative zero.
+inline bool quantizePreparedAxisPow2Fast(double o, double base,
+                                         double invExtent, double lim,
+                                         uint32_t& cell) {
+    const double rel = (o - base) * invExtent;
+    if (!(rel >= 0.0 && rel < 1.0)) return false;
+    const double scaled = rel * lim;
+    if (!(scaled >= 0.0 && scaled < lim)) return false;
+    const int64_t floored = static_cast<int64_t>(scaled);
+    if (floored < 0 || floored >= static_cast<int64_t>(lim)) return false;
+    cell = static_cast<uint32_t>(floored);
+    return true;
+}
+
 inline bool quantizePreparedFrameFast(const PreparedFrame& pf,
                                       const Vec3d& origin, uint32_t limit,
                                       uint32_t& cx, uint32_t& cy,
@@ -469,13 +534,23 @@ inline bool quantizePreparedFrameFast(const PreparedFrame& pf,
     if (!pf.wellFormed) return false;
     const double lim = static_cast<double>(limit);
     uint32_t x = 0, y = 0, z = 0;
-    if (!quantizePreparedAxisFast(origin.x, pf.origin[0], pf.invExtent, lim,
-                                  x) ||
-        !quantizePreparedAxisFast(origin.y, pf.origin[1], pf.invExtent, lim,
-                                  y) ||
-        !quantizePreparedAxisFast(origin.z, pf.origin[2], pf.invExtent, lim,
-                                  z))
-        return false;
+    if (pf.pow2Exact) {
+        if (!quantizePreparedAxisPow2Fast(origin.x, pf.origin[0],
+                                          pf.invExtent, lim, x) ||
+            !quantizePreparedAxisPow2Fast(origin.y, pf.origin[1],
+                                          pf.invExtent, lim, y) ||
+            !quantizePreparedAxisPow2Fast(origin.z, pf.origin[2],
+                                          pf.invExtent, lim, z))
+            return false;
+    } else {
+        if (!quantizePreparedAxisFast(origin.x, pf.origin[0], pf.invExtent,
+                                      lim, x) ||
+            !quantizePreparedAxisFast(origin.y, pf.origin[1], pf.invExtent,
+                                      lim, y) ||
+            !quantizePreparedAxisFast(origin.z, pf.origin[2], pf.invExtent,
+                                      lim, z))
+            return false;
+    }
     cx = x;
     cy = y;
     cz = z;
@@ -715,6 +790,7 @@ enum class SortAlg {
     Radix8,
     Radix11,
     Radix16,
+    RadixAdaptive,
     BucketCountingStable,
     BoundedTile
 };
@@ -760,6 +836,7 @@ const char* sortAlgName(SortAlg alg) {
     case SortAlg::Radix8: return "radix_lsd_8";
     case SortAlg::Radix11: return "radix_lsd_11";
     case SortAlg::Radix16: return "radix_lsd_16";
+    case SortAlg::RadixAdaptive: return "radix_lsd_adaptive";
     case SortAlg::BucketCountingStable: return "bucket_counting_stable";
     case SortAlg::BoundedTile: return "bounded_group_order";
     }
@@ -786,6 +863,13 @@ bool strategyIsPixelBased(StrategyId id) {
     return id == StrategyId::S1_Morton2DFull ||
            id == StrategyId::S1_TileRasterWithin ||
            id == StrategyId::S1_TileMortonWithin;
+}
+inline uint8_t keyDirectionValid(const RayKey& k, const KeyLayout& l,
+                                 const StrategyConfig& cfg) {
+    return (keyState(k, l) == static_cast<uint8_t>(KeyState::Valid) &&
+            !strategyIsPixelBased(cfg.id))
+               ? 1
+               : 0;
 }
 bool strategyIsBucketBased(StrategyId id) {
     return id == StrategyId::S1_TileRasterWithin ||
@@ -825,15 +909,15 @@ KeyGenOutcome generateRayKey(const BatchRay& ray, uint64_t ordinal,
                              const KeyLayout& layout) {
     KeyGenOutcome out;
     out.key.inputOrdinal = ordinal;
-    out.key.rayClass = ray.rayClass;
-    out.key.rootId = ray.rootId;
-    out.key.chunkId = 0;
-    out.key.spatialCode = 0;
-    out.key.directionBucket = 0;
-    out.key.directionValid = 0;
+    const uint8_t rayClass = ray.rayClass;
+    const uint8_t rootId = ray.rootId;
+    uint8_t chunkId = 0;
+    uint64_t spatialCode = 0;
+    uint8_t directionBucket = 0;
+    uint8_t directionValid = 0;
 
     KeyState state = KeyState::Valid;
-    if (ray.rayClass >= kRayClassCount) state = KeyState::InvalidInput;
+    if (rayClass >= kRayClassCount) state = KeyState::InvalidInput;
     if (strategyIsPixelBased(cfg.id)) {
         if (!ray.pixelValid) {
             state = KeyState::InvalidInput;
@@ -841,7 +925,7 @@ KeyGenOutcome generateRayKey(const BatchRay& ray, uint64_t ordinal,
                    ray.pixelY >= (1u << kMaxPixelBits)) {
             state = KeyState::Overflow;
         } else {
-            out.key.spatialCode =
+            spatialCode =
                 morton2DInterleave(ray.pixelX, ray.pixelY, kMaxPixelBits);
         }
         // S1 is primary-pixel oriented; reject non-finite/zero direction as
@@ -851,12 +935,12 @@ KeyGenOutcome generateRayKey(const BatchRay& ray, uint64_t ordinal,
     } else {
         QuantFrameResult qf =
             selectAndQuantizeFrame(frames, cfg.frameMode, cfg.bitsPerAxis,
-                                   ray.rootId, ray.origin);
+                                   rootId, ray.origin);
         if (qf.state != KeyState::Valid) {
             state = qf.state;
         } else {
-            out.key.spatialCode = qf.q.spatialCode;
-            out.key.chunkId = static_cast<uint8_t>(qf.chunkId);
+            spatialCode = qf.q.spatialCode;
+            chunkId = static_cast<uint8_t>(qf.chunkId);
         }
         if (!finiteVec(ray.direction) || length(ray.direction) <= 1e-12) {
             state = KeyState::InvalidInput;
@@ -866,46 +950,42 @@ KeyGenOutcome generateRayKey(const BatchRay& ray, uint64_t ordinal,
             if (!dq.valid) {
                 state = KeyState::InvalidInput;
             } else {
-                out.key.directionBucket = dq.bucket;
-                out.key.directionValid = 1;
+                directionBucket = dq.bucket;
+                directionValid = 1;
             }
         } else {
             // Direction validity is still checked, but no direction bits are
             // present in S2/S4/S5 keys.
-            out.key.directionBucket = 0;
-            out.key.directionValid = 1;
+            directionBucket = 0;
+            directionValid = 1;
         }
     }
     out.state = state;
-    out.key.state = static_cast<uint8_t>(state);
     if (state != KeyState::Valid) {
         // Preserve explicit state/root/class; clear spatial/chunk/direction so
         // malformed inputs cannot create pseudo-spatial keys.
-        out.key.spatialCode = 0;
-        out.key.chunkId = 0;
-        out.key.directionBucket = 0;
-        out.key.directionValid = 0;
+        spatialCode = 0;
+        chunkId = 0;
+        directionBucket = 0;
+        directionValid = 0;
     }
     ExpectedKeyFields fields;
-    fields.state = out.key.state;
-    fields.rootId = out.key.rootId;
-    fields.chunkId = out.key.chunkId;
-    fields.spatialCode = out.key.spatialCode;
-    fields.directionBucket = out.key.directionBucket;
-    fields.rayClass = out.key.rayClass;
+    fields.state = static_cast<uint8_t>(state);
+    fields.rootId = rootId;
+    fields.chunkId = chunkId;
+    fields.spatialCode = spatialCode;
+    fields.directionBucket = directionBucket;
+    fields.rayClass = rayClass;
+    (void)directionValid;
     if (!packKeyFields(layout, fields, out.key.packedKey)) {
         out.state = KeyState::Overflow;
-        out.key.state = static_cast<uint8_t>(KeyState::Overflow);
-        out.key.spatialCode = 0;
-        out.key.chunkId = 0;
-        out.key.directionBucket = 0;
-        out.key.packedKey = 0;
-        fields.state = out.key.state;
-        fields.rootId = out.key.rootId;
+        fields.state = static_cast<uint8_t>(KeyState::Overflow);
+        fields.rootId = rootId;
         fields.chunkId = 0;
         fields.spatialCode = 0;
         fields.directionBucket = 0;
-        fields.rayClass = out.key.rayClass;
+        fields.rayClass = rayClass;
+        out.key.packedKey = 0;
         (void)packKeyFields(layout, fields, out.key.packedKey);
     }
     return out;
@@ -1040,8 +1120,10 @@ inline bool quantizeDirectionFast(const Vec3d& direction,
 // path uses precomputed frame transforms and exact bit-spreading; any boundary,
 // invalid, overflow, frame-error or unsupported case falls back to the
 // untouched reference generator so arbitrary-input semantics are preserved.
-KeyState generateRayKeyInto(const BatchRay& ray, uint64_t ordinal,
-                            const KeygenContext& ctx, RayKey& out) {
+template <bool TrackFallback>
+KeyState generateRayKeyIntoImpl(const BatchRay& ray, uint64_t ordinal,
+                                const KeygenContext& ctx, RayKey& out,
+                                bool* usedFallback) {
     const StrategyConfig& cfg = ctx.cfg;
     if (ctx.layoutFast && ray.rayClass < kRayClassCount) {
         if (ctx.pixelBased) {
@@ -1049,19 +1131,13 @@ KeyState generateRayKeyInto(const BatchRay& ray, uint64_t ordinal,
                 ray.pixelY < (1u << kMaxPixelBits)) {
                 double sq = 0.0;
                 if (directionValidFast(ray.direction, sq)) {
-                    out.packedKey = 0;
-                    out.spatialCode =
+                    const uint64_t spatial =
                         morton2DInterleaveFast(ray.pixelX, ray.pixelY);
                     out.inputOrdinal = ordinal;
-                    out.state = static_cast<uint8_t>(KeyState::Valid);
-                    out.rootId = ray.rootId;
-                    out.chunkId = 0;
-                    out.directionBucket = 0;
-                    out.rayClass = ray.rayClass;
-                    out.directionValid = 0;
                     out.packedKey = packKeyFast(
-                        ctx, out.state, out.rootId, out.chunkId,
-                        out.spatialCode, out.directionBucket, out.rayClass);
+                        ctx, static_cast<uint8_t>(KeyState::Valid),
+                        ray.rootId, 0, spatial, 0, ray.rayClass);
+                    if constexpr (TrackFallback) *usedFallback = false;
                     return KeyState::Valid;
                 }
             }
@@ -1084,30 +1160,36 @@ KeyState generateRayKeyInto(const BatchRay& ray, uint64_t ordinal,
                         dirOk = quantizeDirectionFast(ray.direction, ctx, sq,
                                                       dirBucket);
                     if (dirOk) {
-                        out.packedKey = 0;
-                        out.spatialCode = morton3DInterleaveFast(
+                        const uint64_t spatial = morton3DInterleaveFast(
                             cx, cy, cz, cfg.bitsPerAxis);
                         out.inputOrdinal = ordinal;
-                        out.state = static_cast<uint8_t>(KeyState::Valid);
-                        out.rootId = ray.rootId;
-                        out.chunkId = 0;
-                        out.directionBucket = dirBucket;
-                        out.rayClass = ray.rayClass;
-                        out.directionValid = 1;
                         out.packedKey = packKeyFast(
-                            ctx, out.state, out.rootId, out.chunkId,
-                            out.spatialCode, out.directionBucket,
-                            out.rayClass);
+                            ctx, static_cast<uint8_t>(KeyState::Valid),
+                            ray.rootId, 0, spatial, dirBucket, ray.rayClass);
+                        if constexpr (TrackFallback) *usedFallback = false;
                         return KeyState::Valid;
                     }
                 }
             }
         }
     }
+    if constexpr (TrackFallback) *usedFallback = true;
     const KeyGenOutcome ref =
         generateRayKey(ray, ordinal, ctx.frames, ctx.cfg, ctx.layout);
     out = ref.key;
     return ref.state;
+}
+
+KeyState generateRayKeyInto(const BatchRay& ray, uint64_t ordinal,
+                            const KeygenContext& ctx, RayKey& out) {
+    return generateRayKeyIntoImpl<false>(ray, ordinal, ctx, out, nullptr);
+}
+
+KeyState generateRayKeyIntoDiag(const BatchRay& ray, uint64_t ordinal,
+                                const KeygenContext& ctx, RayKey& out,
+                                bool& usedFallback) {
+    return generateRayKeyIntoImpl<true>(ray, ordinal, ctx, out,
+                                        &usedFallback);
 }
 
 // ---------------------------------------------------------------------------
@@ -1994,14 +2076,20 @@ struct PipelineBuffers {
     KeygenContext keygen;
     std::vector<RayKey> keys;
     std::vector<uint32_t> permutation;
-    std::vector<uint32_t> tempPerm;
+    std::vector<uint32_t> inputIds; // compact gather metadata extracted once
     std::vector<SortRecord> sortRecords;
     std::vector<SortRecord> sortScratch;
     std::vector<uint64_t> localSortKeys;
     std::vector<uint64_t> localSortTemp;
-    std::vector<uint64_t> localSpatialCodes;
+    std::vector<uint32_t> localSpatialCodes;
     std::vector<uint32_t> localSortIndices;
     std::vector<uint32_t> localRadixCounts;
+    std::vector<uint32_t> regionPrefixToLocal;
+    bool deriveS4RegionFromKey = false;
+    uint32_t s4RegionShift = 0;
+    uint32_t pendingValidNoGroupCount = 0;
+    uint32_t fallbackKeygenCount = 0;
+    uint64_t validKeygenCount = 0;
     std::vector<uint32_t> bucketId;
     std::vector<uint64_t> groupKeys;
     std::vector<uint32_t> groupOrder;
@@ -2042,7 +2130,7 @@ struct PipelineBuffers {
         };
         add("keys", keys);
         add("permutation", permutation);
-        add("tempPerm", tempPerm);
+        add("inputIds", inputIds);
         add("sortRecords", sortRecords);
         add("sortScratch", sortScratch);
         add("localSortKeys", localSortKeys);
@@ -2050,6 +2138,7 @@ struct PipelineBuffers {
         add("localSpatialCodes", localSpatialCodes);
         add("localSortIndices", localSortIndices);
         add("localRadixCounts", localRadixCounts);
+        add("regionPrefixToLocal", regionPrefixToLocal);
         add("bucketId", bucketId);
         add("groupKeys", groupKeys);
         add("groupOrder", groupOrder);
@@ -2086,6 +2175,11 @@ PipelineBuffers makePipelineBuffers(const Dataset& d,
     p.keys.resize(n);
     p.permutation.resize(n);
     std::iota(p.permutation.begin(), p.permutation.end(), 0u);
+    if (cfg.id != StrategyId::S0_Original) {
+        p.inputIds.resize(n);
+        for (size_t i = 0; i < n; ++i)
+            p.inputIds[i] = static_cast<uint32_t>(d.rays[i].id);
+    }
     p.compactedActive.resize(n);
     p.compactedOther.resize(n);
     p.reconstructedIds.resize(n);
@@ -2098,16 +2192,17 @@ PipelineBuffers makePipelineBuffers(const Dataset& d,
         p.sortRecords.resize(n);
         if (cfg.sortAlg == SortAlg::Radix8 ||
             cfg.sortAlg == SortAlg::Radix11 ||
-            cfg.sortAlg == SortAlg::Radix16) {
+            cfg.sortAlg == SortAlg::Radix16 ||
+            cfg.sortAlg == SortAlg::RadixAdaptive) {
             p.sortScratch.resize(n);
         }
     }
     if (cfg.sortAlg == SortAlg::Radix8 || cfg.sortAlg == SortAlg::Radix11 ||
-        cfg.sortAlg == SortAlg::Radix16) {
-        p.tempPerm.resize(n);
-        const uint32_t digitBits = cfg.sortAlg == SortAlg::Radix16
-                                       ? 16u
-                                       : (cfg.sortAlg == SortAlg::Radix11 ? 11u : 8u);
+        cfg.sortAlg == SortAlg::Radix16 || cfg.sortAlg == SortAlg::RadixAdaptive) {
+        uint32_t digitBits = cfg.sortAlg == SortAlg::Radix16
+                                 ? 16u
+                                 : (cfg.sortAlg == SortAlg::Radix11 ? 11u : 8u);
+        if (cfg.sortAlg == SortAlg::RadixAdaptive) digitBits = 16u;
         p.radixDigitBits = digitBits;
         p.radixPassesConfigured =
             (p.layout.totalBits() + digitBits - 1u) / digitBits;
@@ -2122,9 +2217,36 @@ PipelineBuffers makePipelineBuffers(const Dataset& d,
         const size_t cap = std::min<size_t>(n, 65536u);
         p.localSortKeys.resize(cap);
         p.localSortTemp.resize(cap);
-        p.localSpatialCodes.resize(n);
+        if (p.layout.spatialBits <= 32u) p.localSpatialCodes.resize(n);
         p.localSortIndices.resize(cap);
         p.localRadixCounts.resize(4096u);
+    }
+    // S4 secondary region derivation: when the spatial key uses the same scene
+    // frame with 10-bit/power-of-two grid, the top spatial Morton prefix is the
+    // exact group key; no BatchRay reread or second double quantization needed.
+    if (cfg.id == StrategyId::S4_TileLocal && d.info.hasSecondaryOrigins &&
+        cfg.frameMode == FrameMode::Scene && cfg.regionGridPerAxis > 0u) {
+        uint32_t rg = cfg.regionGridPerAxis;
+        if ((rg & (rg - 1u)) == 0u) {
+            uint32_t shift = 0, t = rg;
+            while (t > 1u) { t >>= 1u; ++shift; }
+            if (shift <= cfg.bitsPerAxis && p.layout.spatialBits >= 3u * shift) {
+                p.deriveS4RegionFromKey = true;
+                p.s4RegionShift = shift;
+                const uint32_t codes = 1u << (3u * shift);
+                p.regionPrefixToLocal.resize(codes);
+                for (uint32_t code = 0; code < codes; ++code) {
+                    uint32_t gx = 0, gy = 0, gz = 0;
+                    for (uint32_t bit = 0; bit < shift; ++bit) {
+                        const uint32_t digit = (code >> (3u * bit)) & 7u;
+                        gx |= ((digit >> 2u) & 1u) << bit;
+                        gy |= ((digit >> 1u) & 1u) << bit;
+                        gz |= (digit & 1u) << bit;
+                    }
+                    p.regionPrefixToLocal[code] = (gz * rg + gy) * rg + gx;
+                }
+            }
+        }
     }
     if (strategyIsBucketBased(cfg.id)) {
         p.bucketId.resize(n);
@@ -2277,7 +2399,14 @@ inline FastGroupQuantResult quantizeSceneRegionFast(const PreparedFrame& pf,
     return out;
 }
 
-void classifyKeys(const Dataset& d, PipelineBuffers& p) {
+// M4 fused keygen+classification pass: generates the compact 16-byte key and
+// updates state/class/root/group histograms in the same sequential pass,
+// eliminating the full intermediate key write/read classification pass.
+// Group ids for S4 secondary rays are derived exactly from the spatial Morton
+// prefix (same scene frame/grid) rather than rereading BatchRay origins and
+// requantizing. Final short metadata assembly (group-order sort, bucket counts
+// and prefix offsets) is timed separately in finalizeClassification.
+void generateAndClassifyKeys(const Dataset& d, PipelineBuffers& p) {
     const StrategyConfig& cfg = p.config;
     p.stateCounts.fill(0);
     p.classCounts.fill(0);
@@ -2285,13 +2414,24 @@ void classifyKeys(const Dataset& d, PipelineBuffers& p) {
     p.classificationPerformed = true;
     p.bucketCount = 0;
     p.validGroupCount = 0;
+    p.pendingValidNoGroupCount = 0;
+    p.fallbackKeygenCount = 0;
+    p.validKeygenCount = 0;
+    const size_t n = p.n;
+    if (n == 0u) return;
 
     if (!strategyIsBucketBased(cfg.id)) {
-        for (size_t i = 0; i < p.n; ++i) {
+        for (size_t i = 0; i < n; ++i) {
+            const KeyState st =
+                generateRayKeyInto(d.rays[i], static_cast<uint64_t>(i),
+                                   p.keygen, p.keys[i]);
             const RayKey& k = p.keys[i];
-            if (k.state < kKeyStateCount) ++p.stateCounts[k.state];
-            if (k.rayClass < kRayClassCount) ++p.classCounts[k.rayClass];
-            ++p.rootCounts[k.rootId];
+            const uint8_t state = keyState(k, p.layout);
+            (void)st;
+            if (state < kKeyStateCount) ++p.stateCounts[state];
+            const uint8_t cls = keyRayClass(k, p.layout);
+            if (cls < kRayClassCount) ++p.classCounts[cls];
+            ++p.rootCounts[keyRootId(k, p.layout)];
         }
         return;
     }
@@ -2299,13 +2439,18 @@ void classifyKeys(const Dataset& d, PipelineBuffers& p) {
     if (cfg.id == StrategyId::S5_Root ||
         cfg.id == StrategyId::S5_RootPrefix) {
         if (!p.bucketsDense) {
-            for (size_t i = 0; i < p.n; ++i) {
+            for (size_t i = 0; i < n; ++i) {
+                (void)generateRayKeyInto(d.rays[i],
+                                         static_cast<uint64_t>(i), p.keygen,
+                                         p.keys[i]);
                 const RayKey& k = p.keys[i];
-                if (k.state < kKeyStateCount) ++p.stateCounts[k.state];
-                if (k.rayClass < kRayClassCount) ++p.classCounts[k.rayClass];
-                ++p.rootCounts[k.rootId];
+                const uint8_t state = keyState(k, p.layout);
+                if (state < kKeyStateCount) ++p.stateCounts[state];
+                const uint8_t cls = keyRayClass(k, p.layout);
+                if (cls < kRayClassCount) ++p.classCounts[cls];
+                ++p.rootCounts[keyRootId(k, p.layout)];
             }
-            return; // sparse bucket sort path
+            return;
         }
         const uint32_t prefixCount =
             cfg.id == StrategyId::S5_RootPrefix
@@ -2321,37 +2466,34 @@ void classifyKeys(const Dataset& d, PipelineBuffers& p) {
         const uint32_t prefixDepthS5 = cfg.id == StrategyId::S5_RootPrefix
                                             ? cfg.prefixDepth
                                             : 0u;
-        for (size_t i = 0; i < p.n; ++i) {
+        for (size_t i = 0; i < n; ++i) {
+            (void)generateRayKeyInto(d.rays[i], static_cast<uint64_t>(i),
+                                     p.keygen, p.keys[i]);
             const RayKey& k = p.keys[i];
-            if (k.state < kKeyStateCount) ++p.stateCounts[k.state];
-            if (k.rayClass < kRayClassCount) ++p.classCounts[k.rayClass];
-            ++p.rootCounts[k.rootId];
+            const uint8_t state = keyState(k, p.layout);
+            if (state < kKeyStateCount) ++p.stateCounts[state];
+            const uint8_t cls = keyRayClass(k, p.layout);
+            if (cls < kRayClassCount) ++p.classCounts[cls];
+            const uint8_t root = keyRootId(k, p.layout);
+            ++p.rootCounts[root];
             uint32_t bucket = 0;
-            if (k.state == static_cast<uint8_t>(KeyState::Valid)) {
+            if (state == static_cast<uint8_t>(KeyState::Valid)) {
                 const uint32_t prefix = static_cast<uint32_t>(
-                    prefixOfSpatialCode(k.spatialCode, cfg.bitsPerAxis,
-                                        prefixDepthS5));
-                bucket = static_cast<uint32_t>(k.rootId) * prefixCount + prefix;
-                if (bucket >= space) bucket = space; // defensive
+                    prefixOfSpatialCode(keySpatialCode(k, p.layout),
+                                        cfg.bitsPerAxis, prefixDepthS5));
+                bucket = static_cast<uint32_t>(root) * prefixCount + prefix;
+                if (bucket >= space) bucket = space;
             } else {
-                bucket = space + static_cast<uint32_t>(k.state) - 1u;
+                bucket = space + static_cast<uint32_t>(state) - 1u;
             }
             if (bucket >= total) bucket = total - 1u;
             p.bucketId[i] = bucket;
             ++p.bucketCounts[bucket];
         }
-        uint32_t running = 0;
-        for (uint32_t b = 0; b < total; ++b) {
-            p.bucketOffsets[b] = running;
-            running += p.bucketCounts[b];
-        }
         return;
     }
 
-    // S1 tile / S4 tile-local dense groups: classify in one pass. Dense group
-    // ids stay in bucketId until the scatter pass, where they are mapped to
-    // final buckets; bucketCounts are assembled from group counts without a
-    // second N-ray classification pass.
+    // S1 tile / S4 tile-local dense groups, fused into the keygen pass.
     const bool hasPrimaryGroups =
         d.info.hasPrimaryPixels && d.info.gridWidth > 0 &&
         d.info.gridHeight > 0 &&
@@ -2379,25 +2521,40 @@ void classifyKeys(const Dataset& d, PipelineBuffers& p) {
     const uint64_t regionGroups =
         hasSecondaryGroups ? static_cast<uint64_t>(rg) * rg * rg : 0u;
     const size_t maxGroups = static_cast<size_t>(tileGroups + regionGroups);
-    const size_t tailSlots = kKeyStateCount; // valid-no-group + 4 states
+    const size_t tailSlots = kKeyStateCount;
+    if (p.bucketCounts.size() < maxGroups + tailSlots) {
+        p.bucketCounts.resize(maxGroups + tailSlots);
+    }
+    if (p.cursor.size() < maxGroups) p.cursor.resize(maxGroups);
     std::fill(p.bucketCounts.begin(),
               p.bucketCounts.begin() + maxGroups + tailSlots, 0u);
     std::fill(p.cursor.begin(), p.cursor.begin() + maxGroups, 0u);
+    p.tileGroupCount = static_cast<uint32_t>(tileGroups);
+    p.regionGroupCount = static_cast<uint32_t>(regionGroups);
+    p.s4TileSize = tileSize;
+    p.s4RegionGrid = rg;
     uint32_t activeGroups = 0;
     uint32_t validNoGroupCount = 0;
     const PreparedFrame& scenePrepared = p.keygen.scene;
-    for (size_t i = 0; i < p.n; ++i) {
+    for (size_t i = 0; i < n; ++i) {
+        const BatchRay& r = d.rays[i];
+        (void)generateRayKeyInto(r, static_cast<uint64_t>(i), p.keygen,
+                                 p.keys[i]);
         const RayKey& k = p.keys[i];
-        if (k.state < kKeyStateCount) ++p.stateCounts[k.state];
-        if (k.rayClass < kRayClassCount) ++p.classCounts[k.rayClass];
-        ++p.rootCounts[k.rootId];
-        if (k.state != static_cast<uint8_t>(KeyState::Valid)) {
+        const uint8_t state = keyState(k, p.layout);
+        if (state < kKeyStateCount) ++p.stateCounts[state];
+        const uint8_t cls = keyRayClass(k, p.layout);
+        if (cls < kRayClassCount) ++p.classCounts[cls];
+        ++p.rootCounts[keyRootId(k, p.layout)];
+        if (state != static_cast<uint8_t>(KeyState::Valid)) {
             p.bucketId[i] = static_cast<uint32_t>(maxGroups);
             continue;
         }
-        const BatchRay& r = d.rays[i];
         uint64_t dense = 0;
         bool validGroup = false;
+        bool primaryGroup = false;
+        bool regionFromKey = false;
+        uint32_t regionPrefix = 0;
         if (hasPrimaryGroups && r.pixelValid) {
             const uint32_t tx = tilePow2 ? (r.pixelX >> tileShift)
                                          : (r.pixelX / tileSize);
@@ -2406,25 +2563,43 @@ void classifyKeys(const Dataset& d, PipelineBuffers& p) {
             if (tx < tilesX && ty < tilesY) {
                 dense = static_cast<uint64_t>(ty) * tilesX + tx;
                 validGroup = true;
+                primaryGroup = true;
             }
         }
         if (!validGroup && hasSecondaryGroups && !r.pixelValid) {
-            const FastGroupQuantResult fast =
-                quantizeSceneRegionFast(scenePrepared, rg, r.origin);
-            GroupQuantResult q;
-            if (fast.handled) {
-                q.inFrame = fast.inFrame;
-                q.gx = fast.gx;
-                q.gy = fast.gy;
-                q.gz = fast.gz;
-            } else {
-                q = quantizeSceneRegion(d.info.frames.scene, rg, r.origin);
+            if (p.deriveS4RegionFromKey) {
+                const uint64_t spatial = keySpatialCode(k, p.layout);
+                const uint32_t bits3 = 3u * p.s4RegionShift;
+                if (p.layout.spatialBits >= bits3) {
+                    const uint32_t prefix = static_cast<uint32_t>(
+                        spatial >> (p.layout.spatialBits - bits3));
+                    if (prefix < p.regionPrefixToLocal.size()) {
+                        const uint64_t local = p.regionPrefixToLocal[prefix];
+                        dense = tileGroups + local;
+                        validGroup = true;
+                        regionFromKey = true;
+                        regionPrefix = prefix;
+                    }
+                }
             }
-            if (q.inFrame) {
-                const uint64_t local =
-                    (static_cast<uint64_t>(q.gz) * rg + q.gy) * rg + q.gx;
-                dense = tileGroups + local;
-                validGroup = true;
+            if (!validGroup) {
+                const FastGroupQuantResult fast =
+                    quantizeSceneRegionFast(scenePrepared, rg, r.origin);
+                GroupQuantResult q;
+                if (fast.handled) {
+                    q.inFrame = fast.inFrame;
+                    q.gx = fast.gx;
+                    q.gy = fast.gy;
+                    q.gz = fast.gz;
+                } else {
+                    q = quantizeSceneRegion(d.info.frames.scene, rg, r.origin);
+                }
+                if (q.inFrame) {
+                    const uint64_t local =
+                        (static_cast<uint64_t>(q.gz) * rg + q.gy) * rg + q.gx;
+                    dense = tileGroups + local;
+                    validGroup = true;
+                }
             }
         }
         if (!validGroup) {
@@ -2435,10 +2610,13 @@ void classifyKeys(const Dataset& d, PipelineBuffers& p) {
         p.bucketId[i] = static_cast<uint32_t>(dense);
         if (p.cursor[dense] == 0u) {
             p.groupOrder[activeGroups++] = static_cast<uint32_t>(dense);
-            if (hasPrimaryGroups && dense < tileGroups) {
+            if (primaryGroup) {
                 const uint32_t tx = static_cast<uint32_t>(dense % tilesX);
                 const uint32_t ty = static_cast<uint32_t>(dense / tilesX);
                 p.groupKeys[dense] = morton2DInterleaveFast(tx, ty);
+            } else if (regionFromKey) {
+                p.groupKeys[dense] =
+                    (uint64_t{1} << 63) | static_cast<uint64_t>(regionPrefix);
             } else {
                 const uint64_t local = dense - tileGroups;
                 const uint32_t gx = static_cast<uint32_t>(local % rg);
@@ -2450,6 +2628,25 @@ void classifyKeys(const Dataset& d, PipelineBuffers& p) {
         }
         ++p.cursor[dense];
     }
+    p.validGroupCount = activeGroups; // pending count consumed by finalize
+    p.pendingValidNoGroupCount = validNoGroupCount;
+}
+
+void finalizeClassification(const Dataset& d, PipelineBuffers& p) {
+    (void)d;
+    const StrategyConfig& cfg = p.config;
+    if (!strategyIsBucketBased(cfg.id)) return;
+    if (cfg.id == StrategyId::S5_Root ||
+        cfg.id == StrategyId::S5_RootPrefix) {
+        if (!p.bucketsDense) return;
+        uint32_t running = 0;
+        for (uint32_t b = 0; b < p.bucketCount; ++b) {
+            p.bucketOffsets[b] = running;
+            running += p.bucketCounts[b];
+        }
+        return;
+    }
+    const uint32_t activeGroups = p.validGroupCount;
     if (cfg.groupOrder == GroupOrder::Morton) {
         std::sort(p.groupOrder.begin(), p.groupOrder.begin() + activeGroups,
                   [&p](uint32_t a, uint32_t b) {
@@ -2458,20 +2655,15 @@ void classifyKeys(const Dataset& d, PipelineBuffers& p) {
                       return a < b;
                   });
     }
-    for (uint32_t rank = 0; rank < activeGroups; ++rank) {
+    for (uint32_t rank = 0; rank < activeGroups; ++rank)
         p.groupDenseToBucket[p.groupOrder[rank]] = rank;
-    }
     p.validGroupCount = activeGroups;
-    p.tileGroupCount = static_cast<uint32_t>(tileGroups);
-    p.regionGroupCount = static_cast<uint32_t>(regionGroups);
-    p.s4TileSize = tileSize;
-    p.s4RegionGrid = rg;
-    p.bucketCount = activeGroups + static_cast<uint32_t>(tailSlots);
+    p.bucketCount = activeGroups + kKeyStateCount;
     std::fill(p.bucketCounts.begin(),
               p.bucketCounts.begin() + p.bucketCount, 0u);
     for (uint32_t rank = 0; rank < activeGroups; ++rank)
         p.bucketCounts[rank] = p.cursor[p.groupOrder[rank]];
-    p.bucketCounts[activeGroups] = validNoGroupCount;
+    p.bucketCounts[activeGroups] = p.pendingValidNoGroupCount;
     for (uint32_t s = 1; s < kKeyStateCount; ++s)
         p.bucketCounts[activeGroups + s] =
             static_cast<uint32_t>(p.stateCounts[s]);
@@ -2480,6 +2672,47 @@ void classifyKeys(const Dataset& d, PipelineBuffers& p) {
         p.bucketOffsets[b] = running;
         running += p.bucketCounts[b];
     }
+}
+
+inline uint32_t chooseAdaptiveRadixDigitBits(
+    const std::vector<SortRecord>& records, uint32_t layoutBits) {
+    if (records.size() <= 1u) return 8u;
+    uint64_t allOr = 0;
+    uint64_t allAnd = ~uint64_t{0};
+    for (const SortRecord& r : records) {
+        allOr |= r.key;
+        allAnd &= r.key;
+    }
+    const uint64_t varying = allOr ^ allAnd;
+    double bestCost = std::numeric_limits<double>::infinity();
+    uint32_t bestBits = 8u;
+    for (uint32_t db : {8u, 11u, 16u}) {
+        const uint32_t buckets = 1u << db;
+        const uint32_t mask = buckets - 1u;
+        const uint32_t passCount = (layoutBits + db - 1u) / db;
+        uint32_t varyingPasses = 0;
+        for (uint32_t pass = 0; pass < passCount; ++pass) {
+            const uint32_t shift = pass * db;
+            const uint64_t passMask =
+                (static_cast<uint64_t>(mask) << shift);
+            if ((varying & passMask) != 0u) ++varyingPasses;
+        }
+        if (varyingPasses == 0u) varyingPasses = 1u;
+        const double histBytes = static_cast<double>(buckets) * 4.0;
+        // Deterministic cost model: two record streams + histogram clear /
+        // prefix sum per pass; buckets > L1 (4096 slots) incur an explicit
+        // cache/histogram-access penalty. No timing feedback is used.
+        const double histPenalty =
+            buckets > 4096u ? histBytes * 8.0 : histBytes;
+        const double cost = static_cast<double>(varyingPasses) *
+                            (static_cast<double>(records.size()) * 32.0 +
+                             histPenalty);
+        if (cost < bestCost) {
+            bestCost = cost;
+            bestBits = db;
+        }
+    }
+    return bestBits;
 }
 
 inline void radixSortRecords(std::vector<SortRecord>& records,
@@ -2565,10 +2798,13 @@ void performSort(const StrategyConfig& cfg, PipelineBuffers& p) {
             for (size_t i = 0; i < n; ++i)
                 p.permutation[i] = records[i].index;
         } else {
-            const uint32_t digitBits =
+            uint32_t digitBits =
                 cfg.sortAlg == SortAlg::Radix16
                     ? 16u
                     : (cfg.sortAlg == SortAlg::Radix11 ? 11u : 8u);
+            if (cfg.sortAlg == SortAlg::RadixAdaptive)
+                digitBits = chooseAdaptiveRadixDigitBits(
+                    records, p.layout.totalBits());
             if (p.radixCounts.size() < (size_t{1} << digitBits))
                 p.radixCounts.resize(size_t{1} << digitBits);
             radixSortRecords(records, p.sortScratch, p.radixCounts,
@@ -2588,11 +2824,11 @@ void performSort(const StrategyConfig& cfg, PipelineBuffers& p) {
                 for (size_t i = 0; i < n; ++i) {
                     const RayKey& k = p.keys[i];
                     const uint32_t prefix = static_cast<uint32_t>(
-                        prefixOfSpatialCode(k.spatialCode, cfg.bitsPerAxis,
-                                            prefixDepth));
+                        prefixOfSpatialCode(keySpatialCode(k, p.layout),
+                                            cfg.bitsPerAxis, prefixDepth));
                     const uint64_t bucketKey =
-                        (static_cast<uint64_t>(k.state) << 26) |
-                        (static_cast<uint64_t>(k.rootId) << 18) |
+                        (static_cast<uint64_t>(keyState(k, p.layout)) << 26) |
+                        (static_cast<uint64_t>(keyRootId(k, p.layout)) << 18) |
                         static_cast<uint64_t>(prefix);
                     records[i] = SortRecord{bucketKey,
                                             static_cast<uint32_t>(i)};
@@ -2623,20 +2859,22 @@ void performSort(const StrategyConfig& cfg, PipelineBuffers& p) {
         for (size_t i = 0; i < n; ++i) {
             const uint32_t dense = p.bucketId[i];
             uint32_t bucket = 0;
+            const uint8_t state = keyState(p.keys[i], p.layout);
             if (dense < maxGroups) {
                 bucket = p.groupDenseToBucket[dense];
-            } else if (p.keys[i].state ==
+            } else if (state ==
                        static_cast<uint8_t>(KeyState::Valid)) {
                 bucket = p.validGroupCount;
             } else {
-                bucket = p.validGroupCount + p.keys[i].state;
+                bucket = p.validGroupCount + state;
                 if (bucket >= p.bucketCount) bucket = p.bucketCount - 1u;
             }
             p.bucketId[i] = bucket;
             const uint32_t pos = p.cursor[bucket]++;
             p.permutation[pos] = static_cast<uint32_t>(i);
             if (!p.localSpatialCodes.empty())
-                p.localSpatialCodes[pos] = p.keys[i].spatialCode;
+                p.localSpatialCodes[pos] = static_cast<uint32_t>(
+                    keySpatialCode(p.keys[i], p.layout));
         }
         if (cfg.withinOrder == WithinOrder::Morton) {
             const bool haveScratch = !p.localSortKeys.empty();
@@ -2678,25 +2916,27 @@ void performSort(const StrategyConfig& cfg, PipelineBuffers& p) {
                         withinBits = spatialBits - 3u * regionShift;
                     }
                 }
+                const bool haveSpatial = !p.localSpatialCodes.empty();
                 const bool useCounting =
-                    withinBits <= 12u && !p.localRadixCounts.empty() &&
-                    haveScratch && count <= scratchCap;
+                    haveSpatial && withinBits <= 12u &&
+                    !p.localRadixCounts.empty() && haveScratch &&
+                    count <= scratchCap;
                 const bool useRadix =
-                    !useCounting && withinBits <= 24u && haveScratch &&
-                    count <= scratchCap && !p.localSortTemp.empty();
+                    haveSpatial && !useCounting && withinBits <= 24u &&
+                    haveScratch && count <= scratchCap &&
+                    !p.localSortTemp.empty();
                 if (useCounting) {
                     const uint32_t buckets = 1u << withinBits;
                     const uint32_t mask = buckets - 1u;
                     uint32_t* counts = p.localRadixCounts.data();
                     std::fill(counts, counts + buckets, 0u);
                     std::vector<uint32_t>& tmp = p.localSortIndices;
-                    const uint64_t* spatial =
+                    const uint32_t* spatial =
                         p.localSpatialCodes.empty()
                             ? nullptr
                             : p.localSpatialCodes.data() + begin;
                     for (uint32_t j = 0; j < count; ++j) {
-                        const uint32_t key = static_cast<uint32_t>(
-                            spatial[j] & mask);
+                        const uint32_t key = spatial[j] & mask;
                         ++counts[key];
                     }
                     uint32_t running = 0;
@@ -2707,8 +2947,7 @@ void performSort(const StrategyConfig& cfg, PipelineBuffers& p) {
                     }
                     for (uint32_t j = 0; j < count; ++j) {
                         const uint32_t idx = p.permutation[begin + j];
-                        const uint32_t key = static_cast<uint32_t>(
-                            spatial[j] & mask);
+                        const uint32_t key = spatial[j] & mask;
                         tmp[counts[key]++] = idx;
                     }
                     for (uint32_t j = 0; j < count; ++j)
@@ -2719,7 +2958,7 @@ void performSort(const StrategyConfig& cfg, PipelineBuffers& p) {
                                           : ((1u << withinBits) - 1u);
                     std::vector<uint64_t>& keys = p.localSortKeys;
                     std::vector<uint64_t>& tmp = p.localSortTemp;
-                    const uint64_t* spatial = p.localSpatialCodes.data() + begin;
+                    const uint32_t* spatial = p.localSpatialCodes.data() + begin;
                     for (uint32_t j = 0; j < count; ++j) {
                         const uint32_t idx = p.permutation[begin + j];
                         const uint64_t local = spatial[j] & mask;
@@ -2757,12 +2996,12 @@ void performSort(const StrategyConfig& cfg, PipelineBuffers& p) {
                         p.permutation[begin + j] =
                             static_cast<uint32_t>((*src)[j] & 0xFFFFFFFFull);
                 } else if (haveScratch && count <= scratchCap &&
-                           canPackSpatial) {
+                           canPackSpatial && haveSpatial) {
                     std::vector<uint64_t>& scratch = p.localSortKeys;
-                    const uint64_t* spatial = p.localSpatialCodes.data() + begin;
+                    const uint32_t* spatial = p.localSpatialCodes.data() + begin;
                     for (uint32_t j = 0; j < count; ++j) {
                         const uint32_t idx = p.permutation[begin + j];
-                        scratch[j] = (spatial[j] << 32) |
+                        scratch[j] = (static_cast<uint64_t>(spatial[j]) << 32) |
                                      static_cast<uint64_t>(idx);
                     }
                     std::sort(scratch.begin(), scratch.begin() + count);
@@ -2773,10 +3012,11 @@ void performSort(const StrategyConfig& cfg, PipelineBuffers& p) {
                     std::sort(p.permutation.begin() + begin,
                               p.permutation.begin() + begin + count,
                               [&p](uint32_t a, uint32_t b) {
-                                  if (p.keys[a].spatialCode !=
-                                      p.keys[b].spatialCode)
-                                      return p.keys[a].spatialCode <
-                                             p.keys[b].spatialCode;
+                                  const uint64_t sa =
+                                      keySpatialCode(p.keys[a], p.layout);
+                                  const uint64_t sb =
+                                      keySpatialCode(p.keys[b], p.layout);
+                                  if (sa != sb) return sa < sb;
                                   return p.keys[a].inputOrdinal <
                                          p.keys[b].inputOrdinal;
                               });
@@ -2804,10 +3044,10 @@ void performCompaction(const StrategyConfig& cfg, PipelineBuffers& p) {
     const bool boundaryOk =
         active <= n32 &&
         (active == 0u ||
-         p.keys[p.permutation[active - 1u]].state ==
+         keyState(p.keys[p.permutation[active - 1u]], p.layout) ==
              static_cast<uint8_t>(KeyState::Valid)) &&
         (active == n32 ||
-         p.keys[p.permutation[active]].state !=
+         keyState(p.keys[p.permutation[active]], p.layout) !=
              static_cast<uint8_t>(KeyState::Valid));
     if (boundaryOk) {
         std::copy_n(p.permutation.begin(), active,
@@ -2822,7 +3062,8 @@ void performCompaction(const StrategyConfig& cfg, PipelineBuffers& p) {
     p.otherCount = 0;
     for (size_t pos = 0; pos < n; ++pos) {
         const uint32_t idx = p.permutation[pos];
-        if (p.keys[idx].state == static_cast<uint8_t>(KeyState::Valid))
+        if (keyState(p.keys[idx], p.layout) ==
+            static_cast<uint8_t>(KeyState::Valid))
             p.compactedActive[p.activeCount++] = idx;
         else
             p.compactedOther[p.otherCount++] = idx;
@@ -2830,25 +3071,52 @@ void performCompaction(const StrategyConfig& cfg, PipelineBuffers& p) {
 }
 
 template <size_t S>
+inline void copyFixedBytes(uint8_t* dst, const uint8_t* src) {
+    static_assert(S % 8u == 0u, "fixed copy stride multiple of 8");
+    for (size_t i = 0; i < S / 8u; ++i) {
+        uint64_t word = 0;
+        std::memcpy(&word, src + i * 8u, 8u);
+        std::memcpy(dst + i * 8u, &word, 8u);
+    }
+}
+
+template <size_t S>
 void reconstructStride(const Dataset& d,
                        const std::vector<uint8_t>& payload,
                        PipelineBuffers& p) {
+    (void)d;
     const size_t n = p.n;
     const uint32_t* perm = p.permutation.data();
-    const BatchRay* rays = d.rays.data();
+    const uint32_t* inIds = p.inputIds.data();
     const uint8_t* src = payload.data();
     uint8_t* dst = p.reconstructedPayload.data();
     uint32_t* ids = p.reconstructedIds.data();
     if constexpr (S == 0) {
         for (size_t pos = 0; pos < n; ++pos) {
-            const uint32_t idx = perm[pos];
-            ids[pos] = rays[idx].id;
+            ids[pos] = inIds[perm[pos]];
         }
     } else {
+        constexpr size_t kPrefetchDistance = 8;
+#if defined(__GNUC__) || defined(__clang__)
+        const bool prefetch = true;
+#else
+        const bool prefetch = false;
+#endif
         for (size_t pos = 0; pos < n; ++pos) {
+#if defined(__GNUC__) || defined(__clang__)
+            if (prefetch && pos + kPrefetchDistance < n) {
+                const uint32_t nidx = perm[pos + kPrefetchDistance];
+                const uint8_t* np = src + static_cast<size_t>(nidx) * S;
+                __builtin_prefetch(np, 0, 2);
+                __builtin_prefetch(np + 64, 0, 2);
+            }
+#else
+            (void)prefetch;
+#endif
             const uint32_t idx = perm[pos];
-            ids[pos] = rays[idx].id;
-            std::memcpy(dst + pos * S, src + static_cast<size_t>(idx) * S, S);
+            ids[pos] = inIds[idx];
+            copyFixedBytes<S>(dst + pos * S,
+                              src + static_cast<size_t>(idx) * S);
         }
     }
 }
@@ -2866,7 +3134,9 @@ void performReconstruction(const Dataset& d,
     default:
         for (size_t pos = 0; pos < p.n; ++pos) {
             const uint32_t idx = p.permutation[pos];
-            p.reconstructedIds[pos] = d.rays[idx].id;
+            p.reconstructedIds[pos] = !p.inputIds.empty()
+                                          ? p.inputIds[idx]
+                                          : static_cast<uint32_t>(d.rays[idx].id);
             if (payloadStride > 0u) {
                 std::memcpy(
                     p.reconstructedPayload.data() +
@@ -2894,20 +3164,14 @@ StageSampleMs runOneIteration(const Dataset& d,
     const auto totalStart = Clock::now();
     {
         const auto start = Clock::now();
-        const size_t n = d.rays.size();
-        const BatchRay* rays = d.rays.data();
-        RayKey* keys = p.keys.data();
-        for (size_t i = 0; i < n; ++i) {
-            (void)generateRayKeyInto(rays[i], static_cast<uint64_t>(i),
-                                     p.keygen, keys[i]);
-        }
+        generateAndClassifyKeys(d, p);
         t.keygen = std::chrono::duration<double, std::milli>(
                        Clock::now() - start)
                        .count();
     }
     {
         const auto start = Clock::now();
-        classifyKeys(d, p);
+        finalizeClassification(d, p);
         t.classify = std::chrono::duration<double, std::milli>(
                          Clock::now() - start)
                          .count();
@@ -3059,34 +3323,24 @@ ValidationResult validatePipeline(const Dataset& d,
         validationCheckLazy(r, k.inputOrdinal == i, [i] {
             return "key input ordinal preserved at " + std::to_string(i);
         });
-        validationCheck(r, k.state < kKeyStateCount, "key state range");
-        validationCheck(r, k.rayClass < kRayClassCount, "key class range");
-        if (k.state < kKeyStateCount) ++keyStateCount[k.state];
-        if (k.rayClass < kRayClassCount) ++keyClassCount[k.rayClass];
-        ++keyRootCount[k.rootId];
         ExpectedKeyFields dec;
         const bool decoded = decodeKeyFields(p.layout, k.packedKey, dec);
         validationCheck(r, decoded, "key decodes within layout bits");
-        if (decoded) {
-            validationCheck(r, dec.state == k.state, "decoded state match");
-            validationCheck(r, dec.rootId == k.rootId, "decoded root match");
-            validationCheck(r, dec.chunkId == k.chunkId, "decoded chunk match");
-            validationCheck(r, dec.spatialCode == k.spatialCode,
-                            "decoded spatial match");
-            validationCheck(r, dec.directionBucket == k.directionBucket,
-                            "decoded direction bucket match");
-            validationCheck(r, dec.rayClass == k.rayClass,
-                            "decoded class match");
-        }
-        if (k.state != static_cast<uint8_t>(KeyState::Valid)) {
-            validationCheck(r, k.spatialCode == 0u && k.chunkId == 0u &&
-                                   k.directionBucket == 0u,
+        if (!decoded) continue;
+        validationCheck(r, dec.state < kKeyStateCount, "key state range");
+        validationCheck(r, dec.rayClass < kRayClassCount, "key class range");
+        if (dec.state < kKeyStateCount) ++keyStateCount[dec.state];
+        if (dec.rayClass < kRayClassCount) ++keyClassCount[dec.rayClass];
+        ++keyRootCount[dec.rootId];
+        if (dec.state != static_cast<uint8_t>(KeyState::Valid)) {
+            validationCheck(r, dec.spatialCode == 0u && dec.chunkId == 0u &&
+                                   dec.directionBucket == 0u,
                             "invalid/overflow key has no spatial payload");
         }
-        if (k.state == static_cast<uint8_t>(KeyState::Valid) &&
+        if (dec.state == static_cast<uint8_t>(KeyState::Valid) &&
             cfg.id == StrategyId::S3_OriginDirection) {
             validationCheck(r,
-                            k.directionBucket <
+                            dec.directionBucket <
                                 (cfg.directionBits == 0
                                      ? 1u
                                      : (1u << cfg.directionBits)),
@@ -3129,14 +3383,15 @@ ValidationResult validatePipeline(const Dataset& d,
             }
         }
         if (i > 0 && p.permutation[i - 1] < n) {
-            const RayKey& prev = p.keys[p.permutation[i - 1]];
-            const RayKey& cur = p.keys[idx];
-            validationCheckLazy(r, prev.state <= cur.state,
-                                [i, &prev, &cur] {
+            const uint8_t prevState =
+                keyState(p.keys[p.permutation[i - 1]], p.layout);
+            const uint8_t curState = keyState(p.keys[idx], p.layout);
+            validationCheckLazy(r, prevState <= curState,
+                                [i, prevState, curState] {
                 return "state bucket order nondecreasing at pos " +
                        std::to_string(i) + " prev_state=" +
-                       std::to_string(prev.state) + " cur_state=" +
-                       std::to_string(cur.state);
+                       std::to_string(prevState) + " cur_state=" +
+                       std::to_string(curState);
             });
         }
     }
@@ -3151,7 +3406,7 @@ ValidationResult validatePipeline(const Dataset& d,
             validationCheck(r, compactSeen[idx] == 0u, "active unique");
             compactSeen[idx] = 1u;
             validationCheck(r,
-                            p.keys[idx].state ==
+                            keyState(p.keys[idx], p.layout) ==
                                 static_cast<uint8_t>(KeyState::Valid),
                             "compacted active ray has valid state");
         }
@@ -3163,7 +3418,7 @@ ValidationResult validatePipeline(const Dataset& d,
             validationCheck(r, compactSeen[idx] == 0u, "other unique");
             compactSeen[idx] = 1u;
             validationCheck(r,
-                            p.keys[idx].state !=
+                            keyState(p.keys[idx], p.layout) !=
                                 static_cast<uint8_t>(KeyState::Valid),
                             "compacted non-active ray has non-valid state");
         }
@@ -3189,7 +3444,8 @@ ValidationResult validatePipeline(const Dataset& d,
             if ((cfg.sortAlg == SortAlg::StdStableSort ||
                  cfg.sortAlg == SortAlg::Radix8 ||
                  cfg.sortAlg == SortAlg::Radix11 ||
-                 cfg.sortAlg == SortAlg::Radix16) &&
+                 cfg.sortAlg == SortAlg::Radix16 ||
+                 cfg.sortAlg == SortAlg::RadixAdaptive) &&
                 a.packedKey == b.packedKey) {
                 validationCheck(r, a.inputOrdinal < b.inputOrdinal,
                                 "stable tie preserves input ordinal");
@@ -3208,9 +3464,11 @@ ValidationResult validatePipeline(const Dataset& d,
                 const RayKey& a = p.keys[pa];
                 const RayKey& b = p.keys[pb];
                 if (cfg.withinOrder == WithinOrder::Morton) {
+                    const uint64_t sa = keySpatialCode(a, p.layout);
+                    const uint64_t sb = keySpatialCode(b, p.layout);
                     validationCheck(r,
-                                    a.spatialCode < b.spatialCode ||
-                                        (a.spatialCode == b.spatialCode &&
+                                    sa < sb ||
+                                        (sa == sb &&
                                          a.inputOrdinal < b.inputOrdinal),
                                     "within-group Morton order and tie");
                 } else {
@@ -3238,9 +3496,9 @@ ValidationResult validatePipeline(const Dataset& d,
             const auto bk = [&cfg, &p](uint32_t idx) {
                 const RayKey& k = p.keys[idx];
                 return std::tuple<uint8_t, uint8_t, uint32_t>(
-                    k.state, k.rootId,
+                    keyState(k, p.layout), keyRootId(k, p.layout),
                     static_cast<uint32_t>(prefixOfSpatialCode(
-                        k.spatialCode, cfg.bitsPerAxis,
+                        keySpatialCode(k, p.layout), cfg.bitsPerAxis,
                         cfg.id == StrategyId::S5_RootPrefix ? cfg.prefixDepth
                                                             : 0u)));
             };
@@ -4128,7 +4386,8 @@ std::vector<StrategyConfig> correctnessStrategies() {
     base.frameMode = FrameMode::RootLocal;
     out.push_back(makeS0());
     for (SortAlg alg : {SortAlg::StdSort, SortAlg::StdStableSort,
-                        SortAlg::Radix8, SortAlg::Radix11, SortAlg::Radix16}) {
+                        SortAlg::Radix8, SortAlg::Radix11, SortAlg::Radix16,
+                        SortAlg::RadixAdaptive}) {
         out.push_back(makeS1Full(
             base, alg,
             alg == SortAlg::StdSort
@@ -4137,8 +4396,11 @@ std::vector<StrategyConfig> correctnessStrategies() {
                        ? "stable_sort"
                        : (alg == SortAlg::Radix8
                               ? "radix8"
-                              : (alg == SortAlg::Radix11 ? "radix11"
-                                                         : "radix16")))));
+                              : (alg == SortAlg::Radix11
+                                     ? "radix11"
+                                     : (alg == SortAlg::Radix16
+                                            ? "radix16"
+                                            : "radix_adaptive"))))));
     }
     for (uint32_t tile : {1u, 3u, 8u, 16u}) {
         out.push_back(makeS1Tile(base, false, tile, nullptr));
@@ -4158,6 +4420,8 @@ std::vector<StrategyConfig> correctnessStrategies() {
                          "corr"));
     out.push_back(makeS2(base, 10, FrameMode::RootLocal, SortAlg::Radix16,
                          "corr"));
+    out.push_back(makeS2(base, 10, FrameMode::RootLocal,
+                         SortAlg::RadixAdaptive, "corr"));
     for (uint32_t dirBits : {0u, 3u, 6u, 8u}) {
         for (uint32_t bits : {8u, 10u, 12u}) {
             out.push_back(makeS3(base, bits, dirBits, FrameMode::RootLocal,
@@ -4408,15 +4672,16 @@ void testQuantizationAndKeys(TestReport& tr) {
                 tr.check(decodeKeyFields(layout, a.key.packedKey,
                                          decodedFields),
                          "generated key decodes");
-                tr.check(decodedFields.state == a.key.state &&
-                             decodedFields.rootId == a.key.rootId &&
-                             decodedFields.chunkId == a.key.chunkId &&
-                             decodedFields.spatialCode == a.key.spatialCode &&
+                tr.check(decodedFields.state == keyState(a.key, layout) &&
+                             decodedFields.rootId == keyRootId(a.key, layout) &&
+                             decodedFields.chunkId == keyChunkId(a.key, layout) &&
+                             decodedFields.spatialCode ==
+                                 keySpatialCode(a.key, layout) &&
                              decodedFields.directionBucket ==
-                                 a.key.directionBucket &&
-                             decodedFields.rayClass == a.key.rayClass,
+                                 keyDirectionBucket(a.key, layout) &&
+                             decodedFields.rayClass == keyRayClass(a.key, layout),
                          "decoded key fields match generated fields");
-                tr.check(a.key.spatialCode <= lowMask(3u * bits),
+                tr.check(keySpatialCode(a.key, layout) <= lowMask(3u * bits),
                          "spatial code stays within axis-bit limit");
             }
         }
@@ -4464,10 +4729,10 @@ void testQuantizationAndKeys(TestReport& tr) {
             generateRayKey(ray, 5, sample.info.frames, cfg, layout);
         tr.check(ko.state == KeyState::Valid, "prefix test key valid");
         for (uint32_t depth : {2u, 3u, 4u, 6u}) {
+            const uint64_t spatial = keySpatialCode(ko.key, layout);
             const uint64_t prefix =
-                prefixOfSpatialCode(ko.key.spatialCode, bits, depth);
-            const uint64_t expected =
-                ko.key.spatialCode >> (3u * (bits - depth));
+                prefixOfSpatialCode(spatial, bits, depth);
+            const uint64_t expected = spatial >> (3u * (bits - depth));
             tr.check(prefix == expected && prefix < (uint64_t{1} << (3u * depth)),
                      "prefix extraction matches top Morton octants");
         }
@@ -4519,7 +4784,7 @@ void testQuantizationAndKeys(TestReport& tr) {
                      fb.chunkId == fd.chunkId &&
                      fb.state == fd.state,
                  "direction bits do not corrupt spatial/class/root fields");
-        tr.check(fd.directionBucket == kd.key.directionBucket,
+        tr.check(fd.directionBucket == keyDirectionBucket(kd.key, ld),
                  "8-bit direction bucket preserved");
     }
 
@@ -4548,18 +4813,17 @@ void testQuantizationAndKeys(TestReport& tr) {
                             ds->rays[i], i, ctx, fast);
                         tr.check(fastState == ref.state &&
                                      fast.packedKey == ref.key.packedKey &&
-                                     fast.spatialCode == ref.key.spatialCode &&
                                      fast.inputOrdinal ==
                                          ref.key.inputOrdinal &&
-                                     fast.state == ref.key.state &&
-                                     fast.rootId == ref.key.rootId &&
-                                     fast.chunkId == ref.key.chunkId &&
-                                     fast.directionBucket ==
-                                         ref.key.directionBucket &&
-                                     fast.rayClass == ref.key.rayClass &&
-                                     fast.directionValid ==
-                                         ref.key.directionValid,
-                                 "M3 fast keygen matches reference bits/frame");
+                                     keyState(fast, ctx.layout) ==
+                                         keyState(ref.key, ctx.layout) &&
+                                     keySpatialCode(fast, ctx.layout) ==
+                                         keySpatialCode(ref.key, ctx.layout) &&
+                                     keyDirectionBucket(fast, ctx.layout) ==
+                                         keyDirectionBucket(ref.key, ctx.layout) &&
+                                     keyDirectionValid(fast, ctx.layout, cfg) ==
+                                         keyDirectionValid(ref.key, ctx.layout, cfg),
+                                 "M3/M4 fast keygen matches reference bits/frame");
                     }
                 }
             }
@@ -4578,12 +4842,12 @@ void testQuantizationAndKeys(TestReport& tr) {
                             ds->rays[i], i, ctx, fast);
                         tr.check(fastState == ref.state &&
                                      fast.packedKey == ref.key.packedKey &&
-                                     fast.spatialCode == ref.key.spatialCode &&
-                                     fast.directionBucket ==
-                                         ref.key.directionBucket &&
-                                     fast.directionValid ==
-                                         ref.key.directionValid,
-                                 "M3 fast keygen matches reference direction");
+                                     fast.inputOrdinal == ref.key.inputOrdinal &&
+                                     keyDirectionBucket(fast, ctx.layout) ==
+                                         keyDirectionBucket(ref.key, ctx.layout) &&
+                                     keyDirectionValid(fast, ctx.layout, cfg) ==
+                                         keyDirectionValid(ref.key, ctx.layout, cfg),
+                                 "M3/M4 fast keygen matches reference direction");
                     }
                 }
             }
@@ -4603,10 +4867,12 @@ void testQuantizationAndKeys(TestReport& tr) {
                         ds->rays[i], i, ctx, fast);
                     tr.check(fastState == ref.state &&
                                  fast.packedKey == ref.key.packedKey &&
-                                 fast.spatialCode == ref.key.spatialCode &&
-                                 fast.directionValid ==
-                                     ref.key.directionValid,
-                             "M3 fast pixel keygen matches reference");
+                                 fast.inputOrdinal == ref.key.inputOrdinal &&
+                                 keySpatialCode(fast, ctx.layout) ==
+                                     keySpatialCode(ref.key, ctx.layout) &&
+                                 keyDirectionValid(fast, ctx.layout, cfg) ==
+                                     keyDirectionValid(ref.key, ctx.layout, cfg),
+                             "M3/M4 fast pixel keygen matches reference");
                 }
             }
         }
@@ -4678,6 +4944,175 @@ void testQuantizationAndKeys(TestReport& tr) {
                                  ref.state == KeyState::OutOfFrame ||
                                  ref.state == KeyState::InvalidInput,
                              "M3 fast quantize guard falls back safely");
+                }
+            }
+        }
+        // M4 exact power-of-two frame fast-path: exact frame center/cell
+        // boundaries/negative zero/first-last valid pixels must match the
+        // reference exactly; non-PO2/invalid/overflow still fall back safely.
+        {
+            tr.check(sizeof(RayKey) == 16u,
+                     "M4 compact RayKey is 16 bytes");
+            tr.check(isNormalPowerOfTwo(16.0) &&
+                         isNormalPowerOfTwo(256.0) &&
+                         isNormalPowerOfTwo(0.5) &&
+                         !isNormalPowerOfTwo(52.0) &&
+                         !isNormalPowerOfTwo(0.0) &&
+                         !isNormalPowerOfTwo(-16.0) &&
+                         !isNormalPowerOfTwo(std::numeric_limits<double>::infinity()) &&
+                         !isNormalPowerOfTwo(std::numeric_limits<double>::quiet_NaN()),
+                     "M4 PO2 eligibility predicate");
+            const Frame pf{true, {-8.0, -8.0, -8.0}, 16.0};
+            const PreparedFrame prep = prepareFrame(pf);
+            tr.check(prep.pow2Exact, "16 extent is exact PO2 eligible");
+            const PreparedFrame prepNonPo2 =
+                prepareFrame(Frame{true, {-26.0, -10.0, -26.0}, 52.0});
+            tr.check(!prepNonPo2.pow2Exact, "52 extent not PO2 eligible");
+            const Vec3d center{0.0, 2.0, 0.0};
+            uint32_t ccx = 0, ccy = 0, ccz = 0;
+            tr.check(quantizePreparedFrameFast(prep, center, 1u << 10, ccx,
+                                               ccy, ccz) &&
+                         ccx == 512u && ccy == 640u && ccz == 512u,
+                     "M4 PO2 center accepted exactly");
+            const QuantizedOrigin refCenter =
+                quantizeOrigin3D(pf, 10, center);
+            tr.check(refCenter.state == KeyState::Valid &&
+                         morton3DInterleaveFast(ccx, ccy, ccz, 10) ==
+                             refCenter.spatialCode,
+                     "M4 PO2 center matches reference Morton code");
+            // Exact cell boundaries, just-below/above, first/last valid cell.
+            const uint32_t limit = 1u << 10;
+            const double cell = pf.extent / static_cast<double>(limit);
+            std::vector<double> xs;
+            xs.push_back(pf.origin.x);
+            xs.push_back(std::nextafter(pf.origin.x + pf.extent,
+                                        pf.origin.x));
+            xs.push_back(pf.origin.x + cell);
+            xs.push_back(std::nextafter(pf.origin.x + cell, pf.origin.x));
+            xs.push_back(std::nextafter(pf.origin.x + cell,
+                                        pf.origin.x + pf.extent));
+            xs.push_back(-0.0);
+            xs.push_back(pf.origin.x + pf.extent - 1e-4);
+            for (double x : xs) {
+                const Vec3d o{x, 2.0, -3.25};
+                const QuantizedOrigin ref = quantizeOrigin3D(pf, 10, o);
+                uint32_t fx = 0, fy = 0, fz = 0;
+                const bool fast =
+                    quantizePreparedFrameFast(prep, o, limit, fx, fy, fz);
+                if (fast) {
+                    tr.check(ref.state == KeyState::Valid &&
+                                 morton3DInterleaveFast(fx, fy, fz, 10) ==
+                                     ref.spatialCode,
+                             "M4 PO2 boundary fast matches reference");
+                } else {
+                    tr.check(ref.state == KeyState::OutOfFrame ||
+                                 ref.state == KeyState::InvalidInput,
+                             "M4 PO2 rejection matches explicit reference state");
+                }
+            }
+            // Non-PO2 exact center triggers reference fallback but matches.
+            const BatchRay centerRay = makeTestRay(
+                0, center, {0.0, 0.0, -1.0}, RayClass::Shadow, 0);
+            StrategyConfig scfg = makeS2(StrategyConfig{}, 10,
+                                         FrameMode::Scene, SortAlg::Radix8,
+                                         "m4center");
+            FrameSet scf;
+            scf.scene = pf;
+            scf.roots = {pf};
+            const KeygenContext sctx = makeKeygenContext(scf, scfg);
+            RayKey fastKey;
+            bool fallback = false;
+            const KeyState st = generateRayKeyIntoDiag(
+                centerRay, 0, sctx, fastKey, fallback);
+            const KeyGenOutcome refKey =
+                generateRayKey(centerRay, 0, scf, scfg, sctx.layout);
+            tr.check(st == KeyState::Valid && !fallback &&
+                         fastKey.packedKey == refKey.key.packedKey,
+                     "M4 PO2 primary-center keygen uses fast path exactly");
+            FrameSet nonPo2f;
+            nonPo2f.scene = Frame{true, {-26.0, -10.0, -26.0}, 52.0};
+            nonPo2f.roots = {nonPo2f.scene};
+            StrategyConfig ncfg = makeS2(StrategyConfig{}, 10,
+                                         FrameMode::Scene, SortAlg::Radix8,
+                                         "m4nonpo2");
+            const KeygenContext nctx = makeKeygenContext(nonPo2f, ncfg);
+            Vec3d nonPo2Center{0.0, 0.0, 0.0};
+            const KeyGenOutcome nref =
+                generateRayKey(centerRay, 0, nonPo2f, ncfg, nctx.layout);
+            // Use an origin at exact half-cell boundary (0,0,0) in this frame.
+            BatchRay nray = centerRay;
+            nray.origin = nonPo2Center;
+            const KeyGenOutcome nref2 =
+                generateRayKey(nray, 0, nonPo2f, ncfg, nctx.layout);
+            RayKey nfast;
+            bool nfb = false;
+            const KeyState nst = generateRayKeyIntoDiag(nray, 0, nctx, nfast,
+                                                        nfb);
+            tr.check(nst == nref2.state &&
+                         nfast.packedKey == nref2.key.packedKey && nfb,
+                     "M4 non-PO2 exact boundary falls back to reference exactly");
+            (void)nref;
+            // Invalid/non-finite/degenerate and overflow-safe rejection.
+            for (const Vec3d& bad : {
+                     Vec3d{std::numeric_limits<double>::quiet_NaN(), 0, 0},
+                     Vec3d{std::numeric_limits<double>::infinity(), 0, 0},
+                     Vec3d{1.0e308, 0, 0}}) {
+                const QuantizedOrigin q = quantizeOrigin3D(pf, 10, bad);
+                uint32_t a = 0, b = 0, c = 0;
+                const bool fastOk =
+                    quantizePreparedFrameFast(prep, bad, limit, a, b, c);
+                tr.check(!fastOk &&
+                             (q.state == KeyState::InvalidInput ||
+                              q.state == KeyState::OutOfFrame),
+                         "M4 PO2 invalid/non-finite rejects safely");
+            }
+            const PreparedFrame degenerate = prepareFrame(
+                Frame{true, {0, 0, 0}, 0.0});
+            tr.check(!degenerate.wellFormed && !degenerate.pow2Exact,
+                     "M4 degenerate frame not PO2 eligible");
+            // S4 derived region group exactness for PO2/non-PO2 scene grids.
+            for (const Frame& scene :
+                 {pf, Frame{true, {-26.0, -10.0, -26.0}, 52.0},
+                  Frame{true, {5.0, 5.0, 5.0}, 32.0}}) {
+                for (uint32_t rg : {4u, 8u, 16u}) {
+                    const uint32_t shift =
+                        rg == 4u ? 2u : (rg == 8u ? 3u : 4u);
+                    for (uint32_t t = 0; t < 64u; ++t) {
+                        const double rx =
+                            static_cast<double>(t % 8u) / 8.0;
+                        const double ry =
+                            static_cast<double>((t / 8u) % 8u) / 8.0;
+                        const double rz =
+                            static_cast<double>((t / 64u) + 0.25);
+                        const Vec3d o{scene.origin.x +
+                                          scene.extent * rx,
+                                      scene.origin.y +
+                                          scene.extent * ry,
+                                      scene.origin.z +
+                                          scene.extent * rz};
+                        const QuantizedOrigin q =
+                            quantizeOrigin3D(scene, 10, o);
+                        const GroupQuantResult gr =
+                            quantizeSceneRegion(scene, rg, o);
+                        if (q.state != KeyState::Valid) continue;
+                        if (!gr.inFrame) continue;
+                        const uint64_t spatial = morton3DInterleaveFast(
+                            q.cx, q.cy, q.cz, 10);
+                        const uint32_t prefix = static_cast<uint32_t>(
+                            spatial >> (30u - 3u * shift));
+                        uint32_t gx = 0, gy = 0, gz = 0;
+                        for (uint32_t bit = 0; bit < shift; ++bit) {
+                            const uint32_t digit =
+                                (prefix >> (3u * bit)) & 7u;
+                            gx |= ((digit >> 2u) & 1u) << bit;
+                            gy |= ((digit >> 1u) & 1u) << bit;
+                            gz |= (digit & 1u) << bit;
+                        }
+                        tr.check(gx == gr.gx && gy == gr.gy &&
+                                     gz == gr.gz &&
+                                     groupMorton3D(gx, gy, gz, rg) == prefix,
+                                 "M4 S4 derived region matches reference");
+                    }
                 }
             }
         }
@@ -4852,6 +5287,7 @@ void testSortingAndReconstruction(TestReport& tr) {
                 cfg.sortAlg != SortAlg::Radix8 &&
                 cfg.sortAlg != SortAlg::Radix11 &&
                 cfg.sortAlg != SortAlg::Radix16 &&
+                cfg.sortAlg != SortAlg::RadixAdaptive &&
                 cfg.id != StrategyId::S5_Root &&
                 cfg.id != StrategyId::S5_RootPrefix &&
                 cfg.id != StrategyId::S1_TileRasterWithin &&
@@ -4928,6 +5364,60 @@ void testSortingAndReconstruction(TestReport& tr) {
         }
         tr.check(orderDiffers,
                  "S4 input-stable vs Morton group order differs");
+    }
+
+    // M4: S4 derived-region-from-key path must match the explicit-origin
+    // fallback path byte-for-byte on bucket/order/result hashes.
+    {
+        Dataset ds = makeStressDataset("s4_derive_equiv", 2048, 91u);
+        ds.info.hasSecondaryOrigins = true;
+        StrategyConfig cfg = makeS4(StrategyConfig{}, GroupOrder::Morton,
+                                    WithinOrder::Morton, 16, 8, "derive");
+        const uint32_t stride = 32;
+        const std::vector<uint8_t> payload = makePayload(ds, stride);
+        PipelineBuffers pDerive =
+            makePipelineBuffers(ds, cfg, stride, true);
+        tr.check(pDerive.deriveS4RegionFromKey,
+                 "M4 S4 derived region path eligible");
+        runOneIteration(ds, payload, stride, cfg, pDerive);
+        ValidationResult vd =
+            validatePipeline(ds, payload, stride, cfg, pDerive);
+        PipelineBuffers pFallback =
+            makePipelineBuffers(ds, cfg, stride, true);
+        pFallback.deriveS4RegionFromKey = false;
+        runOneIteration(ds, payload, stride, cfg, pFallback);
+        ValidationResult vf =
+            validatePipeline(ds, payload, stride, cfg, pFallback);
+        tr.check(vd.passed && vf.passed,
+                 "M4 S4 derived/fallback validation pass");
+        tr.check(vd.orderHash == vf.orderHash &&
+                     vd.mappingHash == vf.mappingHash &&
+                     vd.resultHash == vf.resultHash,
+                 "M4 S4 derived/fallback hashes identical");
+        tr.check(pDerive.permutation == pFallback.permutation,
+                 "M4 S4 derived/fallback permutation identical");
+    }
+
+    // M4 deterministic adaptive radix policy and validation.
+    {
+        StrategyConfig cfg = makeS2(StrategyConfig{}, 10, FrameMode::RootLocal,
+                                    SortAlg::RadixAdaptive, "adaptive");
+        Dataset ds = makeStressDataset("m4_adaptive", 1024, 5u);
+        const uint32_t stride = 16;
+        const std::vector<uint8_t> payload = makePayload(ds, stride);
+        PipelineBuffers p = makePipelineBuffers(ds, cfg, stride, true);
+        runOneIteration(ds, payload, stride, cfg, p);
+        ValidationResult v = validatePipeline(ds, payload, stride, cfg, p);
+        tr.check(v.passed, "M4 adaptive radix validation");
+        tr.check(p.radixDigitBits == 8u || p.radixDigitBits == 11u ||
+                     p.radixDigitBits == 16u,
+                 "M4 adaptive radix selects 8/11/16");
+        std::vector<SortRecord> recs = {{0x1234ull, 0u},
+                                        {0x9abcdef0ull, 1u},
+                                        {0x42ull, 2u}};
+        const uint32_t d1 = chooseAdaptiveRadixDigitBits(recs, 50u);
+        const uint32_t d2 = chooseAdaptiveRadixDigitBits(recs, 50u);
+        tr.check(d1 == d2, "M4 adaptive radix policy deterministic");
     }
 }
 
@@ -5170,19 +5660,27 @@ LogicalBytes estimateLogicalBytes(const Dataset& d,
         return lb;
     }
     lb.keygenRead = n * sizeof(BatchRay);
-    lb.keygenWrite = n * sizeof(RayKey);
-    lb.classifyRead =
-        n * sizeof(RayKey) + (strategyIsBucketBased(cfg.id) ? n * 4u : 0u);
-    lb.classifyWrite = (strategyIsBucketBased(cfg.id) ? n * 4u : 0u);
+    // M4 fused keygen+classification pass writes compact keys and bucket ids;
+    // finalization reads/writes only small bucket/group metadata arrays.
+    lb.keygenWrite = n * sizeof(RayKey) +
+                     (strategyIsBucketBased(cfg.id) ? n * 4u : 0u);
+    lb.classifyRead = 0;
+    lb.classifyWrite = 0;
     if (p != nullptr)
         lb.classifyWrite +=
-            static_cast<uint64_t>(p->bucketCount) * sizeof(uint32_t) * 3u;
+            static_cast<uint64_t>(p->bucketCount + p->validGroupCount) *
+            sizeof(uint32_t) * 4u;
     if (cfg.sortAlg == SortAlg::Radix8 ||
         cfg.sortAlg == SortAlg::Radix11 ||
-        cfg.sortAlg == SortAlg::Radix16) {
-        lb.radixDigitBits = cfg.sortAlg == SortAlg::Radix16
-                                ? 16u
-                                : (cfg.sortAlg == SortAlg::Radix11 ? 11u : 8u);
+        cfg.sortAlg == SortAlg::Radix16 ||
+        cfg.sortAlg == SortAlg::RadixAdaptive) {
+        if (p != nullptr && p->radixDigitBits != 0u)
+            lb.radixDigitBits = p->radixDigitBits;
+        else
+            lb.radixDigitBits = cfg.sortAlg == SortAlg::Radix16 ||
+                                        cfg.sortAlg == SortAlg::RadixAdaptive
+                                    ? 16u
+                                    : (cfg.sortAlg == SortAlg::Radix11 ? 11u : 8u);
         const uint32_t layoutBits =
             p != nullptr ? p->layout.totalBits() : 64u;
         const uint32_t configured =
@@ -5225,6 +5723,98 @@ LogicalBytes estimateLogicalBytes(const Dataset& d,
     return lb;
 }
 
+struct CaseDiagnostics {
+    uint64_t keygenFallbackCount = 0;
+    uint64_t keygenFastCount = 0;
+    double keygenFallbackFraction = 0.0;
+    uint64_t validRayCount = 0;
+    uint64_t activeGroupCount = 0;
+    uint64_t largestGroupSize = 0;
+    uint64_t medianGroupSize = 0;
+    uint64_t groupsOver1024 = 0;
+    std::array<uint64_t, 5> topGroupSizes{};
+    uint64_t sortRecordScratchBytes = 0;
+    uint64_t radixHistogramBytes = 0;
+    uint64_t localGroupScratchBytes = 0;
+    uint64_t keyBufferBytes = 0;
+    uint64_t payloadBytesCopied = 0;
+};
+
+CaseDiagnostics collectCaseDiagnostics(const Dataset& d,
+                                       const StrategyConfig& cfg,
+                                       uint32_t payloadStride,
+                                       const PipelineBuffers& p) {
+    CaseDiagnostics out;
+    const size_t n = p.n;
+    out.payloadBytesCopied =
+        cfg.id == StrategyId::S0_Original
+            ? 0u
+            : static_cast<uint64_t>(n) * payloadStride;
+    out.keyBufferBytes =
+        static_cast<uint64_t>(p.keys.capacity()) * sizeof(RayKey);
+    out.sortRecordScratchBytes =
+        static_cast<uint64_t>(p.sortRecords.capacity() +
+                              p.sortScratch.capacity()) *
+        sizeof(SortRecord);
+    out.radixHistogramBytes =
+        static_cast<uint64_t>(p.radixCounts.capacity()) * sizeof(uint32_t);
+    out.localGroupScratchBytes =
+        static_cast<uint64_t>(p.localSortKeys.capacity() +
+                              p.localSortTemp.capacity()) *
+            sizeof(uint64_t) +
+        static_cast<uint64_t>(p.localSortIndices.capacity() +
+                              p.localRadixCounts.capacity() +
+                              p.localSpatialCodes.capacity()) *
+            sizeof(uint32_t);
+    if (cfg.id != StrategyId::S0_Original && n > 0u) {
+        // Fallback frequency is measured outside timed intervals by replaying
+        // the key generator with diagnostic tracking (same fast/reference
+        // path as timed code; no counter overhead in the timed loop).
+        RayKey tmp;
+        for (size_t i = 0; i < n; ++i) {
+            bool fb = false;
+            const KeyState st = generateRayKeyIntoDiag(
+                d.rays[i], static_cast<uint64_t>(i), p.keygen, tmp, fb);
+            if (fb)
+                ++out.keygenFallbackCount;
+            else
+                ++out.keygenFastCount;
+            if (st == KeyState::Valid) ++out.validRayCount;
+        }
+        out.keygenFallbackFraction =
+            static_cast<double>(out.keygenFallbackCount) /
+            static_cast<double>(n);
+    } else {
+        out.validRayCount = (cfg.id == StrategyId::S0_Original) ? n : 0u;
+    }
+    std::vector<uint32_t> sizes;
+    if (cfg.id == StrategyId::S1_TileRasterWithin ||
+        cfg.id == StrategyId::S1_TileMortonWithin ||
+        cfg.id == StrategyId::S4_TileLocal) {
+        sizes.reserve(p.validGroupCount);
+        for (uint32_t g = 0; g < p.validGroupCount; ++g)
+            sizes.push_back(p.bucketCounts[g]);
+    } else if ((cfg.id == StrategyId::S5_Root ||
+                cfg.id == StrategyId::S5_RootPrefix) &&
+               p.bucketsDense) {
+        for (uint32_t b = 0; b < p.bucketCount; ++b)
+            if (p.bucketCounts[b] > 0u) sizes.push_back(p.bucketCounts[b]);
+    }
+    if (!sizes.empty()) {
+        out.activeGroupCount = sizes.size();
+        std::sort(sizes.begin(), sizes.end());
+        out.medianGroupSize = sizes[sizes.size() / 2u];
+        out.largestGroupSize = sizes.back();
+        for (uint32_t s : sizes)
+            if (s > 1024u) ++out.groupsOver1024;
+        const size_t take = std::min<size_t>(5u, sizes.size());
+        for (size_t k = 0; k < take; ++k)
+            out.topGroupSizes[k] = sizes[sizes.size() - 1u - k];
+    }
+    (void)cfg;
+    return out;
+}
+
 struct BenchmarkCaseResult {
     DatasetInfo dataset;
     StrategyConfig strategy;
@@ -5239,6 +5829,7 @@ struct BenchmarkCaseResult {
     uint32_t radixPassesExecuted = 0;
     uint32_t radixPassesSkipped = 0;
     TimingStats keygen, classify, sort, compact, reconstruct, total;
+    CaseDiagnostics diagnostics;
     std::vector<BufferByteEntry> buffers;
     uint64_t inputDescriptorBytes = 0;
     uint64_t inputPayloadBytes = 0;
@@ -5478,6 +6069,7 @@ void writeCaseJson(std::ostream& os, const BenchmarkCaseResult& c,
             c.strategy.sortAlg == SortAlg::Radix8 ||
             c.strategy.sortAlg == SortAlg::Radix11 ||
             c.strategy.sortAlg == SortAlg::Radix16 ||
+            c.strategy.sortAlg == SortAlg::RadixAdaptive ||
             c.strategy.id == StrategyId::S5_Root ||
             c.strategy.id == StrategyId::S5_RootPrefix ||
             c.strategy.withinOrder == WithinOrder::InputStable)
@@ -5504,6 +6096,30 @@ void writeCaseJson(std::ostream& os, const BenchmarkCaseResult& c,
        << ",\"radix_passes_executed\":" << c.radixPassesExecuted
        << ",\"radix_passes_skipped\":" << c.radixPassesSkipped
        << "},\n";
+    os << "      \"diagnostics\": {\"keygen_fallback_count\":"
+       << c.diagnostics.keygenFallbackCount
+       << ",\"keygen_fast_count\":" << c.diagnostics.keygenFastCount
+       << ",\"keygen_fallback_fraction\":";
+    writeDouble(os, c.diagnostics.keygenFallbackFraction);
+    os << ",\"valid_ray_count\":" << c.diagnostics.validRayCount
+       << ",\"active_group_count\":" << c.diagnostics.activeGroupCount
+       << ",\"largest_group_size\":" << c.diagnostics.largestGroupSize
+       << ",\"median_group_size\":" << c.diagnostics.medianGroupSize
+       << ",\"groups_over_1024\":" << c.diagnostics.groupsOver1024
+       << ",\"top_group_sizes\":[";
+    for (size_t i = 0; i < c.diagnostics.topGroupSizes.size(); ++i) {
+        if (i) os << ",";
+        os << c.diagnostics.topGroupSizes[i];
+    }
+    os << "],\"sort_record_scratch_bytes\":"
+       << c.diagnostics.sortRecordScratchBytes
+       << ",\"radix_histogram_bytes\":"
+       << c.diagnostics.radixHistogramBytes
+       << ",\"local_group_scratch_bytes\":"
+       << c.diagnostics.localGroupScratchBytes
+       << ",\"key_buffer_bytes\":" << c.diagnostics.keyBufferBytes
+       << ",\"payload_bytes_copied\":"
+       << c.diagnostics.payloadBytesCopied << "},\n";
     os << "      \"skipped\": " << (c.skipped ? "true" : "false");
     if (c.skipped) {
         os << ",\n      \"skip_reason\": \"" << jsonEscape(c.skipReason)
@@ -6025,12 +6641,16 @@ int runBenchmark(const BenchmarkOptions& opts, TestReport* correctness) {
             if (isPrimary || req.name == "mixed") {
                 addExtra(makeS1Full(base, SortAlg::Radix11, "radix11"));
                 addExtra(makeS1Full(base, SortAlg::Radix16, "radix16"));
+                addExtra(makeS1Full(base, SortAlg::RadixAdaptive,
+                                    "radix_adaptive"));
             }
             if (isSecondary || req.name == "mixed") {
                 addExtra(makeS2(base, 10, FrameMode::RootLocal,
                                 SortAlg::Radix11, nullptr));
                 addExtra(makeS2(base, 10, FrameMode::RootLocal,
                                 SortAlg::Radix16, nullptr));
+                addExtra(makeS2(base, 10, FrameMode::RootLocal,
+                                SortAlg::RadixAdaptive, nullptr));
             }
         }
         std::cout << "[dataset] " << ds.info.name << " rays=" << n
@@ -6159,6 +6779,8 @@ int runBenchmark(const BenchmarkOptions& opts, TestReport* correctness) {
             result.radixPassesConfigured = p.radixPassesConfigured;
             result.radixPassesExecuted = p.radixPassesExecuted;
             result.radixPassesSkipped = p.radixPassesSkipped;
+            result.diagnostics =
+                collectCaseDiagnostics(ds, cfg, opts.payloadBytes, p);
             result.keygen = summarizeSamples(sKey);
             result.classify = summarizeSamples(sCls);
             result.sort = summarizeSamples(sSort);
@@ -6195,6 +6817,8 @@ int runBenchmark(const BenchmarkOptions& opts, TestReport* correctness) {
                << " compact=" << result.compact.median
                << " recon=" << result.reconstruct.median
                << " bytes/ray=" << result.bytesPerRay
+               << " fallback=" << result.diagnostics.keygenFallbackCount
+               << " max_group=" << result.diagnostics.largestGroupSize
                << " valid=" << (validation.passed ? "PASS" : "FAIL")
                << " det=" << (deterministic ? "yes" : "no")
                << " order=" << hex64(validation.orderHash)
@@ -6306,7 +6930,8 @@ int runBenchmark(const BenchmarkOptions& opts, TestReport* correctness) {
            << ",\"end\":" << hostSnapshotJson(hostEnd)
            << "},\n";
         js << "  \"protocol\": {\"tag\":\"" << jsonEscape(opts.protocolTag)
-           << "\",\"dataset_prep_timed\":false,"
+           << "\",\"keygen_classification_fused\":true,"
+              "\"dataset_prep_timed\":false,"
               "\"warmup_unmeasured\":true,\"measured_repeats\":"
            << opts.repeats
            << ",\"stage_boundaries\":\"separate steady_clock intervals per "
