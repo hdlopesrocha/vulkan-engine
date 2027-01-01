@@ -301,9 +301,13 @@ inline void addBodyCapsule(std::vector<CharacterPrimitive>& prims,
 inline CharacterSdfModel buildTestBodyModel(
     const GarmentBodyMeasurements& m) {
     std::vector<CharacterPrimitive> prims;
+    // Body ellipsoid follows the calibrated anatomical torso envelope used
+    // by the garment builder (soft-tissue/pectoral padding on top of the
+    // proportional base) so fitted/regular clearances stay positive while a
+    // zero-clearance garment genuinely penetrates.
     addBodyEllipsoid(prims, m.chest,
-                     glm::vec3(m.chestWidth * 0.5f, 0.19f,
-                               m.chestDepth * 0.5f));
+                     glm::vec3(m.chestWidth * 0.5f + 0.014f, 0.19f,
+                               m.chestDepth * 0.5f + 0.030f));
     addBodyEllipsoid(prims, glm::vec3(0.0f, m.waistY(), 0.0f),
                      glm::vec3(m.waistWidth * 0.5f, 0.13f,
                                m.waistDepth * 0.5f));
@@ -315,8 +319,11 @@ inline CharacterSdfModel buildTestBodyModel(
     addBodyEllipsoid(prims, glm::vec3(0.0f, m.head.y + 0.06f, 0.0f),
                      glm::vec3(0.09f, 0.115f, 0.095f));
     for (int s = 0; s < 2; ++s) {
-        addBodyCapsule(prims, m.shoulder[s], m.elbow[s], 0.048f, 0.040f);
-        addBodyCapsule(prims, m.elbow[s], m.wrist[s], 0.040f, 0.031f);
+        // Slim arm capsules leave a clear armpit gap beside the calibrated
+        // chest envelope (the fixture has vertical arm segments, so generous
+        // radii would bridge chest and arm into one merged body lobe).
+        addBodyCapsule(prims, m.shoulder[s], m.elbow[s], 0.036f, 0.030f);
+        addBodyCapsule(prims, m.elbow[s], m.wrist[s], 0.030f, 0.024f);
         addBodyCapsule(prims, m.hip[s], m.knee[s], 0.076f, 0.055f);
         addBodyCapsule(prims, m.knee[s], m.ankle[s], 0.055f, 0.038f);
         addBodyEllipsoid(

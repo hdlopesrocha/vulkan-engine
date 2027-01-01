@@ -1474,6 +1474,16 @@ bool OutfitRuntime::setMaterialWearEnabled(const std::string& instanceId,
     return true;
 }
 
+uint32_t OutfitRuntime::lastCorrectedSampleCount() const {
+    uint32_t total = 0u;
+    for (const auto& [id, entry] : entries_) {
+        (void)id;
+        if (entry.config.enabled && entry.deformerReady)
+            total += entry.deformer.stats().correctedSampleCount;
+    }
+    return total;
+}
+
 void OutfitRuntime::invalidatePoseCaches() {
     for (auto& [id, entry] : entries_) {
         (void)id;
@@ -1526,11 +1536,12 @@ bool OutfitRuntime::fitAllWithAdjustments(std::string* error) {
             return false;
         }
         const GarmentDefinition* def = &resolvedDef;
-        const GarmentFitProfile profile = entry.config.fitProfileExplicit
-                                              ? entry.config.fitProfile
-                                              : def->defaultFitProfile;
+        const GarmentFitProfile fitProfile =
+            entry.config.fitProfileExplicit
+                ? entry.config.fitProfile
+                : def->defaultFitProfile;
         GarmentFitParameters fit = entry.config.fitProfileExplicit
-            ? GarmentBodyFitter::resolveFit(*def, profile)
+            ? GarmentBodyFitter::resolveFit(*def, fitProfile)
             : def->defaultFit;
         fit.sanitize();
         for (const auto& [key, value] : entry.config.fitOverrides) {
@@ -1576,7 +1587,7 @@ bool OutfitRuntime::fitAllWithAdjustments(std::string* error) {
         if (entry.fittedValid && entry.fittedKey == combined) {
             ++fitReuseCount_;
         } else {
-            OutfitProfileScope fitProfile(
+            OutfitProfileScope fitScope(
                 &profiler_, ClothesLabProfileStage::Fitting);
             GarmentGeometryTemplate built = GarmentBodyFitter::fitAtDetailLod(
                 *def, body_, fit, detailLod_, &localError);
@@ -1860,7 +1871,8 @@ const GarmentMaterialSet* OutfitRuntime::materials(
 
 bool OutfitRuntime::deformOutfit(const CharacterSkeleton& skeleton,
                                  const SkeletonPose& pose,
-                                 std::string* error) {
+                                 std::string* error,
+                                 const CharacterSdfModel* collisionBody) {
     OutfitProfileScope profile(&profiler_,
                                ClothesLabProfileStage::Deformation);
     std::string fitError;
@@ -1902,7 +1914,7 @@ bool OutfitRuntime::deformOutfit(const CharacterSkeleton& skeleton,
             entry.deformerFittedKey = entry.fittedKey;
         }
         GarmentGeometryTemplate posed;
-        if (!entry.deformer.update(pose, posed, nullptr, 0.002f, error))
+        if (!entry.deformer.update(pose, posed, collisionBody, 0.0025f, error))
             return false;
         entry.posed = std::move(posed);
         entry.posedValid = true;

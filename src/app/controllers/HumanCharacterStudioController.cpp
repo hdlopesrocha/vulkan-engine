@@ -1768,6 +1768,7 @@ void HumanCharacterStudioController::clear() {
     library_.clear();
     bodies_.clear();
     characterWords_.clear();
+    characterFieldModel_.clear();
     editProfile_ = CharacterAnatomyProfile::defaultHuman();
     document_ = nullptr;
     configured_ = false;
@@ -6492,6 +6493,7 @@ void HumanCharacterStudioController::rebuildBodies() {
     const Clock::time_point start = Clock::now();
     bodies_.clear();
     characterWords_.clear();
+    characterFieldModel_.clear();
     if (!configured_) {
         poseDirty_ = false;
         updateDiagnostics();
@@ -6523,6 +6525,7 @@ void HumanCharacterStudioController::rebuildBodies() {
                              isolatedSkullBone_, isolatedSkullRegion_,
                              isolatedSkullSide_);
     const CharacterSdfModel& model = primaryInfo.model;
+    characterFieldModel_ = model;
     const uint32_t surfaceGroupCount = primaryInfo.surfaceGroupCount;
     const uint32_t domainCount = primaryInfo.domainCount;
     const uint32_t primitiveNodeCount = primaryInfo.primitiveNodeCount;

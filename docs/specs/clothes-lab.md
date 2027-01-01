@@ -563,3 +563,59 @@ run.
 | 4 | Expanded asset catalogue + `.vkclothing`/`.vkoutfit` serialization/library | Multiple distinct designs per category, versioned validation/round-trip, catalogue loading. |
 | 5 | Clothes Lab scene and UI | Isolated Clothes Lab scene, catalogue/equip/replace/outfit editor, fit/material controls, immediate viewport update. |
 | 6 | Validation, materials polish, diagnostics/performance measurement | Animation pose validation, material/pattern set, measured performance diagnostics and documentation/PDF/feed updates. |
+
+## 15. Runtime validation, closure and capture controls
+
+The standalone Clothes Lab CPU suites (`scripts/test_clothes_lab.sh` phases
+1--10 and `scripts/test_clothes_lab_showcase.sh`) cover the data, geometry,
+fitting, deformation, material-record, outfit, controller, widget-contract and
+showcase-project layers without a GPU. Runtime Maximum-quality validation uses
+`scripts/capture_clothes_lab_validation.py` with the manifest
+`scripts/clothes_lab_validation_manifest.json`; it launches the real Vulkan
+agent server/direct hidden-window app under the shared build/GPU lock, captures
+1280x720 PNGs through `/render`, records build/device/RSS/hash metadata and
+scans every server log for validation/device-loss errors. Evidence lives under
+`logs/clothes-lab-validation/` (preserving the earlier blocked-phase evidence
+and `logs/clothes-lab/` captures).
+
+Narrow capture-only environment overrides in `MyApp::syncClothesLabRuntime`
+drive the same `ClothesLabController`/`OutfitRuntime` paths as the UI and never
+alter runs when unset: `VULKAN_CLOTHES_CAPTURE_OUTFIT`,
+`VULKAN_CLOTHES_CAPTURE_GARMENTS` (comma-separated garment IDs),
+`VULKAN_CLOTHES_CAPTURE_FIT`, `..._LAYER_MODE`, `..._DISPLAY_MODE`,
+`..._DETAIL_LOD`, `..._CAMERA`, `..._ANIMATION`, `..._ROTATION` and
+`..._POSE` (skeleton pose preset key). The scene document's
+`clothesLab.defaultOutfit`/`outfitDirectory` values are now read instead of a
+hard-coded casual outfit. `OutfitRuntime::deformOutfit` and
+`ClothesLabController::updatePose` accept an optional `const CharacterSdfModel*`
+collision body (default `nullptr`, preserving all existing callers), and
+`HumanCharacterStudioController::characterFieldModel()` exposes the published
+anatomy field. The optional path runs radial local clearance correction (only
+on major shell sweeps and changed poses) and has a CPU regression; the default
+`MyApp::syncClothesLabRuntime` sync passes `nullptr` in this closure so the
+captures exercise the geometric fit margins without runtime radius
+over-expansion. The published-field -> runtime collision correction path is
+therefore API-complete and unit-tested but opt-in/not enabled by default.
+
+Runtime closure fixes within the existing SDF-first architecture: hollow
+sleeve/leg/boot-shell cavities now follow the local outer profile with a
+uniform fabric wall and thin CSG cut blend (previously a minimum-radius capsule
+or fixed ellipsoid eroded or cut through thin shells); the GPU combined-field
+evaluator now subtracts kind-4 swept-tube cuts with `rmCharSweptTube` instead
+of the legacy round-cone fallback; torso/leg/arm envelopes use calibrated
+anatomical soft-tissue margins and never shrink below the calibrated body when
+a design requests a slim `widthScale`/`depthScale`/`thighScale`/`kneeScale`/
+`calfScale` below 1; Fitted-profile regional clearances preserve a positive
+margin for the real avatar; shoulder/arm axes sit on the skeleton with the
+minimum outward offset needed to clear the chest envelope and profile-matched
+cavities; collar/cuff/hem rings orient along the parent limb/torso axis; boot
+sole/upper/heel/toe-spring placement uses the foot coordinate frame (`ankleZ`)
+instead of ankle height; coat pockets sit at waist/hip height, mirrored chest
+pockets follow the shell width envelope and cargo/knee detail placement
+follows the local fitted leg surface; lower-body pelvis rise closes the crotch
+gap; oversized/loose ease/volume terms are weighted to avoid torso ballooning.
+The exported `assets/clothing/*.vkclothing` documents are regenerated from the
+built-in catalogue after the shoe/parameter changes. Fabric shader appearance
+remains the documented pending blocker (`GarmentFabric.glsl` include not wired
+into the RADV-safe shade baseline, see `docs/clothes_lab_fabric_materials.tex`
+and `docs/clothes_lab_runtime_validation_closure.tex`).

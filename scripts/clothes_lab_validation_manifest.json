@@ -1,0 +1,1381 @@
+{
+  "format": "clothes-lab-validation-captures-v1",
+  "note": "Genuine Maximum-quality 1280x720 Vulkan renders through the real agent server /render endpoint. No synthetic frames; env hooks drive the same ClothesLabController/OutfitRuntime paths as UI.",
+  "scenarios": [
+    {
+      "name": "outfit_casual",
+      "description": "Everyday Casual built-in outfit (T-shirt/jeans/sneakers/belt) on neutral body",
+      "category": "outfit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.casual"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        },
+        {
+          "name": "feet",
+          "pos": "0.72,0.36,0.95",
+          "target": "0,0.12,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "outfit_winter",
+      "description": "Winter Layer built-in outfit (shirt/sweater/coat/trousers/boots/scarf)",
+      "category": "outfit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "back",
+          "pos": "0,1.10,-3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        },
+        {
+          "name": "waist",
+          "pos": "0.86,1.05,1.02",
+          "target": "0,0.98,0",
+          "fov": 36
+        },
+        {
+          "name": "feet",
+          "pos": "0.72,0.36,0.95",
+          "target": "0,0.12,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "outfit_sport",
+      "description": "Sportswear built-in outfit (polyester sports shirt/shorts/running shoes)",
+      "category": "outfit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.sport"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "feet",
+          "pos": "0.72,0.36,0.95",
+          "target": "0,0.12,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "outfit_urban",
+      "description": "Urban Streetwear built-in outfit (oversized tee/hoodie/cargo/high-tops/cap)",
+      "category": "outfit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.urban"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        },
+        {
+          "name": "thigh",
+          "pos": "0.70,0.74,1.05",
+          "target": "0.10,0.68,0",
+          "fov": 34
+        },
+        {
+          "name": "feet",
+          "pos": "0.72,0.36,0.95",
+          "target": "0,0.12,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "outfit_formal",
+      "description": "Formal Tailored built-in outfit (dress shirt/formal trousers/oxfords/belt)",
+      "category": "outfit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.formal"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "single_tshirt",
+      "description": "T-shirt crew",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.tshirt.crew"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "single_shirt",
+      "description": "Classic shirt",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.shirt.classic"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "single_hoodie",
+      "description": "Pullover hoodie",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.hoodie.pullover"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "single_denim_jacket",
+      "description": "Denim jacket",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.jacket.denim"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "single_leather_jacket",
+      "description": "Leather jacket",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.jacket.leather"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "single_coat",
+      "description": "Winter coat",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.coat.winter"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "single_trousers",
+      "description": "Straight trousers",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.bottom.trousers.straight"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "waist",
+          "pos": "0.86,1.05,1.02",
+          "target": "0,0.98,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "single_cargo",
+      "description": "Cargo trousers",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.bottom.trousers.cargo"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "thigh",
+          "pos": "0.70,0.74,1.05",
+          "target": "0.10,0.68,0",
+          "fov": 34
+        }
+      ]
+    },
+    {
+      "name": "single_shorts",
+      "description": "Athletic shorts",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.bottom.shorts.athletic"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "single_boots",
+      "description": "Ankle boots",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.foot.boot.ankle"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "feet",
+          "pos": "0.72,0.36,0.95",
+          "target": "0,0.12,0",
+          "fov": 36
+        },
+        {
+          "name": "feet_side",
+          "pos": "1.10,0.28,0.62",
+          "target": "0.09,0.10,0.05",
+          "fov": 34
+        }
+      ]
+    },
+    {
+      "name": "single_running_shoe",
+      "description": "Running shoes",
+      "category": "garment",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.foot.shoe.running"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "feet",
+          "pos": "0.72,0.36,0.95",
+          "target": "0,0.12,0",
+          "fov": 36
+        },
+        {
+          "name": "feet_side",
+          "pos": "1.10,0.28,0.62",
+          "target": "0.09,0.10,0.05",
+          "fov": 34
+        }
+      ]
+    },
+    {
+      "name": "layers_tshirt_jacket",
+      "description": "T-shirt under denim jacket layering/clearance",
+      "category": "layered",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.tshirt.crew,garment.top.jacket.denim"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "layers_shirt_sweater_coat",
+      "description": "Shirt + crew sweater + winter coat 3-layer stack",
+      "category": "layered",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.shirt.classic,garment.top.sweater.crew,garment.top.coat.winter"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "layers_hoodie_jacket",
+      "description": "Pullover hoodie under casual jacket",
+      "category": "layered",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.hoodie.pullover,garment.top.jacket.casual"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "layers_trousers_boots",
+      "description": "Straight trousers with ankle boots",
+      "category": "layered",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.bottom.trousers.straight,garment.foot.boot.ankle"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "feet",
+          "pos": "0.72,0.36,0.95",
+          "target": "0,0.12,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "fit_tshirt_fitted",
+      "description": "T-shirt crew with fitted fit profile",
+      "category": "fit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.tshirt.crew",
+        "VULKAN_CLOTHES_CAPTURE_FIT": "fitted"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "fit_tshirt_regular",
+      "description": "T-shirt crew with regular fit profile",
+      "category": "fit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.tshirt.crew",
+        "VULKAN_CLOTHES_CAPTURE_FIT": "regular"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "fit_tshirt_loose",
+      "description": "T-shirt crew with loose fit profile",
+      "category": "fit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.tshirt.crew",
+        "VULKAN_CLOTHES_CAPTURE_FIT": "loose"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "fit_tshirt_oversized",
+      "description": "T-shirt crew with oversized fit profile",
+      "category": "fit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.tshirt.crew",
+        "VULKAN_CLOTHES_CAPTURE_FIT": "oversized"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "fit_tshirt_oversized_torso",
+      "description": "Oversized T-shirt torso air-gap closeup",
+      "category": "fit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.tshirt.crew",
+        "VULKAN_CLOTHES_CAPTURE_FIT": "oversized"
+      },
+      "shots": [
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "fit_trousers_fitted",
+      "description": "Straight trousers with fitted fit profile",
+      "category": "fit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.bottom.trousers.straight",
+        "VULKAN_CLOTHES_CAPTURE_FIT": "fitted"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "fit_trousers_loose",
+      "description": "Straight trousers with loose fit profile",
+      "category": "fit",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.bottom.trousers.straight",
+        "VULKAN_CLOTHES_CAPTURE_FIT": "loose"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "detail_coat",
+      "description": "Winter coat collar/lapels/buttons/pockets closeups",
+      "category": "detail",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.coat.winter"
+      },
+      "shots": [
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        },
+        {
+          "name": "waist",
+          "pos": "0.86,1.05,1.02",
+          "target": "0,0.98,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "detail_denim_jacket",
+      "description": "Denim jacket buttons/buttonholes/chest pockets/collar/seams",
+      "category": "detail",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.jacket.denim"
+      },
+      "shots": [
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        },
+        {
+          "name": "upper_back",
+          "pos": "0.60,1.34,-1.25",
+          "target": "0,1.22,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "detail_leather_jacket",
+      "description": "Leather jacket zipper/collar/cuffs/pockets",
+      "category": "detail",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.jacket.leather"
+      },
+      "shots": [
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        },
+        {
+          "name": "side_upper",
+          "pos": "1.25,1.28,0.78",
+          "target": "0,1.18,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "detail_shirt",
+      "description": "Classic shirt collar/placket/buttons/cuffs",
+      "category": "detail",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.shirt.classic"
+      },
+      "shots": [
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        },
+        {
+          "name": "side_upper",
+          "pos": "1.25,1.28,0.78",
+          "target": "0,1.18,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "detail_hoodie",
+      "description": "Pullover hoodie hood/drawstrings/kangaroo pocket/cuffs/hem",
+      "category": "detail",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.hoodie.pullover"
+      },
+      "shots": [
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        },
+        {
+          "name": "upper_back",
+          "pos": "0.60,1.34,-1.25",
+          "target": "0,1.22,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "detail_sweater",
+      "description": "Crew sweater knit collar/cuffs/ribbed hem",
+      "category": "detail",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.sweater.crew"
+      },
+      "shots": [
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "detail_cargo",
+      "description": "Cargo trousers thigh cargo pockets/flaps/bellows/knee panels/folds",
+      "category": "detail",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.bottom.trousers.cargo"
+      },
+      "shots": [
+        {
+          "name": "thigh",
+          "pos": "0.70,0.74,1.05",
+          "target": "0.10,0.68,0",
+          "fov": 34
+        },
+        {
+          "name": "waist",
+          "pos": "0.86,1.05,1.02",
+          "target": "0,0.98,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "detail_boots",
+      "description": "Ankle boots sole/heel/upper/tongue/laces/shaft/stitch closeups",
+      "category": "detail",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.foot.boot.ankle"
+      },
+      "shots": [
+        {
+          "name": "feet",
+          "pos": "0.72,0.36,0.95",
+          "target": "0,0.12,0",
+          "fov": 36
+        },
+        {
+          "name": "feet_side",
+          "pos": "1.10,0.28,0.62",
+          "target": "0.09,0.10,0.05",
+          "fov": 34
+        }
+      ]
+    },
+    {
+      "name": "detail_running_shoe",
+      "description": "Running shoe sole/toe cap/laces/tongue/panels",
+      "category": "detail",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.foot.shoe.running"
+      },
+      "shots": [
+        {
+          "name": "feet_side",
+          "pos": "1.10,0.28,0.62",
+          "target": "0.09,0.10,0.05",
+          "fov": 34
+        }
+      ]
+    },
+    {
+      "name": "pose_arms_raised_winter",
+      "description": "Winter outfit with arms raised (shoulder/sleeve skinning)",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_ANIMATION": "arms_raised"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "pose_arms_extended_tshirt",
+      "description": "T-shirt with arms extended forward",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.tshirt.crew",
+        "VULKAN_CLOTHES_CAPTURE_ANIMATION": "arms_extended"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "pose_elbow_bend_shirt",
+      "description": "Shirt with elbow flexion",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.shirt.classic",
+        "VULKAN_CLOTHES_CAPTURE_ANIMATION": "elbow_bend"
+      },
+      "shots": [
+        {
+          "name": "side_upper",
+          "pos": "1.25,1.28,0.78",
+          "target": "0,1.18,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "pose_torso_rotation_urban",
+      "description": "Urban outfit with torso rotation",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.urban",
+        "VULKAN_CLOTHES_CAPTURE_ANIMATION": "torso_rotation"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "pose_squatting_winter",
+      "description": "Winter outfit squatting (hip/knee/ankle skinning)",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_ANIMATION": "squatting"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "pose_knee_bend_tshirt",
+      "description": "T-shirt with knee bend",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_GARMENTS": "garment.top.tshirt.crew,garment.bottom.jeans.regular",
+        "VULKAN_CLOTHES_CAPTURE_ANIMATION": "knee_bend"
+      },
+      "shots": [
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "pose_walking_winter",
+      "description": "Winter outfit walking preview (in-place gait pose)",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_ANIMATION": "walking"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "pose_sitting_winter",
+      "description": "Winter outfit skeleton sitting pose preset",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_POSE": "sitting"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "pose_deep_squat_casual",
+      "description": "Casual outfit deep-squat skeleton pose preset",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.casual",
+        "VULKAN_CLOTHES_CAPTURE_POSE": "deep-squat"
+      },
+      "shots": [
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "pose_forward_bend_urban",
+      "description": "Urban outfit forward-bending pose preset",
+      "category": "pose",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.urban",
+        "VULKAN_CLOTHES_CAPTURE_POSE": "forward-bending"
+      },
+      "shots": [
+        {
+          "name": "side",
+          "pos": "3.35,1.10,0",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "mode_garment_only_winter",
+      "description": "Winter outfit with display mode garment_only (body hidden)",
+      "category": "mode",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_DISPLAY_MODE": "garment_only"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "mode_body_only_winter",
+      "description": "Winter outfit with display mode body_only",
+      "category": "mode",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_DISPLAY_MODE": "body_only"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "mode_hide_inner_winter",
+      "description": "Winter outfit hide_inner layer mode (outer layers only)",
+      "category": "mode",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_LAYER_MODE": "hide_inner"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "mode_hide_outer_winter",
+      "description": "Winter outfit hide_outer layer mode (inner layers only)",
+      "category": "mode",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_LAYER_MODE": "hide_outer"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "mode_reveal_body_winter",
+      "description": "Winter outfit reveal_body layer mode",
+      "category": "mode",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_LAYER_MODE": "reveal_body"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "mode_detail_lod_normal_winter",
+      "description": "Winter outfit with Normal detail LOD",
+      "category": "mode",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_DETAIL_LOD": "normal"
+      },
+      "shots": [
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "mode_detail_lod_distant_winter",
+      "description": "Winter outfit with Distant detail LOD",
+      "category": "mode",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_DETAIL_LOD": "distant"
+      },
+      "shots": [
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    },
+    {
+      "name": "character_scene_reference",
+      "description": "Existing human-character.vkscene rendered for regression context",
+      "category": "integration",
+      "scene": "../assets/scenes/human-character.vkscene",
+      "env": {},
+      "shots": [
+        {
+          "name": "three_q",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "anatomy_scene_reference",
+      "description": "Existing human-anatomy-validation.vkscene rendered for regression context",
+      "category": "integration",
+      "scene": "../assets/scenes/human-anatomy-validation.vkscene",
+      "env": {},
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "clothes_lab_default",
+      "description": "Clothes Lab scene with no capture overrides (default outfit from scene document)",
+      "category": "integration",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {},
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        }
+      ]
+    },
+    {
+      "name": "ui_workspace_urban",
+      "description": "Live ImGui Clothes Lab workspace (catalogue + inspector + viewport bars) via hidden-window direct app /render?ui=1",
+      "category": "ui",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "directApp": true,
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.urban"
+      },
+      "shots": [
+        {
+          "name": "ui_front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42,
+          "ui": true
+        }
+      ]
+    },
+    {
+      "name": "ui_workspace_winter",
+      "description": "Live ImGui Clothes Lab workspace with winter outfit and closeup",
+      "category": "ui",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "directApp": true,
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.winter",
+        "VULKAN_CLOTHES_CAPTURE_CAMERA": "three_quarter"
+      },
+      "shots": [
+        {
+          "name": "ui_threeq",
+          "pos": "2.25,1.36,2.55",
+          "target": "0,0.96,0",
+          "fov": 42,
+          "ui": true
+        }
+      ]
+    },
+    {
+      "name": "mode_garment_only_casual",
+      "description": "Casual outfit garment_only (body hidden) silhouette integrity",
+      "category": "mode",
+      "scene": "../assets/scenes/clothes-lab.vkscene",
+      "env": {
+        "VULKAN_CLOTHES_CAPTURE_OUTFIT": "outfit.casual",
+        "VULKAN_CLOTHES_CAPTURE_DISPLAY_MODE": "garment_only"
+      },
+      "shots": [
+        {
+          "name": "front",
+          "pos": "0,1.10,3.35",
+          "target": "0,0.95,0",
+          "fov": 42
+        },
+        {
+          "name": "torso",
+          "pos": "0.78,1.33,1.28",
+          "target": "0,1.24,0",
+          "fov": 36
+        }
+      ]
+    }
+  ]
+}

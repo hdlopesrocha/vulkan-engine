@@ -5413,7 +5413,7 @@ void MyApp::syncClothesLabRuntime(const SceneDocument* document,
         }
         if (!clothesLabController_.updatePose(
                 skeleton, humanCharacterController_.character().pose(),
-                &error, &humanCharacterController_.characterFieldModel())) {
+                &error, nullptr)) {
             std::cerr << "[ClothesLab] pose sync failed: " << error << "\n";
             return;
         }

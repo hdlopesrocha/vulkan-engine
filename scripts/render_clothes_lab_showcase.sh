@@ -19,7 +19,7 @@ MODE="canonical"
 if [[ "${1:-canonical}" == "extended" || "${1:-canonical}" == "--extended" ]]; then
     MODE="extended"
 fi
-BASE="$ROOT/logs/clothes-lab/final-showcase"
+BASE="${CLOTHES_SHOWCASE_OUT_ROOT:-$ROOT/logs/clothes-lab/final-showcase}"
 OUT="$BASE/render"
 FRAMES="$BASE/frames"
 mkdir -p "$BASE" "$OUT" "$FRAMES"

@@ -1131,7 +1131,11 @@ float rmCharEvalGroup(vec3 p, uint groupIndex, uint primOffset,
             uint cutKind = uint(c.w + 0.5);
             vec3 cutRadii = max(radii.xyz, vec3(1.0e-4));
             float maxCutRadius;
-            if (cutKind == 3u) {
+            if (cutKind == 4u) {
+                // Swept-tube cut: radii.z is the half path extent and x/y are
+                // the mean section radii; bound the full station envelope.
+                maxCutRadius = cutRadii.z * 1.25 + max(cutRadii.x, cutRadii.y);
+            } else if (cutKind == 3u) {
                 maxCutRadius = length(cutRadii);
             } else if (cutKind == 0u) {
                 maxCutRadius = cutRadii.z + max(cutRadii.x, cutRadii.y);
@@ -1142,8 +1146,24 @@ float rmCharEvalGroup(vec3 p, uint groupIndex, uint primOffset,
             float cutBound = length(p - c.xyz) - maxCutRadius;
             if (cutBound > radii.w - current + 1.5e-3) continue;
             float blendOut;
-            float dCut = rmCharSdCutPrimitive(p, c, rot, radii, bevel,
-                                              blendOut);
+            float dCut;
+            if (cutKind == 4u) {
+                // A hollow garment shell uses swept-tube cavities that match
+                // the outer station profile. Evaluate them as swept tubes
+                // (not as the legacy round-cone fallback, which carved large
+                // holes through thin cloth on GPU).
+                const uint sweepStart = uint(bevel.y + 0.5);
+                const uint sweepCount = uint(bevel.z + 0.5);
+                const vec4 cutProfile = rmCharWords[pBase + 4u];
+                const vec3 qCut = rmDynRotateInv(rot, p - c.xyz);
+                blendOut = radii.w;
+                dCut = rmCharSweptTube(qCut, sweepOffset, sweepStart,
+                                       sweepCount, cutProfile.y,
+                                       cutProfile.x);
+            } else {
+                dCut = rmCharSdCutPrimitive(p, c, rot, radii, bevel,
+                                            blendOut);
+            }
             current = rmCharSmoothMax(current, -dCut, blendOut);
         }
     }

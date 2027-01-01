@@ -131,3 +131,26 @@ The nested `progressive/` module owns Task E values and
 lifecycle queue/pump, page-in demand/ticket ownership and Task C/D
 orchestration). Full signature-level API is in
 [`progressive/API.md`](progressive/API.md).
+
+## Clothes Lab runtime closure additions
+
+- `HumanCharacterStudioController::characterFieldModel()` returns the published
+  visible-layer `CharacterSdfModel` (const reference) for garment clearance
+  correction; it is cleared/rebuilt with the dynamic body publication.
+- `OutfitRuntime::deformOutfit(const CharacterSkeleton&, const SkeletonPose&,
+  std::string* error = nullptr, const CharacterSdfModel* collisionBody =
+  nullptr)` and `ClothesLabController::updatePose(const CharacterSkeleton&,
+  const SkeletonPose&, std::string* error = nullptr, const CharacterSdfModel*
+  collisionBody = nullptr)` add an optional defaulted collision body; existing
+  callers remain source-compatible. The deformer runs
+  `applyLocalClearanceCorrections` only for changed poses/groups and major
+  shell sweeps (max station radius >= 0.020 m), expands the station radii
+  radially rather than shifting centres, and reuses cached corrected geometry
+  on unchanged frames. The default `MyApp` sync passes `nullptr`.
+- Capture-only `VULKAN_CLOTHES_CAPTURE_*` environment hooks in
+  `MyApp::syncClothesLabRuntime` (outfit, garments, fit, layer/display mode,
+  detail LOD, camera, animation preset, character rotation, skeleton pose)
+  drive the real controller/runtime for repeatable validation captures.
+- `ClothesLabController`/`OutfitRuntime` now distinguish scene document
+  `clothesLab.defaultOutfit`/`outfitDirectory` values instead of hard-coding
+  `outfit.casual`/`assets/outfits` in the app sync path.
