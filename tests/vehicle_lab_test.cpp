@@ -23,6 +23,7 @@
 #include "src/app/controllers/VehicleLabController.hpp"
 #include "src/core/io/DocumentJson.hpp"
 #include "src/core/io/GeoJsonValue.hpp"
+#include "src/core/io/JsonWriter.hpp"
 #include "src/core/types/SpaceType.hpp"
 #include "src/geometry/octree/Octree.hpp"
 #include "src/world/scenes/document/SceneDocument.hpp"
@@ -35,6 +36,10 @@
 #include "src/world/vehicles/VehicleOctreeStamper.hpp"
 #include "src/world/vehicles/VehiclePartDefinition.hpp"
 #include "src/world/vehicles/VehiclePartLibrary.hpp"
+#include "src/world/vehicles/VehicleParametricGenerator.hpp"
+#include "src/world/vehicles/VehicleParametricRecipe.hpp"
+#include "src/world/vehicles/VehicleStampCache.hpp"
+#include "src/world/vehicles/VehicleAdaptiveDetail.hpp"
 
 namespace {
 
@@ -1082,6 +1087,584 @@ void testOctreeStamping() {
           "component transform reflected in octree field");
 }
 
+
+void testAutomotiveMaterialCodec() {
+    std::string error;
+    // Legacy material (no new optional fields) derives albedo from hsv.
+    geojson::Value legacy;
+    check(geojson::parse(R"({"procedural": true, "base": 19,
+        "hsv": [120, 1.0, 1.0], "roughness": 0.3, "metallic": 0.4})",
+                         legacy, error),
+          "legacy material JSON parses");
+    VehicleMaterial oldMat;
+    check(VehicleMaterial::readJson("legacy", legacy, oldMat, &error),
+          "legacy material reads: " + error);
+    check(oldMat.albedo.g > oldMat.albedo.r * 2.0f &&
+              oldMat.albedo.g > oldMat.albedo.b * 2.0f,
+          "legacy material albedo derives green from HSV");
+    check(std::fabs(oldMat.clearcoat) < 1e-6f &&
+              std::fabs(oldMat.transmission) < 1e-6f &&
+              std::fabs(oldMat.ior - 1.5f) < 1e-5f,
+          "legacy material neutral PBR defaults");
+
+    const VehicleMaterial* paint = nullptr;
+    VehicleLibrary library;
+    check(library.loadDefault(&error), "library loads for material audit");
+    auto sedan = library.find("vehicle.sedan.standard");
+    check(sedan != nullptr, "sedan present for material checks");
+    if (sedan) {
+        paint = sedan->findMaterial("paint.body");
+        const VehicleMaterial* glass = sedan->findMaterial("glass.tinted");
+        check(paint && paint->clearcoat > 0.5f &&
+                  paint->clearcoatRoughness < 0.2f &&
+                  paint->metallic > 0.1f &&
+                  paint->albedo != glm::vec3(0.5f),
+              "built-in paint authors automotive clearcoat PBR");
+        check(glass && glass->transmission > 0.5f &&
+                  glass->ior > 1.3f && glass->thickness > 0.0f,
+              "built-in glass authors transmission/IOR/thickness");
+        if (glass) {
+            const AutomotivePbrParams gpu = glass->toAutomotiveParams();
+            check(gpu.active && gpu.opacity < 0.7f && gpu.opacity > 0.05f &&
+                      gpu.transmission > 0.5f,
+                  "glass maps to real translucent layer opacity");
+        }
+        if (paint) {
+            const AutomotivePbrParams gpu = paint->toAutomotiveParams();
+            check(gpu.active && gpu.clearcoat > 0.5f &&
+                      gpu.f0 > 0.01f && gpu.f0 < 0.1f &&
+                      std::isfinite(gpu.roughness),
+                  "paint maps to active automotive GPU parameters");
+        }
+        int base19 = 0;
+        for (const auto& m : sedan->materials)
+            if (m.base == 19 && m.procedural) ++base19;
+        check(base19 == 0, "generated palette no longer uses procedural base 19");
+    }
+
+    // Round-trip all extended fields through JSON.
+    if (paint) {
+        VehicleMaterial glassMat = *paint;
+        glassMat.name = "glass";
+        glassMat.transmission = 0.8f;
+        glassMat.thickness = 0.006f;
+        glassMat.clearcoat = 0.7f;
+        glassMat.clearcoatRoughness = 0.04f;
+        glassMat.ior = 1.6f;
+        glassMat.microVariation = 0.3f;
+        const std::string json = [&]() {
+            JsonWriter w;
+            glassMat.writeJson(w);
+            return w.str();
+        }();
+        geojson::Value node;
+        check(geojson::parse(json, node, error), "extended material roundtrip JSON");
+        VehicleMaterial decoded;
+        check(VehicleMaterial::readJson("glass", node, decoded, &error),
+              "extended material decodes: " + error);
+        checkNear(decoded.transmission, 0.8f, 1e-4f, "transmission roundtrip");
+        checkNear(decoded.thickness, 0.006f, 1e-4f, "thickness roundtrip");
+        checkNear(decoded.clearcoatRoughness, 0.04f, 1e-4f,
+                  "clearcoat roughness roundtrip");
+        checkNear(decoded.ior, 1.6f, 1e-4f, "IOR roundtrip");
+        checkNear(decoded.microVariation, 0.3f, 1e-4f, "micro variation roundtrip");
+    }
+
+    // Strict range / finite validation.
+    auto expectReject = [&](const char* jsonText, const std::string& label) {
+        geojson::Value node;
+        std::string parseError;
+        check(geojson::parse(jsonText, node, parseError),
+              std::string("reject JSON parses: ") + label);
+        VehicleMaterial m;
+        std::string materialError;
+        check(!VehicleMaterial::readJson("bad", node, m, &materialError) &&
+                  !materialError.empty(),
+              std::string("rejects invalid material: ") + label);
+    };
+    expectReject(R"({"hsv":[0,0.5,0.5],"clearcoat":1.5})", "clearcoat range");
+    expectReject(R"({"hsv":[0,0.5,0.5],"ior":0.5})", "ior range");
+    expectReject(R"({"hsv":[0,0.5,0.5],"transmission":1.5})", "transmission range");
+    expectReject(R"({"hsv":[0,0.5,0.5],"thickness":-0.01})", "thickness range");
+    expectReject(R"({"hsv":[0,0.5,0.5],"roughness":1.4})", "roughness range");
+    expectReject(R"({"hsv":[0,0.5,0.5],"albedo":[2,0,0]})", "albedo range");
+    expectReject(R"({"hsv":[0,0.5,0.5],"clearcoatRoughness":-1})",
+                 "clearcoat roughness range");
+
+    // Controller paint edits write the automotive fields (not only HSV).
+    geojson::Value scene;
+    check(geojson::parseFile("assets/scenes/vehicle-lab.vkscene", scene, error),
+          "vehicle scene parses for material edit test");
+    const geojson::Value* config = documentJsonMember(scene, "sceneConfiguration");
+    if (config && config->isObject()) {
+        VehicleLabController controller;
+        check(controller.configure(*config), "controller configures for paint PBR");
+        check(controller.setPaintPbr(0.25f, 0.8f, 0.6f, 0.11f),
+              "setPaintPbr accepted");
+        check(controller.setPaintColor(glm::vec3(0.1f, 0.02f, 0.01f)),
+              "setPaintColor accepted");
+        const VehicleMaterial* p =
+            controller.activeAssembly()->material(
+                controller.activeAssembly()->paintMaterial());
+        check(p && std::fabs(p->roughness - 0.25f) < 1e-4f &&
+                  std::fabs(p->metallic - 0.8f) < 1e-4f &&
+                  std::fabs(p->clearcoat - 0.6f) < 1e-4f &&
+                  std::fabs(p->clearcoatRoughness - 0.11f) < 1e-4f &&
+                  std::fabs(p->albedo.r - 0.1f) < 1e-4f,
+              "paint PBR/appearance edits persist on active assembly");
+        check(controller.isActiveDirty(), "paint edit marks vehicle dirty");
+        check(controller.setPaintHsv(glm::vec3(120.0f, 1.0f, 1.0f)),
+              "paint HSV edit accepted");
+        p = controller.activeAssembly()->material(
+            controller.activeAssembly()->paintMaterial());
+        check(p && p->albedo.g > p->albedo.r * 2.0f,
+              "HSV paint edit derives matching automotive albedo");
+    }
+}
+
+void testParametricCreator(const geojson::Value& sceneConfig,
+                           const std::string& tempRoot) {
+    std::string error;
+    VehicleLibrary library;
+    check(library.loadDefault(&error), "library loads for parametric tests");
+    auto sedan = library.find("vehicle.sedan.standard");
+    check(sedan != nullptr, "sedan template resolves for parametric tests");
+    if (!sedan) return;
+    VehicleParametricRecipe defaults;
+    check(VehicleParametricRecipe::fromConfiguration(sedan->configuration,
+                                                     defaults, &error),
+          "template dimensions derive a recipe: " + error);
+
+    VehicleParametricRecipe recipe = defaults;
+    recipe.wheelbase = 3.05f;
+    recipe.frontOverhang = 0.82f;
+    recipe.rearOverhang = 1.10f;
+    recipe.width = 1.94f;
+    recipe.height = 1.58f;
+    recipe.frontTrack = 1.70f;
+    recipe.rearTrack = 1.74f;
+    recipe.groundClearance = 0.23f;
+    recipe.wheelRadius = 0.375f;
+    recipe.tireWidth = 0.27f;
+    check(VehicleParametricRecipe::validate(recipe, &error),
+          "valid recipe validates: " + error);
+    VehicleDocument generated;
+    VehicleParametricGenerator::Result result =
+        VehicleParametricGenerator::regenerate(*sedan, recipe, generated);
+    check(result.ok, "deterministic parametric regeneration succeeds: " +
+                         result.error);
+    check(generated.validate(&error),
+          "regenerated document validates: " + error);
+    VehicleDocument generatedAgain;
+    VehicleParametricGenerator::Result again =
+        VehicleParametricGenerator::regenerate(*sedan, recipe, generatedAgain);
+    check(again.ok &&
+              VehicleParametricGenerator::assemblyFingerprint(generated) ==
+                  VehicleParametricGenerator::assemblyFingerprint(generatedAgain),
+          "parametric regeneration is deterministic");
+    check(VehicleParametricGenerator::assemblyFingerprint(generated) !=
+              VehicleParametricGenerator::assemblyFingerprint(*sedan),
+          "parametric regeneration changes real geometry");
+
+    auto genDef = std::make_shared<const VehicleDocument>(generated);
+    VehicleAssembly genAssembly(genDef);
+    const float newLength = recipe.length();
+    const float axleFront = newLength * 0.5f - recipe.frontOverhang;
+    const float axleRear = -newLength * 0.5f + recipe.rearOverhang;
+    checkNear(axleFront - axleRear, 3.05f, 1e-4f,
+              "rebuilt axle separation equals wheelbase");
+    const glm::vec3 fl = genAssembly.worldPosition(static_cast<size_t>(
+        genAssembly.findComponentIndex("wheel.fl.corner")));
+    const glm::vec3 fr = genAssembly.worldPosition(static_cast<size_t>(
+        genAssembly.findComponentIndex("wheel.fr.corner")));
+    const glm::vec3 rl = genAssembly.worldPosition(static_cast<size_t>(
+        genAssembly.findComponentIndex("wheel.rl.corner")));
+    const glm::vec3 rr = genAssembly.worldPosition(static_cast<size_t>(
+        genAssembly.findComponentIndex("wheel.rr.corner")));
+    checkNear(fl.z, axleFront, 1e-3f, "front axle moved to new overhang");
+    checkNear(rl.z, axleRear, 1e-3f, "rear axle moved to new overhang");
+    checkNear(glm::length(glm::vec2(fl.x, fl.z) - glm::vec2(fr.x, fr.z)),
+              recipe.frontTrack, 1e-3f, "front track applied");
+    checkNear(glm::length(glm::vec2(rl.x, rl.z) - glm::vec2(rr.x, rr.z)),
+              recipe.rearTrack, 1e-3f, "rear track applied");
+    checkNear(fl.y, recipe.wheelRadius, 1e-3f,
+              "wheel corner height follows wheel radius");
+    checkNear(rl.y, recipe.wheelRadius, 1e-3f,
+              "rear wheel corner height follows wheel radius");
+    check(fr.x > 0.0f && fl.x < 0.0f, "left/right wheel placement preserved");
+    // Non-uniform dimension check: width ratio != length ratio and roof height
+    // changed differently; a uniform whole-car scale cannot produce this.
+    const float lengthRatio = recipe.length() / defaults.length();
+    const float widthRatio = recipe.width / defaults.width;
+    const float heightRatio = recipe.height / defaults.height;
+    check(std::fabs(lengthRatio - widthRatio) > 0.004f ||
+              std::fabs(heightRatio - widthRatio) > 0.004f,
+          "test recipe exercises non-uniform dimensions");
+    const float frontBumperZ = genAssembly.worldPosition(static_cast<size_t>(
+        genAssembly.findComponentIndex("exterior.front-bumper"))).z;
+    const float rearBumperZ = genAssembly.worldPosition(static_cast<size_t>(
+        genAssembly.findComponentIndex("exterior.rear-bumper"))).z;
+    checkNear(frontBumperZ, newLength * 0.5f - 0.06f, 0.06f,
+              "front bumper follows new length");
+    checkNear(rearBumperZ, -(newLength * 0.5f - 0.06f), 0.06f,
+              "rear bumper follows new length");
+    const glm::vec3 roofPos = genAssembly.worldPosition(static_cast<size_t>(
+        genAssembly.findComponentIndex("exterior.roof")));
+    check(roofPos.y > defaults.height - 0.1f &&
+              roofPos.y < recipe.height + 0.05f,
+          "roof height follows recipe height");
+    const float windshieldZ = genAssembly.worldPosition(static_cast<size_t>(
+        genAssembly.findComponentIndex("exterior.windshield"))).z;
+    check(windshieldZ > 0.15f && windshieldZ < axleFront,
+          "windshield stays in greenhouse after length change");
+    check(genAssembly.worldPosition(static_cast<size_t>(
+              genAssembly.findComponentIndex("interior.seat.driver.cushion")))
+              .z < 0.5f,
+          "interior seats remain inside cabin");
+    const glm::vec3 suspFl = genAssembly.worldPosition(static_cast<size_t>(
+        genAssembly.findComponentIndex("suspension.fl.knuckle")));
+    check(glm::distance(suspFl, fl) < 0.35f,
+          "suspension knuckle stays attached to moved wheel corner");
+    check(genAssembly.componentById("exterior.door.front-left.skin") &&
+              genAssembly.componentById("exterior.door.rear-left.skin") &&
+              genAssembly.componentById("engine.block"),
+          "body/glazing/engine components retained after regeneration");
+    // Socket coherence (grille socket follows new nose).
+    const geojson::Value* sockets = VehicleCompatibility::findConfigValue(
+        generated.configuration, "sockets");
+    check(sockets && sockets->isObject() &&
+              documentJsonMember(*sockets, "grille.front") != nullptr &&
+              documentJsonMember(*sockets, "wheel.fl") != nullptr,
+          "sockets regenerated for the parametric document");
+    if (sockets) {
+        glm::vec3 grillPos(0.0f);
+        documentJsonReadVec3(
+            documentJsonMember(
+                *documentJsonMember(*sockets, "grille.front"), "position"),
+            grillPos);
+        check(grillPos.z > newLength * 0.5f - 0.5f &&
+                  grillPos.z < newLength * 0.5f + 0.1f,
+              "grille socket moved with the new front fascia");
+    }
+    // Tighter root bounds stay finite and cover the vehicle.
+    check((generated.boundsLength > newLength &&
+           generated.boundsLength < defaults.length()) ||
+              generated.boundsLength <= 10.4f,
+          "regenerated bounds remain finite/tighter");
+    check(generated.boundsLength >= newLength,
+          "regenerated bounds cover vehicle length");
+    // Invalid combinations rejected.
+    VehicleParametricRecipe invalid = recipe;
+    invalid.wheelbase = 1.0f;
+    check(!VehicleParametricRecipe::validate(invalid, &error) && !error.empty(),
+          "invalid wheelbase rejected");
+    invalid = recipe;
+    invalid.frontTrack = 3.0f;
+    check(!VehicleParametricRecipe::validate(invalid, &error),
+          "invalid track rejected");
+    invalid = recipe;
+    invalid.groundClearance = 0.40f;
+    check(!VehicleParametricRecipe::validate(invalid, &error),
+          "clearance above wheel radius rejected");
+    invalid = recipe;
+    invalid.tireWidth = 0.32f;
+    invalid.width = 1.60f;
+    invalid.frontTrack = 1.89f;
+    check(!VehicleParametricRecipe::validate(invalid, &error),
+          "track+tyre vs body width constraint rejected");
+    check(VehicleParametricRecipe::validate(defaults, nullptr),
+          "default recipe valid");
+
+    // Controller async workflow: edits, stale discard, undo/redo/reset,
+    // part compatibility preservation, paint preservation, save/load.
+    VehicleLabController controller;
+    check(controller.configure(sceneConfig), "controller configures parametric");
+    check(controller.beginCustomization("vehicle.sedan.standard",
+                                        "Parametric Test", &error),
+          "parametric custom vehicle created: " + error);
+    check(controller.isActiveDirty() && !controller.isActiveBuiltIn(),
+          "custom vehicle is dirty user copy");
+    check(controller.beginCreatorRecipe(), "creator recipe initialized");
+    check(controller.setPaintColor(glm::vec3(0.22f, 0.02f, 0.02f)),
+          "paint edit before creator rebuild");
+    check(controller.setCreatorParameter("wheelbase", 3.02f, &error),
+          "set wheelbase parameter: " + error);
+    check(controller.setCreatorParameters(
+              {{"frontTrack", 1.72f}, {"rearTrack", 1.75f},
+               {"wheelRadius", 0.37f}, {"tireWidth", 0.26f},
+               {"width", 1.92f}, {"height", 1.54f},
+               {"frontOverhang", 0.86f}, {"rearOverhang", 1.08f},
+               {"groundClearance", 0.21f}},
+              &error),
+          "set dependent parameter batch: " + error);
+    check(controller.flushCreatorRebuild(30.0), "creator rebuild completes");
+    check(controller.creatorStatus().state ==
+              VehicleLabController::CreatorBuildState::Ready,
+          "creator status Ready after rebuild");
+    VehicleParametricRecipe applied;
+    check(controller.activeRecipe(applied), "applied recipe readable");
+    checkNear(applied.wheelbase, 3.02f, 1e-3f, "applied wheelbase matches");
+    checkNear(applied.frontTrack, 1.72f, 1e-3f, "applied front track matches");
+    checkNear(applied.height, 1.54f, 1e-3f, "applied height matches");
+    check(controller.activeInstance()->assembly.componentById(
+              "wheel.fl.corner") != nullptr,
+          "controller rebuilt real components");
+    const VehicleMaterial* paint = controller.activeAssembly()->material(
+        controller.activeAssembly()->paintMaterial());
+    check(paint && std::fabs(paint->albedo.r - 0.22f) < 1e-3f &&
+              paint->albedo.g < 0.1f,
+          "paint colour preserved across parametric rebuild");
+    // Rapid successive edits coalesce; stale results are discarded and the
+    // final geometry matches the latest request.
+    check(controller.setCreatorParameter("wheelbase", 2.95f, &error),
+          "rapid edit A accepted");
+    check(controller.setCreatorParameter("wheelbase", 3.12f, &error),
+          "rapid edit B accepted");
+    check(controller.setCreatorParameter("frontOverhang", 0.90f, &error),
+          "rapid edit C accepted");
+    check(controller.flushCreatorRebuild(30.0), "coalesced rebuild completes");
+    check(controller.activeRecipe(applied) &&
+              std::fabs(applied.wheelbase - 3.12f) < 1e-3f &&
+              std::fabs(applied.frontOverhang - 0.90f) < 1e-3f,
+          "latest creator edit wins");
+    check(controller.creatorStatus().staleDiscarded >= 1,
+          "stale creator rebuild discarded and counted");
+    // Invalid parameter value rejected without corrupting committed recipe.
+    check(!controller.setCreatorParameter("width", 9.0f, &error) &&
+              !error.empty(),
+          "out-of-range creator parameter rejected");
+    check(controller.activeRecipe(applied) &&
+              std::fabs(applied.width - 1.92f) < 1e-3f,
+          "rejected parameter leaves committed recipe intact");
+    // Undo / redo / reset.
+    const uint64_t beforeUndoGeom =
+        VehicleParametricGenerator::assemblyFingerprint(
+            *controller.activeInstance()->definition);
+    check(controller.canUndoCreator() && controller.undoCreator(&error),
+          "creator undo requested: " + error);
+    check(controller.flushCreatorRebuild(30.0), "undo rebuild completes");
+    check(controller.activeRecipe(applied) &&
+              std::fabs(applied.wheelbase - 3.02f) < 1e-3f,
+          "undo restored previous recipe");
+    check(controller.canRedoCreator() && controller.redoCreator(&error),
+          "creator redo requested: " + error);
+    check(controller.flushCreatorRebuild(30.0), "redo rebuild completes");
+    check(controller.activeRecipe(applied) &&
+              std::fabs(applied.wheelbase - 3.12f) < 1e-3f,
+          "redo reapplied recipe");
+    (void)beforeUndoGeom;
+    // Installed part compatibility and preservation.
+    check(controller.applyPartToMatchingSockets("wheel.sport18", "", &error),
+          "sport wheel installed before parametric edit: " + error);
+    check(controller.setCreatorParameter("wheelRadius", 0.36f, &error),
+          "wheelRadius changed within part constraint: " + error);
+    check(controller.flushCreatorRebuild(30.0), "part-preserving rebuild");
+    check(controller.activeInstance()->assembly.componentById(
+              "wheel.fl.wheel.sport18.tyre") != nullptr,
+          "compatible installed part reinstantiated at new socket");
+    check(controller.activeIncompatibilities().empty(),
+          "compatible part has no warning");
+    check(controller.setCreatorParameter("wheelRadius", 0.44f, &error),
+          "wheelRadius changed beyond part constraint: " + error);
+    check(controller.flushCreatorRebuild(30.0), "incompatible part rebuild");
+    check(!controller.activeIncompatibilities().empty(),
+          "incompatible installed part reported with reason");
+    check(controller.activeInstance()->assembly.componentById(
+              "wheel.fl.wheel.sport18.tyre") != nullptr,
+          "incompatible installed part preserved, not silently deleted");
+    check(controller.setCreatorParameter("wheelRadius", 0.36f, &error) &&
+              controller.flushCreatorRebuild(30.0),
+          "restoring wheelRadius resolves part compatibility");
+    check(controller.activeIncompatibilities().empty(),
+          "compatibility warning clears after resolution");
+    // Reset to template defaults.
+    check(controller.resetCreatorParameters(&error) &&
+              controller.flushCreatorRebuild(30.0),
+          "creator reset to defaults completes");
+    check(controller.activeRecipe(applied) &&
+              std::fabs(applied.wheelbase - defaults.wheelbase) < 1e-3f &&
+              std::fabs(applied.width - defaults.width) < 1e-3f,
+          "reset restored template dimensions");
+    // Save/load versioned recipe and regenerate equivalent assembly (fresh
+    // user customization without installed parts so the comparison is exact).
+    check(controller.beginCustomization("vehicle.sedan.standard",
+                                        "Parametric Saved", &error),
+          "fresh parametric customization for save/load: " + error);
+    check(controller.setCreatorParameter("wheelbase", 3.0f, &error) &&
+              controller.setCreatorParameter("tireWidth", 0.255f, &error) &&
+              controller.flushCreatorRebuild(30.0),
+          "configuration set for save/load roundtrip");
+    check(controller.saveActiveUser(&error), "parametric user vehicle saved: " +
+                                                error);
+    const std::string savedId =
+        controller.activeInstance()->assembly.definitionId();
+    const uint64_t savedFingerprint =
+        VehicleParametricGenerator::assemblyFingerprint(
+            *controller.activeInstance()->definition);
+    VehicleLibrary reloaded;
+    check(reloaded.loadDefault(&error), "library reloads saved parametric doc");
+    auto savedDoc = reloaded.find(savedId);
+    check(savedDoc && savedDoc->configuration.isObject() &&
+              VehicleCompatibility::findConfigValue(savedDoc->configuration,
+                                                    "parametric") != nullptr,
+          "saved document embeds versioned parametric recipe");
+    if (savedDoc) {
+        VehicleParametricRecipe savedRecipe;
+        check(VehicleParametricRecipe::fromConfiguration(
+                  savedDoc->configuration, savedRecipe, &error),
+              "saved recipe decodes: " + error);
+        checkNear(savedRecipe.wheelbase, 3.0f, 1e-3f,
+                  "saved recipe wheelbase persisted");
+        // Regenerate from the built-in template + saved recipe and compare.
+        auto builtinTemplate = reloaded.find("vehicle.sedan.standard");
+        VehicleDocument regenerated;
+        check(builtinTemplate &&
+                  VehicleParametricGenerator::regenerate(
+                      *builtinTemplate, savedRecipe, regenerated).ok,
+              "saved recipe regenerates from template");
+        check(VehicleParametricGenerator::assemblyFingerprint(regenerated) ==
+                  savedFingerprint,
+              "saved/regenerated assembly is equivalent");
+    }
+    // Preview placement above floor and bounds-aware framing.
+    check(controller.previewPart("wheel.performance19", "", &error),
+          "preview part placed: " + error);
+    glm::vec3 previewCenter(0.0f);
+    float previewRadius = 0.0f;
+    check(controller.previewBounds(previewCenter, previewRadius),
+          "preview bounds computed");
+    check(previewCenter.y - previewRadius >= -0.03f,
+          "preview support bound rests above floor");
+    check(controller.hasPartPreview(), "preview instance present");
+    for (int i = 0;
+         i < static_cast<int>(VehicleLabController::ViewPreset::Count); ++i) {
+        glm::vec3 pos(0.0f), target(0.0f);
+        const auto preset =
+            static_cast<VehicleLabController::ViewPreset>(i);
+        check(controller.viewPresetPose(preset, pos, target),
+              "bounds-aware view preset available: " +
+                  std::string(VehicleLabController::viewPresetName(preset)));
+        check(glm::length(pos - target) > 0.25f,
+              "bounds-aware view preset has distinct target");
+    }
+    glm::vec3 prevPos(0.0f), prevTarget(0.0f);
+    check(controller.viewPresetPose(VehicleLabController::ViewPreset::Preview,
+                                    prevPos, prevTarget) &&
+              glm::distance(prevTarget, previewCenter) < 0.05f,
+          "Preview view frames the preview bounds");
+    controller.clearPartPreview();
+    check(!controller.hasPartPreview(), "preview cleared");
+    // Built-in library definition remains immutable.
+    auto builtin = reloaded.find("vehicle.sedan.standard");
+    check(builtin && builtin->findMaterial("paint.body") &&
+              std::fabs(builtin->findMaterial("paint.body")->albedo.r -
+                        0.018f) < 0.1f,
+          "built-in template remains immutable");
+}
+
+void testCacheAdaptiveAndScenario(const geojson::Value& sceneConfig) {
+    // Bounded compiled SDF cache.
+    VehicleStampCache cache(2, 4u * 1024u * 1024u);
+    geojson::Value sphereJson;
+    std::string error;
+    check(geojson::parse(R"({"type":"sphere","radius":0.4})", sphereJson, error),
+          "cache test sphere parses");
+    VehicleGeometry geometry;
+    check(VehicleGeometry::parse(sphereJson, geometry, &error),
+          "cache test geometry parses");
+    auto first = cache.acquire(geometry, 0.02f, &error);
+    auto second = cache.acquire(geometry, 0.02f, &error);
+    check(first && second && first.get() == second.get(),
+          "compiled SDF cache reuses immutable field");
+    check(cache.stats().hits == 1 && cache.stats().misses == 1 &&
+              cache.stats().entries == 1,
+          "cache hit/miss/entry stats");
+    VehicleGeometry geometry2 = geometry;
+    geometry2.root.radius = 0.45f;
+    VehicleGeometry geometry3 = geometry;
+    geometry3.root.radius = 0.5f;
+    (void)cache.acquire(geometry2, 0.02f, &error);
+    (void)cache.acquire(geometry3, 0.02f, &error);
+    check(cache.stats().entries <= 2 && cache.stats().bytes <= 4u * 1024u * 1024u &&
+              cache.stats().evictions >= 1,
+          "bounded SDF cache evicts LRU entries within ceiling");
+    cache.clear();
+    check(cache.stats().entries == 0 && cache.stats().bytes == 0,
+          "cache clear releases entries");
+
+    // Adaptive detail near/far + hysteresis + bounded tracking.
+    VehicleAdaptiveDetail adaptive;
+    adaptive.setEnabled(true);
+    VehicleComponent fine;
+    fine.id = "interior.test.fine";
+    fine.category = VehicleComponentCategory::Interior;
+    fine.tile = 0.02f;
+    VehicleComponent silhouette;
+    silhouette.id = "exterior.body-shell";
+    silhouette.category = VehicleComponentCategory::Exterior;
+    silhouette.tile = 0.02f;
+    adaptive.setCameraDistance(4.0f);
+    checkNear(adaptive.effectiveTile(fine), 0.02f, 1e-5f,
+              "near camera keeps fine authored tile");
+    adaptive.setCameraDistance(12.0f);
+    const float farTile = adaptive.effectiveTile(fine);
+    check(farTile > 0.02f * 1.3f && farTile <= 0.085f,
+          "far camera degrades low-visibility fine detail within bound");
+    const float farTileAgain = adaptive.effectiveTile(fine);
+    check(std::fabs(farTileAgain - farTile) < 1e-5f,
+          "adaptive hysteresis converges without popping");
+    checkNear(adaptive.effectiveTile(silhouette), 0.02f, 1e-5f,
+              "silhouette/exterior detail never degraded");
+    check(adaptive.trackedCount() <= VehicleAdaptiveDetail::kMaxTrackedComponents,
+          "adaptive detail tracking bounded");
+
+    // Headless scenario controls for creator/paint/filter/adaptive.
+    std::string tempRoot = "logs/vehicle-lab/test-user-param";
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::create_directories(tempRoot, ec);
+    setenv("VULKAN_VEHICLE_USER_DIR", (fs::path(tempRoot) / "vehicles").c_str(), 1);
+    setenv("VULKAN_VEHICLE_PART_USER_DIR",
+           (fs::path(tempRoot) / "parts" / "user").c_str(), 1);
+    VehicleLabController controller;
+    check(controller.configure(sceneConfig), "controller configures for scenario");
+    check(controller.applyScenario(
+              "creator=vehicle.sedan.standard;"
+              "creatorparam=wheelbase:3.08;creatorparam=width:1.9;"
+              "paintpbr=0.22,0.72,0.88,0.05;paintcolor=0.18,0.03,0.02;"
+              "adaptivedistance=12;partsearch=wheel;partcategory=Wheels;"
+              "partcompatible=0;partselect=wheel.sport18",
+              &error),
+          "extended headless scenario applies: " + error);
+    VehicleParametricRecipe recipe;
+    check(controller.activeRecipe(recipe) &&
+              std::fabs(recipe.wheelbase - 3.08f) < 1e-3f &&
+              std::fabs(recipe.width - 1.90f) < 1e-3f,
+          "scenario creator parameters applied via rebuild");
+    const VehicleMaterial* paint = controller.activeAssembly()->material(
+        controller.activeAssembly()->paintMaterial());
+    check(paint && std::fabs(paint->clearcoat - 0.88f) < 1e-3f &&
+              std::fabs(paint->clearcoatRoughness - 0.05f) < 1e-3f &&
+              std::fabs(paint->albedo.r - 0.18f) < 1e-3f,
+          "scenario paint PBR/color applied");
+    check(controller.partSearch == "wheel" &&
+              controller.partCategoryFilter == "Wheels" &&
+              !controller.partCompatibleOnly &&
+              controller.selectedPartId == "wheel.sport18" &&
+              std::fabs(controller.adaptiveDistanceOverride() - 12.0f) < 1e-3f,
+          "scenario component library/adaptive UI state applied");
+    check(controller.applyScenario("undo", &error) &&
+              controller.applyScenario("redo", &error) &&
+              controller.applyScenario("creatorreset", &error),
+          "scenario undo/redo/reset work: " + error);
+    VehicleParametricRecipe resetRecipe;
+    check(controller.activeRecipe(resetRecipe) &&
+              std::fabs(resetRecipe.wheelbase - 2.75f) < 1e-2f,
+          "scenario creatorreset restored template wheelbase");
+    fs::remove_all(tempRoot, ec);
+}
+
+
 } // namespace
 
 int main() {
@@ -1117,6 +1700,9 @@ int main() {
     testInspectionAndInteraction(*config);
     testCreatorPartsAndInstances(*config, tempRoot.string());
     testScenarioControl(*config);
+    testAutomotiveMaterialCodec();
+    testParametricCreator(*config, tempRoot.string());
+    testCacheAdaptiveAndScenario(*config);
     testOctreeStamping();
 
     if (std::getenv("VEHICLE_TEST_FULL_STAMP") != nullptr) {

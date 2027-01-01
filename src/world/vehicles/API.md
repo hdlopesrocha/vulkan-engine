@@ -37,7 +37,12 @@ public:
         const glm::quat& rotation, const glm::vec3& scale);
     static std::unique_ptr<SignedDistanceFunction> wrapMatrix(
         std::unique_ptr<SignedDistanceFunction>, const glm::mat4& worldFromLocal);
+    static std::unique_ptr<SignedDistanceFunction> wrapMatrixRef(
+        const SignedDistanceFunction& child, const glm::mat4& worldFromLocal);
     size_t primitiveCount() const;
+    uint64_t contentHash() const;
+    void syncSourceFromRoot();
+    static geojson::Value nodeToJson(const Node& node);
     static const char* typeName(Type);
 };
 ```
@@ -54,14 +59,23 @@ struct VehicleMaterial {
     glm::vec3 albedo{0.5f};
     float roughness = 0.5f;
     float metallic = 0.0f;
+    float clearcoat = 0.0f;
+    float clearcoatRoughness = 0.08f;
+    float ior = 1.5f;
+    float transmission = 0.0f;
+    float thickness = 0.0f;
+    float microVariation = 0.0f;
     glm::vec3 emission{0.0f};
     float emissionIntensity = 0.0f;
     bool emissive = false;
     int brushIndex() const;
+    float dielectricF0() const;
+    AutomotivePbrParams toAutomotiveParams() const;
     void writeJson(JsonWriter&) const;
     static bool readJson(const std::string& name, const geojson::Value&,
                          VehicleMaterial&, std::string* error = nullptr);
 };
+glm::vec3 vehicleHsvToLinearRgb(const glm::vec3& hsv);
 ```
 
 ## VehicleComponent
@@ -278,3 +292,71 @@ Maximum-quality capture harness is
 `scripts/capture_vehicle_lab_validation.sh` (agent command
 `vehicle.scenario`). Validation evidence and per-phase closure status live in
 `docs/vehicle_lab_runtime_validation_closure.tex`.
+
+
+## VehicleOctreeStamper options and performance types
+
+```cpp
+struct VehicleOctreeStamper::Options {
+    int materialSlotBase = -1;          // automotive table slots (base + material index)
+    VehicleStampCache* cache = nullptr;
+    VehicleAdaptiveDetail* adaptive = nullptr;
+};
+struct VehicleOctreeStamper::Stats {
+    size_t stamped = 0, skippedHidden = 0, skippedGroups = 0, adaptiveAdjusted = 0;
+    uint64_t hash = 0;
+};
+static bool VehicleOctreeStamper::stamp(..., bool resetRoot = true,
+    Stats* stats = nullptr, std::string* error = nullptr,
+    const Options* options = nullptr);
+
+class VehicleStampCache {
+public:
+    struct Stats { uint64_t hits, misses, evictions; size_t entries, bytes; };
+    explicit VehicleStampCache(size_t maxEntries = 256, size_t maxBytes = 32 MiB);
+    void setLimits(size_t maxEntries, size_t maxBytes);
+    std::shared_ptr<const SignedDistanceFunction> acquire(
+        const VehicleGeometry&, float bias, std::string* error);
+    void clear(); Stats stats() const;
+    size_t maxEntries() const; size_t maxBytes() const;
+};
+
+class VehicleAdaptiveDetail {
+public:
+    static constexpr size_t kMaxTrackedComponents = 2048;
+    void setCameraDistance(float distanceMeters);
+    void setEnabled(bool enabled);
+    float effectiveTile(const VehicleComponent&, uint64_t* adjustedCount = nullptr);
+    void reset();
+};
+```
+
+## VehicleParametricRecipe / VehicleParametricGenerator
+
+```cpp
+struct VehicleParametricRecipe {
+    static constexpr int kVersion = 1;
+    int version = kVersion;
+    float wheelbase = 2.75f, frontOverhang = 0.935f, rearOverhang = 0.935f;
+    float width = 1.82f, height = 1.46f;
+    float frontTrack = 1.56f, rearTrack = 1.56f;
+    float groundClearance = 0.18f, wheelRadius = 0.34f, tireWidth = 0.235f;
+    float length() const; float frontAxleZ() const; float rearAxleZ() const;
+    static bool validate(const VehicleParametricRecipe&, std::string* error = nullptr);
+    static bool readJson(const geojson::Value&, VehicleParametricRecipe&, std::string*);
+    void writeJson(JsonWriter&) const;
+    void writeToConfiguration(geojson::Value& configuration) const;
+    static bool fromConfiguration(const geojson::Value& configuration,
+                                  VehicleParametricRecipe&, std::string* error = nullptr);
+};
+
+class VehicleParametricGenerator {
+public:
+    struct Result { bool ok = false; std::string error; std::vector<std::string> warnings; };
+    static Result regenerate(const VehicleDocument& referenceTemplate,
+                             const VehicleParametricRecipe&, VehicleDocument& out);
+    static uint64_t assemblyFingerprint(const VehicleDocument&);
+};
+bool vehicleJsonSetNumber(geojson::Value& object, const std::string& key, double value);
+bool vehicleJsonSetString(geojson::Value& object, const std::string& key, const std::string& value);
+```

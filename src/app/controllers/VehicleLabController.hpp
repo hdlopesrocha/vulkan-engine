@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <future>
 #include <map>
 #include <memory>
 #include <string>
@@ -12,6 +13,8 @@
 #include "src/world/vehicles/VehicleAssembly.hpp"
 #include "src/world/vehicles/VehicleLibrary.hpp"
 #include "src/world/vehicles/VehiclePartLibrary.hpp"
+#include "src/world/vehicles/VehicleParametricGenerator.hpp"
+#include "src/world/vehicles/VehicleParametricRecipe.hpp"
 
 // Application-side owner of the Vehicle Lab runtime: loads the vehicle and
 // component libraries, maintains one or more independent vehicle instances,
@@ -57,7 +60,41 @@ public:
         Interior,
         EngineBay,
         Underside,
+        Preview,
         Count
+    };
+
+    enum class CreatorBuildState {
+        Idle = 0,
+        Pending,
+        Rebuilding,
+        Ready,
+        Error
+    };
+
+    struct CreatorStatus {
+        CreatorBuildState state = CreatorBuildState::Idle;
+        std::string message;
+        uint64_t requestedToken = 0;
+        uint64_t completedToken = 0;
+        uint64_t staleDiscarded = 0;
+    };
+
+    struct CreatorParameterInfo {
+        const char* key;
+        const char* label;
+        const char* unit;
+        float minValue;
+        float maxValue;
+    };
+
+    struct CreatorRegenOutcome {
+        bool ok = false;
+        std::string error;
+        uint64_t token = 0;
+        uint64_t instanceUid = 0;
+        VehicleParametricRecipe recipe;
+        VehicleDocument document;
     };
 
     struct Instance {
@@ -76,6 +113,15 @@ public:
         float wheelRotationDeg = 0.0f;
         float steerDeg = 0.0f;
         bool preview = false;
+
+        // Parametric creator state.
+        bool hasRecipe = false;
+        VehicleParametricRecipe recipe;
+        std::shared_ptr<const VehicleDocument> parametricTemplate;
+        bool dirty = false;
+        std::vector<VehicleParametricRecipe> undoStack;
+        std::vector<VehicleParametricRecipe> redoStack;
+        std::vector<std::string> incompatibilities;
     };
 
     VehicleLabController();
@@ -124,6 +170,17 @@ public:
     bool setPaintHsv(const glm::vec3& hsv);
     bool setPaintBase(int base);
     bool setMaterialHsv(const std::string& materialName, const glm::vec3& hsv);
+    bool setPaintColor(const glm::vec3& albedo);
+    bool setPaintPbr(float roughness, float metallic, float clearcoat,
+                     float clearcoatRoughness);
+    bool setMaterialAppearance(const std::string& materialName,
+                               const glm::vec3& albedo, float roughness,
+                               float metallic, float clearcoat,
+                               float clearcoatRoughness, float transmission,
+                               float ior, float microVariation);
+    bool isActiveDirty() const;
+    bool isActiveBuiltIn() const;
+    void markActiveDirty();
     bool componentBounds(size_t index, glm::vec3& center, float& radius) const;
     bool vehicleBounds(glm::vec3& center, float& radius) const;
     bool focusBounds(glm::vec3& center, float& radius) const;
@@ -178,6 +235,45 @@ public:
                      std::string* error = nullptr);
     void clearPartPreview();
     bool hasPartPreview() const;
+    bool previewBounds(glm::vec3& center, float& radius) const;
+
+    // Parametric Creator: scoped parameters regenerate real geometry on a
+    // background worker with stale-result rejection. UI/controller never block
+    // on the regeneration compute; update() polls and publishes atomically.
+    static const std::vector<CreatorParameterInfo>& creatorParameterSpecs();
+    bool beginCreatorRecipe();
+    bool setCreatorParameter(const std::string& key, float value,
+                             std::string* error = nullptr);
+    bool setCreatorParameters(
+        const std::vector<std::pair<std::string, float>>& values,
+        std::string* error = nullptr);
+    bool resetCreatorParameters(std::string* error = nullptr);
+    bool undoCreator(std::string* error = nullptr);
+    bool redoCreator(std::string* error = nullptr);
+    bool canUndoCreator() const;
+    bool canRedoCreator() const;
+    bool flushCreatorRebuild(double timeoutSeconds = 30.0);
+    CreatorStatus creatorStatus() const { return creatorStatus_; }
+    bool creatorBusy() const {
+        return creatorStatus_.state == CreatorBuildState::Pending ||
+               creatorStatus_.state == CreatorBuildState::Rebuilding;
+    }
+    bool activeRecipe(VehicleParametricRecipe& out) const;
+    bool currentCreatorRecipe(VehicleParametricRecipe& out) const;
+    const std::vector<std::string>& activeIncompatibilities() const;
+    void setAdaptiveDistanceOverride(float distance) {
+        adaptiveDistanceOverride_ = distance;
+    }
+    float adaptiveDistanceOverride() const { return adaptiveDistanceOverride_; }
+
+    // Headless/user UI state shared with the widget and capture control.
+    std::string partSearch;
+    std::string partCategoryFilter;
+    bool partCompatibleOnly = true;
+    std::string selectedPartId;
+    void setPartFilter(const std::string& search, const std::string& category,
+                       bool compatibleOnly);
+    void selectPart(const std::string& partId);
 
     // Camera view presets in vehicle-local coordinates, transformed by the
     // active instance placement.
@@ -213,6 +309,14 @@ private:
     bool isInSelectedSubtree(const VehicleAssembly& assembly, size_t index) const;
     std::string uniqueUserId(const std::string& base) const;
     void selectFirstLeaf();
+    void clearCreatorJob();
+    void launchCreatorJob(const VehicleParametricRecipe& recipe,
+                          uint64_t token, uint64_t instanceUid);
+    bool applyCreatorOutcome(CreatorRegenOutcome& outcome, std::string* error);
+    void preserveMaterialsAndParts(VehicleDocument& generated,
+                                   Instance& active,
+                                   std::vector<std::string>* notes);
+    void pollCreatorJob();
 
     VehicleLibrary vehicleLibrary_;
     VehiclePartLibrary partLibrary_;
@@ -224,4 +328,15 @@ private:
     std::string error_;
     uint64_t nextUid_ = 1;
     uint64_t revision_ = 1;
+    float adaptiveDistanceOverride_ = -1.0f;
+
+    CreatorStatus creatorStatus_;
+    std::future<CreatorRegenOutcome> creatorFuture_;
+    bool creatorFutureValid_ = false;
+    uint64_t creatorInFlightToken_ = 0;
+    uint64_t creatorDesiredToken_ = 0;
+    uint64_t creatorInstanceUid_ = 0;
+    VehicleParametricRecipe creatorDesiredRecipe_;
+    bool creatorDesiredValid_ = false;
+    int creatorHistoryMode_ = 0; // 0 new edit, 1 undo, 2 redo
 };

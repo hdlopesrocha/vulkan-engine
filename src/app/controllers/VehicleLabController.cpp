@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <future>
 #include <limits>
+#include <thread>
 #include <set>
 #include <sstream>
 
@@ -119,6 +122,16 @@ bool extractSocket(const geojson::Value& config, const std::string& socket,
 VehicleLabController::VehicleLabController() = default;
 
 void VehicleLabController::clear() {
+    if (creatorFutureValid_) {
+        try { (void)creatorFuture_.get(); } catch (...) {}
+        creatorFutureValid_ = false;
+    }
+    creatorDesiredValid_ = false;
+    creatorInFlightToken_ = 0;
+    creatorDesiredToken_ = 0;
+    creatorInstanceUid_ = 0;
+    creatorStatus_ = CreatorStatus{};
+    creatorHistoryMode_ = 0;
     instances_.clear();
     activeInstance_ = 0;
     selected_ = -1;
@@ -216,6 +229,20 @@ void VehicleLabController::installInstance(
     instance.uid = nextUid_++;
     instance.panelOpen.fill(0.0f);
     instance.panelTarget.fill(0.0f);
+    instance.dirty = false;
+    VehicleParametricRecipe recipe;
+    if (VehicleParametricRecipe::fromConfiguration(
+            instance.definition->configuration, recipe)) {
+        instance.hasRecipe = true;
+        instance.recipe = recipe;
+        std::shared_ptr<const VehicleDocument> templateDoc;
+        if (!instance.definition->baseTemplate.empty())
+            templateDoc = vehicleLibrary_.find(instance.definition->baseTemplate);
+        if (!templateDoc && instance.definition->builtIn)
+            templateDoc = instance.definition;
+        if (!templateDoc) templateDoc = instance.definition;
+        instance.parametricTemplate = templateDoc;
+    }
     captureBaseTransforms(instance);
     // Apply current inspection mode to a newly installed instance.
     if (inspectionMode_ != InspectionMode::Complete &&
@@ -378,6 +405,24 @@ bool VehicleLabController::loadVehicleIntoActive(const std::string& vehicleId,
         active.panelTarget.fill(0.0f);
         active.wheelRotationDeg = 0.0f;
         active.steerDeg = 0.0f;
+        active.dirty = false;
+        active.undoStack.clear();
+        active.redoStack.clear();
+        active.incompatibilities.clear();
+        active.hasRecipe = false;
+        active.parametricTemplate.reset();
+        VehicleParametricRecipe recipe;
+        if (VehicleParametricRecipe::fromConfiguration(
+                definition->configuration, recipe)) {
+            active.hasRecipe = true;
+            active.recipe = recipe;
+            std::shared_ptr<const VehicleDocument> templateDoc;
+            if (!definition->baseTemplate.empty())
+                templateDoc = vehicleLibrary_.find(definition->baseTemplate);
+            if (!templateDoc && definition->builtIn) templateDoc = definition;
+            if (!templateDoc) templateDoc = definition;
+            active.parametricTemplate = templateDoc;
+        }
         captureBaseTransforms(active);
         if (inspectionMode_ != InspectionMode::Complete) {
             active.savedVisibility = active.assembly.captureVisibility();
@@ -487,7 +532,7 @@ bool VehicleLabController::setMaterial(size_t index,
     Instance* active = activeInstance();
     if (!active) return false;
     const bool result = active->assembly.setMaterial(index, materialName);
-    if (result) ++revision_;
+    if (result) { active->dirty = true; ++revision_; }
     return result;
 }
 
@@ -495,7 +540,7 @@ bool VehicleLabController::setPaintHsv(const glm::vec3& hsv) {
     Instance* active = activeInstance();
     if (!active) return false;
     const bool result = active->assembly.setPaintHsv(hsv);
-    if (result) ++revision_;
+    if (result) { active->dirty = true; ++revision_; }
     return result;
 }
 
@@ -519,6 +564,73 @@ bool VehicleLabController::setMaterialHsv(const std::string& materialName,
     const bool result = active->assembly.setMaterialHsv(materialName, hsv);
     if (result) ++revision_;
     return result;
+}
+
+bool VehicleLabController::setPaintColor(const glm::vec3& albedo) {
+    Instance* active = activeInstance();
+    if (!active) return false;
+    VehicleMaterial* paint =
+        active->assembly.material(active->assembly.paintMaterial());
+    if (!paint) return false;
+    const bool result = active->assembly.setMaterialAppearance(
+        paint->name, albedo, paint->roughness, paint->metallic,
+        paint->clearcoat, paint->clearcoatRoughness, paint->transmission,
+        paint->ior, paint->microVariation);
+    if (result) {
+        active->dirty = true;
+        ++revision_;
+    }
+    return result;
+}
+
+bool VehicleLabController::setPaintPbr(float roughness, float metallic,
+                                       float clearcoat,
+                                       float clearcoatRoughness) {
+    Instance* active = activeInstance();
+    if (!active) return false;
+    VehicleMaterial* paint =
+        active->assembly.material(active->assembly.paintMaterial());
+    if (!paint) return false;
+    const bool result = active->assembly.setMaterialAppearance(
+        paint->name, paint->albedo, roughness, metallic, clearcoat,
+        clearcoatRoughness, paint->transmission, paint->ior,
+        paint->microVariation);
+    if (result) {
+        active->dirty = true;
+        ++revision_;
+    }
+    return result;
+}
+
+bool VehicleLabController::setMaterialAppearance(
+    const std::string& materialName, const glm::vec3& albedo, float roughness,
+    float metallic, float clearcoat, float clearcoatRoughness,
+    float transmission, float ior, float microVariation) {
+    Instance* active = activeInstance();
+    if (!active) return false;
+    const bool result = active->assembly.setMaterialAppearance(
+        materialName, albedo, roughness, metallic, clearcoat,
+        clearcoatRoughness, transmission, ior, microVariation);
+    if (result) {
+        active->dirty = true;
+        ++revision_;
+    }
+    return result;
+}
+
+bool VehicleLabController::isActiveDirty() const {
+    const Instance* active = activeInstance();
+    return active && active->dirty;
+}
+
+bool VehicleLabController::isActiveBuiltIn() const {
+    const Instance* active = activeInstance();
+    return active && active->definition && active->definition->builtIn;
+}
+
+void VehicleLabController::markActiveDirty() {
+    Instance* active = activeInstance();
+    if (active) active->dirty = true;
 }
 
 bool VehicleLabController::componentBounds(size_t index, glm::vec3& center,
@@ -648,16 +760,42 @@ void VehicleLabController::applyInspectionFilter(Instance& instance) {
     instance.assembly.restoreVisibility(instance.savedVisibility);
     instance.assembly.restoreEnabled(instance.savedEnabled);
     if (inspectionMode_ == InspectionMode::Complete) return;
+    auto cabinContext = [](const VehicleComponent& component) {
+        const std::string& id = component.id;
+        if (component.material == "glass.tinted") return true;
+        if (id.find("windshield") != std::string::npos ||
+            id.find("window") != std::string::npos ||
+            id.find("roof") != std::string::npos ||
+            (id.find("door.") != std::string::npos &&
+             id.find(".skin") != std::string::npos))
+            return true;
+        return false;
+    };
+    auto engineContext = [](const VehicleComponent& component) {
+        const std::string& id = component.id;
+        return id == "exterior.front-bumper" ||
+               id == "exterior.grille" ||
+               id.find("headlight") != std::string::npos ||
+               id.find("grille") != std::string::npos ||
+               id.find("belt-trim") != std::string::npos;
+    };
     for (size_t i = 0; i < instance.assembly.componentCount(); ++i) {
         VehicleComponent* component = instance.assembly.component(i);
         if (!component || component->isGroup()) continue;
         const bool selectedSubtree =
             inspectionMode_ == InspectionMode::IsolateSelected &&
             isInSelectedSubtree(instance.assembly, i);
-        if (!categoryAllowed(inspectionMode_, component->category,
-                             selectedSubtree)) {
-            instance.assembly.setVisible(i, false);
-        }
+        bool allowed = categoryAllowed(inspectionMode_, component->category,
+                                       selectedSubtree);
+        if (!allowed && inspectionMode_ == InspectionMode::Interior &&
+            component->category == VehicleComponentCategory::Exterior &&
+            cabinContext(*component))
+            allowed = true;
+        if (!allowed && inspectionMode_ == InspectionMode::EngineBay &&
+            component->category == VehicleComponentCategory::Exterior &&
+            engineContext(*component))
+            allowed = true;
+        if (!allowed) instance.assembly.setVisible(i, false);
     }
     instance.assembly.refreshCaches();
 }
@@ -704,6 +842,7 @@ bool VehicleLabController::resetActiveToDefinition() {
     active->panelTarget.fill(0.0f);
     active->wheelRotationDeg = 0.0f;
     active->steerDeg = 0.0f;
+    active->dirty = false;
     captureBaseTransforms(*active);
     selectFirstLeaf();
     if (inspectionMode_ != InspectionMode::Complete) {
@@ -905,6 +1044,7 @@ bool VehicleLabController::update(float deltaTimeSeconds) {
         applyInteraction(*active);
         ++revision_;
     }
+    pollCreatorJob();
     return changed;
 }
 
@@ -957,6 +1097,13 @@ bool VehicleLabController::beginCustomization(
         templateDoc->cloneAsUserCopy(newId, newName.empty() ? templateDoc->name
                                                             : newName);
     copy.variant = "Custom";
+    VehicleParametricRecipe recipe;
+    if (!VehicleParametricRecipe::fromConfiguration(copy.configuration, recipe)) {
+        // Built-in templates always carry dimensions; derive defaults safely.
+        recipe = VehicleParametricRecipe{};
+    }
+    recipe.writeToConfiguration(copy.configuration);
+    copy.baseTemplate = templateDoc->id;
     auto definition =
         std::make_shared<const VehicleDocument>(std::move(copy));
     if (instances_.empty()) {
@@ -978,12 +1125,21 @@ bool VehicleLabController::beginCustomization(
         active.wheelRotationDeg = 0.0f;
         active.steerDeg = 0.0f;
         captureBaseTransforms(active);
+        active.hasRecipe = true;
+        active.recipe = recipe;
+        active.parametricTemplate = templateDoc;
+        active.undoStack.clear();
+        active.redoStack.clear();
+        active.incompatibilities.clear();
+        active.dirty = true;
         selectFirstLeaf();
         if (inspectionMode_ != InspectionMode::Complete) {
             ensureSavedVisibility(active);
             applyInspectionFilter(active);
         }
     }
+    creatorDesiredValid_ = false;
+    creatorStatus_ = CreatorStatus{};
     ++revision_;
     return true;
 }
@@ -1016,6 +1172,7 @@ bool VehicleLabController::saveActiveAsNewUser(const std::string& newName,
     active->definition = saved;
     active->assembly = VehicleAssembly(saved);
     active->label = saved->name;
+    active->dirty = false;
     active->panelOpen.fill(0.0f);
     active->panelTarget.fill(0.0f);
     active->wheelRotationDeg = 0.0f;
@@ -1050,6 +1207,7 @@ bool VehicleLabController::saveActiveUser(std::string* error) {
     if (saved) {
         active = activeInstance();
         active->definition = saved;
+        active->dirty = false;
     }
     ++revision_;
     return true;
@@ -1088,6 +1246,7 @@ bool VehicleLabController::renameActive(const std::string& newName) {
     if (!active || newName.empty()) return false;
     active->assembly.setName(newName);
     active->label = newName;
+    active->dirty = true;
     ++revision_;
     return true;
 }
@@ -1183,6 +1342,7 @@ bool VehicleLabController::applyPart(const std::string& partId,
         ensureSavedVisibility(*active);
         applyInspectionFilter(*active);
     }
+    active->dirty = true;
     ++revision_;
     return true;
 }
@@ -1283,18 +1443,69 @@ bool VehicleLabController::previewPart(const std::string& partId,
         if (error) *error = validationError;
         return false;
     }
-    glm::vec3 previewPlacement(3.2f, 0.0f, 0.0f);
-    if (const Instance* active = activeInstance())
-        previewPlacement += active->placementPosition;
     Instance preview;
     preview.definition = std::make_shared<const VehicleDocument>(*document);
     preview.assembly = VehicleAssembly(preview.definition);
+    // Compute preview bounds/support geometry first so the part sits fully
+    // above the showroom floor and beside (never intersecting) the vehicle.
+    auto assemblyBounds = [](const VehicleAssembly& assembly,
+                             glm::vec3& center, float& radius) -> bool {
+        const int root = assembly.componentCount() > 0 ? -1 : -1;
+        (void)root;
+        bool any = false;
+        glm::vec3 lo(0.0f), hi(0.0f);
+        for (size_t i = 0; i < assembly.componentCount(); ++i) {
+            const VehicleComponent* c = assembly.component(i);
+            if (!c || c->isGroup()) continue;
+            BoundingSphere sphere;
+            if (!assembly.componentBounds(i, 0.02f, sphere)) continue;
+            const glm::vec3 mn = sphere.center - glm::vec3(sphere.radius);
+            const glm::vec3 mx = sphere.center + glm::vec3(sphere.radius);
+            if (!any) {
+                lo = mn;
+                hi = mx;
+                any = true;
+            } else {
+                lo = glm::min(lo, mn);
+                hi = glm::max(hi, mx);
+            }
+        }
+        if (!any) return false;
+        center = (lo + hi) * 0.5f;
+        radius = 0.5f * glm::length(hi - lo);
+        return radius > 1.0e-4f;
+    };
+    glm::vec3 previewCenter(0.0f);
+    float previewRadius = 0.8f;
+    if (!assemblyBounds(preview.assembly, previewCenter, previewRadius)) {
+        previewCenter = glm::vec3(0.0f, 0.4f, 0.0f);
+        previewRadius = 0.8f;
+    }
+    // Sphere-bound support: lift so the lowest conservative bound touches the
+    // floor plane with a small clearance; bounds-aware camera uses this too.
+    const float previewBottom = previewCenter.y - previewRadius;
+    const float floorLift = std::max(0.02f, 0.02f - previewBottom);
+    glm::vec3 activeCenter(0.0f);
+    float activeRadius = 2.4f;
+    glm::vec3 activePlacement(0.0f);
+    if (const Instance* active = activeInstance()) {
+        activePlacement = active->placementPosition;
+        if (!vehicleBounds(activeCenter, activeRadius)) {
+            activeCenter = activePlacement;
+            activeRadius = 2.4f;
+        }
+        activeCenter += activePlacement;
+    }
+    const float previewX = activeCenter.x + activeRadius + previewRadius + 0.6f;
+    glm::vec3 previewPlacement(previewX - previewCenter.x, floorLift,
+                               0.0f);
     preview.placementPosition = previewPlacement;
     preview.label = "Preview: " + part->name;
     preview.uid = nextUid_++;
     preview.panelOpen.fill(0.0f);
     preview.panelTarget.fill(0.0f);
     preview.preview = true;
+    preview.dirty = false;
     captureBaseTransforms(preview);
     instances_.push_back(std::move(preview));
     ++revision_;
@@ -1334,6 +1545,31 @@ bool VehicleLabController::hasPartPreview() const {
     return false;
 }
 
+bool VehicleLabController::previewBounds(glm::vec3& center, float& radius) const {
+    for (const auto& instance : instances_) {
+        if (!instance.preview) continue;
+        bool any = false;
+        glm::vec3 lo(0.0f), hi(0.0f);
+        for (size_t i = 0; i < instance.assembly.componentCount(); ++i) {
+            const VehicleComponent* c = instance.assembly.component(i);
+            if (!c || c->isGroup()) continue;
+            BoundingSphere sphere;
+            if (!instance.assembly.componentBounds(i, 0.02f, sphere)) continue;
+            const glm::vec3 world = sphere.center + instance.placementPosition;
+            const glm::vec3 mn = world - glm::vec3(sphere.radius);
+            const glm::vec3 mx = world + glm::vec3(sphere.radius);
+            if (!any) { lo = mn; hi = mx; any = true; }
+            else { lo = glm::min(lo, mn); hi = glm::max(hi, mx); }
+        }
+        if (!any) continue;
+        center = (lo + hi) * 0.5f;
+        radius = 0.5f * glm::length(hi - lo);
+        if (radius < 0.2f) radius = 0.2f;
+        return true;
+    }
+    return false;
+}
+
 const char* VehicleLabController::viewPresetName(ViewPreset preset) {
     switch (preset) {
         case ViewPreset::Front: return "Front";
@@ -1346,6 +1582,7 @@ const char* VehicleLabController::viewPresetName(ViewPreset preset) {
         case ViewPreset::Interior: return "Interior";
         case ViewPreset::EngineBay: return "Engine Compartment";
         case ViewPreset::Underside: return "Underside";
+        case ViewPreset::Preview: return "Component Preview";
         case ViewPreset::Count: break;
     }
     return "Front";
@@ -1383,6 +1620,10 @@ bool VehicleLabController::viewPresetFromName(const std::string& name,
         out = ViewPreset::EngineBay;
         return true;
     }
+    if (key == "preview" || key == "componentpreview") {
+        out = ViewPreset::Preview;
+        return true;
+    }
     return false;
 }
 
@@ -1390,72 +1631,628 @@ bool VehicleLabController::viewPresetPose(ViewPreset preset, glm::vec3& position
                                           glm::vec3& target) const {
     const Instance* active = activeInstance();
     if (!active) return false;
-    float length = 4.6f;
-    float width = 1.8f;
-    float height = 1.5f;
-    (void)VehicleCompatibility::configNumber(active->assembly.configuration(),
-                                             "length", length);
-    (void)VehicleCompatibility::configNumber(active->assembly.configuration(),
-                                             "width", width);
-    (void)VehicleCompatibility::configNumber(active->assembly.configuration(),
-                                             "height", height);
-    if (!(length > 0.5f)) length = 4.6f;
-    if (!(width > 0.5f)) width = 1.8f;
-    if (!(height > 0.5f)) height = 1.5f;
-    const glm::vec3 center(0.0f, height * 0.45f, 0.0f);
-    glm::vec3 localPosition = center;
-    glm::vec3 localTarget = center;
+    glm::vec3 center(0.0f);
+    float radius = 2.4f;
+    if (preset == ViewPreset::Preview && previewBounds(center, radius)) {
+        // Bounds-aware preview framing (already in world space).
+        const glm::vec3 dir = glm::normalize(glm::vec3(0.55f, 0.30f, 0.78f));
+        const float dist = std::max(radius * 2.7f, 1.0f);
+        position = center + dir * dist;
+        target = center;
+        return true;
+    }
+    if (!vehicleBounds(center, radius)) {
+        center = active->placementPosition + glm::vec3(0.0f, 0.65f, 0.0f);
+        radius = 2.4f;
+    } else {
+        center += active->placementPosition;
+    }
+    const float length = radius * 1.9f;
+    const float width = radius * 1.1f;
+    const float height = radius * 0.85f;
+    glm::vec3 direction(0.0f, 0.18f, 1.0f);
     switch (preset) {
         case ViewPreset::Front:
-            localPosition = center + glm::vec3(0.0f, height * 0.12f,
-                                               length * 0.95f);
+            direction = glm::vec3(0.0f, 0.16f, 1.0f);
             break;
         case ViewPreset::Rear:
-            localPosition = center + glm::vec3(0.0f, height * 0.12f,
-                                               -length * 0.95f);
+            direction = glm::vec3(0.0f, 0.16f, -1.0f);
             break;
         case ViewPreset::Left:
-            localPosition = center + glm::vec3(-length * 1.0f,
-                                               height * 0.12f, 0.0f);
+            direction = glm::vec3(-1.0f, 0.18f, 0.0f);
             break;
         case ViewPreset::Right:
-            localPosition = center + glm::vec3(length * 1.0f,
-                                               height * 0.12f, 0.0f);
+            direction = glm::vec3(1.0f, 0.18f, 0.0f);
             break;
         case ViewPreset::Top:
-            localPosition = glm::vec3(0.0f, height * 4.8f, -length * 0.55f);
-            localTarget = glm::vec3(0.0f, height * 0.22f, length * 0.12f);
+            direction = glm::vec3(0.0f, 1.0f, -0.20f);
             break;
         case ViewPreset::FrontThreeQuarter:
-            localPosition = center +
-                glm::vec3(width * 1.65f, height * 0.72f, length * 0.86f);
+            direction = glm::vec3(0.62f, 0.27f, 0.74f);
             break;
         case ViewPreset::RearThreeQuarter:
-            localPosition = center +
-                glm::vec3(width * 1.65f, height * 0.72f, -length * 0.86f);
+            direction = glm::vec3(0.62f, 0.27f, -0.74f);
             break;
         case ViewPreset::Interior:
-            localPosition = glm::vec3(0.0f, height * 0.78f, -0.42f);
-            localTarget = glm::vec3(0.0f, height * 0.62f, 1.05f);
-            break;
+            // Cabin-centred inspection camera (inside the vehicle bounds).
+            position = center + glm::vec3(0.0f, height * 0.28f,
+                                          -std::max(0.35f, length * 0.04f));
+            target = center + glm::vec3(0.0f, height * 0.12f,
+                                        std::max(0.55f, length * 0.20f));
+            return true;
         case ViewPreset::EngineBay:
-            localPosition = glm::vec3(0.35f, height * 1.35f, length * 0.52f);
-            localTarget = glm::vec3(0.0f, height * 0.42f, length * 0.18f);
-            break;
+            position = center + glm::vec3(0.10f * width, height * 0.85f,
+                                          length * 0.55f);
+            target = center + glm::vec3(0.0f, height * 0.05f,
+                                        length * 0.22f);
+            return true;
         case ViewPreset::Underside:
-            localPosition = glm::vec3(width * 0.9f, 0.17f, length * 0.45f);
-            localTarget = glm::vec3(0.0f, height * 0.22f, 0.0f);
+            direction = glm::vec3(0.75f, -0.18f, 0.65f);
+            break;
+        case ViewPreset::Preview:
             break;
         case ViewPreset::Count:
             break;
     }
-    const float yawRad = glm::radians(active->placementYawDeg);
-    const glm::mat4 placement =
-        glm::translate(glm::mat4(1.0f), active->placementPosition) *
-        glm::rotate(glm::mat4(1.0f), yawRad, glm::vec3(0.0f, 1.0f, 0.0f));
-    position = glm::vec3(placement * glm::vec4(localPosition, 1.0f));
-    target = glm::vec3(placement * glm::vec4(localTarget, 1.0f));
+    const float dist = std::max(radius * 2.65f, 1.2f);
+    position = center + glm::normalize(direction) * dist;
+    target = center;
+    (void)width;
     return true;
+}
+
+const std::vector<VehicleLabController::CreatorParameterInfo>&
+VehicleLabController::creatorParameterSpecs() {
+    static const std::vector<CreatorParameterInfo> kSpecs = {
+        {"wheelbase", "Wheelbase", "m", 2.20f, 3.40f},
+        {"frontOverhang", "Front Overhang", "m", 0.55f, 1.25f},
+        {"rearOverhang", "Rear Overhang", "m", 0.55f, 1.35f},
+        {"length", "Overall Length", "m", 3.60f, 5.60f},
+        {"width", "Body Width", "m", 1.60f, 2.10f},
+        {"height", "Roof Height", "m", 1.15f, 1.95f},
+        {"frontTrack", "Front Track", "m", 1.30f, 1.90f},
+        {"rearTrack", "Rear Track", "m", 1.30f, 1.90f},
+        {"groundClearance", "Ride / Ground Clearance", "m", 0.10f, 0.35f},
+        {"wheelRadius", "Wheel Radius", "m", 0.28f, 0.45f},
+        {"tireWidth", "Tyre Width", "m", 0.18f, 0.32f},
+    };
+    return kSpecs;
+}
+
+namespace {
+
+bool sameRecipe(const VehicleParametricRecipe& a,
+                const VehicleParametricRecipe& b) {
+    return std::fabs(a.wheelbase - b.wheelbase) < 1.0e-5f &&
+           std::fabs(a.frontOverhang - b.frontOverhang) < 1.0e-5f &&
+           std::fabs(a.rearOverhang - b.rearOverhang) < 1.0e-5f &&
+           std::fabs(a.width - b.width) < 1.0e-5f &&
+           std::fabs(a.height - b.height) < 1.0e-5f &&
+           std::fabs(a.frontTrack - b.frontTrack) < 1.0e-5f &&
+           std::fabs(a.rearTrack - b.rearTrack) < 1.0e-5f &&
+           std::fabs(a.groundClearance - b.groundClearance) < 1.0e-5f &&
+           std::fabs(a.wheelRadius - b.wheelRadius) < 1.0e-5f &&
+           std::fabs(a.tireWidth - b.tireWidth) < 1.0e-5f;
+}
+
+bool setRecipeParameter(VehicleParametricRecipe& recipe,
+                        const std::string& rawKey, float value,
+                        std::string* error) {
+    const std::string key = normalizedName(rawKey);
+    if (!std::isfinite(value)) {
+        if (error) *error = "parameter value must be finite";
+        return false;
+    }
+    if (key == "wheelbase") recipe.wheelbase = value;
+    else if (key == "frontoverhang") recipe.frontOverhang = value;
+    else if (key == "rearoverhang") recipe.rearOverhang = value;
+    else if (key == "width") recipe.width = value;
+    else if (key == "height") recipe.height = value;
+    else if (key == "fronttrack") recipe.frontTrack = value;
+    else if (key == "reartrack") recipe.rearTrack = value;
+    else if (key == "groundclearance" || key == "rideheight")
+        recipe.groundClearance = value;
+    else if (key == "wheelradius") recipe.wheelRadius = value;
+    else if (key == "tirewidth" || key == "tyrewidth") recipe.tireWidth = value;
+    else if (key == "length") {
+        // Overall length is derived from wheelbase + overhangs; editing it
+        // adjusts the rear overhang so the dependency stays coherent.
+        recipe.rearOverhang = value - recipe.wheelbase - recipe.frontOverhang;
+    } else {
+        if (error) *error = "unknown creator parameter: " + rawKey;
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+bool VehicleLabController::beginCreatorRecipe() {
+    Instance* active = activeInstance();
+    if (!active) return false;
+    if (!active->hasRecipe) {
+        VehicleParametricRecipe recipe;
+        if (VehicleParametricRecipe::fromConfiguration(
+                active->assembly.configuration(), recipe)) {
+            active->hasRecipe = true;
+            active->recipe = recipe;
+            if (!active->parametricTemplate) {
+                std::shared_ptr<const VehicleDocument> templateDoc;
+                if (!active->assembly.baseTemplate().empty())
+                    templateDoc = vehicleLibrary_.find(
+                        active->assembly.baseTemplate());
+                if (!templateDoc) templateDoc = active->definition;
+                active->parametricTemplate = templateDoc;
+            }
+        }
+    }
+    return active->hasRecipe && active->parametricTemplate;
+}
+
+bool VehicleLabController::activeRecipe(VehicleParametricRecipe& out) const {
+    const Instance* active = activeInstance();
+    if (!active || !active->hasRecipe) return false;
+    out = active->recipe;
+    return true;
+}
+
+bool VehicleLabController::currentCreatorRecipe(
+    VehicleParametricRecipe& out) const {
+    if (creatorDesiredValid_) {
+        out = creatorDesiredRecipe_;
+        return true;
+    }
+    return activeRecipe(out);
+}
+
+bool VehicleLabController::setCreatorParameter(const std::string& key,
+                                               float value,
+                                               std::string* error) {
+    return setCreatorParameters({{key, value}}, error);
+}
+
+bool VehicleLabController::setCreatorParameters(
+    const std::vector<std::pair<std::string, float>>& values,
+    std::string* error) {
+    Instance* active = activeInstance();
+    if (!active || !beginCreatorRecipe()) {
+        if (error) *error = "active vehicle has no parametric recipe/template";
+        return false;
+    }
+    if (creatorInstanceUid_ != 0 && creatorInstanceUid_ != active->uid) {
+        clearCreatorJob();
+    }
+    VehicleParametricRecipe recipe =
+        creatorDesiredValid_ ? creatorDesiredRecipe_ : active->recipe;
+    std::string parameterError;
+    for (const auto& [key, value] : values) {
+        if (!setRecipeParameter(recipe, key, value, &parameterError)) {
+            if (error) *error = parameterError;
+            return false;
+        }
+    }
+    if (!VehicleParametricRecipe::validate(recipe, &parameterError)) {
+        if (error) *error = parameterError;
+        return false;
+    }
+    creatorDesiredRecipe_ = recipe;
+    creatorDesiredToken_ = std::max(creatorDesiredToken_,
+                                    creatorInFlightToken_) + 1;
+    creatorDesiredValid_ = true;
+    creatorInstanceUid_ = active->uid;
+    creatorHistoryMode_ = 0;
+    creatorStatus_.state = CreatorBuildState::Pending;
+    creatorStatus_.requestedToken = creatorDesiredToken_;
+    creatorStatus_.message = "Pending parametric rebuild";
+    if (!creatorFutureValid_) {
+        launchCreatorJob(recipe, creatorDesiredToken_, active->uid);
+    }
+    return true;
+}
+
+void VehicleLabController::launchCreatorJob(
+    const VehicleParametricRecipe& recipe, uint64_t token,
+    uint64_t instanceUid) {
+    std::shared_ptr<const VehicleDocument> templateDoc;
+    for (const Instance& instance : instances_) {
+        if (instance.uid == instanceUid) {
+            templateDoc = instance.parametricTemplate;
+            break;
+        }
+    }
+    if (!templateDoc) {
+        creatorStatus_.state = CreatorBuildState::Error;
+        creatorStatus_.message = "parametric template document is unavailable";
+        creatorDesiredValid_ = false;
+        return;
+    }
+    creatorFutureValid_ = true;
+    creatorInFlightToken_ = token;
+    creatorStatus_.state = CreatorBuildState::Rebuilding;
+    creatorStatus_.requestedToken = token;
+    creatorStatus_.message = "Rebuilding parametric geometry...";
+    creatorFuture_ = std::async(
+        std::launch::async,
+        [templateDoc, recipe, token, instanceUid]() {
+            CreatorRegenOutcome outcome;
+            outcome.token = token;
+            outcome.instanceUid = instanceUid;
+            outcome.recipe = recipe;
+            VehicleParametricGenerator::Result result =
+                VehicleParametricGenerator::regenerate(*templateDoc, recipe,
+                                                       outcome.document);
+            outcome.ok = result.ok;
+            outcome.error = result.error;
+            return outcome;
+        });
+}
+
+void VehicleLabController::clearCreatorJob() {
+    if (creatorFutureValid_) {
+        try { (void)creatorFuture_.get(); } catch (...) {}
+        creatorFutureValid_ = false;
+    }
+    creatorDesiredValid_ = false;
+    creatorDesiredToken_ = 0;
+    creatorInFlightToken_ = 0;
+    creatorInstanceUid_ = 0;
+    creatorHistoryMode_ = 0;
+    creatorStatus_ = CreatorStatus{};
+}
+
+void VehicleLabController::preserveMaterialsAndParts(
+    VehicleDocument& generated, Instance& active,
+    std::vector<std::string>* notes) {
+    // Preserve user material edits (paint/glass/trim) by name.
+    for (VehicleMaterial& material : generated.materials) {
+        const VehicleMaterial* current =
+            active.assembly.material(material.name);
+        if (current) material = *current;
+    }
+    auto& components = active.assembly.components();
+    const std::vector<VehicleComponent>& snapshot =
+        active.baseTransforms.size() == components.size()
+            ? active.baseTransforms
+            : components;
+    std::vector<std::pair<std::string, std::string>> installed;
+    auto remember = [&](const std::string& slot, const std::string& partId) {
+        if (slot.empty() || partId.empty()) return;
+        for (const auto& entry : installed)
+            if (entry.first == slot && entry.second == partId) return;
+        installed.emplace_back(slot, partId);
+    };
+    for (const VehicleComponent& component : components)
+        remember(component.slot, component.part);
+
+    auto auto_definition =
+        std::make_shared<const VehicleDocument>(generated);
+    VehicleAssembly compatibilityVehicle(auto_definition);
+    for (const auto& [slot, partId] : installed) {
+        const VehiclePartDefinition* part = partLibrary_.find(partId);
+        std::string incompatibility;
+        std::string parent;
+        glm::vec3 position(0.0f);
+        if (!part) {
+            incompatibility = "part definition '" + partId + "' is missing";
+        } else if (!extractSocket(generated.configuration, slot, parent,
+                                  position)) {
+            incompatibility = "socket '" + slot + "' no longer exists";
+        } else {
+            const VehicleCompatibilityResult check =
+                VehicleCompatibility::check(*part, compatibilityVehicle);
+            if (!check.compatible) incompatibility = check.reason;
+        }
+        if (!incompatibility.empty()) {
+            if (notes) {
+                notes->push_back("installed part '" + partId + "' in '" + slot +
+                                 "' is incompatible after rebuild: " +
+                                 incompatibility +
+                                 " (preserved until you resolve it)");
+            }
+            // Replace the template factory components with the previous part
+            // snapshot: never silently discard user work, and never leave two
+            // assemblies in the same socket.
+            std::vector<VehicleComponent> kept;
+            for (VehicleComponent& component : generated.components) {
+                if (component.slot == slot) continue;
+                kept.push_back(std::move(component));
+            }
+            generated.components = std::move(kept);
+            for (const VehicleComponent& old : snapshot) {
+                if (old.part != partId || old.slot != slot) continue;
+                bool duplicate = false;
+                for (const VehicleComponent& existing : generated.components)
+                    if (existing.id == old.id) duplicate = true;
+                if (!duplicate) generated.components.push_back(old);
+                if (!old.material.empty() &&
+                    !generated.findMaterial(old.material)) {
+                    const VehicleMaterial* m =
+                        active.assembly.material(old.material);
+                    if (m) generated.materials.push_back(*m);
+                }
+            }
+            continue;
+        }
+        if (!part) continue;
+        std::vector<VehicleComponent> kept;
+        for (VehicleComponent& component : generated.components) {
+            if (component.slot == slot) continue;
+            kept.push_back(std::move(component));
+        }
+        generated.components = std::move(kept);
+        std::vector<VehicleMaterial> instantiatedMaterials;
+        std::vector<VehicleComponent> instantiatedComponents;
+        const std::string prefix = slot + "." + part->id;
+        std::string instantiateError;
+        if (!part->instantiate(prefix, slot, parent, position, "", {},
+                               instantiatedMaterials, instantiatedComponents,
+                               &instantiateError)) {
+            if (notes) {
+                notes->push_back("installed part '" + partId + "' in '" +
+                                 slot + "' could not be reinstantiated: " +
+                                 instantiateError +
+                                 " (preserved previous components)");
+            }
+            for (const VehicleComponent& old : snapshot) {
+                if (old.part != partId || old.slot != slot) continue;
+                generated.components.push_back(old);
+                if (!old.material.empty() &&
+                    !generated.findMaterial(old.material)) {
+                    const VehicleMaterial* m =
+                        active.assembly.material(old.material);
+                    if (m) generated.materials.push_back(*m);
+                }
+            }
+            continue;
+        }
+        for (const VehicleMaterial& material : instantiatedMaterials)
+            if (!generated.findMaterial(material.name))
+                generated.materials.push_back(material);
+        for (VehicleComponent& component : instantiatedComponents)
+            generated.components.push_back(std::move(component));
+    }
+}
+
+bool VehicleLabController::applyCreatorOutcome(CreatorRegenOutcome& outcome,
+                                               std::string* error) {
+    Instance* active = activeInstance();
+    if (!active || active->uid != outcome.instanceUid) {
+        ++creatorStatus_.staleDiscarded;
+        if (error) *error = "rebuild result discarded (stale instance)";
+        return false;
+    }
+    if (!outcome.ok) {
+        if (error) *error = outcome.error;
+        return false;
+    }
+    VehicleDocument document = std::move(outcome.document);
+    document.id = active->assembly.definitionId();
+    document.name = active->assembly.name();
+    document.description = active->assembly.description();
+    document.variant = active->definition ? active->definition->variant
+                                          : "Custom";
+    document.baseTemplate = active->assembly.baseTemplate().empty()
+                                ? active->assembly.definitionId()
+                                : active->assembly.baseTemplate();
+    document.builtIn = false;
+    std::vector<std::string> notes;
+    preserveMaterialsAndParts(document, *active, &notes);
+    std::string validationError;
+    if (!document.validate(&validationError)) {
+        if (error) *error = validationError;
+        return false;
+    }
+    if (creatorHistoryMode_ == 0 && active->hasRecipe &&
+        !sameRecipe(active->recipe, outcome.recipe)) {
+        active->undoStack.push_back(active->recipe);
+        if (active->undoStack.size() > 16)
+            active->undoStack.erase(active->undoStack.begin());
+        active->redoStack.clear();
+    }
+    creatorHistoryMode_ = 0;
+    auto definition =
+        std::make_shared<const VehicleDocument>(std::move(document));
+    active->definition = definition;
+    active->assembly = VehicleAssembly(definition);
+    active->recipe = outcome.recipe;
+    active->hasRecipe = true;
+    active->dirty = true;
+    active->incompatibilities = std::move(notes);
+    active->label = active->assembly.name();
+    active->panelOpen.fill(0.0f);
+    active->panelTarget.fill(0.0f);
+    active->wheelRotationDeg = 0.0f;
+    active->steerDeg = 0.0f;
+    active->savedVisibility.clear();
+    active->savedEnabled.clear();
+    active->hasSavedVisibility = false;
+    captureBaseTransforms(*active);
+    selectFirstLeaf();
+    if (inspectionMode_ != InspectionMode::Complete) {
+        ensureSavedVisibility(*active);
+        applyInspectionFilter(*active);
+    }
+    ++revision_;
+    return true;
+}
+
+void VehicleLabController::pollCreatorJob() {
+    if (!creatorFutureValid_) return;
+    if (creatorFuture_.wait_for(std::chrono::seconds(0)) !=
+        std::future_status::ready)
+        return;
+    CreatorRegenOutcome outcome;
+    try {
+        outcome = creatorFuture_.get();
+    } catch (const std::exception& e) {
+        creatorFutureValid_ = false;
+        creatorInFlightToken_ = 0;
+        creatorDesiredValid_ = false;
+        creatorStatus_.state = CreatorBuildState::Error;
+        creatorStatus_.message = std::string("rebuild failed: ") + e.what();
+        return;
+    } catch (...) {
+        creatorFutureValid_ = false;
+        creatorInFlightToken_ = 0;
+        creatorDesiredValid_ = false;
+        creatorStatus_.state = CreatorBuildState::Error;
+        creatorStatus_.message = "rebuild failed";
+        return;
+    }
+    creatorFutureValid_ = false;
+    creatorInFlightToken_ = 0;
+    if (outcome.token != creatorDesiredToken_ || !creatorDesiredValid_) {
+        ++creatorStatus_.staleDiscarded;
+        creatorStatus_.message = "Discarded stale parametric rebuild";
+        if (creatorDesiredValid_) {
+            launchCreatorJob(creatorDesiredRecipe_, creatorDesiredToken_,
+                             creatorInstanceUid_);
+        } else {
+            creatorStatus_.state = CreatorBuildState::Idle;
+        }
+        return;
+    }
+    std::string applyError;
+    if (!applyCreatorOutcome(outcome, &applyError)) {
+        creatorStatus_.state = CreatorBuildState::Error;
+        creatorStatus_.message = applyError.empty()
+                                     ? "parametric rebuild failed"
+                                     : applyError;
+        creatorDesiredValid_ = false;
+        return;
+    }
+    creatorDesiredValid_ = false;
+    creatorStatus_.state = CreatorBuildState::Ready;
+    creatorStatus_.completedToken = outcome.token;
+    creatorStatus_.requestedToken = outcome.token;
+    creatorStatus_.message = activeInstance() &&
+                                     !activeInstance()->incompatibilities.empty()
+                                 ? "Rebuilt with compatibility warnings"
+                                 : "Parametric geometry ready";
+}
+
+bool VehicleLabController::flushCreatorRebuild(double timeoutSeconds) {
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(std::max(timeoutSeconds, 0.0)));
+    while (true) {
+        pollCreatorJob();
+        if (!creatorFutureValid_ &&
+            !(creatorStatus_.state == CreatorBuildState::Pending))
+            break;
+        if (std::chrono::steady_clock::now() >= deadline) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (creatorStatus_.state == CreatorBuildState::Pending &&
+        creatorDesiredValid_ && !creatorFutureValid_)
+        pollCreatorJob();
+    return creatorStatus_.state == CreatorBuildState::Ready ||
+           creatorStatus_.state == CreatorBuildState::Idle;
+}
+
+bool VehicleLabController::resetCreatorParameters(std::string* error) {
+    Instance* active = activeInstance();
+    if (!active || !beginCreatorRecipe()) {
+        if (error) *error = "active vehicle has no parametric recipe";
+        return false;
+    }
+    VehicleDocument reference;
+    if (active->parametricTemplate) {
+        reference = *active->parametricTemplate;
+    } else {
+        reference = *active->definition;
+    }
+    VehicleParametricRecipe recipe;
+    if (!VehicleParametricRecipe::fromConfiguration(reference.configuration,
+                                                    recipe)) {
+        if (error) *error = "template dimensions are unavailable";
+        return false;
+    }
+    creatorDesiredRecipe_ = recipe;
+    creatorDesiredToken_ = std::max(creatorDesiredToken_,
+                                    creatorInFlightToken_) + 1;
+    creatorDesiredValid_ = true;
+    creatorInstanceUid_ = active->uid;
+    creatorHistoryMode_ = 0;
+    creatorStatus_.state = CreatorBuildState::Pending;
+    creatorStatus_.requestedToken = creatorDesiredToken_;
+    creatorStatus_.message = "Resetting parametric parameters...";
+    if (!creatorFutureValid_)
+        launchCreatorJob(recipe, creatorDesiredToken_, active->uid);
+    return true;
+}
+
+bool VehicleLabController::canUndoCreator() const {
+    const Instance* active = activeInstance();
+    return active && !active->undoStack.empty();
+}
+
+bool VehicleLabController::canRedoCreator() const {
+    const Instance* active = activeInstance();
+    return active && !active->redoStack.empty();
+}
+
+bool VehicleLabController::undoCreator(std::string* error) {
+    Instance* active = activeInstance();
+    if (!active || active->undoStack.empty()) {
+        if (error) *error = "nothing to undo";
+        return false;
+    }
+    VehicleParametricRecipe target = active->undoStack.back();
+    active->undoStack.pop_back();
+    active->redoStack.push_back(active->recipe);
+    creatorDesiredRecipe_ = target;
+    creatorDesiredToken_ = std::max(creatorDesiredToken_,
+                                    creatorInFlightToken_) + 1;
+    creatorDesiredValid_ = true;
+    creatorInstanceUid_ = active->uid;
+    creatorHistoryMode_ = 1;
+    creatorStatus_.state = CreatorBuildState::Pending;
+    creatorStatus_.message = "Undoing parametric edit...";
+    if (!creatorFutureValid_)
+        launchCreatorJob(target, creatorDesiredToken_, active->uid);
+    return true;
+}
+
+bool VehicleLabController::redoCreator(std::string* error) {
+    Instance* active = activeInstance();
+    if (!active || active->redoStack.empty()) {
+        if (error) *error = "nothing to redo";
+        return false;
+    }
+    VehicleParametricRecipe target = active->redoStack.back();
+    active->redoStack.pop_back();
+    active->undoStack.push_back(active->recipe);
+    creatorDesiredRecipe_ = target;
+    creatorDesiredToken_ = std::max(creatorDesiredToken_,
+                                    creatorInFlightToken_) + 1;
+    creatorDesiredValid_ = true;
+    creatorInstanceUid_ = active->uid;
+    creatorHistoryMode_ = 2;
+    creatorStatus_.state = CreatorBuildState::Pending;
+    creatorStatus_.message = "Redoing parametric edit...";
+    if (!creatorFutureValid_)
+        launchCreatorJob(target, creatorDesiredToken_, active->uid);
+    return true;
+}
+
+const std::vector<std::string>&
+VehicleLabController::activeIncompatibilities() const {
+    static const std::vector<std::string> kEmpty;
+    const Instance* active = activeInstance();
+    return active ? active->incompatibilities : kEmpty;
+}
+
+void VehicleLabController::setPartFilter(const std::string& search,
+                                         const std::string& category,
+                                         bool compatibleOnly) {
+    partSearch = search;
+    partCategoryFilter = category;
+    partCompatibleOnly = compatibleOnly;
+}
+
+void VehicleLabController::selectPart(const std::string& partId) {
+    selectedPartId = partId;
 }
 
 bool VehicleLabController::applyScenario(const std::string& scenario,
@@ -1465,6 +2262,7 @@ bool VehicleLabController::applyScenario(const std::string& scenario,
         if (error) *error = message;
         return false;
     };
+    bool creatorChanged = false;
     for (const std::string& rawItem : splitChar(scenario, ';')) {
         const std::string item = trim(rawItem);
         if (item.empty()) continue;
@@ -1587,8 +2385,91 @@ bool VehicleLabController::applyScenario(const std::string& scenario,
         } else if (key == "resetdef") {
             if (!resetActiveToDefinition())
                 return fail("resetdef failed");
+        } else if (key == "creatorparam" || key == "param") {
+            const size_t sep = value.find_first_of(":=");
+            if (sep == std::string::npos)
+                return fail("creatorparam expects key:value");
+            float number = 0.0f;
+            if (!parseFloat(value.substr(sep + 1), number))
+                return fail("invalid creatorparam value");
+            if (!setCreatorParameter(value.substr(0, sep), number,
+                                     &commandError))
+                return fail("creatorparam=" + value + ": " + commandError);
+            creatorChanged = true;
+        } else if (key == "creatorparams" || key == "params") {
+            for (const std::string& token : splitChar(value, ',')) {
+                const std::string entry = trim(token);
+                if (entry.empty()) continue;
+                const size_t sep = entry.find_first_of(":=");
+                if (sep == std::string::npos)
+                    return fail("creatorparams expects key:value pairs");
+                float number = 0.0f;
+                if (!parseFloat(entry.substr(sep + 1), number))
+                    return fail("invalid creatorparams value");
+                if (!setCreatorParameter(entry.substr(0, sep), number,
+                                         &commandError))
+                    return fail("creatorparam=" + entry + ": " + commandError);
+                creatorChanged = true;
+            }
+        } else if (key == "creatorreset") {
+            if (!resetCreatorParameters(&commandError))
+                return fail("creatorreset: " + commandError);
+            creatorChanged = true;
+        } else if (key == "undo") {
+            if (!undoCreator(&commandError)) return fail("undo: " + commandError);
+            creatorChanged = true;
+        } else if (key == "redo") {
+            if (!redoCreator(&commandError)) return fail("redo: " + commandError);
+            creatorChanged = true;
+        } else if (key == "paintpbr") {
+            std::vector<float> values;
+            if (!parseFloatCsv(value, values) || values.size() != 4)
+                return fail("paintpbr must be roughness,metallic,clearcoat,clearcoatRoughness");
+            if (!setPaintPbr(values[0], values[1], values[2], values[3]))
+                return fail("paintpbr failed");
+        } else if (key == "paintcolor") {
+            std::vector<float> values;
+            if (!parseFloatCsv(value, values) || values.size() != 3)
+                return fail("paintcolor must be r,g,b");
+            if (!setPaintColor(glm::vec3(values[0], values[1], values[2])))
+                return fail("paintcolor failed");
+        } else if (key == "adaptivedistance") {
+            float distance = 0.0f;
+            if (!parseFloat(value, distance) || distance < 0.0f)
+                return fail("invalid adaptivedistance");
+            adaptiveDistanceOverride_ = distance;
+            ++revision_;
+        } else if (key == "partsearch") {
+            partSearch = value;
+        } else if (key == "partcategory") {
+            partCategoryFilter = value;
+        } else if (key == "partcompatible") {
+            if (normalizedName(value) == "0" ||
+                normalizedName(value) == "false" ||
+                normalizedName(value) == "off")
+                partCompatibleOnly = false;
+            else
+                partCompatibleOnly = true;
+        } else if (key == "partselect") {
+            selectedPartId = value;
+        } else if (key == "saveuser") {
+            if (!saveActiveUser(&commandError))
+                return fail("saveuser: " + commandError);
+        } else if (key == "saveas") {
+            if (!saveActiveAsNewUser(value.empty() ? "Captured User Vehicle"
+                                                   : value,
+                                      &commandError))
+                return fail("saveas: " + commandError);
+        } else if (key == "deleteuser") {
+            if (!deleteUserVehicle(value, &commandError))
+                return fail("deleteuser: " + commandError);
         } else {
             return fail("unknown scenario command: " + key);
+        }
+    }
+    if (creatorChanged) {
+        if (!flushCreatorRebuild(30.0)) {
+            return fail("creator rebuild failed: " + creatorStatus_.message);
         }
     }
     if (error) error->clear();

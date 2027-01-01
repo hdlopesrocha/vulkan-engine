@@ -105,6 +105,8 @@
 #include "src/ui/widgets/ClothesLabWidget.hpp"
 #include "src/ui/widgets/VehicleLabWidget.hpp"
 #include "src/app/controllers/VehicleLabController.hpp"
+#include "src/world/vehicles/VehicleAdaptiveDetail.hpp"
+#include "src/world/vehicles/VehicleStampCache.hpp"
 #include "src/ui/widgets/ArchitectureLabWidget.hpp"
 #include "src/ui/widgets/ReligiousLabWidget.hpp"
 #include "src/ui/widgets/GardenLabWidget.hpp"
@@ -860,6 +862,12 @@ public:
     const SceneDocument* vehicleLabConfiguredDocument_ = nullptr;
     uint64_t vehicleLabStampedRevision_ = 0;
     bool vehicleLabResetLayers_ = false;
+    VehicleStampCache vehicleLabStampCache_;
+    VehicleAdaptiveDetail vehicleLabAdaptiveDetail_;
+    uint64_t vehicleLabStampedGeometryHash_ = 0;
+    uint64_t vehicleLabStampedMaterialHash_ = 0;
+    bool vehicleLabStampValid_ = false;
+    float vehicleLabStampedAdaptive_ = -1.0f;
     bool humanCharacterStudioAutoShown_ = false;
     // Validation-scene pose/mode/camera selection state (document defaults,
     // VULKAN_HUMAN_ANATOMY_VIEW/POSE/MODE and widget camera changes).
@@ -4615,6 +4623,9 @@ public:
     bool applyVehicleLabScenario(const std::string& scenario,
                                  std::string* error = nullptr);
     bool stampVehicleLabLayer();
+    uint64_t vehicleLabGeometryHash() const;
+    uint64_t vehicleLabMaterialHash() const;
+    bool uploadVehicleLabMaterials(std::vector<uint32_t>* instanceBaseOut);
     void syncHumanCharacterValidationState(const SceneDocument* document);
     void applyHumanCharacterValidationCamera();
     void syncClothesLabRuntime(const SceneDocument* document,

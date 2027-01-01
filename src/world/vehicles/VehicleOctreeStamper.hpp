@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
 #include <glm/glm.hpp>
@@ -8,6 +9,8 @@
 #include "src/world/vehicles/VehicleAssembly.hpp"
 
 class Octree;
+class VehicleAdaptiveDetail;
+class VehicleStampCache;
 
 // Deterministically stamps every effectively visible leaf component of a
 // VehicleAssembly into an existing octree layer through the existing
@@ -16,10 +19,22 @@ class Octree;
 // changes are involved.
 class VehicleOctreeStamper {
 public:
+    struct Options {
+        // When >= 0, material indices are assigned as
+        // materialSlotBase + materialIndex into the reserved automotive table
+        // range (compact per-node brush reference + shared PBR values).
+        int materialSlotBase = -1;
+        // Optional bounded compiled-SDF cache (immutable fields).
+        VehicleStampCache* cache = nullptr;
+        // Optional adaptive tile/detail policy (bounded hysteresis).
+        VehicleAdaptiveDetail* adaptive = nullptr;
+    };
+
     struct Stats {
         size_t stamped = 0;
         size_t skippedHidden = 0;
         size_t skippedGroups = 0;
+        size_t adaptiveAdjusted = 0;
         uint64_t hash = 0;
     };
 
@@ -28,5 +43,6 @@ public:
                       float scenePainterScale, float simplifier = 0.02f,
                       const glm::mat4& placement = glm::mat4(1.0f),
                       bool resetRoot = true,
-                      Stats* stats = nullptr, std::string* error = nullptr);
+                      Stats* stats = nullptr, std::string* error = nullptr,
+                      const Options* options = nullptr);
 };

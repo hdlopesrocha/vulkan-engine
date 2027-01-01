@@ -7,6 +7,8 @@
 #include "src/geometry/octree/raymarch/progressive/ProgressiveOctreeCapture.hpp"
 
 #include "src/world/vehicles/VehicleOctreeStamper.hpp"
+#include "src/world/vehicles/VehicleStampCache.hpp"
+#include "src/world/vehicles/VehicleAdaptiveDetail.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <zlib.h>
 #include <algorithm>
@@ -5781,9 +5783,164 @@ bool MyApp::applyVehicleLabScenario(const std::string& scenario,
     return true;
 }
 
+namespace {
+uint64_t vehicleHashMix(uint64_t hash, uint64_t value) {
+    hash ^= value + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
+    return hash;
+}
+uint64_t vehicleHashFloat(uint64_t hash, float value) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return vehicleHashMix(hash, bits);
+}
+uint64_t vehicleHashString(uint64_t hash, const std::string& text) {
+    for (unsigned char c : text) {
+        hash ^= c;
+        hash *= 1099511628211ull;
+    }
+    return vehicleHashMix(hash, 0xffu);
+}
+} // namespace
+
+uint64_t MyApp::vehicleLabGeometryHash() const {
+    uint64_t h = 1469598103934665603ull;
+    h = vehicleHashMix(h, vehicleLabController_.instanceCount());
+    for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
+        const auto* inst = vehicleLabController_.instance(i);
+        if (!inst) continue;
+        h = vehicleHashString(h, inst->assembly.definitionId());
+        h = vehicleHashMix(h, inst->preview ? 1u : 0u);
+        h = vehicleHashFloat(h, inst->placementPosition.x);
+        h = vehicleHashFloat(h, inst->placementPosition.y);
+        h = vehicleHashFloat(h, inst->placementPosition.z);
+        h = vehicleHashFloat(h, inst->placementYawDeg);
+        h = vehicleHashFloat(h, inst->assembly.boundsMin().x);
+        h = vehicleHashFloat(h, inst->assembly.boundsMin().y);
+        h = vehicleHashFloat(h, inst->assembly.boundsMin().z);
+        h = vehicleHashFloat(h, inst->assembly.boundsLength());
+        h = vehicleHashMix(h, inst->assembly.materials().size());
+        for (const VehicleMaterial& m : inst->assembly.materials())
+            h = vehicleHashString(h, m.name);
+        for (size_t c = 0; c < inst->assembly.componentCount(); ++c) {
+            const VehicleComponent* comp = inst->assembly.component(c);
+            if (!comp) continue;
+            h = vehicleHashString(h, comp->id);
+            h = vehicleHashString(h, comp->parent);
+            h = vehicleHashString(h, comp->material);
+            h = vehicleHashString(h, comp->slot);
+            h = vehicleHashString(h, comp->part);
+            h = vehicleHashMix(h, comp->isGroup() ? 1u : 0u);
+            h = vehicleHashMix(h, comp->visible ? 1u : 0u);
+            h = vehicleHashMix(h, comp->enabled ? 1u : 0u);
+            for (int k = 0; k < 3; ++k) {
+                h = vehicleHashFloat(h, comp->position[k]);
+                h = vehicleHashFloat(h, comp->rotationDeg[k]);
+                h = vehicleHashFloat(h, comp->scale[k]);
+                h = vehicleHashFloat(h, comp->pivot[k]);
+                h = vehicleHashFloat(h, comp->pivotAxis[k]);
+            }
+            h = vehicleHashMix(h, comp->hasPivot ? 1u : 0u);
+            h = vehicleHashFloat(h, comp->tile);
+            if (!comp->isGroup())
+                h = vehicleHashMix(h, comp->geometry.contentHash());
+        }
+    }
+    return h;
+}
+
+uint64_t MyApp::vehicleLabMaterialHash() const {
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
+        const auto* inst = vehicleLabController_.instance(i);
+        if (!inst) continue;
+        for (const VehicleMaterial& m : inst->assembly.materials()) {
+            h = vehicleHashString(h, m.name);
+            for (int k = 0; k < 3; ++k) {
+                h = vehicleHashFloat(h, m.albedo[k]);
+                h = vehicleHashFloat(h, m.emission[k]);
+                h = vehicleHashFloat(h, m.hsv[k]);
+            }
+            h = vehicleHashFloat(h, m.roughness);
+            h = vehicleHashFloat(h, m.metallic);
+            h = vehicleHashFloat(h, m.clearcoat);
+            h = vehicleHashFloat(h, m.clearcoatRoughness);
+            h = vehicleHashFloat(h, m.ior);
+            h = vehicleHashFloat(h, m.transmission);
+            h = vehicleHashFloat(h, m.thickness);
+            h = vehicleHashFloat(h, m.microVariation);
+            h = vehicleHashFloat(h, m.emissionIntensity);
+            h = vehicleHashMix(h, m.emissive ? 1u : 0u);
+        }
+    }
+    return h;
+}
+
+bool MyApp::uploadVehicleLabMaterials(std::vector<uint32_t>* instanceBaseOut) {
+    if (instanceBaseOut) instanceBaseOut->assign(
+        vehicleLabController_.instanceCount(), UINT32_MAX);
+    if (materials.size() < static_cast<size_t>(kAutomotiveMaterialLimit)) {
+        std::cerr << "[VehicleLab] material table smaller than automotive range\n";
+        return false;
+    }
+    uint32_t nextSlot = 0;
+    for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
+        const auto* inst = vehicleLabController_.instance(i);
+        if (!inst) continue;
+        const size_t materialCount = inst->assembly.materials().size();
+        if (nextSlot + materialCount > kVehicleMaterialCount) {
+            std::cerr << "[VehicleLab] vehicle material slots exhausted ("
+                      << nextSlot + materialCount << " > "
+                      << kVehicleMaterialCount << ")\n";
+            return false;
+        }
+        if (instanceBaseOut) (*instanceBaseOut)[i] = nextSlot;
+        for (size_t m = 0; m < materialCount; ++m) {
+            const uint32_t slot = static_cast<uint32_t>(kVehicleMaterialBase) +
+                                  nextSlot + static_cast<uint32_t>(m);
+            MaterialProperties props;
+            props.surfaceMappingMode = SurfaceMappingMode::Triplanar;
+            props.mappingMode = false;
+            props.kind = MaterialKind::Texture;
+            props.textureIndex = 7;
+            props.ambientFactor = 0.30f;
+            props.specularStrength = 1.0f;
+            props.shininess = 64.0f;
+            props.roughnessFactor = 1.0f;
+            props.aoFactor = 1.0f;
+            props.useAO = true;
+            props.reflectionStrength = 1.0f;
+            props.surfaceOpacity = 1.0f;
+            props.automotive =
+                inst->assembly.materials()[m].toAutomotiveParams();
+            materials[slot] = props;
+            materialManager.update(slot, props, this);
+        }
+        nextSlot += static_cast<uint32_t>(materialCount);
+    }
+    return true;
+}
+
 bool MyApp::stampVehicleLabLayer() {
     if (!world || useRemote || vehicleLabController_.instanceCount() == 0)
         return false;
+    auto stampStart = std::chrono::steady_clock::now();
+    const uint64_t geometryHash = vehicleLabGeometryHash();
+    const uint64_t materialHash = vehicleLabMaterialHash();
+    const float adaptiveOverride = vehicleLabController_.adaptiveDistanceOverride();
+    std::vector<uint32_t> instanceMaterialBase;
+    if (!uploadVehicleLabMaterials(&instanceMaterialBase)) return false;
+    if (vehicleLabStampValid_ && geometryHash == vehicleLabStampedGeometryHash_ &&
+        adaptiveOverride == vehicleLabStampedAdaptive_) {
+        // Material-only edit (paint/roughness/clearcoat/glass): the octree
+        // stores only compact material slot indices, so updating the shared
+        // material table is sufficient. No restamp, no table rebuild.
+        vehicleLabStampedMaterialHash_ = materialHash;
+        const double ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - stampStart).count();
+        std::cout << "[VehicleLab] materials updated (no restamp) in "
+                  << ms << " ms" << std::endl;
+        return true;
+    }
     Scene& scene = world->activeScene();
     Layer* vehicleLayer = nullptr;
     for (size_t i = 0; i < scene.layerCount(); ++i) {
@@ -5794,9 +5951,6 @@ bool MyApp::stampVehicleLabLayer() {
         }
     }
     if (!vehicleLayer) return false;
-    // Union the placed bounds of every instance (including temporary preview
-    // instances) so multi-instance and moved vehicles are never clipped by a
-    // root cube sized only from the first instance.
     glm::vec3 rootMin(-4.0f, -1.0f, -4.0f);
     float rootLength = 10.0f;
     bool haveBounds = false;
@@ -5839,26 +5993,24 @@ bool MyApp::stampVehicleLabLayer() {
     const SceneDocument* document = vehicleLabConfiguredDocument_;
     if (document) painterScale = document->configFloat("painterScale", 1.0f);
 
-    if (proceduralMaterials_) {
-        for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
-            const auto* vehicleInstance = vehicleLabController_.instance(i);
-            if (!vehicleInstance) continue;
-            for (const VehicleMaterial& material :
-                     vehicleInstance->assembly.materials()) {
-                if (!material.procedural) continue;
-                proceduralMaterials_->ensureBase(
-                    static_cast<uint32_t>(std::clamp(material.base, 0, 4096)),
-                    true);
-            }
-        }
+    // Adaptive detail: continuous camera-distance function with bounded
+    // per-component hysteresis. Headless scenarios may override the distance.
+    glm::vec3 focusCenter(0.0f);
+    float focusRadius = 1.0f;
+    if (vehicleLabController_.vehicleBounds(focusCenter, focusRadius)) {
+        const float distance = glm::length(camera.getPosition() - focusCenter);
+        vehicleLabAdaptiveDetail_.setEnabled(true);
+        vehicleLabAdaptiveDetail_.setCameraDistance(
+            vehicleLabController_.adaptiveDistanceOverride() >= 0.0f
+                ? vehicleLabController_.adaptiveDistanceOverride()
+                : distance);
     }
 
-    // The raymarch worker reads the octree; join it before resetting the
-    // dedicated vehicle layer.
     waitForRaymarchBuild();
     Octree& tree = *vehicleLayer->octree();
     bool resetRoot = true;
     size_t stampedTotal = 0;
+    size_t adaptedTotal = 0;
     for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
         const auto* vehicleInstance = vehicleLabController_.instance(i);
         if (!vehicleInstance) continue;
@@ -5867,22 +6019,42 @@ bool MyApp::stampVehicleLabLayer() {
         placement = glm::rotate(placement, glm::radians(vehicleInstance->placementYawDeg),
                                 glm::vec3(0.0f, 1.0f, 0.0f));
         VehicleOctreeStamper::Stats stats;
+        VehicleOctreeStamper::Options options;
+        options.materialSlotBase = static_cast<int>(kVehicleMaterialBase) +
+            static_cast<int>(instanceMaterialBase[i]);
+        options.cache = &vehicleLabStampCache_;
+        options.adaptive = &vehicleLabAdaptiveDetail_;
         std::string error;
         if (!VehicleOctreeStamper::stamp(
                 vehicleInstance->assembly, tree, rootMin, rootLength, painterScale,
-                0.02f, placement, resetRoot, &stats, &error)) {
+                0.02f, placement, resetRoot, &stats, &error, &options)) {
             std::cerr << "[VehicleLab] stamp failed: " << error << std::endl;
             return false;
         }
         resetRoot = false;
         stampedTotal += stats.stamped;
+        adaptedTotal += stats.adaptiveAdjusted;
     }
     if (resetRoot) return false;
+    vehicleLabStampedGeometryHash_ = geometryHash;
+    vehicleLabStampedMaterialHash_ = materialHash;
+    vehicleLabStampedAdaptive_ = adaptiveOverride;
+    vehicleLabStampValid_ = true;
+    const double stampMs = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - stampStart).count();
+    const VehicleStampCache::Stats cacheStats = vehicleLabStampCache_.stats();
     markRaymarchWholeLayerDirty(vehicleLayer->id());
     raymarchDirty_ = true;
     raymarchDirtyTime_ = 1.0f;
     std::cout << "[VehicleLab] stamped " << stampedTotal
               << " components into layer '" << vehicleLayer->name() << "'"
+              << " in " << stampMs << " ms"
+              << " cache[hits=" << cacheStats.hits
+              << " misses=" << cacheStats.misses
+              << " entries=" << cacheStats.entries
+              << " bytes=" << cacheStats.bytes << "]"
+              << " adaptive=" << adaptedTotal
+              << " distance=" << vehicleLabAdaptiveDetail_.cameraDistance()
               << std::endl;
     return true;
 }
@@ -5901,6 +6073,8 @@ void MyApp::syncVehicleLabRuntime(float deltaTimeSeconds) {
             vehicleLabConfiguredDocument_ = nullptr;
             vehicleLabStampedDocument_ = nullptr;
             vehicleLabStampedRevision_ = 0;
+            vehicleLabStampValid_ = false;
+            vehicleLabStampedAdaptive_ = -1.0f;
             vehicleLabScenarioApplied_ = false;
         }
         return;
@@ -5916,6 +6090,8 @@ void MyApp::syncVehicleLabRuntime(float deltaTimeSeconds) {
         vehicleLabConfiguredDocument_ = document;
         vehicleLabStampedDocument_ = document;
         vehicleLabStampedRevision_ = 0;
+        vehicleLabStampValid_ = false;
+        vehicleLabStampedAdaptive_ = -1.0f;
         vehicleLabScenarioApplied_ = false;
         if (!vehicleLabAutoShown_ && vehicleLabWidget) {
             vehicleLabAutoShown_ = true;
