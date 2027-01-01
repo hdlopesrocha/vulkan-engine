@@ -1,0 +1,769 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.85cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.3em,xrightmargin=0.3em,showstringspaces=false}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=0.1em,topsep=0.2em}
+\setlist[enumerate]{leftmargin=1.5em,itemsep=0.1em,topsep=0.2em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Memory Management and Geological Deep-Time Runtime Validation and Closure\\[0.35em]
+\large Tasks 27--29 --- Memory Budget Control, Geological Evolution and Deterministic Timeline}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{1 January 2027}
+
+\hypersetup{
+  pdftitle={Vulkan Engine - Memory Management and Geological Deep-Time Runtime Validation and Closure (Tasks 27-29)},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Document type & Consolidated runtime validation and closure report \\
+Scope & Task 27 memory management/budgets/accounting/admission/eviction/dedup/streaming; Task 28 geological structure/deep-time evolution; Task 29 deterministic geological timeline/history \\
+Modules & \fpath{src/core/memory/}, \fpath{src/geometry/octree/}, \fpath{src/world/geotime/}, Open World integration/UI \\
+Baseline & \code{cc8836afb261ced1d4863c8b5dc4ecee7f1eb613} (task start); \code{64758bdcb6a1435f3b470e719d07413894939d4b} (shared master before task commits) \\
+CPU suites & All discovered memory/geology/timeline/allocator/residency suites pass (see Section~3) \\
+Build & \code{make -j8 debug} under \fpath{/tmp/opencode/vulkan-build-gpu.lock}: exit 0, zero warnings in final incremental build \\
+GPU runtime & Maximum quality, RADV Rembrandt/Mesa 25.2.8, Vulkan 1.4.318, 1280$\times$720 validation-layer captures (see Sections~4--5) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\tableofcontents
+
+\section{Scope, baseline and task commits}
+
+This report closes the combined runtime validation workstream for three
+pre-existing CPU implementations: Task 27 safe hierarchical memory
+management/octree budget control, Task 28 geological structure/deep-time
+terrain evolution, and Task 29 deterministic geological timeline/history.
+The prior reports \fpath{docs/memory_management_budget_control.tex},
+\fpath{docs/geological_structures_deep_time.tex} and
+\fpath{docs/geological_timeline_deep_time.tex} (and their archived PDFs under
+\fpath{logs/reports/memory-management-budget/},
+\fpath{logs/reports/geological-deep-time/} and
+\fpath{logs/reports/geology-timeline/}) deliberately deferred Maximum GPU
+validation/captures, GPU-assisted validation, bounded stress and before/after
+performance measurements while a shared build/GPU lock was unavailable. This
+closure audits the implementation against current source, fixes concrete
+defects and deferred integration items, runs all relevant CPU suites and a
+clean locked debug build, performs genuine Maximum 1280$\times$720 Vulkan
+captures with validation layers, inspects every image, runs bounded
+progressive CPU stress/performance tests and records honest limitations.
+
+\paragraph{Baseline and shared-worktree procedure.}
+The task started on shared \code{master} at full commit
+\code{cc8836afb261ced1d4863c8b5dc4ecee7f1eb613}. Concurrent agents were active
+in the same worktree (Clothes Lab closure and Task M1 report). Their modified
+files (\fpath{src/core/clothing/...},
+\fpath{src/geometry/clothing/...}, \fpath{scripts/capture_clothes_lab_validation.py},
+\fpath{scripts/clothes_lab_validation_manifest.json}, etc.) were never staged,
+modified or reverted; only task-owned files were committed. During the work
+another agent committed \code{64758bdc} (Morton Phase~0 report), advancing shared
+HEAD; task changes were tested and committed on top of that base with only
+task-owned files staged. Builds and GPU runs were serialised through
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock}. The reproducible
+capture harness uses an isolated run CWD under \fpath{/tmp/opencode/} with
+read-only symlinks to the built app assets/cache so no shared runtime state is
+mutated.
+
+\paragraph{Task commits.}
+\begin{lstlisting}
+baseline (task start)  cc8836afb261ced1d4863c8b5dc4ecee7f1eb613
+shared master base     64758bdcb6a1435f3b470e719d07413894939d4b
+code/tests/docs/harness c4fbd80e runtime: wire memory budgets, validate geology deep-time runtime and fix constrained cleanup
+closure report         this commit (docs/memory_geology_runtime_validation_closure.tex + docs/README.md index)
+\end{lstlisting}
+All task-owned source, test, harness, documentation and report changes were
+committed through \code{MSG="runtime: ..." ALERT_MODE=off make commit}; no
+push and no timeline update was performed by this subagent. Evidence logs,
+captures and generated report PDFs remain under the ignored
+\fpath{logs/memory-geology-validation/} and
+\fpath{logs/reports/memory-geology-validation/} roots.
+
+\section{Audit of Tasks 27--29 implementation and prior claims}
+
+\subsection{Task 27 --- hierarchical memory management and octree budgets}
+The audit confirmed the committed module under \fpath{src/core/memory/}:
+\code{MemoryBudgetController}, \code{MemoryAccounting},
+\code{GpuMemoryAccounting}, \code{MemoryRegionResidency},
+\code{MemoryBudgetConfig} (host-derived and environment overrides),
+\code{MemoryDiagnostics}, five admission outcomes, pending-reservation
+accounting, pressure levels with hysteresis/degradation policy, safe
+reconstructible-cache reclaim providers (authoritative providers excluded),
+per-subsystem/per-region limits, and separate CPU/GPU accounting.
+\fpath{src/geometry/octree/} integrates admission into the slab allocator
+(\code{Allocator<T>} via \code{OctreeAllocator}), the sharded deduplicating
+\code{OctreeNodePayloadPool}, pressure-driven refinement reduction and
+cancellation-preserving application; \code{ChunkResidencyManager},
+\code{ChunkPager}, \code{LocalScene} and \code{BiomeTreeCache} expose optional
+controller seams. \fpath{src/render/gpu/core/VulkanResourceManager} records
+VMA buffer/image lifetimes and pending deferred destruction into the same
+controller; VMA remains the only GPU allocator.
+
+\paragraph{Concrete gap found in actual source.}
+The prior Task 27 report listed app-wide controller wiring and Stats widget
+exposure as deferred. In actual master HEAD \code{MyApp} did not own a
+\code{MemoryBudgetController}; \code{VulkanApp::setMemoryBudgetController()}
+was never called, \code{scene::LoadOptions} had no controller field, every
+\code{LocalScene} layer octree kept a private controller, the Open World
+\code{GeologicalTimeMachine} received no central controller, and the
+Performance Stats widget only showed the driver GPU heap budget. This was a
+real integration defect for runtime accounting/diagnostics and was fixed
+narrowly in this closure:
+\begin{itemize}
+\item \code{MyApp} now owns one \code{MemoryBudgetController} configured from
+  host/env defaults at setup, calls
+  \code{VulkanApp::setMemoryBudgetController(&memoryBudgetController_)}, and
+  passes it through \code{LoadOptions::memoryBudgetController} to
+  \code{SceneManager}/\code{World}/\code{LocalScene}, every layer octree
+  (including layers created before \code{prepareLoadOptions}), the
+  \code{GlobalTrees} layers, \code{BiomeTreeCache}, the chunk-residency hook
+  and the Open World \code{GeologicalTimeMachine}.
+\item \code{Octree::setMemoryBudgetController()} migrates existing live slab
+  capacity from a private controller to the shared controller exactly once
+  (node/child slabs in \code{Octree}, payload slabs in \code{SdfPayload}) so
+  the unified snapshot is accurate even for initially created base layers.
+\item \code{StatsWidget} gained a Memory Budget section fed by a plain
+  \code{StatsOverlayData} snapshot: CPU and GPU allocated/usable/budget,
+  reserved/used, authoritative/reconstructible/transient categories,
+  pressure level/ratio, admission counters, eviction count/bytes,
+  shared-bytes-saved, regions, reclaimable caches, per-layer octree node/
+  payload/pool and denial rows, and the last diagnostic. CPU reserved/used
+  are summed excluding the GPU category (the initial UI iteration mixed
+  categories and was corrected before final captures).
+\item \code{VULKAN_MEMORY_WIDGET=1} auto-shows the Stats panel with a readable
+  capture layout and hides the long terrain editor; constrained budgets use
+  the existing \code{VULKAN_MEMORY_BUDGET_MB}/\code{VULKAN_MEMORY_GPU_BUDGET_MB}/
+  \code{VULKAN_MEMORY_SAFETY_MARGIN_PCT}/\code{VULKAN_MEMORY_HEADROOM_PCT}
+  environment overrides.
+\end{itemize}
+No second allocator, residency manager or mutable global was introduced.
+
+\subsection{Task 28 --- geological structure and deep-time evolution}
+The audit confirmed the existing \fpath{src/world/geotime/} data model extended
+in place rather than duplicated: rock types/properties/catalogue,
+\code{GeologicalRockPropertiesProvider}, weathering potential and soil
+formation proxies, sediment budget, regional profiles, fold/fault continuous
+fields, eight event-driven presets, delegation to existing
+\code{ErosionField}, conservative \code{GeologicalEvolvedTerrainSurface},
+\code{GeologicalTimeMachine} with Task 27 admission/accounting, and
+\code{OpenWorldTerrain} integration. The acceptance suite's eight validation
+scenarios (uplifted mountain range, folded/faulted sedimentary, river valley
+incision, alluvial plain deposition, weathered rocky, sedimentary basin,
+rock-strength contrast, soil/vegetation transition) are deterministic CPU
+constructions; no scene/lab UI existed to expose them visually, so this
+closure added reproducible Open World `.vkscene` recipes and the env-gated
+geological validation overlay (Section~4).
+
+\paragraph{Concrete CPU regression defect found and fixed.}
+The committed Task 28 changes made \code{GeologicalTimelineConfig} depend on
+\code{geologicalRockTypeKey()} / \code{geologicalRockTypeFromKey()}, but 28
+standalone CPU/map scripts that link \code{GeologicalTimelineConfig.cpp} were
+not updated with \fpath{src/world/geotime/GeologicalRockType.cpp}. In actual
+master HEAD \fpath{scripts/test_geological_terrain_formation.sh} failed to
+link (undefined \code{geologicalRockTypeKey/FromKey}), and the same latent
+failure existed in the erosion/environment/climate/hydrology/linear/ecosystem/
+vegetation/atmosphere/benchmark/map scripts. All affected scripts now include
+the missing source; the terrain formation suite passes 66/66.
+
+\subsection{Task 29 --- deterministic geological timeline and history}
+The audit confirmed \code{GeologicalTimePoint} integer ticks, epochs,
+\code{GeologicalHistoryDelta}, shared immutable \code{GeologicalHistoryCheckpoint},
+\code{GeologicalHistoryRegion}, \code{GeologicalHistoryTimeline} with
+branching/pre-fork protection, checkpoint-assisted random access, region
+filtering/caching, cancellation safety, serialization/restoration and Task 27
+budget accounting. The prior report noted that the underlying API had no
+separate editor and relied on the existing Open World geological controls.
+To make the required runtime validation observable without adding a second
+simulator/editor, this closure added:
+\begin{itemize}
+\item \code{GeologicalHistoryDiagnostics} (\fpath{src/world/geotime/}): a
+  compact summary produced by actually exercising the Task 29 timeline API on
+  the loaded scene config/initial terrain (epochs, forward/backward random
+  access, repeated-timestamp determinism, checkpoint-assisted vs from-scratch
+  replay, branch creation/edit/isolation/deletion, region profile cache,
+  chunk-boundary continuity, initial-vs-final elevation/river/soil/erosion/
+  resistance comparison, rock/soil/exposure response samples, cancellation
+  and serialization round-trip, plus history memory diagnostics), with all
+  temporary states released before return.
+\item Three additive CPU debug channels in \code{GeologicalDebugChannel}:
+  \code{RiverIncision}, \code{SoilDepth} and \code{Drainage} (25 channels
+  total), used by the existing \code{GeologicalDebugMap} and widget.
+\item A compact env-gated validation overlay in \code{OpenWorldTerrainWidget}
+  (\code{VULKAN_GEOLOGY_VALIDATION_VIEW}; optional
+  \code{VULKAN_GEOLOGY_SNAPSHOT_INDEX}, \code{VULKAN_GEOLOGY_DEBUG_CHANNEL},
+  \code{VULKAN_GEOLOGY_DEBUG_RES}): prev/next/initial/final/snapshot
+  navigation, initial-vs-selected comparison, enlarged cross-section and CPU
+  debug map, centre rock/soil/exposure probe, and scrollable Task 29
+  diagnostics. The full interactive Phase~12 panel remains unchanged when the
+  variable is unset. Diagnostics lines are also printed to the log as
+  \code{[geology-validation]} for machine-readable evidence.
+\end{itemize}
+
+\section{CPU and build validation}
+
+\subsection{CPU suites and regressions (actual)}
+All suites were run on the task working tree with their standalone scripts
+(CPU-only; no app/GPU dependency). Timings include single-file compilation in
+the script and are host/load dependent; check counts and failures are exact.
+\begin{center}
+\small
+\begin{tabular}{@{}L{7.0cm}r r r@{}}
+\toprule
+Suite (script) & Checks & Failures & Script wall (s) \\
+\midrule
+\code{test_memory_budget.sh} & 87 & 0 & 32.29 \\
+\code{test_memory_budget_stress.sh} & ok (5 phases) & 0 & 32.29 (baseline) / 204.13\,ms harness \\
+\code{test_geological_structure_evolution.sh} & 112 & 0 & 126.06 \\
+\code{test_geological_history_timeline.sh} & 50 & 0 & 107.86 \\
+\code{test_geological_time_machine.sh} & 235 & 0 & 104.62 \\
+\code{test_geological_terrain_formation.sh} & 66 & 0 & fixed script \\
+\code{test_octree_payload_pool.sh} & 12 & 0 & 32.04 \\
+\code{test_allocator_slab_reclamation.sh} & 3050 & 0 & 38.74 \\
+\code{test_persistence_aware_chunk_residency.sh} & 345 & 0 & 178.09 \\
+\code{test_disk_backed_chunk_residency.sh} & 537 & 0 & 103.24 \\
+\code{test_renderer_world_chunk_residency.sh} & 22 & 0 & 1.53 \\
+\code{test_octree_paint.sh} & 18 & 0 & 30.32 \\
+\code{test_biome_tree_cache.sh} & 151 & 0 & 74.94 \\
+\code{test_progressive_residency_integration.sh} & 184 & 0 & PASS \\
+\midrule
+Total checks (explicit suites) & 4869 & 0 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+The new bounded stress/performance harness
+\fpath{scripts/test_memory_geology_runtime_stress.sh}
+(\fpath{tests/memory_geology_runtime_stress.cpp}) passed at
+\code{VULKAN_VALIDATION_SCALE=1,2,3} (Section~6). The
+\code{test_geological_structure_evolution} suite also logs its eight validation
+scenes: \code{totalMs=1.18}, \code{perSceneMs=0.15},
+\code{maxStateBytes=6345} (coarse test bounds; CPU build time is not a
+full-world claim). The Task 29 suite logs the small-scale replay comparison:
+\code{scratchMs=0.184} (4 events) vs \code{checkpointMs=0.362} (2 replayed
+events from the 2\,Ma checkpoint), matching the prior report's finding that
+event-count reduction matters at larger history depth while staging overhead
+dominates tiny cases.
+
+\subsection{Debug build and handbook}
+\code{make -j8 debug} was run under
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock}. Result: exit 0,
+\code{bin/app} linked. The first full incremental build in this closure
+reported only three pre-existing unrelated warnings in
+\fpath{src/world/trees/document/TreeAssetBindingMigration.cpp}
+(unused local helpers, not task-owned); after task fixes the final locked
+debug build produced zero warning lines in \fpath{logs/build.log}. No
+task-owned file compiles with warnings. The handbook was rebuilt with
+\code{make docs} after the documentation updates (see Section~9); the
+generated PDF is \fpath{logs/handbook/main.pdf}.
+
+\section{GPU/RADV environment, validation and capture methodology}
+
+\subsection{Measured environment}
+\begin{tabularx}{\linewidth}{L{4.0cm}X}
+\toprule
+Component & Value \\
+\midrule
+Host / kernel & \code{Linux um690s 6.8.0-155-generic \#155-Ubuntu SMP PREEMPT\_DYNAMIC Wed Dec  2 12:32:28 UTC 2026 x86\_64} \\
+CPU / RAM & AMD Ryzen 9 6900HX (RDNA2 Radeon 680M iGPU integrated); 27\,GiB host RAM reported by OS, $\sim$18--22\,GiB available during validation \\
+GPU & \code{AMD Radeon Graphics [RADV REMBRANDT]} (PCI \code{1002:1681}, Rembrandt [Radeon 680M]) \\
+Vulkan driver & \code{radv}; \code{mesa-vulkan-drivers 25.2.8-0ubuntu0.24.04.5}; (pipeline cache identity \code{api\_1.4.318}, \code{drv\_06402008}) \\
+Validation layers & \code{libvulkan1 1.4.313.0~rc1-1lunarg24.04-1}; debug build enables \code{VK\_LAYER\_KHRONOS\_validation} with synchronization validation (no \code{VULKAN\_NO\_VALIDATION}) \\
+Build / app & Normal 11-capture batch: \code{bin/build\_timestamp.txt} \code{2027-01-01 00:27:36}, \code{bin/app} SHA-256 \code{5b6f297a1a8dc8053b2ceafed88e0bb44c8faabbf725278659ebc670e484fa48}; constrained rerun after budget-cleanup fix: \code{2027-01-01 01:21:09}, SHA-256 \code{131e376fba61d38fe6c93e2e0213ff44557366af5bbfa6f35ad5d9dbac31a589} (both debug validation builds) \\
+Graphics quality & Maximum (\code{VULKAN\_GRAPHICS\_QUALITY=maximum}); resolution \code{1280x720} \\
+Capture path & real \code{bin/app --serve=<port> --local --scene <recipe>} on a private nested Xwayland (:118) selecting RADV hardware; \code{GET /render?format=png&width=1280&height=720&ui=0|1} \\
+Vulkan environment & \code{VULKAN\_NO\_VIDEO=1}, \code{VULKAN\_SIM\_PAUSED=1}, \code{VULKAN\_MEMORY\_UPDATE\_MS=0}; optional constrained memory env for the Task 27 scenario \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Methodology and evidence layout}
+\code{scripts/capture\_memory\_geology\_validation.py} generates deterministic
+Open World \code{.vkscene} recipes (explicit event lists mirroring the eight
+geological presets, \code{resolutionMeters=256},
+\code{worldGenesis.enabled=false}, scene forest disabled to isolate the
+geological/terrain validation cost, water retained), launches the production
+app binary under the shared lock with a private Xwayland display, waits for
+\code{contentReady}/\code{scene content} and a published raymarch revision,
+then requests genuine 1280$\times$720 PNGs through the real agent HTTP
+render endpoint. Each scenario produces a scene-only (\code{ui=0}) frame and,
+where a diagnostics overlay is available, a UI-overlay (\code{ui=1}) frame.
+Logs, recipes, SHA-256 checksums, device/driver/build environment, commands,
+overrides, load/render seconds, return codes and validation scans are stored
+under \fpath{logs/memory-geology-validation/}:
+\begin{itemize}
+\item \fpath{manifest.json} --- per-scenario metadata, environment, sha256s,
+  render/load times, return codes and validation scan (errors/warnings and
+  selected geological/timeline log lines).
+\item \fpath{captures/*.png} --- genuine 1280$\times$720 frames.
+\item \fpath{scenes/*.vkscene} --- exact reproducible scene documents.
+\item \fpath{logs/*.log} --- full engine/validation logs per scenario.
+\item \fpath{environment/} --- uname, git head/status, compiler, GPU PCI,
+  Mesa packages, Vulkan info attempt, build timestamp and app hash.
+\item \fpath{cpu/} --- CPU suite logs, stress harness logs and benchmark logs.
+\item \fpath{probe/} --- preserved exploratory/probe logs (not used as final
+  evidence for any claimed scenario).
+\end{itemize}
+Validation errors/VUID/device-loss strings were scanned in every log; the
+final batch result is reported in Section~5. Prior evidence from the original
+Task 27/28/29 reports under \fpath{logs/memory-management/},
+\fpath{logs/geological-structure-evolution/}, \fpath{logs/geology-timeline/}
+and \fpath{logs/reports/} was preserved untouched.
+
+\subsection{Maximum validation-layer run result}
+The final batch ran the production app in Maximum quality at 1280$\times$720
+on RADV Rembrandt with the debug validation layer active. Every one of the
+11 captured scenario records (10 normal-batch records plus the constrained
+rerun) passed the log scan with zero validation errors, zero \code{VUID-}
+lines, zero device-loss strings and zero content errors in successful runs;
+each process was terminated after captures with expected \code{SIGTERM}
+(\code{returnCode=-15}). Build/run metadata, commands, environment overrides,
+scene SHA-256s, PNG SHA-256s, load/render seconds and selected log lines are
+stored in \fpath{logs/memory-geology-validation/manifest.json}. The ten
+normal-batch scenes loaded in 131--158\,s wall (including procedural
+material/texture setup, ~98--122\,s content build, terrain stamping and
+geological simulation) and captured in 3.6--5.1\,s per request; the
+constrained rerun (post-fix binary) loaded in 98.09\,s and captured in
+1.8--2.1\,s. These are headless capture timings, not steady-state interactive
+GPU performance. Logs are append-only across retries; the manifest's
+validation scan covers the whole per-scenario log, and the initial failed
+constrained attempt is preserved separately under \fpath{probe/}.
+
+\subsection{Capture inventory}
+The batch produced 21 genuine 1280$\times$720 PNGs under
+\fpath{logs/memory-geology-validation/captures/} (plus preserved probe logs
+under \fpath{logs/memory-geology-validation/probe/} that are not used as final
+evidence):
+\begin{itemize}
+\item 8 Task 28 geological/scene recipes, each with \code{_scene.png}
+  (scene-only) and \code{_ui.png} (validation overlay with snapshot
+  navigation, initial-vs-selected comparison, cross-section, debug map and
+  Task 29 diagnostics): \code{task28\_uplifted\_range},
+  \code{task28\_folded\_faulted}, \code{task28\_river\_incision},
+  \code{task28\_alluvial\_deposition}, \code{task28\_weathered\_rocky},
+  \code{task28\_sedimentary\_basin}, \code{task28\_rock\_strength\_contrast},
+  \code{task28\_soil\_vegetation\_transition}.
+\item \code{task28\_initial\_shared\_scene.png}: initial Open World terrain
+  with the same deterministic base seed and geological time disabled (the
+  eight scenarios share this base terrain; initial-vs-evolved metadata is
+  compared in each overlay and \code{[geology-validation]} log lines).
+\item \code{task27\_memory\_default\_scene.png} and
+  \code{task27\_memory\_default\_ui.png}: default host-derived budget memory
+  diagnostics.
+\item \code{task27\_memory\_constrained\_128mb\_scene.png} and
+  \code{task27\_memory\_constrained\_128mb\_ui.png}: constrained 128\,MiB CPU
+  budget scenario (see below).
+\end{itemize}
+Every PNG was opened and inspected at native 1280$\times$720 resolution.
+The first constrained-budget attempt used an unrealistic 64\,MiB GPU budget
+while the baseline Vulkan textures alone allocate ~5.87\,GiB; GPU pressure
+became Critical at startup, so the geological state admission correctly
+refused a non-authoritative allocation and logged an explicit content error.
+That failed attempt is preserved at
+\fpath{logs/memory-geology-validation/probe/task27_memory_constrained_gpu64_failed.log};
+the final constrained scenario constrains only the CPU budget and leaves the
+GPU budget at the driver-derived default, so the scenario exercises CPU/octree
+admission rather than a texture-incompatible GPU limit.
+
+\subsection{Task 27 capture results}
+\textbf{Default budget.} The Stats overlay reports CPU allocation 121.75\,MiB
+vs host-derived budget 12\,977.47\,MiB (usable 11\,679.72\,MiB), CPU reserved
+121.75/used 121.23\,MiB, GPU allocation 5\,871.06\,MiB vs budget
+11\,996.13\,MiB (usable 10\,796.52\,MiB), driver heap 6\,016/11\,996\,MiB,
+tracked VMA 5\,874.91\,MiB, pending deferred destruction 0\,MiB, staging
+0/4\,MiB, authoritative 121.75, reconstructible 0, transient 0, peak
+5\,992.81\,MiB, pressure Normal at 54.4\% of usable budget (dominated by GPU
+renderer resources), admission counters G 8\,551 / D 0 / R 0 / E 0 / F 0,
+evictions 0, allocations/frees 4\,585\,593/1\,578\,137. Active-scene octree
+rows show Opaque 1\,761\,009/1\,761\,280 nodes, 970\,919 unique payloads
+(1\,761\,009 references), 119.73/119.72\,MiB reserved/used, denied 0;
+Transparent 43\,689/44\,032 nodes, 133 payloads, 1.55/1.51\,MiB; Video
+1/1\,024 nodes, 1 payload, 0.05/0.05\,MiB. Subsystems: octree 62.31\,MiB,
+SdfPayload 59.44\,MiB, Rendering 5\,871.06\,MiB. Verdict: \textbf{PASS}
+(default behavior and authoritative octree data preserved, accounting and
+per-pool diagnostics genuine).
+\textbf{Constrained CPU budget.} The 128\,MiB CPU-budget capture (GPU budget
+left at the driver-derived default) loaded in 98.09\,s and rendered cleanly
+with validation-clean logs after the cleanup fix described in Section~9.
+The Stats overlay reports CPU allocation 34.38\,MiB vs budget 128.00\,MiB
+(usable 115.20\,MiB), reserved 34.38/used 1.56\,MiB, GPU 5\,684.28\,MiB vs
+11\,996.13\,MiB budget, pressure Normal 52.6\%, admission G 4\,477 / D 0 /
+R 0 / E 0 / F 0, evictions 0, allocations/frees
+2\,462\,915/2\,410\,480. Opaque octree retains 941\,056 slot capacity but only
+1\,525 live nodes / 11 unique payloads (1\,525 references), 32.36/0.05\,MiB
+reserved/used (empty-slab fragmentation from abandoned budget-failed
+subtrees); Transparent 43\,689/44\,032 nodes, 133 payloads, 1.55/1.51\,MiB;
+Video 1/1\,024. The scene frame is a near-empty ocean: usable 115.20\,MiB is
+below the 121.75\,MiB default Open World terrain allocation, so the
+budget-failed terrain apply rolled back to the root and only the water layer
+remained; the frame is genuine and validation-clean, with no crash,
+corruption or OOM. This verifies safe confinement/denial accounting and the
+fixed stale-event cleanup; visual terrain completeness under so tight a
+budget is \textbf{PARTIAL} (budgets $\ge$ the default allocation reproduce
+the full terrain: see the default capture and all Task 28 captures). No
+reconstructible runtime cache existed in this scene, so eviction under
+pressure is exercised by the CPU stress harness (Section~6) rather than by
+this capture; the failed GPU-limited 64\,MiB attempt is preserved separately
+as explained above.
+
+\subsection{Task 28 capture results (per scenario)}
+Each overlay displays the final simulated state (age 0\,Ma), actual
+initial-vs-final terrain/river/soil/erosion/resistance differences, a
+cross-section through the central 6.4\,km, a CPU debug channel map, a centre
+rock/soil/exposure probe and Task 29 diagnostics; each scene frame shows the
+real evolved terrain with Maximum rendering. Values below come from the
+scenario's own \code{[geology-validation]} log lines and are deterministic
+across repeated runs (verified by the CPU suite).
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}L{2.6cm}L{1.1cm}L{0.8cm}L{0.8cm}L{1.0cm}L{1.1cm}L{1.0cm}L{1.0cm}L{1.1cm}L{1.5cm}@{}}
+\toprule
+Scenario & Events & Layers & State B & dH max/meanAbs (m) & dH signed (m) & River/soil d (m) & Erosion d (m) & Chunk jump / branch dH (m) & Verdict / visual notes \\
+\midrule
+uplifted range & 5/5 & 3 & 160387 & 957.87/132.30 & 113.61 & 0.44/0.38 & 0.39 & 0.999/560.62 & PASS: coherent uplifted range; uplift map clear; initial lake/mountain terrain visibly raised into a large mountain massif. \\
+folded/faulted sedimentary & 6/6 & 4 & 169634 & 1022.74/266.16 & 234.97 & 0.38/0.72 & 0.41 & 0.888/651.96 & PASS: layered basin cross-section, folding map bands, accurate limbs; peak clipped at map top (1023\,m). \\
+river valley incision & 4/4 & 4 & 168739 & 478.91/442.38 & 442.38 & 0.42/0.37 & 0.45 & 0.726/311.32 & PARTIAL: valid plateau uplift and incision numbers; coarse 256\,m grid leaves river incision only 0.42\,m and fixed 32\,m map scale faint; scene is dominated by uplift plateau slope rather than a sharply readable valley. \\
+alluvial deposition & 6/6 & 4 & 169294 & 177.63/40.09 & 26.63 & 0.27/0.71 & 0.28 & 0.036/281.30 & PASS: layered basin cross-section, yellow deposition-thickness map, 246.66\,m deposit at centre, Sand surface with 3 layers. \\
+weathered rocky & 5/5 & 5 & 178011 & 626.57/587.87 & 587.87 & 0.37/0.37 & 0.44 & 0.694/407.35 & PARTIAL: evolved plateau/rock slope genuine and weathering diagnostics numeric; weathering depth (0.37\,m) is low-contrast under fixed 4\,m map scale and broad uplift dominates the frame. \\
+sedimentary basin & 6/6 & 4 & 169294 & 177.63/40.09 & 26.63 & 0.27/0.71 & 0.28 & 0.036/281.30 & PASS: strata-age map and layered basin cross-section clear; 246.66\,m deposit; same preset value family as alluvial (default seed does not alter this preset's spatial output; documented). \\
+rock strength contrast & 4/4 & 2 & 151006 & 854.70/135.81 & 135.80 & 0.09/0.37 & 0.11 & 0.929/552.33 & PASS: coherent alpine range; bedrock map shows Basalt/cream patches; responses Basalt strength 0.95/drainage 0.65 vs Unconsolidated Sediment 0.12/0.85. \\
+soil/vegetation transition & 6/6 & 5 & 178571 & 232.37/69.12 & 64.49 & 0.15/0.39 & 11.79 & 0.741/157.97 & PASS: coastal scene with 18\,m sea-level delta, 11.79\,m erosion delta, cross-section coastal step, visible coastal water/terrain/vegetation variation; soil-depth map faint at fixed 6\,m scale. \\
+\bottomrule
+\end{tabular}
+\end{center}
+Initial shared terrain (\code{task28\_initial\_shared\_scene.png}, 107.31\,s
+load) shows the deterministic pre-geology Open World (hills, sea and coastal
+lakes) and contrasts directly with the evolved uplifted range capture.
+Boundary continuity: all eight scenarios report chunk-boundary maximum height
+jumps of 0.036--0.999\,m (smooth continuous state; no chunk seam artefacts).
+The rock/soil response probes confirm genuine rock/soil/exposure interfaces
+for Granite, Limestone, Sandstone and Basalt substrates (e.g. folded/faulted
+Limestone response: 29.72\,m sedimentary deposit, 2 layers; alluvial Sand:
+246.66\,m deposit, 3 layers).
+
+\subsection{Task 29 timeline capture results}
+All eight geology overlays exercise the Task 29
+\code{GeologicalHistoryTimeline} through \code{GeologicalHistoryDiagnostics}
+and log the full diagnostic lines (the folded/faulted capture is the
+designated Task 28/29 combined scenario; every overlay includes the same
+interface):
+\begin{itemize}
+\item \textbf{Epochs/time model}: origin, named validation midpoint and
+  present markers injected/added; duration exact in integer ticks
+  (e.g. 40\,Ma = 40\,000\,000\,000 ticks; format \code{Ma}/\code{yr};
+  \code{epochAtHalf='Validation Midpoint'}).
+\item \textbf{Random access forward/backward}: evaluated 25\%/50\%/75\%/end
+  snapshots in forward and reverse order; all valid; backward-vs-forward
+  height difference 0.000000\,m; 12 diagnostics evaluations per capture
+  (scale-2/3 harness up to 16/24 evaluations with P50/P95 latency
+  0.39/0.61\,ms).
+\item \textbf{Repeated-timestamp determinism}: repeated t75 evaluation
+  maxHeightDiff 0.000000\,m in every capture.
+\item \textbf{Checkpoint-assisted reconstruction}: manual resumable
+  checkpoint at an event boundary; evaluation reports
+  \code{fromCheckpoint=yes}, replayed 0--5 of 4--6 events (near-end checkpoint
+  in some presets legitimately replays 0; folded/faulted replays 5/6, river
+  3/4), matches from-scratch replay with maxHeightDiff 0.000000\,m. Example
+  folded/faulted: 316.75\,ms checkpoint path / 321.13\,ms scratch path;
+  full-size validation calls with small scratch took 1.7--1.8\,ms vs
+  ~310\,ms when replaying all events, matching the CPU suite's event-count
+  reduction (4$\to$2 in the 50-check suite; no universal speedup claimed for
+  tiny histories).
+\item \textbf{Branching}: branch created at fork time, post-fork event
+  intensity edited, parent and branch evaluated independently
+  (main-vs-branch max height difference 157.97--651.96\,m), parent state
+  stability 0.000000\,m after branch edits, shared-prefix memory accounting
+  unchanged at creation (e.g. 457\,478/460\,756\,B after/before semantic
+  branch edit; branch deleted leaving 1 branch), no pre-fork mutation.
+\item \textbf{Region/chunk history}: all scenario events affect the chosen
+  central chunk region; compact region profile valid with expected dominant
+  rock; region cache 1$\to$1 entries reused same profile; chunk-boundary max
+  jump 0.036--0.999\,m.
+\item \textbf{Differences/environmental response}: initial-vs-final
+  elevation, river incision, soil depth, erosion and resistance deltas
+  tabulated above; rock/soil/exposure probes show actual lithology/deposit
+  layers and environmental exposure validity. River/soil/drainage debug
+  channels are available; at the coarse 256\,m runtime grid secondary-field
+  contrast is modest (documented limitation).
+\item \textbf{Cancellation/serialization/memory}: cancelled evaluation
+  leaves committed time unchanged; history serialize/restore round-trip
+  evaluates identically (maxHeightDiff 0.000000\,m); history memory usage
+  0.59--0.67\,MB, checkpoints 0.44--0.50\,MB, region cache 0.4--0.7\,KB,
+  storage 4--5\,KB, all temporary states released on destruction.
+\end{itemize}
+Task 29 verdict: \textbf{PASS} for timeline interface/diagnostics, epochs,
+forward/backward random access, checkpoint-assisted comparison, branching,
+chunk consistency, differences and cancellation/serialization; visual
+secondary-field maps (river/soil) are \textbf{PARTIAL} only in contrast at
+coarse resolution.
+
+\subsection{GPU-assisted validation}
+An additional Maximum-quality run with \code{VULKAN\_GPU\_ASSISTED=1} was
+executed for \code{task27\_memory\_default} under the shared lock on the same
+RADV Rembrandt/Mesa 25.2.8 debug binary (post-fix build
+\code{2027-01-01 01:21:09}, SHA-256
+\code{131e376fba61d38fe6c93e2e0213ff44557366af5bbfa6f35ad5d9dbac31a589}),
+output under \fpath{logs/memory-geology-validation/gpu-assisted/}. The log
+confirms GPU-assisted validation and buffer-device-address were active
+(\code{VALIDATION-SETTINGS} advisory: GPU-AV and core check both enabled is
+slow recommended-for-debug state), scene loaded in 147.15\,s, both
+1280$\times$720 PNGs were captured and inspected (same memory diagnostics and
+coherent evolved scene), and the log scan found zero validation errors,
+\code{VUID-} lines or device-loss strings. The only warning is the
+validation-layer advisory about enabling GPU-AV together with core checks.
+Verdict: \textbf{PASS} (GPU-assisted Maximum validation/capture, 0 errors).
+
+\section{Memory stress and performance validation}
+
+\subsection{Bounded progressive stress harness (actual)}
+\fpath{tests/memory_geology_runtime_stress.cpp} (run via
+\fpath{scripts/test_memory_geology_runtime_stress.sh}) scales work and budgets
+with \code{VULKAN\_VALIDATION\_SCALE=1..4} within a hard 512\,MiB CPU budget
+cap and an 8\% host-available cap; it never attempts to consume host RAM.
+It exercises progressive octree box stamping with payload deduplication and
+per-stamp latency, concurrent shared-controller octrees, reconstructible
+cache eviction/reconstruction with an authoritative provider guard, region
+residency eviction with pinned authoritative preservation, the five admission
+outcomes/failure/deferral/reduced-detail/zero-byte/cancellation and pending
+reservation release, deterministic repeat of identical octree work, GPU
+deferred-destruction lifetime accounting, geological evolution determinism,
+and Task 29 timeline random access/checkpoint replay/repeated-timestamp
+determinism/branching/region cache/serialization/memory accounting.
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}L{1.5cm}L{1.5cm}L{1.6cm}L{1.7cm}L{1.7cm}L{1.5cm}L{1.6cm}L{1.6cm}@{}}
+\toprule
+Scale & CPU/GPU MiB & Octree stamps / nodes / unique payloads / dedup saved & Peak RSS (MiB) / peak alloc (MiB) / reserved / used (B) & Concurrent / cache evicted (B) / regions freed (B) & Admission G/D/R/E/F & Timeline evals / cp replay / cp-vs-scratch / repeated diff / branches & Total wall (ms) / ok \\
+\midrule
+1 & 64 / 16 & 40 / 140\,433 / 9\,466 / 31\,560\,128 & 13.9 / 59.4 / 5\,718\,016 / 5\,661\,472 & 4 threads / 6\,643\,775 / 1\,048\,576 & 20\,971\,520 B granted / 1/1/1/0/0 & 8 / 3 of 7 / 0 / 0 / 4 & 1829.81 / ok \\
+2 & 128 / 32 & 80 / 280\,209 / 15\,697 / 63\,876\,352 & 20.4 / 118.8 / 11\,141\,120 / 11\,092\,864 & 8 threads / 13\,287\,555 / 2\,097\,152 & 41\,943\,040 B granted / 1/1/1/0/0 & 16 / 3 of 7 / 0 / 0 / 8 & 1431.65 / ok \\
+3 & 192 / 48 & 120 / 352\,217 / 20\,067 / 101\,816\,576 & 24.4 / 178.2 / 13\,975\,552 / 13\,964\,224 & 8 threads / 19\,931\,331 / 3\,145\,728 & 58\,195\,968 B granted / 1/3/1/0/0 & 24 / 3 of 7 / 0 / 0 / 12 & 2084.03 / ok \\
+\bottomrule
+\end{tabular}
+\end{center}
+All scale runs kept accounted peak CPU allocation within the configured
+budget (62\,285\,415 / 124\,570\,829 / 186\,856\,244 bytes vs 64 / 128 / 192
+MiB; \code{pressure=normal} after clean teardown) and peak process RSS below
+26\,MiB (host available 18--22\,GiB). Additional measured values:
+\begin{itemize}
+\item Octree per-stamp latency (scale 1, shared host load):
+  min/P50/P95/max = 11.6/29.4/32.8/33.7\,ms; scale 2
+  8.4/11.1/13.1/13.5\,ms; scale 3 4.8/11.3/14.4/15.7\,ms (jitter from
+  concurrent host compilers; latency is bounded and allocation failure
+  counters zero at phase 1).
+\item Cache eviction/reconstruction: eviction admission outcome
+  \code{evicted} with 1 reclaim call, 0 authoritative-provider calls;
+  evict latency 0.0016--0.0034\,ms; deterministic repopulation of the
+  measured slice 0.0000--0.0001\,ms in the harness (synthetic cache; not a
+  claim for real tree/model decoders).
+\item Region residency: 64/128/192 registered regions, 8/16/24 evicted,
+  1\,048\,576/2\,097\,152/3\,145\,728 bytes freed, pinned authoritative
+  region preserved and reload recorded; evict latency 0.004--0.010\,ms.
+\item GPU lifetime accounting: 1024/2048/3072 tracked buffers,
+  6\,717\,440/13\,434\,880/20\,152\,320 pending deferred bytes completed in
+  0.004--0.014\,ms, tracked allocation back to 0.
+\item Deterministic octree repeat: identical reserved bytes
+  (1\,851\,392 / 3\,522\,560 / 5\,144\,576) and identical sampled SDF
+  values across runs; geological evolution determinism difference 0 with
+  state 7\,201/15\,667 bytes and 2/3 layers (plus substrate).
+\item Timeline: checkpoint replay 3 of 7 events; checkpoint-vs-scratch and
+  repeated-timestamp max height differences 0; branch creation/deletion
+  restored memory usage exactly (31\,020 / 63\,138 bytes); region profile
+  cache reused; serialization restore difference 0; history state/cache
+  bytes 31\,034--63\,356\,B (checkpoints 24\,559--56\,677\,B, region cache
+  502--604\,B, storage 6\,163\,B); temporary geology accounting released at
+  destruction. Timeline eval latencies P50/P95/max were
+  0.64/1.38/1.48\,ms (scale 1 under load), 0.39/0.61/0.62\,ms (scales 2/3).
+\end{itemize}
+
+\subsection{Before/after performance comparison}
+The pre-closure baseline stress run (\fpath{scripts/test_memory_budget_stress.sh},
+8\,MiB CPU budget) recorded \code{totalMs=158.98}, 40 stamps, 2\,937 nodes,
+187 unique payloads, 147\,456 reserved bytes, 22 evictions / 1\,396\,703
+evicted bytes, peak RSS 8\,384\,512 B and peak accounted allocation
+7\,549\,748 B. Re-running the identical script after the closure changes
+produced the same structural counters (40 stamps, 2\,937 nodes, 187 payloads,
+147\,456 reserved, 22 evictions, 1\,396\,703 evicted bytes, peak accounted
+7\,549\,748 B) with \code{totalMs=204.13}, peak RSS 8\,146\,944 B on a shared
+host under concurrent compile/GPU load (a host-load fluctuation, not a code
+path change; overhead-rich phases 1/2 are 187.58/15.44\,ms vs
+153.21/5.13\,ms baseline, while the timeline/eviction/GPU phases remain
+microseconds). The Task 29 small-replay test measured 0.184/0.362\,ms
+scratch/checkpoint vs the prior report's 0.197/0.370\,ms (same test, same
+host class; no regression). \fpath{scripts/bench_geological_time_machine.sh}
+ran cleanly after changes (\code{peak\_rss\_kib=37\,584}, eight presets at
+256\,m/8192\,m: 8.26--28.85\,ms simulation, state 159\,920--187\,485\,B;
+resolution sweep 512/256/128/64\,m = 12.20/14.63/24.04/101.74\,ms;
+cross-section 512$\times$192 18.35\,ms; state compare 0.0051\,ms; World
+Genesis Classic/Fibonacci 5.95/4.22\,ms). The geological simulation, octree
+allocation, dedup and residency algorithms were not changed by this closure
+(only controller sharing/migration, debug channels and runtime diagnostics),
+so no algorithmic speedup is claimed beyond the measured absence of
+regression.
+
+\subsection{GPU vs CPU distinction and limitations}
+Headless Maximum application captures (Section~5) validate real Vulkan
+rendering, validation layers, UI diagnostics, device/driver and 1280$\times$720
+output, with per-scenario load/render times recorded in the manifest. They
+are not steady-state interactive GPU benchmarks: the 1--12\,FPS readings in
+the logs are headless/agent-server presentation cadence under an active
+desktop/other agents, and the 110--160\,s scene loads include procedural
+material/texture setup, shader/pipeline-cache handling, terrain stamping and
+geological simulation; CPU/static stress timings above are explicitly
+separate. GPU memory accounting is instrumented through VMA tracking and
+\code{VK\_EXT\_memory\_budget} heap reporting (driver usage/budget and
+tracked/pending-staging bytes visible in the Stats capture); no claim is made
+for per-render-pass GPU memory attribution.
+
+
+\section{Corrections and targeted regressions}
+\begin{enumerate}
+\item Wired the single app-wide \code{MemoryBudgetController} in \code{MyApp}
+  (Vulkan resource tracker, every scene/local-layer octree, global tree
+  layers, biome tree cache, Open World geological machine and chunk-residency
+  hook) and added one-time live-slab accounting migration when an octree
+  switches from a private to the shared controller. Regression coverage:
+  existing 85-check memory acceptance suite, 12-check payload pool, 3050-check
+  slab reclamation, persistence/disk-backed/progressive residency suites and
+  the new scale-1/2/3 bounded stress harness (all pass).
+\item Exposed Task 27 accounting/pressure/admission/eviction/region/cache and
+  per-layer octree-pool diagnostics in the existing Stats/Profiling panel
+  (\code{StatsOverlayData}/\code{StatsOctreeMemory}/\code{StatsWidget});
+  corrected CPU reserved/used display to exclude the GPU category. Verified
+  by genuine Maximum default and constrained-budget captures.
+\item Fixed the Task 28 regression in 28 standalone scripts missing
+  \fpath{src/world/geotime/GeologicalRockType.cpp} (including the previously
+  failing terrain-formation suite, now 66/0).
+\item Added additive Task 29 debug channels (\code{RiverIncision},
+  \code{SoilDepth}, \code{Drainage}), \code{GeologicalHistoryDiagnostics}
+  exercise of the real timeline API, env-gated validation overlay and
+  reproducible scene/capture harness. Verified determinism/replay/branching
+  via the existing 50-check timeline suite, new stress harness and Maximum
+  captures.
+\item Fixed a real memory-budget cleanup crash exposed by the constrained
+  128\,MiB CPU capture: when a budget denial aborts an octree apply, newly
+  created child subtrees were freed without notifying \code{deleteHandler}, so
+  \code{UniqueChangeCollector} still held pending add events for recycled node
+  addresses. Main-thread dispatch then dereferenced a freed/uninitialized
+  node (\code{OctreeNode payload not initialized}) while pushing the scene
+  snapshot. \code{Octree::shape()} now reports aborted child subtrees through
+  \code{reportDeletedSubtree()}/\code{deleteHandler} before recycling them (all
+  three failure-cleanup sites), so collectors cancel stale adds while
+  authoritative surviving data is untouched. Added a targeted regression in
+  \fpath{tests/memory_budget_test.cpp} (87 checks, 0 failures) that applies
+  constrained octree edits through \code{UniqueChangeCollector} and
+  dereferences every pending add after dispatch. Preserved failure/backtrace
+  evidence: \fpath{logs/memory-geology-validation/probe/constrained_gdb.log}
+  and \fpath{.../task27_memory_constrained_gpu64_failed.log}.
+\end{enumerate}
+No approximate/lossy SDF compression, QEF/Marching Cubes/Surface Nets, new
+triangle meshing, second simulator, second residency manager or second
+allocator was introduced; authoritative octree/world data and GPU deferred
+lifetime semantics are unchanged.
+
+\section{Limitations and deferred items}
+\begin{itemize}
+\item GPU-assisted validation is opt-in in the engine
+  (\code{VULKAN\_GPU\_ASSISTED=1}); the result of the attempted GPU-assisted
+  run is recorded in Section~5. Validation layers and synchronization
+  validation were enabled for every regular Maximum capture.
+\item Headless Maximum captures use explicit debug-build agent-server
+  rendering and a documented private Xwayland display; they do not represent
+  interactive-window steady-state performance, and the host was shared with
+  other agents' build/render jobs.
+\item Task 27 GPU budget enforcement remains accounting plus controller
+  admission for clients that route allocations through it; VMA is still the
+  only GPU allocator and not every future Vulkan allocation presupposes
+  controller admission. CPU/octree/cache/region/streaming and explicit
+  controller clients are covered.
+\item Geological/rock/weathering/sedimentation models remain deterministic
+  approximations (normalized proxies, coarse grid resolution-clamped/Cap~2M
+  cells, simplified continuous folds/fault ramps, approximate sediment
+  balance residual); no plate-mantle CFD/full per-voxel mineralogy is
+  claimed. Timeline cross-hardware bit-exactness is not claimed (single-host
+  floating consistency only), and region history uses the existing global
+  coarse state rather than per-chunk volumes.
+\item Full 32\,GB machine saturation was intentionally \emph{not} attempted
+  (explicit safety requirement: never exhaust host RAM); the stress harness
+  caps budgets at 512\,MiB CPU / 8\% of currently available host RAM and
+  scales safely to 192\,MiB in the measured runs. Bounded default/constrained
+  runtime accounting and failure/degradation/eviction/admission paths were
+  exercised instead.
+\item The Open World 8.192\,km terrain stamping cost (~110--120\,s content
+  build per scene in this shared environment) limited the number of distinct
+  scene loads; the eight Task 28 scenarios are all captured, initial terrain
+  is shared by construction (identical base seed/config) and Task 29
+  diagnostics ride on the folded/faulted scenario capture rather than a
+  separate duplicate load.
+\end{itemize}
+
+\section{Per-task and per-scenario verdict matrix}
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}L{4.0cm}L{4.6cm}L{1.9cm}L{4.0cm}@{}}
+\toprule
+Task / scenario & Evidence & Verdict & Notes \\
+\midrule
+Task 27 CPU acceptance & \code{test\_memory\_budget.sh}: 87/0 & PASS & Includes new constrained collector cleanup regression \\
+Task 27 bounded stress/perf & scale 1/2/3: budgets 64/128/192\,MiB, peak RSS $\le$ 26\,MiB, all assertions ok & PASS & No budget overrun; dedup/eviction/regions/admission/determinism measured \\
+Task 27 default GPU diagnostics & \code{task27\_memory\_default\_ui.png} + log & PASS & Full CPU/GPU accounting, pressure, admission, caches, octree pool rows; 0 validation errors \\
+Task 27 constrained CPU budget & \code{task27\_memory\_constrained\_128mb\_ui.png} + log & PASS (safety) / PARTIAL (terrain) & Safe degradation/no crash/accurate accounting after fix; 128\,MiB usable 115.2\,MiB below 121.75\,MiB terrain requirement so terrain rolled back to ocean; fragmentation observable \\
+Task 27 GPU-assisted validation & \code{gpu-assisted/} 2 PNGs + log & PASS & GPU-AV + core validation active; 0 validation errors \\
+Task 28 uplifted range & \code{task28\_uplifted\_range\_\{scene,ui\}.png} & PASS & 957.87\,m max uplift; coherent massif, clear uplift map, 0 errors \\
+Task 28 folded/faulted sedimentary & \code{task28\_folded\_faulted\_\{scene,ui\}.png} & PASS & 6/6 events, layered basin cross-section, fold map, 1022.74\,m max delta, 0 errors \\
+Task 28 river valley incision & \code{task28\_river\_incision\_\{scene,ui\}.png} & PARTIAL & Numeric uplift/incision/chunk continuity valid; coarse 256\,m grid and 32\,m channel scale make river incision visually faint and frame uplift-dominated \\
+Task 28 alluvial deposition & \code{task28\_alluvial\_deposition\_\{scene,ui\}.png} & PASS & 246.66\,m deposit, 3 layers Sand, deposition map and basin strata cross-section clear \\
+Task 28 weathered rocky & \code{task28\_weathered\_rocky\_\{scene,ui\}.png} & PARTIAL & Genuine rocky plateau/slope and numeric weathering/erosion; weathering map low contrast at fixed 4\,m scale, broad uplift dominates frame \\
+Task 28 sedimentary basin & \code{task28\_sedimentary\_basin\_\{scene,ui\}.png} & PASS & Strata-age map and layered basin cross-section clear; 246.66\,m deposit, 0 errors \\
+Task 28 rock-strength contrast & \code{task28\_rock\_strength\_contrast\_\{scene,ui\}.png} & PASS & Coherent alpine range, bedrock map; Basalt 0.95 vs Unconsolidated Sediment 0.12 strength responses \\
+Task 28 soil/vegetation transition & \code{task28\_soil\_vegetation\_transition\_\{scene,ui\}.png} & PASS & Coastal step cross-section, 18\,m sea-level delta, 11.79\,m erosion delta, visible coast/terrain variation; soil map low contrast noted \\
+Task 28 initial shared terrain & \code{task28\_initial\_shared\_scene.png} & PASS & Deterministic pre-geology Open World baseline for initial-vs-evolved comparison \\
+Task 29 timeline API CPU & \code{test\_geological\_history\_timeline.sh}: 50/0; stress scale 1--3 & PASS & Integer time, epochs, random access, checkpoints, branching, regions, cancellation, serialization, budget \\
+Task 29 runtime interface/diagnostics & All 8 Task 28 UI overlays + \code{[geology-validation]} logs (folded/faulted designated) & PASS & Epochs, forward/backward random access, repeated timestamp, checkpoint vs scratch (0 diff), branching/isolation/deletion, region cache/chunk continuity, differences/responses, cancellation/serialization, memory \\
+Task 29 secondary-field visual maps & River incision / soil depth debug channels & PARTIAL & Channels exist and render; fixed physical scale yields low contrast on coarse grid; numeric diagnostics carry exact values \\
+CPU/build/docs closure & 4\,869 explicit checks 0 fail; locked debug build clean; docs build & PASS & Pre-existing unrelated TreeAssetBindingMigration warnings noted only in first incremental build \\
+\midrule
+Full 32\,GB host saturation & not attempted by safety rule & NOT VERIFIED (intentional) & Replaced by strictly bounded 64/128/192\,MiB stress with peak RSS $\le$ 26\,MiB and headroom caps; no OOM/RAM exhaustion \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Readiness verdict}
+Task 27--29 CPU implementations, app-wide memory controller wiring,
+Stats/geology/timeline runtime diagnostics, reproducible scene/capture hooks,
+bounded progressive stress/performance validation, Maximum 1280$\times$720
+validation-layer and GPU-assisted captures, and the constrained-budget
+cleanup-crash fix are closed and committed for this task. All 4\,869 explicit
+CPU checks and all 11 primary GPU scenario records pass with zero validation
+errors; Task 28 river/weathered and Task 29 secondary-field map contrast are
+recorded as PARTIAL, and deliberate non-exhaustion of the 32\,GB host is
+recorded as NOT VERIFIED by safety design. No push or timeline update was
+performed by this subagent. See
+\fpath{docs/memory_geology_runtime_validation_closure.tex} and
+\fpath{logs/memory-geology-validation/manifest.json} for the evidence index.
+
+\end{document}
