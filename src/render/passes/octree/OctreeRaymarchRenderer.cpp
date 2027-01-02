@@ -127,6 +127,8 @@ constexpr std::array<const char*, 4> kShadeModulePaths = {
 };
 constexpr const char* kVehicleCompactFlatShadePath =
     "shaders/renderer/octree/OctreeRaymarchShadeFlatVehicle.frag.spv";
+constexpr const char* kCharacterCompactFlatShadePath =
+    "shaders/renderer/octree/OctreeRaymarchShadeFlatCharacter.frag.spv";
 constexpr std::array<const char*, 4> kWaterShadeModulePaths = {
     "shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv",
     "shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv",
@@ -1310,9 +1312,18 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
                              "production fullscreen trace." << std::endl;
             }
         }
+        // When human/anatomy validation requested the compact character
+        // module before initialization, build it directly as the flat
+        // pipeline so the full static-shading module is never cold-compiled.
+        const bool useCharacterCompact =
+            characterCompactFlatShaderRequested_.load(
+                std::memory_order_acquire);
         shadingPipeline_[kShaderVariantFlat] = createSolidShadePipeline(
             app, shadingLayout_, app->getSwapchainImageFormat(),
-            kShaderVariantFlat, true, shadeDepthReject_);
+            kShaderVariantFlat, true, shadeDepthReject_,
+            useCharacterCompact ? kCharacterCompactFlatShadePath : nullptr,
+            useCharacterCompact ? ", compact-character" : nullptr);
+        flatCharacterCompactActive_ = useCharacterCompact;
         if (shadingPipeline_[kShaderVariantFlat] == VK_NULL_HANDLE) {
             throw std::runtime_error("flat octree solid shading unavailable");
         }
@@ -2258,6 +2269,9 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
         if (vehicleCompactFlatShadingPipeline_ != VK_NULL_HANDLE) {
             app->releasePipeline(vehicleCompactFlatShadingPipeline_);
         }
+        if (characterCompactFlatShadingPipeline_ != VK_NULL_HANDLE) {
+            app->releasePipeline(characterCompactFlatShadingPipeline_);
+        }
         if (emptySetLayout_ != VK_NULL_HANDLE) {
             app->releaseDescriptorSetLayout(emptySetLayout_);
         }
@@ -2303,6 +2317,10 @@ void OctreeRaymarchRenderer::cleanup(VulkanApp* app) {
     vehicleCompactFlatShaderRequested_.store(false, std::memory_order_release);
     vehicleCompactFlatShadingPipeline_ = VK_NULL_HANDLE;
     vehicleCompactFlatShaderAttempted_ = false;
+    characterCompactFlatShaderRequested_.store(false, std::memory_order_release);
+    characterCompactFlatShadingPipeline_ = VK_NULL_HANDLE;
+    characterCompactFlatShaderAttempted_ = false;
+    flatCharacterCompactActive_ = false;
     proceduralTraceReady_.store(false, std::memory_order_release);
     proceduralTraceFailed_.store(false, std::memory_order_release);
     proceduralShadeReady_.store(false, std::memory_order_release);
@@ -5268,32 +5286,57 @@ void OctreeRaymarchRenderer::recordShadeDraw(
     // Shading rays never use the primary-camera frustum mask; mask all roots.
     const PushConstants pc = buildPushConstants(rev, width, height, 0u,
                                                 0xFFFFFFFFu);
-    VkPipeline vehicleCompactPipe = VK_NULL_HANDLE;
-    if (!waterPipeline && shadeVariant == kShaderVariantFlat &&
-        vehicleCompactFlatShaderRequested_.load(std::memory_order_acquire)) {
-        if (vehicleCompactFlatShadingPipeline_ == VK_NULL_HANDLE &&
-            !vehicleCompactFlatShaderAttempted_) {
-            vehicleCompactFlatShaderAttempted_ = true;
-            vehicleCompactFlatShadingPipeline_ = createSolidShadePipeline(
-                app, shadingLayout_, app->getSwapchainImageFormat(),
-                kShaderVariantFlat, true, shadeDepthReject_,
-                kVehicleCompactFlatShadePath, ", compact-vehicle");
-            if (vehicleCompactFlatShadingPipeline_ != VK_NULL_HANDLE) {
-                std::cout << "[OctreeRaymarchRenderer] vehicle compact flat "
-                             "shading pipeline active (module="
-                          << kVehicleCompactFlatShadePath << ")" << std::endl;
-            } else {
-                std::cerr << "[OctreeRaymarchRenderer] vehicle compact flat "
-                             "shading pipeline unavailable; using standard flat "
-                             "module" << std::endl;
+    VkPipeline compactFlatPipe = VK_NULL_HANDLE;
+    if (!waterPipeline && shadeVariant == kShaderVariantFlat) {
+        if (vehicleCompactFlatShaderRequested_.load(
+                std::memory_order_acquire)) {
+            if (vehicleCompactFlatShadingPipeline_ == VK_NULL_HANDLE &&
+                !vehicleCompactFlatShaderAttempted_) {
+                vehicleCompactFlatShaderAttempted_ = true;
+                vehicleCompactFlatShadingPipeline_ = createSolidShadePipeline(
+                    app, shadingLayout_, app->getSwapchainImageFormat(),
+                    kShaderVariantFlat, true, shadeDepthReject_,
+                    kVehicleCompactFlatShadePath, ", compact-vehicle");
+                if (vehicleCompactFlatShadingPipeline_ != VK_NULL_HANDLE) {
+                    std::cout << "[OctreeRaymarchRenderer] vehicle compact flat "
+                                 "shading pipeline active (module="
+                              << kVehicleCompactFlatShadePath << ")"
+                              << std::endl;
+                } else {
+                    std::cerr << "[OctreeRaymarchRenderer] vehicle compact flat "
+                                 "shading pipeline unavailable; using standard "
+                                 "flat module" << std::endl;
+                }
             }
+            compactFlatPipe = vehicleCompactFlatShadingPipeline_;
+        } else if (characterCompactFlatShaderRequested_.load(
+                       std::memory_order_acquire) &&
+                   !flatCharacterCompactActive_) {
+            if (characterCompactFlatShadingPipeline_ == VK_NULL_HANDLE &&
+                !characterCompactFlatShaderAttempted_) {
+                characterCompactFlatShaderAttempted_ = true;
+                characterCompactFlatShadingPipeline_ = createSolidShadePipeline(
+                    app, shadingLayout_, app->getSwapchainImageFormat(),
+                    kShaderVariantFlat, true, shadeDepthReject_,
+                    kCharacterCompactFlatShadePath, ", compact-character");
+                if (characterCompactFlatShadingPipeline_ != VK_NULL_HANDLE) {
+                    std::cout << "[OctreeRaymarchRenderer] character compact "
+                                 "flat shading pipeline active (module="
+                              << kCharacterCompactFlatShadePath << ")"
+                              << std::endl;
+                } else {
+                    std::cerr << "[OctreeRaymarchRenderer] character compact "
+                                 "flat shading pipeline unavailable; using "
+                                 "standard flat module" << std::endl;
+                }
+            }
+            compactFlatPipe = characterCompactFlatShadingPipeline_;
         }
-        vehicleCompactPipe = vehicleCompactFlatShadingPipeline_;
     }
     const VkPipeline pipeline = waterPipeline
         ? waterPipe
-        : (vehicleCompactPipe != VK_NULL_HANDLE ? vehicleCompactPipe
-                                                : shadingPipeline_[shadeVariant]);
+        : (compactFlatPipe != VK_NULL_HANDLE ? compactFlatPipe
+                                             : shadingPipeline_[shadeVariant]);
     if (waterPipeline) {
         // Water shade statically ignores set 1; bind set 0 and the set 2/3 tail.
         VkDescriptorSet bindSets[3] = { mainSet, sets_[fi],

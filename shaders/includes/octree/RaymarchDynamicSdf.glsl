@@ -13,6 +13,8 @@ RmDynHit rmDynamicIntersect(vec3 ro, vec3 rd, float tMin, float tMax, int maxSte
 bool rmDynamicOccluded(vec3 ro, vec3 rd, float tMax, uint skipBody) { return false; }
 vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) { return vec3(0.5); }
 #else
+float rmPixelWorldSize(float t);
+float rmHairPixelWorldSize(float t);
 #ifdef OCTREE_WATER_SHADE_PASS
 // Frozen pre-combined-field dynamic SDF module for the water-only pass:
 // keeps the RADV cold-compile memory profile/pipeline-cache identity of
@@ -1291,6 +1293,7 @@ float rmDynUnitHash(uint h) {
     return float(h & 0x00FFFFFFu) / 16777215.0;
 }
 
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
 struct RmDynWallSample {
     float distance;
     float variation;
@@ -1515,6 +1518,34 @@ int rmDynBodyMaterial(int idx, vec3 worldPos) {
     return 1;
 }
 
+#else
+// Compact character-only dynamic module: only the combined character field is
+// evaluated (no brick/mortar/fragment bodies in this human validation variant).
+float rmDynBodySdfWorld(uint idx, vec3 worldPos, out uint material) {
+    material = 0u;
+    if (idx >= min(rmDynParams.x, 2048u)) return 1.0e30;
+    DynamicSdfBody b = rmDynBodies[idx];
+    if (b.meta.w != RM_DYN_CHARACTER_FIELD) return 1.0e30;
+    uint style = 0u;
+    return rmCharacterFieldSdf(idx, worldPos, style);
+}
+
+vec3 rmDynBodyGradient(uint idx, vec3 worldPos) {
+    const float e = 0.00008;
+    uint m;
+    const vec3 k1 = vec3(1.0, -1.0, -1.0);
+    const vec3 k2 = vec3(-1.0, -1.0, 1.0);
+    const vec3 k3 = vec3(-1.0, 1.0, -1.0);
+    const vec3 k4 = vec3(1.0, 1.0, 1.0);
+    vec3 g = k1 * rmDynBodySdfWorld(idx, worldPos + k1 * e, m) +
+             k2 * rmDynBodySdfWorld(idx, worldPos + k2 * e, m) +
+             k3 * rmDynBodySdfWorld(idx, worldPos + k3 * e, m) +
+             k4 * rmDynBodySdfWorld(idx, worldPos + k4 * e, m);
+    float len = length(g);
+    return len > 1.0e-8 ? g / len : vec3(0.0, 1.0, 0.0);
+}
+#endif
+
 bool rmDynRayBox(vec3 ro, vec3 rd, vec3 mn, vec3 mx, float tMax,
                  out float t0, out float t1) {
     t0 = 0.0;
@@ -1534,6 +1565,356 @@ bool rmDynRayBox(vec3 ro, vec3 rd, vec3 mn, vec3 mx, float tMax,
     return t1 >= 0.0 && t0 <= tMax;
 }
 
+// ── Task 05 compact hair block (appended after the v3 skin sidecar) ────────
+// Layout mirrors CharacterHairGpuBuffer.hpp: 8 header vec4, 6 vec4 per
+// strand and 4 vec4 per BVH node; offset = skinWordOffset +
+// RM_CHAR_SKIN_TOTAL_WORDS (286). Version/flags/bounds are validated against
+// rmDynParams.z before any indexed read so truncated/legacy blocks are safe.
+const uint RM_CHAR_HAIR_VERSION = 1u;
+const uint RM_CHAR_HAIR_HEADER_WORDS = 8u;
+const uint RM_CHAR_HAIR_STRAND_WORDS = 6u;
+const uint RM_CHAR_HAIR_NODE_WORDS = 4u;
+const uint RM_CHAR_HAIR_MAX_STRANDS = 8192u;
+const uint RM_CHAR_HAIR_MATERIAL_FLAG = 0x200000u;
+const uint RM_CHAR_HAIR_STRAND_MASK = 0xFFFFu;
+
+struct RmCharHairInfo {
+    bool valid;
+    uint base;
+    uint strandOffset;
+    uint strandCount;
+    uint nodeOffset;
+    uint nodeCount;
+    uint rootNode;
+    uint flags;
+    uint diagnosticMode;
+    vec4 pigmentation;
+    vec4 material;
+    vec4 shape;
+    vec4 lod;
+    vec4 render;
+};
+
+uint rmCharHairUint(float value) {
+    return uint(max(value, 0.0) + 0.5);
+}
+
+RmCharHairInfo rmCharHairRead(uint idx) {
+    RmCharHairInfo h;
+    h.valid = false;
+    h.base = 0u;
+    h.strandOffset = 0u;
+    h.strandCount = 0u;
+    h.nodeOffset = 0u;
+    h.nodeCount = 0u;
+    h.rootNode = 0u;
+    h.flags = 0u;
+    h.diagnosticMode = 0u;
+    h.pigmentation = vec4(0.46, 0.14, 0.06, 0.22);
+    h.material = vec4(0.34, 0.30, 0.28, 0.22);
+    h.shape = vec4(45.0, 0.15, 0.35, 32.0);
+    h.lod = vec4(0.9, 1.8, 3.2, 1.0);
+    h.render = vec4(30.0, 0.35, 0.0, 0.0);
+    if (idx >= min(rmDynParams.x, 2048u)) return h;
+    DynamicSdfBody b = rmDynBodies[idx];
+    if (b.meta.w != RM_DYN_CHARACTER_FIELD) return h;
+    const uint skinBase = uint(b.cutMax.z + 0.5);
+    if (skinBase == 0u) return h;
+    const uint wordLimit = rmDynParams.z;
+    if (skinBase + 286u > wordLimit) return h;
+    const float skinVersion = rmCharWords[skinBase].x;
+    if (skinVersion <= 2.5 || skinVersion > 3.5) return h;
+    const uint base = skinBase + 286u;
+    if (base + RM_CHAR_HAIR_HEADER_WORDS > wordLimit) return h;
+    const vec4 h0 = rmCharWords[base + 0u];
+    const vec4 h1 = rmCharWords[base + 1u];
+    const vec4 h2 = rmCharWords[base + 2u];
+    if (rmCharHairUint(h0.x) != RM_CHAR_HAIR_VERSION ||
+        rmCharHairUint(h0.y) != RM_CHAR_HAIR_HEADER_WORDS ||
+        rmCharHairUint(h0.z) != RM_CHAR_HAIR_STRAND_WORDS ||
+        rmCharHairUint(h0.w) != RM_CHAR_HAIR_NODE_WORDS) return h;
+    const uint totalWords = rmCharHairUint(h1.x);
+    const uint strandOffset = rmCharHairUint(h1.y);
+    const uint strandCount = rmCharHairUint(h1.z);
+    const uint nodeOffset = rmCharHairUint(h1.w);
+    const uint nodeCount = rmCharHairUint(h2.x);
+    const uint rootNode = rmCharHairUint(h2.y);
+    const uint flags = rmCharHairUint(h2.z);
+    if (strandCount > RM_CHAR_HAIR_MAX_STRANDS ||
+        nodeCount > 2u * RM_CHAR_HAIR_MAX_STRANDS) return h;
+    if (strandOffset != RM_CHAR_HAIR_HEADER_WORDS ||
+        nodeOffset != strandOffset + strandCount * RM_CHAR_HAIR_STRAND_WORDS ||
+        totalWords != nodeOffset + nodeCount * RM_CHAR_HAIR_NODE_WORDS)
+        return h;
+    if (base + totalWords > wordLimit) return h;
+    if ((flags & 1u) == 0u || strandCount == 0u) return h;
+    if (nodeCount == 0u || rootNode >= nodeCount) return h;
+    h.valid = true;
+    h.base = base;
+    h.strandOffset = strandOffset;
+    h.strandCount = strandCount;
+    h.nodeOffset = nodeOffset;
+    h.nodeCount = nodeCount;
+    h.rootNode = rootNode;
+    h.flags = flags;
+    h.diagnosticMode = min(rmCharHairUint(h2.w), 6u);
+    h.pigmentation = rmCharWords[base + 3u];
+    h.material = rmCharWords[base + 4u];
+    h.shape = rmCharWords[base + 5u];
+    h.lod = rmCharWords[base + 6u];
+    h.render = rmCharWords[base + 7u];
+    return h;
+}
+
+void rmCharHairMetaBits(float packed, out uint bits, out uint domain,
+                        out uint style, out float clump, out float asym,
+                        out uint rank) {
+    bits = floatBitsToUint(packed);
+    domain = bits & 31u;
+    style = (bits >> 5u) & 63u;
+    clump = float((bits >> 11u) & 127u) / 127.0;
+    asym = float((bits >> 18u) & 127u) / 127.0;
+    rank = (bits >> 25u) & 127u;
+}
+
+// Linear-light hair pigmentation mirrored exactly from HairPigmentation.cpp.
+// Independent from skin chromophores; no gamma-space absorption.
+vec3 rmCharHairLinearColor(float eumelanin, float pheomelanin,
+                           float greyWhite, float tone) {
+    const float e = clamp(eumelanin, 0.0, 1.5);
+    const float p = clamp(pheomelanin, 0.0, 1.5);
+    const float g = clamp(greyWhite, 0.0, 1.0);
+    const float t = clamp(tone, 0.0, 1.0);
+    const vec3 absorption = e * vec3(1.55, 2.10, 2.60) +
+                            p * vec3(0.52, 0.92, 1.95);
+    const vec3 keratin = vec3(0.64, 0.58, 0.50);
+    const vec3 coloured = keratin * exp(-absorption);
+    const vec3 greyColour = vec3(0.34, 0.33, 0.31);
+    vec3 color = mix(coloured, greyColour, g);
+    color *= 0.84 + 0.32 * t;
+    return clamp(color, vec3(0.0), vec3(1.0));
+}
+
+uint rmCharHairRegionFromDomain(uint domain) {
+    if (domain <= 4u) return 0u;                    // Head
+    if (domain <= 11u) return 17u;                  // Face (sideburn..cheek)
+    if (domain == 12u) return 2u;                   // Thorax
+    if (domain == 13u) return 3u;                   // Abdomen
+    if (domain == 14u) return 2u;                   // Thorax/back
+    if (domain == 15u) return 5u;                   // LeftUpperArm
+    if (domain == 16u) return 6u;                   // LeftForearm
+    if (domain == 17u) return 12u;                  // LeftLowerLeg
+    if (domain == 18u) return 7u;                   // LeftHand
+    if (domain == 19u) return 13u;                  // LeftFoot
+    return 0u;
+}
+
+bool rmCharHairSphere(vec3 ro, vec3 rd, vec3 c, float r, float tMin,
+                      float tMax, out float hitT) {
+    hitT = 1.0e30;
+    vec3 oc = ro - c;
+    float b = dot(oc, rd);
+    float cc = dot(oc, oc) - r * r;
+    float disc = b * b - cc;
+    if (disc < 0.0) return false;
+    float sq = sqrt(disc);
+    float t = -b - sq;
+    if (t < tMin) t = -b + sq;
+    if (t < tMin || t > tMax) return false;
+    hitT = t;
+    return true;
+}
+
+// Analytic ray vs tapered capsule segment. The radius is evaluated at the
+// closest axial point and the infinite-cone cylinder equation is solved
+// iteratively; endpoint sphere caps cover the tips. Conservative and
+// dependency-free for subpixel/hair-width fibres.
+bool rmCharHairRaySegment(vec3 ro, vec3 rd, vec3 a, vec3 b, float ra,
+                          float rb, float minRadius, float tMin, float tMax,
+                          out float hitT, out vec3 hitN) {
+    hitT = 1.0e30;
+    hitN = vec3(0.0, 1.0, 0.0);
+    vec3 ba = b - a;
+    float l2 = dot(ba, ba);
+    if (l2 < 1.0e-12) {
+        float r = max(ra, minRadius);
+        float t;
+        if (rmCharHairSphere(ro, rd, a, r, tMin, tMax, t)) {
+            hitT = t;
+            vec3 p = ro + rd * t;
+            hitN = normalize(p - a + vec3(1.0e-6, 0.0, 0.0));
+            return true;
+        }
+        return false;
+    }
+    float len = sqrt(l2);
+    vec3 u = ba / len;
+    vec3 w0 = ro - a;
+    float bDot = dot(rd, u);
+    float dDot = dot(rd, w0);
+    float eDot = dot(u, w0);
+    float denom = max(1.0 - bDot * bDot, 1.0e-6);
+    float sClosest = clamp((eDot - bDot * dDot) / denom, 0.0, len);
+    float rClosest = max(mix(ra, rb, sClosest / len), minRadius);
+    float best = 1.0e30;
+    vec3 bestN = vec3(0.0, 1.0, 0.0);
+    // Endpoint caps.
+    float tA, tB;
+    if (rmCharHairSphere(ro, rd, a, max(ra, minRadius), tMin, min(tMax, best),
+                         tA)) {
+        best = tA;
+        vec3 p = ro + rd * tA;
+        bestN = normalize(p - a);
+    }
+    if (rmCharHairSphere(ro, rd, b, max(rb, minRadius), tMin, min(tMax, best),
+                         tB)) {
+        best = tB;
+        vec3 p = ro + rd * tB;
+        bestN = normalize(p - b);
+    }
+    // Cylindrical side surface with local radius refined to hit axial pos.
+    vec3 ocp = w0 - u * dot(w0, u);
+    vec3 rdp = rd - u * dot(rd, u);
+    float A = dot(rdp, rdp);
+    if (A > 1.0e-10) {
+        for (int iter = 0; iter < 2; ++iter) {
+            float r = max(rClosest, minRadius);
+            float B = 2.0 * dot(ocp, rdp);
+            float C = dot(ocp, ocp) - r * r;
+            float disc = B * B - 4.0 * A * C;
+            if (disc < 0.0) break;
+            float sq = sqrt(disc);
+            float t = (-B - sq) / (2.0 * A);
+            if (t < tMin) t = (-B + sq) / (2.0 * A);
+            if (t < tMin || t > min(tMax, best)) continue;
+            vec3 p = ro + rd * t;
+            float sHit = dot(p - a, u);
+            if (sHit < -r * 0.5 || sHit > len + r * 0.5) continue;
+            float sClamped = clamp(sHit, 0.0, len);
+            vec3 axisP = a + u * sClamped;
+            vec3 radial = p - axisP;
+            float rn = length(radial);
+            if (rn > r * 1.05 && rn > 1.0e-7) continue;
+            best = t;
+            bestN = rn > 1.0e-8 ? radial / rn
+                                : normalize(rd - u * dot(rd, u));
+            // Refine radius from the actual axial hit for the next iteration
+            // (also keeps the first accepted root when already consistent).
+            rClosest = max(mix(ra, rb, sClamped / len), minRadius);
+        }
+    }
+    if (best < 1.0e29) {
+        hitT = best;
+        hitN = bestN;
+        return true;
+    }
+    return false;
+}
+
+bool rmCharHairIntersect(uint idx, vec3 ro, vec3 rd, float tMin, float tMax,
+                         out float hitT, out vec3 hitN, out int hitMaterial) {
+    hitT = 1.0e30;
+    hitN = vec3(0.0, 1.0, 0.0);
+    hitMaterial = 0;
+    RmCharHairInfo hair = rmCharHairRead(idx);
+    if (!hair.valid || hair.strandCount == 0u) return false;
+    DynamicSdfBody body = rmDynBodies[idx];
+    vec3 center = 0.5 * (body.boundsMin.xyz + body.boundsMax.xyz);
+    float camCenterDist = length(ro - center);
+    if (camCenterDist > hair.lod.z) return false;
+    // Stable per-ray pixel footprint from the character bounds entry; this
+    // also avoids inflated fibre widths on grazing/top-down rays.
+    float rootRayDist = max(tMin, 0.0);
+    {
+        float boxT0, boxT1;
+        if (rmDynRayBox(ro, rd, body.boundsMin.xyz, body.boundsMax.xyz,
+                        tMax, boxT0, boxT1)) {
+            rootRayDist = max(boxT0, tMin);
+        }
+    }
+    int stack[24];
+    int sp = 0;
+    stack[sp++] = int(hair.rootNode);
+    float best = tMax;
+    int bestStrand = -1;
+    vec3 bestNormal = vec3(0.0, 1.0, 0.0);
+    while (sp > 0) {
+        int ni = stack[--sp];
+        if (ni < 0 || uint(ni) >= hair.nodeCount) continue;
+        uint nBase = hair.base + hair.nodeOffset + uint(ni) *
+                     RM_CHAR_HAIR_NODE_WORDS;
+        vec4 n0 = rmCharWords[nBase + 0u];
+        vec4 n1 = rmCharWords[nBase + 1u];
+        vec4 n2 = rmCharWords[nBase + 2u];
+        float t0, t1;
+        if (!rmDynRayBox(ro, rd, n0.xyz, n1.xyz, best, t0, t1)) continue;
+        if (t1 < tMin) continue;
+        if (n2.x > 0.5) {
+            uint start = rmCharHairUint(n2.y);
+            uint count = rmCharHairUint(n2.z);
+            if (start + count > hair.strandCount) continue;
+            for (uint i = 0u; i < count; ++i) {
+                uint sBase = hair.base + hair.strandOffset +
+                             (start + i) * RM_CHAR_HAIR_STRAND_WORDS;
+                vec4 w0 = rmCharWords[sBase + 0u];
+                vec4 w1 = rmCharWords[sBase + 1u];
+                vec4 w2 = rmCharWords[sBase + 2u];
+                float minR = max(hair.render.x * 1.0e-6, 0.0);
+                float lodMid = smoothstep(hair.lod.x, hair.lod.y,
+                                          camCenterDist);
+                vec3 midP = mix(w1.xyz, 0.5 * (w0.xyz + w2.xyz),
+                                0.55 * lodMid);
+                float radScale = 1.0 + 0.18 * lodMid;
+                // Keep every fibre at least ~1.3 px wide at the character
+                // entry distance so sub-mm strands stay continuous instead of
+                // aliasing into dots, with a conservative safety cap.
+                float minPixelR = max(minR,
+                    min(1.25 * max(rmHairPixelWorldSize(rootRayDist), 1.0e-5),
+                        0.003));
+                float bestSegT = 1.0e30;
+                vec3 bestSegN = vec3(0.0, 1.0, 0.0);
+                float tSeg;
+                vec3 nSeg;
+                if (rmCharHairRaySegment(ro, rd, w0.xyz, midP,
+                                         w0.w * radScale,
+                                         w1.w * radScale, minPixelR,
+                                         tMin, min(best, bestSegT), tSeg,
+                                         nSeg)) {
+                    bestSegT = tSeg;
+                    bestSegN = nSeg;
+                }
+                if (rmCharHairRaySegment(ro, rd, midP, w2.xyz,
+                                         w1.w * radScale,
+                                         w2.w * radScale, minPixelR,
+                                         tMin, min(best, bestSegT), tSeg,
+                                         nSeg)) {
+                    bestSegT = tSeg;
+                    bestSegN = nSeg;
+                }
+                if (bestSegT < best) {
+                    best = bestSegT;
+                    bestStrand = int(start + i);
+                    bestNormal = bestSegN;
+                }
+            }
+        } else {
+            int left = int(n0.w + 0.5);
+            int right = int(n1.w + 0.5);
+            if (sp + 2 <= 24) {
+                stack[sp++] = left;
+                stack[sp++] = right;
+            }
+        }
+    }
+    if (bestStrand < 0) return false;
+    hitT = best;
+    hitN = bestNormal;
+    hitMaterial = int(RM_CHAR_HAIR_MATERIAL_FLAG |
+                      (uint(bestStrand) & RM_CHAR_HAIR_STRAND_MASK));
+    return true;
+}
+
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
 struct RmDynHit {
     bool hit;
     float t;
@@ -1602,6 +1983,24 @@ RmDynHit rmDynamicIntersect(vec3 ro, vec3 rd, float tMin, float tMax,
             t += stepLen;
             if (t >= tEnd) break;
         }
+        if (isCharacter) {
+            float hairT;
+            vec3 hairN;
+            int hairMat;
+            float hairLimit = hitResult.hit ? min(hitResult.t, tEnd)
+                                            : tEnd;
+            if (rmCharHairIntersect(idx, ro, rd, max(tMin, 0.0), hairLimit,
+                                    hairT, hairN, hairMat)) {
+                if (!hitResult.hit || hairT < hitResult.t) {
+                    hitResult.hit = true;
+                    hitResult.t = hairT;
+                    hitResult.body = idx;
+                    hitResult.local = ro + rd * hairT;
+                    hitResult.normal = hairN;
+                    hitResult.material = hairMat;
+                }
+            }
+        }
     }
     return hitResult;
 }
@@ -1638,10 +2037,130 @@ bool rmDynamicOccluded(vec3 ro, vec3 rd, float tMax, uint skipBody) {
             t += max(d * (isCharacter ? 0.90 : 0.75), eps * 0.5);
             if (t >= tEnd) break;
         }
+        if (isCharacter) {
+            // Compact hair fibres also occlude shadow rays (near/medium
+            // detail; the existing cap SDF remains active at all distances).
+            float ht;
+            vec3 hn;
+            int hm;
+            if (rmCharHairIntersect(idx, ro, dir, t, tMax, ht, hn, hm))
+                return true;
+        }
     }
     return false;
 }
 
+#else
+struct RmDynHit {
+    bool hit;
+    float t;
+    vec3 normal;
+    uint body;
+    vec3 local;
+    int material;
+};
+
+RmDynHit rmDynamicIntersect(vec3 ro, vec3 rd, float tMin, float tMax,
+                            int maxSteps, bool includeDebris) {
+    RmDynHit hitResult;
+    hitResult.hit = false;
+    hitResult.t = tMax;
+    hitResult.normal = vec3(0.0, 1.0, 0.0);
+    hitResult.body = 0u;
+    hitResult.local = vec3(0.0);
+    hitResult.material = 0;
+    const uint bodyCount = min(rmDynParams.x, 2048u);
+    if (bodyCount == 0u) return hitResult;
+    const float rdLen = length(rd);
+    if (rdLen < 1.0e-8) return hitResult;
+    rd /= rdLen;
+    for (uint idx = 0u; idx < bodyCount; ++idx) {
+        DynamicSdfBody b = rmDynBodies[idx];
+        if (b.meta.w != RM_DYN_CHARACTER_FIELD) continue;
+        const vec3 mn = b.boundsMin.xyz - vec3(0.006);
+        const vec3 mx = b.boundsMax.xyz + vec3(0.006);
+        float t0, t1;
+        if (!rmDynRayBox(ro, rd, mn, mx, hitResult.t, t0, t1)) continue;
+        float t = max(max(t0, tMin), 0.0) + 0.0002;
+        const float tEnd = min(t1, hitResult.t);
+        if (t >= tEnd) continue;
+        for (int s = 0; s < maxSteps; ++s) {
+            vec3 p = ro + rd * t;
+            uint mat;
+            float d = rmDynBodySdfWorld(idx, p, mat);
+            const float eps = max(0.000035, t * 2.0e-6);
+            if (d <= eps) {
+                hitResult.hit = true;
+                hitResult.t = t;
+                hitResult.body = idx;
+                hitResult.local = p;
+                const uint charRegion = rmCharLastRegion;
+                const uint charSubId = rmCharLastSubId & 0x1Fu;
+                hitResult.normal = rmDynBodyGradient(idx, p);
+                hitResult.material = int(mat | (charRegion << 8u) |
+                                         (charSubId << 14u) | 0x100000u);
+                break;
+            }
+            float stepLen = max(d * 0.85, eps * 0.5);
+            t += stepLen;
+            if (t >= tEnd) break;
+        }
+        float hairT;
+        vec3 hairN;
+        int hairMat;
+        float hairLimit = hitResult.hit ? min(hitResult.t, tEnd) : tEnd;
+        if (rmCharHairIntersect(idx, ro, rd, max(tMin, 0.0), hairLimit,
+                                hairT, hairN, hairMat)) {
+            if (!hitResult.hit || hairT < hitResult.t) {
+                hitResult.hit = true;
+                hitResult.t = hairT;
+                hitResult.body = idx;
+                hitResult.local = ro + rd * hairT;
+                hitResult.normal = hairN;
+                hitResult.material = hairMat;
+            }
+        }
+    }
+    return hitResult;
+}
+
+bool rmDynamicOccluded(vec3 ro, vec3 rd, float tMax, uint skipBody) {
+    const uint bodyCount = min(rmDynParams.x, 2048u);
+    if (bodyCount == 0u) return false;
+    const float rdLen = length(rd);
+    if (rdLen < 1.0e-8) return false;
+    vec3 dir = rd / rdLen;
+    for (uint idx = 0u; idx < bodyCount; ++idx) {
+        DynamicSdfBody b = rmDynBodies[idx];
+        if (b.meta.w != RM_DYN_CHARACTER_FIELD) continue;
+        const bool characterSelf = idx == skipBody;
+        if (idx == skipBody && !characterSelf) continue;
+        const vec3 mn = b.boundsMin.xyz - vec3(0.004);
+        const vec3 mx = b.boundsMax.xyz + vec3(0.004);
+        float t0, t1;
+        if (!rmDynRayBox(ro, dir, mn, mx, tMax, t0, t1)) continue;
+        float t = max(t0, 0.0) + 0.0002 + (characterSelf ? 0.0035 : 0.0);
+        const float tEnd = min(t1, tMax);
+        if (t >= tEnd) continue;
+        for (int s = 0; s < 32; ++s) {
+            vec3 p = ro + dir * t;
+            uint mat;
+            float d = rmDynBodySdfWorld(idx, p, mat);
+            const float eps = max(0.00045, t * 4.0e-6);
+            if (d <= eps) return true;
+            t += max(d * 0.90, eps * 0.5);
+            if (t >= tEnd) break;
+        }
+        float ht;
+        vec3 hn;
+        int hm;
+        if (rmCharHairIntersect(idx, ro, dir, t, tMax, ht, hn, hm))
+            return true;
+    }
+    return false;
+}
+
+#endif
 vec3 rmCharacterStyleAlbedo(uint style) {
     if (style == RM_CHAR_STYLE_SHIRT) return vec3(0.12, 0.29, 0.42);
     if (style == RM_CHAR_STYLE_PANTS) return vec3(0.10, 0.12, 0.17);
@@ -1682,6 +2201,7 @@ vec3 rmCharacterStyleAlbedo(uint style) {
 
 // Approximate diffuse/reflection albedo of a dynamic body at a world point,
 // shared by GI bounce rays, water secondary lobes and shortcut shading.
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
 vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
     if (idx >= min(rmDynParams.x, 2048u)) return vec3(0.5);
     DynamicSdfBody b = rmDynBodies[idx];
@@ -1754,6 +2274,20 @@ vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
 // Per-body cavity/edge ambient-occlusion weight and subtle exposed-fracture
 // highlight mask. Shared by dynamic shading for individual bricks, mortar
 // joints, Voronoi wall fragments and general solid boxes.
+#else
+vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
+    if (idx >= min(rmDynParams.x, 2048u)) return vec3(0.5);
+    DynamicSdfBody b = rmDynBodies[idx];
+    uint style = b.meta.z;
+    if (b.meta.w == RM_DYN_CHARACTER_FIELD) {
+        uint evaluatedStyle = 0u;
+        rmCharacterFieldSdf(idx, worldPos, evaluatedStyle);
+        style = evaluatedStyle;
+    }
+    return rmCharacterStyleAlbedo(style);
+}
+#endif
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
 void rmDynamicSurfaceDetail(uint idx, vec3 worldPos, uint material,
                             out float ao, out float wear) {
     ao = 1.0;
@@ -1846,6 +2380,14 @@ void rmDynamicSurfaceDetail(uint idx, vec3 worldPos, uint material,
         }
     }
 }
+#else
+void rmDynamicSurfaceDetail(uint idx, vec3 worldPos, uint material,
+                            out float ao, out float wear) {
+    ao = 1.0;
+    wear = 0.0;
+}
+#endif
+
 
 #endif
 #endif // OCTREE_STADIUM_COMPACT_SHADE

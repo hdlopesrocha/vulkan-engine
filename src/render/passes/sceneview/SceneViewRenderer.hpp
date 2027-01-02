@@ -68,6 +68,9 @@ public:
     void setVehicleCompactFlatShader(bool enabled) {
         if (raymarch_) raymarch_->setVehicleCompactFlatShader(enabled);
     }
+    void setCharacterCompactFlatShader(bool enabled) {
+        if (raymarch_) raymarch_->setCharacterCompactFlatShader(enabled);
+    }
     uint64_t tableVersion() const { return tableVersion_; }
     // Publish the CPU table into the frame slot. Call on the main thread after
     // the frame slot's fence wait, before record().

@@ -305,6 +305,14 @@ public:
     void setVehicleCompactFlatShader(bool enabled) {
         vehicleCompactFlatShaderRequested_.store(enabled, std::memory_order_release);
     }
+    // Human/anatomy compact flat shading module selection (RADV ACO-safe flat
+    // module retaining the full dynamic character field, skin sidecar, hair
+    // block/BVH, hair shading and character diagnostic views; static feedback
+    // uses a compact Lambert/sky response).
+    void setCharacterCompactFlatShader(bool enabled) {
+        characterCompactFlatShaderRequested_.store(enabled,
+                                                   std::memory_order_release);
+    }
 
     // True while a requested procedural variant is still compiling
     // asynchronously (or its handle has not been adopted yet). Headless
@@ -951,6 +959,10 @@ private:
     std::atomic<bool> vehicleCompactFlatShaderRequested_{false};
     VkPipeline vehicleCompactFlatShadingPipeline_ = VK_NULL_HANDLE;
     bool vehicleCompactFlatShaderAttempted_ = false;
+    std::atomic<bool> characterCompactFlatShaderRequested_{false};
+    VkPipeline characterCompactFlatShadingPipeline_ = VK_NULL_HANDLE;
+    bool characterCompactFlatShaderAttempted_ = false;
+    bool flatCharacterCompactActive_ = false;
     bool proceduralTraceAttempted_ = false;
     bool proceduralShadeAttempted_ = false;
     // Whether the currently queued live procedural solid-shade job uses the

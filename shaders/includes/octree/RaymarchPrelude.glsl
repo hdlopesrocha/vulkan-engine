@@ -479,6 +479,25 @@ float rmPixelWorldSize(float t) {
     return max(t, 0.0) * pixelAngle;
 }
 
+// View-rotation-independent angular size of one pixel, recovered from the
+// inverse view-projection. viewProjection[1][1] mixes the view rotation with
+// the projection Y scale, so it collapses for steep/top-down cameras (e.g.
+// the anatomy head-top view) and inflates screen-space fibre widths. The
+// angular separation between the central ray and one vertical pixel offset
+// is exact for every camera orientation.
+float rmHairPixelWorldSize(float t) {
+    const float ndcStep = 2.0 / max(pc.viewport.y, 1.0);
+    const vec4 clipA = vec4(0.0, 0.0, 0.5, 1.0);
+    const vec4 clipB = vec4(0.0, ndcStep, 0.5, 1.0);
+    const vec4 wa = ubo.invViewProjection * clipA;
+    const vec4 wb = ubo.invViewProjection * clipB;
+    if (abs(wa.w) < 1.0e-6 || abs(wb.w) < 1.0e-6)
+        return max(t, 0.0) * 0.001;
+    const vec3 da = normalize(wa.xyz / wa.w - ubo.viewPosition);
+    const vec3 db = normalize(wb.xyz / wb.w - ubo.viewPosition);
+    return max(t, 0.0) * length(db - da);
+}
+
 // Distance-adaptive hit tolerance. The node epsilon is the base floor; with a
 // screen-space tolerance enabled the band widens with the world size of one
 // pixel at the sample distance, so distant and grazing rays stop as soon as

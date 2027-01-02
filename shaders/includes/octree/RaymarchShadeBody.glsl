@@ -22,7 +22,25 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 
 // Solid surface shading (extracted): writes outColor; debug branches return.
 #ifndef OCTREE_WATER_ONLY_SHADE
+#ifdef OCTREE_CHARACTER_COMPACT_SHADE
+// Compact RADV-safe static surface shading for the human/anatomy validation
+// variant: the dynamic character field (Task 04 skin + Task 05 hair) keeps the
+// full shader path below, while the static background slab uses a compact
+// Lambert/ambient response instead of the multi-megabyte material graph.
+void shadeSolidSurface(vec3 geomNormalOverride) {
+    vec3 N = normalize(fragNormal);
+    if (dot(N, vec3(0.0)) != 0.0) N = normalize(fragNormal);
+    vec3 L = normalize(-ubo.lightDirection);
+    float ndl = max(dot(N, L), 0.0);
+    vec3 sky = atmosphereSkyEnvironment(N, L, fragPosWorld.y);
+    vec3 albedo = vec3(0.31, 0.30, 0.28);
+    vec3 color = albedo * (sky * 0.55 + ubo.lightColor * ndl * 0.85);
+    float alpha = 1.0;
+    outColor = vec4(clamp(color, vec3(0.0), vec3(1.0)), alpha);
+}
+#else
 #include "../solid/SolidSurface.glsl"
+#endif
 #else
 // The water-only shading pipeline needs the material-mix sampler and the
 // sky/cloud helpers used by the water composition, but not the full solid

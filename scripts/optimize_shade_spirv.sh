@@ -19,6 +19,7 @@ tmp1="${out}.shade-opt.$$.1"
 tmp2="${out}.shade-opt.$$.2"
 trap 'rm -f "$tmp1" "$tmp2"' EXIT
 passes=(
+    --compact-ids
     --eliminate-dead-functions
     --ccp
     --eliminate-dead-branches
@@ -40,5 +41,15 @@ passes=(
 # and constants; the pipeline reaches a fixed point after two runs.
 spirv-opt "${passes[@]}" "$in" -o "$tmp1"
 spirv-opt "${passes[@]}" "$tmp1" -o "$tmp2"
+# Flat human/exterior modules do not carry the live procedural/stadium
+# symbols checked by the stadium pipeline gate. Strip their debug/OpName table
+# (fragment entry points still validate) to keep the RADV cold-compile memory
+# bounded; full procedural and compact-stadium modules keep their OpNames.
+if command -v spirv-dis >/dev/null 2>&1 && \
+   ! spirv-dis "$tmp2" 2>/dev/null | \
+     grep -qE 'OpName.*(proc3StadiumApplyWeathering|procGraphEvaluateValueLod)'; then
+    spirv-opt --strip-debug "$tmp2" -o "$tmp1"
+    mv "$tmp1" "$tmp2"
+fi
 mv "$tmp2" "$out"
 trap - EXIT

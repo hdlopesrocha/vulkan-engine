@@ -296,6 +296,7 @@ OUT_SPVS = \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceStatsFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlatVehicle.frag.spv \
+	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlatCharacter.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv \
 	$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv \
@@ -410,6 +411,14 @@ $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv: shaders/ren
 # debug-heavy stubs so RADV ACO cold compilation stays under its crash limit.
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlatVehicle.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_STADIUM_COMPACT_SHADE=1 -DOCTREE_AUTOMOTIVE_PBR=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_STADIUM_COMPACT_SHADE=1 --D OCTREE_AUTOMOTIVE_PBR=1,,shade)
+# Compact RADV-safe flat shading module for human/anatomy validation: retains
+# the complete dynamic character field (skin sidecar + Task 05 hair block/BVH,
+# hair shading and all character diagnostic modes) while compiling out the
+# brick-wall dynamic bodies and the heavy raster-parity static material graph
+# (background uses a compact Lambert/sky response). Required because the full
+# flat module exceeds RADV ACO cold-compile limits on Mesa 25.2.8.
+$(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlatCharacter.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_CHARACTER_COMPACT_SHADE=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_CHARACTER_COMPACT_SHADE=1,,shade)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)

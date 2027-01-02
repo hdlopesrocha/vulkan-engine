@@ -460,9 +460,33 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
     uint charStyle = uint(material);
     uint charRegion = 0u;
     uint charNailFrame = 0u;
+    bool hairHit = false;
+    uint hairStrandIndex = 0u;
     if (type == RM_DYN_CHARACTER_FIELD) {
         const uint packedMaterial = uint(material);
-        if ((packedMaterial & 0x100000u) != 0u) {
+        if ((packedMaterial & RM_CHAR_HAIR_MATERIAL_FLAG) != 0u) {
+            hairHit = true;
+            hairStrandIndex = packedMaterial & RM_CHAR_HAIR_STRAND_MASK;
+            charStyle = RM_CHAR_STYLE_HAIR;
+            RmCharHairInfo hitHairInfo = rmCharHairRead(bodyIndex);
+            if (hitHairInfo.valid &&
+                hairStrandIndex < hitHairInfo.strandCount) {
+                uint sBase = hitHairInfo.base + hitHairInfo.strandOffset +
+                             hairStrandIndex * RM_CHAR_HAIR_STRAND_WORDS;
+                float ignoreBits;
+                uint hitDomain;
+                uint hitStyle;
+                float hitClump;
+                float hitAsym;
+                uint hitRank;
+                rmCharHairMetaBits(rmCharWords[sBase + 3u].w, ignoreBits,
+                                   hitDomain, hitStyle, hitClump, hitAsym,
+                                   hitRank);
+                charRegion = rmCharHairRegionFromDomain(hitDomain);
+            } else {
+                hairHit = false;
+            }
+        } else if ((packedMaterial & 0x100000u) != 0u) {
             charStyle = packedMaterial & 0xFFu;
             charRegion = (packedMaterial >> 8u) & 0x3Fu;
             charNailFrame = (packedMaterial >> 14u) & 0x1Fu;
@@ -505,7 +529,14 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
     float subsurfaceAmbient = 0.0;
     vec3 subsurfaceColor = vec3(0.0);
     float microNormalStrength = 0.0;
+    bool hairShading = false;
+    vec3 hairTangent = vec3(0.0, 1.0, 0.0);
+    float hairRootT = 0.5;
+    float hairSpecAniso = 0.0;
 
+#ifdef OCTREE_CHARACTER_COMPACT_SHADE
+    if (rmDynIsCharacterType(type)) {
+#else
     if (type == RM_DYN_SPHERE) {
         albedo = vec3(0.34, 0.36, 0.40);
         roughness = 0.20;
@@ -528,6 +559,7 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         specStrength = 0.04;
         envStrength = 0.04;
     } else if (rmDynIsCharacterType(type)) {
+#endif
         const uint style = body.meta.z;
         const vec3 local = rmDynRotateInv(body.rot, hitPos - body.posType.xyz);
         const float seed = float(body.meta.x & 0xFFFFu) * 0.0113;
@@ -969,33 +1001,252 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             specStrength = 0.08;
             envStrength = 0.05;
         } else if (style == RM_CHAR_STYLE_HAIR) {
-            const float fine = rmDynUnitHash(rmDynHashCell(
-                int(floor(local.x * 780.0 + local.z * 120.0)),
-                int(floor(local.y * 640.0 + local.z * 90.0)),
-                body.meta.x ^ 0x7f4a7c15u));
-            const float clump = rmDynUnitHash(rmDynHashCell(
-                int(floor(local.x * 180.0 + local.y * 40.0)),
-                int(floor(local.z * 150.0 + local.y * 70.0)),
-                body.meta.x ^ 0x9e3779b9u));
-            const float strand = 0.5 + 0.5 * sin(local.x * 420.0 +
-                                                  local.z * 160.0 +
-                                                  local.y * 110.0 + seed) *
-                                                  0.45;
-            albedo *= 0.70 + 0.30 * fine + 0.22 * clump * strand;
-            albedo += vec3(0.014, 0.009, 0.004) * clump;
-            roughness = 0.56 + 0.12 * (1.0 - fine);
-            specStrength = 0.075;
-            envStrength = 0.036;
-            microNormalStrength = 0.0;
+            // Task 05 hair material: per-strand compact fibre records for
+            // detailed hits, and the shared hair pigmentation/header for the
+            // existing SDF scalp cap and eyebrow geometry (far LOD / brows).
+            RmCharHairInfo hi = rmCharHairRead(bodyIndex);
+            if (hairHit && hi.valid && hairStrandIndex < hi.strandCount) {
+                uint sBase = hi.base + hi.strandOffset +
+                             hairStrandIndex * RM_CHAR_HAIR_STRAND_WORDS;
+                vec4 w0 = rmCharWords[sBase + 0u];
+                vec4 w1 = rmCharWords[sBase + 1u];
+                vec4 w2 = rmCharWords[sBase + 2u];
+                vec4 w3 = rmCharWords[sBase + 3u];
+                vec4 w4 = rmCharWords[sBase + 4u];
+                vec4 w5 = rmCharWords[sBase + 5u];
+                uint metaBits;
+                uint hDomain;
+                uint hStyle;
+                float hClump;
+                float hAsym;
+                uint hRank;
+                rmCharHairMetaBits(w3.w, metaBits, hDomain, hStyle, hClump,
+                                   hAsym, hRank);
+                float camDist = length(hitPos - ubo.viewPosition);
+                float lodMedium = smoothstep(hi.lod.x, hi.lod.y, camDist);
+                vec3 rootP = w0.xyz;
+                vec3 tipP = w2.xyz;
+                vec3 midP = mix(w1.xyz, 0.5 * (rootP + tipP),
+                                0.55 * lodMedium);
+                float d0 = length(hitPos - rootP);
+                float d1 = length(hitPos - midP);
+                float d2 = length(hitPos - tipP);
+                vec3 segA;
+                vec3 segB;
+                float segT;
+                if (d0 <= d1 && d0 <= d2) {
+                    segA = rootP; segB = midP;
+                    segT = clamp(d0 / max(length(midP - rootP), 1.0e-6),
+                                 0.0, 1.0) * 0.5;
+                } else if (d1 <= d2) {
+                    segA = midP; segB = tipP;
+                    segT = 0.5 + clamp(d1 / max(length(tipP - midP), 1.0e-6),
+                                       0.0, 1.0) * 0.5;
+                } else {
+                    segA = midP; segB = tipP;
+                    segT = 0.85;
+                }
+                hairTangent = segB - segA;
+                if (length(hairTangent) < 1.0e-7)
+                    hairTangent = tipP - rootP;
+                if (length(hairTangent) < 1.0e-7)
+                    hairTangent = vec3(0.0, 1.0, 0.0);
+                hairTangent = normalize(hairTangent);
+                hairRootT = clamp(segT, 0.0, 1.0);
+                vec3 fibreColour = rmCharHairLinearColor(
+                    w4.x, w4.y, w4.z, w4.w);
+                // Root-to-tip variation: slightly denser/darker root, lighter
+                // translucent tip; controlled by per-fibre tone variation.
+                fibreColour *= mix(0.76, 1.05, smoothstep(0.0, 0.55,
+                                                         hairRootT));
+                albedo = fibreColour;
+                float rough = clamp(w5.z + 0.06 * (w4.w - 0.5), 0.12, 0.95);
+                roughness = mix(rough, clamp(rough + 0.06, 0.0, 0.95),
+                                lodMedium);
+                specStrength = clamp(w5.w, 0.0, 1.0) * 0.58;
+                envStrength = 0.018 + 0.040 * w5.w;
+                metallic = 0.0;
+                subsurfaceWrap = 0.18;
+                subsurfaceStrength = 0.20 * (1.0 - 0.35 * lodMedium);
+                subsurfaceTransmission = 0.20 * (1.0 - 0.4 * lodMedium);
+                subsurfaceAmbient = 0.055;
+                subsurfaceColor = fibreColour * 1.15;
+                microNormalStrength = 0.0;
+                hairShading = true;
+                hairSpecAniso = clamp(w5.w, 0.0, 1.0);
+                const uint diagMode = hi.diagnosticMode;
+                if (diagMode != 0u) {
+                    vec3 diagCol = vec3(0.0);
+                    if (diagMode == 1u) {
+                        float dens = clamp(hi.lod.w, 0.0, 1.0);
+                        float w = clamp(w0.w * 1.0e5, 0.0, 1.5);
+                        diagCol = vec3(0.18 + 0.42 * dens + 0.28 * w,
+                                       0.20 + 0.55 * dens, 0.24 + 0.30 * w);
+                    } else if (diagMode == 2u) {
+                        diagCol = hairTangent * 0.5 + 0.5;
+                    } else if (diagMode == 3u) {
+                        float rootGlow = clamp(1.0 - hairRootT * 1.6, 0.0, 1.0);
+                        diagCol = vec3(rootGlow * 0.95, rootGlow * 0.22,
+                                       0.08 + 0.25 * hairRootT);
+                    } else if (diagMode == 4u) {
+                        diagCol = vec3(clamp(w4.x / 1.5, 0.0, 1.0),
+                                       clamp(w4.y / 1.5, 0.0, 1.0),
+                                       clamp(w4.z, 0.0, 1.0));
+                    } else if (diagMode == 5u) {
+                        diagCol = vec3(0.10, 0.55 + 0.30 * w4.w,
+                                       0.18 + 0.25 * lodMedium);
+                    } else {
+                        vec3 lodCol = mix(vec3(0.15, 0.85, 0.30),
+                                          vec3(0.95, 0.72, 0.12),
+                                          clamp(lodMedium, 0.0, 1.0));
+                        diagCol = lodCol;
+                    }
+                    return clamp(diagCol, vec3(0.0), vec3(1.0));
+                }
+            } else {
+                // Existing SDF scalp cap / brow strands use the shared hair
+                // pigmentation instead of the legacy fixed brown palette.
+                float baseEum = 0.42;
+                float basePheo = 0.12;
+                float baseGrey = 0.05;
+                float baseRough = 0.58;
+                float baseSpec = 0.10;
+                float baseCurl = 45.0;
+                float baseWave = 0.15;
+                uint diagMode = 0u;
+                float hairlineH = 0.5;
+                float temporalR = 0.25;
+                if (hi.valid) {
+                    baseEum = hi.pigmentation.x;
+                    basePheo = hi.pigmentation.y;
+                    baseGrey = hi.pigmentation.z;
+                    baseRough = hi.material.x;
+                    baseSpec = hi.material.y;
+                    baseCurl = hi.shape.x;
+                    baseWave = hi.shape.y;
+                    diagMode = hi.diagnosticMode;
+                    hairlineH = hi.render.z;
+                    temporalR = hi.render.w;
+                }
+                // Continuous strand-like breakup (no hash-cell blocks on the
+                // scalp cap); fine grain fades with distance so it never
+                // aliases into moire on the far cap LOD.
+                const float capDist = length(hitPos - ubo.viewPosition);
+                const float capFineFade =
+                    1.0 - smoothstep(0.85, 2.6, capDist);
+                // Smooth coherent value-noise grain stretched along the local
+                // hair-flow (vertical) axis: fibre-like cap breakup without
+                // hash-cell blocks or directional moire.
+                const vec4 capGrain = rmCharSkinNoiseGrad(
+                    local * vec3(1500.0, 150.0, 1500.0) +
+                        vec3(3.7, 1.9, 8.3),
+                    charSeed ^ 0x1234abcdu);
+                const vec4 capClump = rmCharSkinNoiseGrad(
+                    local * vec3(360.0, 70.0, 360.0) + vec3(4.1, 7.3, 1.7),
+                    charSeed ^ 0x51ed270bu);
+                const float fine = mix(
+                    0.5, clamp(0.5 + 0.5 * capGrain.x, 0.0, 1.0),
+                    capFineFade);
+                const float clump =
+                    clamp(0.5 + 0.5 * capClump.x, 0.0, 1.0);
+                if (charRegion == 0u) {
+                    vec3 capGrad = vec3(capClump.y, capClump.z,
+                                        capClump.w);
+                    N = normalize(N + capGrad * (0.075 * capFineFade));
+                }
+                const float strand = 0.5 + 0.5 * sin(local.x * 420.0 +
+                                                      local.z * 160.0 +
+                                                      local.y * 110.0 + seed) *
+                                                      0.45;
+                float tone = clamp(0.38 + 0.22 * fine + 0.16 * clump * strand,
+                                   0.0, 1.0);
+                vec3 capColour = rmCharHairLinearColor(baseEum, basePheo,
+                                                       baseGrey, tone);
+                capColour *= clamp(0.72 + 0.36 * (fine - 0.5) +
+                                        0.24 * (clump - 0.5) +
+                                        0.08 * (strand - 0.5),
+                                    0.42, 1.05);
+                albedo = capColour;
+                roughness = clamp(0.48 + 0.28 * baseRough +
+                                  0.08 * (1.0 - fine), 0.34, 0.90);
+                specStrength = 0.04 + 0.10 * baseSpec;
+                envStrength = 0.018 + 0.025 * baseSpec;
+                metallic = 0.0;
+                subsurfaceWrap = 0.18;
+                subsurfaceStrength = 0.12;
+                subsurfaceTransmission = 0.10;
+                subsurfaceAmbient = 0.035;
+                subsurfaceColor = capColour * 1.12;
+                microNormalStrength = 0.0;
+                hairShading = true;
+                hairSpecAniso = baseSpec;
+                vec3 flow = vec3(local.x, -0.55, local.z);
+                vec3 tangentT = flow - N * dot(flow, N);
+                if (length(tangentT) < 1.0e-5)
+                    tangentT = cross(N, vec3(0.31, 0.77, 0.55));
+                if (length(tangentT) < 1.0e-5)
+                    tangentT = vec3(1.0, 0.0, 0.0);
+                hairTangent = normalize(tangentT);
+                hairRootT = 0.45;
+                if (diagMode != 0u) {
+                    vec3 diagCol = vec3(0.0);
+                    if (diagMode == 1u) {
+                        diagCol = vec3(0.22 + 0.65 * clump * strand,
+                                       0.25 + 0.55 * clump, 0.28 + 0.35 * fine);
+                    } else if (diagMode == 2u) {
+                        diagCol = hairTangent * 0.5 + 0.5;
+                    } else if (diagMode == 3u) {
+                        diagCol = vec3(0.22, 0.18 + 0.25 * fine, 0.12);
+                    } else if (diagMode == 4u) {
+                        diagCol = vec3(clamp(baseEum / 1.5, 0.0, 1.0),
+                                       clamp(basePheo / 1.5, 0.0, 1.0),
+                                       clamp(baseGrey, 0.0, 1.0));
+                    } else if (diagMode == 5u) {
+                        vec3 headC = vec3(0.0, 1.671, -0.008);
+                        vec3 headR = vec3(0.074, 0.079, 0.084);
+                        vec3 hl = normalize((local - headC) / headR);
+                        float el = asin(clamp(hl.y, -1.0, 1.0));
+                        float az = atan(hl.x, hl.z);
+                        float front = clamp(0.5 + 0.5 * cos(az), 0.0, 1.0);
+                        float frontEl = mix(0.06, 0.46, clamp(hairlineH, 0.0, 1.0));
+                        float boundary = mix(-0.72, frontEl,
+                            smoothstep(0.15, 0.95, front));
+                        boundary += clamp(temporalR, 0.0, 1.0) * 0.42 *
+                            exp(-pow((abs(az) - 1.05) / 0.32, 2.0));
+                        float cov = smoothstep(boundary - 0.07,
+                                               boundary + 0.07, el);
+                        diagCol = mix(vec3(0.07, 0.10, 0.16),
+                                      vec3(0.16, 0.70, 0.34), cov);
+                    } else {
+                        float cd = length(hitPos - ubo.viewPosition);
+                        vec3 lodCol = mix(vec3(0.15, 0.85, 0.30),
+                                          vec3(0.95, 0.72, 0.12),
+                                          smoothstep(hi.lod.x, hi.lod.y, cd));
+                        diagCol = lodCol;
+                    }
+                    return clamp(diagCol, vec3(0.0), vec3(1.0));
+                }
+            }
         } else if (style == RM_CHAR_STYLE_EYELASH) {
             // Keratin fibre shading: warm dark-brown variation (never pure
-            // black), soft directional highlights, subtle strand breakup.
+            // black), soft directional highlights, subtle strand breakup. When
+            // a valid Task 05 hair block exists the eyelash pigment follows
+            // the shared hair pigmentation (independent from skin).
             const float strand = charNoiseMid.x * 0.5 + 0.5;
             const float fibre = charNoiseHigh.x * 0.5 + 0.5;
             const float tone = clamp(0.45 * strand + 0.55 * fibre, 0.0, 1.0);
-            albedo = mix(vec3(0.038, 0.025, 0.016),
-                         vec3(0.105, 0.068, 0.040), tone);
-            albedo *= 0.88 + 0.20 * strand;
+            RmCharHairInfo lashHair = rmCharHairRead(bodyIndex);
+            if (lashHair.valid) {
+                vec3 lashColour = rmCharHairLinearColor(
+                    lashHair.pigmentation.x * 1.05,
+                    lashHair.pigmentation.y,
+                    lashHair.pigmentation.z, tone);
+                albedo = lashColour * (0.86 + 0.22 * strand);
+            } else {
+                albedo = mix(vec3(0.038, 0.025, 0.016),
+                             vec3(0.105, 0.068, 0.040), tone);
+                albedo *= 0.88 + 0.20 * strand;
+            }
             roughness = 0.40 + 0.12 * strand;
             specStrength = 0.105 + 0.035 * fibre;
             envStrength = 0.030 + 0.012 * fibre;
@@ -1045,6 +1296,7 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                    style == RM_CHAR_STYLE_DENTAL_DENTIN ||
                    style == RM_CHAR_STYLE_DENTAL_CEMENTUM ||
                    style == RM_CHAR_STYLE_ALVEOLAR_BONE) {
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
             const float trabec = rmDynUnitHash(rmDynHashCell(
                 int(floor(local.x * 420.0)), int(floor(local.y * 380.0)),
                 body.meta.x ^ 0x7f4a7c15u));
@@ -1056,7 +1308,9 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             subsurfaceStrength = 0.16;
             subsurfaceColor = vec3(0.86, 0.62, 0.42);
             microNormalStrength = 0.04;
+        #endif
         } else if (style == RM_CHAR_STYLE_MUSCLE) {
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
             const float fibre = 0.5 + 0.5 * sin(local.y * 520.0 +
                                                 local.x * 120.0 + seed);
             albedo *= 0.82 + 0.30 * fibre;
@@ -1067,7 +1321,9 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             subsurfaceStrength = 0.28;
             subsurfaceColor = vec3(0.72, 0.12, 0.08);
             microNormalStrength = 0.06;
+        #endif
         } else if (style == RM_CHAR_STYLE_TENDON) {
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
             const float fibre = 0.5 + 0.5 * sin(local.y * 640.0 +
                                                 local.x * 70.0 + seed);
             albedo *= 0.82 + 0.26 * fibre;
@@ -1075,9 +1331,11 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             specStrength = 0.30;
             envStrength = 0.14;
             microNormalStrength = 0.0;
+        #endif
         } else if (style == RM_CHAR_STYLE_FASCIA ||
                    style == RM_CHAR_STYLE_LIGAMENT ||
                    style == RM_CHAR_STYLE_PERIODONTAL_LIGAMENT) {
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
             const float fibre = 0.5 + 0.5 * sin(local.y * 560.0 +
                                                 local.x * 60.0 + seed);
             albedo *= 0.86 + 0.20 * fibre;
@@ -1087,8 +1345,10 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             subsurfaceWrap = 0.20;
             subsurfaceStrength = 0.14;
             subsurfaceColor = vec3(0.80, 0.74, 0.60);
+        #endif
         } else if (style == RM_CHAR_STYLE_FAT ||
                    style == RM_CHAR_STYLE_VISCERAL_FAT) {
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
             const float lobule = rmDynUnitHash(rmDynHashCell(
                 int(floor(local.x * 170.0 + local.z * 110.0)),
                 int(floor(local.y * 160.0 + local.z * 100.0)),
@@ -1104,13 +1364,16 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                 albedo = mix(albedo, vec3(0.72, 0.42, 0.26), 0.40);
                 roughness = 0.58;
             }
+        #endif
         } else if (style == RM_CHAR_STYLE_TEETH ||
                    style == RM_CHAR_STYLE_DENTAL_ENAMEL) {
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
             albedo *= 0.94 + 0.08 * rmDynUnitHash(rmDynHashCell(
                 int(floor(local.y * 300.0)), 7, body.meta.x ^ 0x11u));
             roughness = 0.22;
             specStrength = 0.55;
             envStrength = 0.20;
+        #endif
         } else if (style == RM_CHAR_STYLE_MUCOSA) {
             const float mucosaTone = charNoiseHigh.x * 0.5 + 0.5;
             if (charRegion == 18u || charRegion == 19u) {
@@ -1142,6 +1405,7 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         } else if (style == RM_CHAR_STYLE_GUMS ||
                    style == RM_CHAR_STYLE_TONGUE ||
                    style == RM_CHAR_STYLE_DENTAL_PULP) {
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
             const float bumps = 0.5 + 0.5 * sin(local.x * 700.0 + local.y * 620.0 +
                                                 seed);
             albedo *= 0.90 + 0.14 * bumps;
@@ -1155,6 +1419,7 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                 albedo *= 0.92;
                 microNormalStrength = 0.0;
             }
+        #endif
         } else if (style == RM_CHAR_STYLE_NAIL) {
             vec3 nailCenter = vec3(0.0);
             vec3 nailAlong = vec3(0.0, 0.0, 1.0);
@@ -1279,6 +1544,7 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         } else if (style == RM_CHAR_STYLE_CARTILAGE ||
                    style == RM_CHAR_STYLE_NUCLEUS_PULPOSUS ||
                    style == RM_CHAR_STYLE_BRAIN) {
+#ifndef OCTREE_CHARACTER_COMPACT_SHADE
             albedo *= 0.92 + 0.12 * rmDynUnitHash(rmDynHashCell(
                 int(floor(local.x * 260.0)), int(floor(local.y * 240.0)),
                 body.meta.x ^ 0x55u));
@@ -1288,7 +1554,11 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             subsurfaceWrap = 0.30;
             subsurfaceStrength = 0.20;
             subsurfaceColor = vec3(0.70, 0.82, 0.84);
+        #endif
         }
+#ifdef OCTREE_CHARACTER_COMPACT_SHADE
+    }
+#else
     } else if (type == RM_DYN_MORTAR_BLOCK || type == RM_DYN_MORTAR_LATTICE) {
         // Damp lime mortar with coarse per-cell grain and recessed-joint
         // cavity occlusion so joints read as masonry rather than flat grey.
@@ -1355,6 +1625,7 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             envStrength = 0.036 + 0.02 * wearMask;
         }
     }
+#endif
 
     if (microNormalStrength > 0.0) {
         const vec3 localM = rmDynRotateInv(body.rot, hitPos - body.posType.xyz);
@@ -1459,15 +1730,17 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                               subsurfaceTransmission > 0.0;
         if (ndl <= 0.0 && !sssLight) continue;
         float visibility = 0.0;
+        const vec3 shadowOrigin = hairHit
+            ? hitPos + N * 0.0012 + L * 0.0004 : hitPos;
         if (shadowsOn && lightCasts && shadowMaxT > 0.0 && i < directionalCount + 1u) {
             int hint = 0;
-            visibility = solidShadowTraceRange(hitPos, N, L, shadowMaxT,
+            visibility = solidShadowTraceRange(shadowOrigin, N, L, shadowMaxT,
                                                RV_CLASS_SHADOW, 1.0, softness,
                                                hint);
         } else if (shadowsOn && lightCasts &&
                    type != RM_DYN_CHIP && type != RM_DYN_DUST) {
             visibility = rmDynamicOccluded(
-                hitPos + N * 0.004 + L * 0.002, L, shadowMaxT, bodyIndex)
+                shadowOrigin + N * 0.004 + L * 0.002, L, shadowMaxT, bodyIndex)
                 ? 1.0 : 0.0;
         }
         float lit = 1.0 - visibility;
@@ -1516,6 +1789,22 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         // Exposed fracture/edge surfaces carry a subtle broad highlight.
         const float fractureSpec = pow(ndh, 22.0) * wearMask * 0.12 * ndl * lit;
         specular += radiance * (spec + fractureSpec);
+        if (hairShading) {
+            // Dual-lobe directional fibre response along the fibre tangent
+            // (Kajiya-Kay-style sin(T,H) highlight) + root-shielded variation;
+            // avoids isotropic plastic-cylinder highlights.
+            vec3 Hh = normalize(L + V);
+            float tdh = clamp(dot(hairTangent, Hh), -1.0, 1.0);
+            float sinTH = sqrt(max(1.0 - tdh * tdh, 0.0));
+            float roughC = clamp(roughness, 0.0, 1.0);
+            float lobe1 = pow(sinTH, mix(210.0, 16.0, roughC));
+            float lobe2 = pow(sinTH, mix(64.0, 6.0, roughC));
+            float rootShade = mix(0.62, 1.0, smoothstep(0.0, 0.42, hairRootT));
+            vec3 fibreSpec = (vec3(lobe1) +
+                              vec3(1.0, 0.87, 0.72) * lobe2 * 0.34) *
+                             (hairSpecAniso * 0.12 * ndl * lit * rootShade);
+            specular += radiance * fibreSpec;
+        }
     }
     rmDynamicShadowSkipBody = prevSkip;
 
