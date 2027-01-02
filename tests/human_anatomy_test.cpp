@@ -5311,22 +5311,27 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
                 }
                 if (geojson::Value* regions = documentJsonMutableMember(
                         *skinNode, "regions")) {
-                    if (regions->isArray()) {
-                        for (geojson::Value& ro : regions->array) {
-                            if (!ro.isObject()) continue;
-                            auto& entries = ro.object;
-                            for (const char* key : {
-                                     "thickness", "poreFrequency",
-                                     "poreIntensity", "microNormal",
-                                     "fineDetail", "macroColour",
-                                     "follicle", "freckle"}) {
-                                entries.erase(std::remove_if(
-                                    entries.begin(), entries.end(),
-                                    [key](const auto& entry) {
-                                        return entry.first == key;
-                                    }), entries.end());
-                            }
+                    auto stripRegion = [](geojson::Value& ro) {
+                        if (!ro.isObject()) return;
+                        auto& entries = ro.object;
+                        for (const char* key : {
+                                 "thickness", "poreFrequency",
+                                 "poreIntensity", "microNormal",
+                                 "fineDetail", "macroColour",
+                                 "follicle", "freckle"}) {
+                            entries.erase(std::remove_if(
+                                entries.begin(), entries.end(),
+                                [key](const auto& entry) {
+                                    return entry.first == key;
+                                }), entries.end());
                         }
+                    };
+                    if (regions->isArray()) {
+                        for (geojson::Value& ro : regions->array)
+                            stripRegion(ro);
+                    } else if (regions->isObject()) {
+                        for (auto& entry : regions->object)
+                            stripRegion(entry.second);
                     }
                 }
             }

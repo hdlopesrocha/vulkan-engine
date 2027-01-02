@@ -7,6 +7,7 @@
 #include "src/core/character/BodyProportions.hpp"
 #include "src/core/character/BodyTypePreset.hpp"
 #include "src/core/character/CardiopulmonaryProfile.hpp"
+#include "src/core/character/CharacterAnatomySchema.hpp"
 #include "src/core/character/CharacterBiomechanicsProfile.hpp"
 #include "src/core/character/CharacterDentalProfile.hpp"
 #include "src/core/character/CharacterInteractionProfile.hpp"
@@ -24,12 +25,14 @@
 #include "src/core/character/SkinParameters.hpp"
 #include "src/core/io/GeoJsonValue.hpp"
 
-// Persistent aggregate of all anatomical parameters. Deterministic JSON codec
-// defaults missing fields for backwards compatibility with earlier character
-// definitions and hashes into CharacterDefinition::contentHash().
+// Persistent aggregate of all anatomical parameters. The current schema is
+// version 2 (identifier-keyed skin regions); fromJson() migrates supported
+// historical schemas before parsing, defaults missing fields and validates the
+// current schema. Deterministic canonical serialization hashes into
+// CharacterDefinition::contentHash().
 class CharacterAnatomyProfile {
 public:
-    uint32_t schemaVersion = 1;
+    uint32_t schemaVersion = CharacterAnatomySchema::kCurrentVersion;
     BodyTypePreset bodyType = BodyTypePreset::Average;
     BodyProportions proportions;
     FatDistribution fat;
@@ -96,6 +99,7 @@ public:
     uint64_t effectiveLayerMask() const;
 
     geojson::Value toJson() const;
+    std::string canonicalJson() const;
     bool fromJson(const geojson::Value& node, std::string* error = nullptr);
     uint64_t contentHash() const;
 };

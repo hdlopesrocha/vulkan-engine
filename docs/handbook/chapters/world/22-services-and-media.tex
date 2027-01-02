@@ -782,7 +782,16 @@ the global base controls, the new detail controls
 inspection-mode id; the regional block appends a thickness modifier and seven
 detail multipliers alongside the original per-region values. All new fields
 are serialized through the anatomy profile with defaults for older documents,
-and \code{SkinParameters::wrinkleField()} now derives explicit anatomical
+and anatomy persistence now uses explicit schema versions
+(\code{CharacterAnatomySchema}: current 2, supported historical 1/absent):
+\code{fromJson()} migrates legacy positional \code{skin.regions} arrays into
+an identifier-keyed object (all 36 stable \code{characterRegionId()} keys and
+16 modifiers, lexicographically canonical on write) before interpreting
+current fields, rejects malformed/future versions without mutating targets,
+keeps migration separate from sanitize/validate, and hashes versioned
+canonical JSON with a deterministic schema-1-to-2 hash transition; the GPU
+skin sidecar layout and \code{CharacterRegion} enum order remain unchanged
+(see \fpath{docs/human_anatomy_persistence_migration.tex}), and \code{SkinParameters::wrinkleField()} now derives explicit anatomical
 crease families combined with skin tension (neutral skin stays smooth and the
 field is zero without physical drivers). The controller publishes one 192\,B
 \code{kCharacterField = 12} body record plus the set-2 binding-7 word buffer

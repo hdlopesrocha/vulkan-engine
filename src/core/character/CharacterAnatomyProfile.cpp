@@ -43,8 +43,14 @@ geojson::Value array() {
     return v;
 }
 
+double canonicalNumber(float value) {
+    // Normalize negative zero so semantically equal profiles serialize and hash
+    // identically.
+    return value == 0.0f ? 0.0 : static_cast<double>(value);
+}
+
 void setN(geojson::Value& o, const char* key, float value) {
-    documentJsonSetMember(o, key, num(static_cast<double>(value)));
+    documentJsonSetMember(o, key, num(canonicalNumber(value)));
 }
 
 void setB(geojson::Value& o, const char* key, bool value) {
@@ -211,12 +217,53 @@ void readFoot(const geojson::Value& parent, const char* key,
               [&](size_t i, float v) { foot.toeSpreadDeg[i] = v; });
 }
 
+void writeSkinRegionModifiers(geojson::Value& o,
+                              const SkinRegionModifiers& m) {
+    setN(o, "elasticity", m.elasticity);
+    setN(o, "tension", m.tension);
+    setN(o, "roughness", m.roughness);
+    setN(o, "pore", m.pore);
+    setN(o, "wrinkle", m.wrinkle);
+    setN(o, "sss", m.sss);
+    setN(o, "oiliness", m.oiliness);
+    setN(o, "melanin", m.melanin);
+    setN(o, "thickness", m.thickness);
+    setN(o, "poreFrequency", m.poreFrequency);
+    setN(o, "poreIntensity", m.poreIntensity);
+    setN(o, "microNormal", m.microNormal);
+    setN(o, "fineDetail", m.fineDetail);
+    setN(o, "macroColour", m.macroColour);
+    setN(o, "follicle", m.follicle);
+    setN(o, "freckle", m.freckle);
+}
+
+void readSkinRegionModifiers(const geojson::Value& o,
+                             SkinRegionModifiers& m) {
+    readN(o, "elasticity", m.elasticity);
+    readN(o, "tension", m.tension);
+    readN(o, "roughness", m.roughness);
+    readN(o, "pore", m.pore);
+    readN(o, "wrinkle", m.wrinkle);
+    readN(o, "sss", m.sss);
+    readN(o, "oiliness", m.oiliness);
+    readN(o, "melanin", m.melanin);
+    readN(o, "thickness", m.thickness);
+    readN(o, "poreFrequency", m.poreFrequency);
+    readN(o, "poreIntensity", m.poreIntensity);
+    readN(o, "microNormal", m.microNormal);
+    readN(o, "fineDetail", m.fineDetail);
+    readN(o, "macroColour", m.macroColour);
+    readN(o, "follicle", m.follicle);
+    readN(o, "freckle", m.freckle);
+}
+
 }  // namespace
 
 CharacterAnatomyProfile::CharacterAnatomyProfile() = default;
 
 CharacterAnatomyProfile CharacterAnatomyProfile::defaultHuman() {
     CharacterAnatomyProfile profile;
+    profile.schemaVersion = CharacterAnatomySchema::kCurrentVersion;
     profile.bodyType = BodyTypePreset::Average;
     profile.proportions.applyBodyType(BodyTypePreset::Average);
     profile.fat.applyPreset(BodyTypePreset::Average);
@@ -251,7 +298,8 @@ void CharacterAnatomyProfile::applySkeletalPreset(SkeletalProfilePreset preset) 
 }
 
 void CharacterAnatomyProfile::sanitize() {
-    if (schemaVersion == 0 || schemaVersion > 16) schemaVersion = 1;
+    // Schema upgrade is an explicit migration step (CharacterAnatomySchema),
+    // never an implicit side effect of sanitization.
     if (static_cast<uint32_t>(bodyType) >= kBodyTypePresetCount)
         bodyType = BodyTypePreset::Average;
     proportions.sanitize();
@@ -312,8 +360,14 @@ bool CharacterAnatomyProfile::validate(std::string* error) const {
     CharacterAnatomyProfile copy = *this;
     copy.sanitize();
     auto eq = [](float a, float b) { return std::abs(a - b) < 1.0e-4f; };
-    if (schemaVersion == 0 || schemaVersion > 16) {
-        if (error) *error = "anatomy profile schemaVersion out of range";
+    if (schemaVersion != CharacterAnatomySchema::kCurrentVersion) {
+        if (error) {
+            *error = "anatomy profile schemaVersion " +
+                     std::to_string(schemaVersion) +
+                     " is not current (expected " +
+                     std::to_string(CharacterAnatomySchema::kCurrentVersion) +
+                     "); migrate before validation";
+        }
         return false;
     }
     if (static_cast<uint32_t>(bodyType) >= kBodyTypePresetCount) {
@@ -547,26 +601,16 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     setN(s, "sebaceousGlandDensity", skin.sebaceousGlandDensity);
     setN(s, "eccrineGlandDensity", skin.eccrineGlandDensity);
     setN(s, "apocrineGlandDensity", skin.apocrineGlandDensity);
-    geojson::Value sregions = array();
-    for (const SkinRegionModifiers& m : skin.region) {
+    // Canonical identifier-keyed region map ordered lexicographically by
+    // stable region id; enum ordinals are not persisted in the new format.
+    geojson::Value sregions = object();
+    for (CharacterRegion region :
+         CharacterAnatomySchema::canonicalRegionOrder()) {
         geojson::Value ro = object();
-        setN(ro, "elasticity", m.elasticity);
-        setN(ro, "tension", m.tension);
-        setN(ro, "roughness", m.roughness);
-        setN(ro, "pore", m.pore);
-        setN(ro, "wrinkle", m.wrinkle);
-        setN(ro, "sss", m.sss);
-        setN(ro, "oiliness", m.oiliness);
-        setN(ro, "melanin", m.melanin);
-        setN(ro, "thickness", m.thickness);
-        setN(ro, "poreFrequency", m.poreFrequency);
-        setN(ro, "poreIntensity", m.poreIntensity);
-        setN(ro, "microNormal", m.microNormal);
-        setN(ro, "fineDetail", m.fineDetail);
-        setN(ro, "macroColour", m.macroColour);
-        setN(ro, "follicle", m.follicle);
-        setN(ro, "freckle", m.freckle);
-        sregions.array.push_back(std::move(ro));
+        writeSkinRegionModifiers(
+            ro, skin.region[static_cast<size_t>(region)]);
+        documentJsonSetMember(sregions, characterRegionId(region),
+                              std::move(ro));
     }
     documentJsonSetMember(s, "regions", std::move(sregions));
     documentJsonSetMember(out, "skin", std::move(s));
@@ -893,16 +937,20 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     return out;
 }
 
-bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
+bool CharacterAnatomyProfile::fromJson(const geojson::Value& input,
                                        std::string* error) {
-    if (!node.isObject()) {
+    if (!input.isObject()) {
         if (error) *error = "anatomy profile must be a JSON object";
         return false;
     }
+    // Migrate historical JSON to the current schema before interpreting any
+    // fields. Unsupported/future versions fail here without touching *this.
+    geojson::Value migrated;
+    if (!CharacterAnatomySchema::migrateToCurrent(input, migrated, error))
+        return false;
+    const geojson::Value& node = migrated;
     CharacterAnatomyProfile loaded = defaultHuman();
-    float schema = 1.0f;
-    if (readN(node, "schemaVersion", schema) && schema >= 1.0f)
-        loaded.schemaVersion = static_cast<uint32_t>(schema);
+    loaded.schemaVersion = CharacterAnatomySchema::kCurrentVersion;
     std::string bodyTypeKey;
     BodyTypePreset parsedBodyType;
     if (readS(node, "bodyType", bodyTypeKey) &&
@@ -989,29 +1037,15 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
         readN(*s, "eccrineGlandDensity", q.eccrineGlandDensity);
         readN(*s, "apocrineGlandDensity", q.apocrineGlandDensity);
         if (const geojson::Value* regions = documentJsonMember(*s, "regions");
-            regions && regions->isArray()) {
-            for (size_t i = 0; i < kCharacterRegionCount &&
-                               i < regions->array.size();
-                 ++i) {
-                const geojson::Value& ro = regions->array[i];
+            regions && regions->isObject()) {
+            for (const auto& [regionId, ro] : regions->object) {
                 if (!ro.isObject()) continue;
-                SkinRegionModifiers& m = q.region[i];
-                readN(ro, "elasticity", m.elasticity);
-                readN(ro, "tension", m.tension);
-                readN(ro, "roughness", m.roughness);
-                readN(ro, "pore", m.pore);
-                readN(ro, "wrinkle", m.wrinkle);
-                readN(ro, "sss", m.sss);
-                readN(ro, "oiliness", m.oiliness);
-                readN(ro, "melanin", m.melanin);
-                readN(ro, "thickness", m.thickness);
-                readN(ro, "poreFrequency", m.poreFrequency);
-                readN(ro, "poreIntensity", m.poreIntensity);
-                readN(ro, "microNormal", m.microNormal);
-                readN(ro, "fineDetail", m.fineDetail);
-                readN(ro, "macroColour", m.macroColour);
-                readN(ro, "follicle", m.follicle);
-                readN(ro, "freckle", m.freckle);
+                CharacterRegion region;
+                if (!characterRegionFromId(regionId.c_str(), region))
+                    continue;
+                SkinRegionModifiers& m =
+                    q.region[static_cast<size_t>(region)];
+                readSkinRegionModifiers(ro, m);
             }
         }
     }
@@ -1390,8 +1424,27 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& node,
     return true;
 }
 
+std::string CharacterAnatomyProfile::canonicalJson() const {
+    return documentJsonString(toJson());
+}
+
 uint64_t CharacterAnatomyProfile::contentHash() const {
-    const geojson::Value json = toJson();
-    const uint64_t base = documentJsonHash(json);
+    // Versioned, domain-separated FNV-1a over the canonical schema-2 JSON.
+    // Legacy schema-1 positional-array hashes are intentionally not preserved:
+    // the canonical representation and schema number changed, so all runtime
+    // caches re-derive from the current profile/geometry content instead.
+    const std::string canonical = canonicalJson();
+    const std::string domain =
+        "vulkan-engine.anatomy-profile.v" +
+        std::to_string(CharacterAnatomySchema::kCurrentVersion) + "\n";
+    uint64_t base = 1469598103934665603ull;
+    auto mix = [&](const std::string& text) {
+        for (unsigned char c : text) {
+            base ^= c;
+            base *= 1099511628211ull;
+        }
+    };
+    mix(domain);
+    mix(canonical);
     return base ^ (static_cast<uint64_t>(base >> 32u) * 0x9e3779b97f4a7c15ull);
 }

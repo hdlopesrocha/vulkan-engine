@@ -57,6 +57,15 @@ must not be read as current defaults or live-feature documentation.
 | [`renderdoc/performance_iteration4.tex`](renderdoc/performance_iteration4.tex) | RenderDoc + callgrind iteration 4 with `iteration4_callgrind.tex`, actionable companion `iteration4_plan.md`, tables and figures. |
 | [`renderdoc/procedural_testshape_slowdown.md`](renderdoc/procedural_testshape_slowdown.md) / [`.tex`](renderdoc/procedural_testshape_slowdown.tex) | Procedural-material TestShape slowdown investigation: loaded vs procedural capture pair, SPIR-V growth, A/B evidence and resolution. |
 
+## Character anatomy persistence report (2 January 2027)
+
+The Task 02 implementation report
+[`../human_anatomy_persistence_migration.tex`](../human_anatomy_persistence_migration.tex)
+documents the schema-2/migration foundation, identifier-keyed skin-region
+serialization, canonical JSON/versioned hash transition and CPU verification;
+logs live under `logs/human-anatomy-persistence/` and the compiled PDF under
+`logs/reports/human-anatomy-persistence/`.
+
 The RenderDoc folder also keeps its committed report inputs:
 `renderdoc/data/` (capture/table extracts), `renderdoc/figures/` (report
 figures and screenshots) and `renderdoc/tools/` (reproducible parsers, chart

@@ -18,6 +18,7 @@
 #include "src/core/animation/AnimationSequence.hpp"
 #include "src/core/animation/AnimationTrack.hpp"
 #include "src/core/character/CharacterAnatomyProfile.hpp"
+#include "src/core/character/CharacterAnatomySchema.hpp"
 #include "src/core/character/CharacterAnatomyValidation.hpp"
 #include "src/core/character/CharacterDefinition.hpp"
 #include "src/core/character/CharacterRegion.hpp"
@@ -143,10 +144,12 @@ void testValidationScenes() {
               "validation scene character definition parses: " + error);
         check(definition.validate(&error),
               "validation scene character definition validates: " + error);
-        check(definition.anatomy.schemaVersion == 1 &&
+        check(definition.anatomy.schemaVersion ==
+                      CharacterAnatomySchema::kCurrentVersion &&
                   definition.anatomy.bodyType == BodyTypePreset::Average &&
                   definition.anatomy.validate(&error),
-              "parsed anatomy profile is valid average adult subject");
+              "parsed/migrated anatomy profile is a valid current-schema "
+              "average adult subject");
         check(definition.anatomy.microMotionEnabled &&
                   nearf(definition.anatomy.breathingRateHz, 0.25f) &&
                   nearf(definition.anatomy.heartbeatAmplitude, 0.15f) &&

@@ -1,0 +1,384 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}p{8cm}}
+\newcolumntype{A}{>{\raggedright\arraybackslash}p{3.1cm}}
+\newcolumntype{B}{>{\raggedright\arraybackslash}p{4.2cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Character Anatomy Persistence and Migration Foundation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Character Anatomy Persistence and Migration Foundation}}
+\begin{document}
+\maketitle
+
+\section{Summary and scope}
+\label{sec:summary}
+
+This report records TASK 02, the persistence and migration foundation for the
+Human Biological Diversity System. The baseline is repository HEAD
+\code{846753a6} (``anatomy: audit human biological diversity system''), which
+added the read-only Task 01 audit
+\fpath{docs/human_biological_diversity_system_audit.tex}. The audit identified
+persistence/schema evolution as the first prerequisite: \code{schemaVersion}
+stayed at 1 across many appended anatomy revisions, \code{sanitize()} coerced
+versions 0 and $>16$ to 1 with no migration, skin-region modifiers were stored
+as a positional enum-order array, and the content hash drifted when older
+documents gained defaults on save.
+
+The implemented foundation provides:
+
+\begin{enumerate}
+\item \textbf{Explicit schema versioning and migration:} current schema version
+  2, supported historical version 1 (including documents with no
+  \code{schemaVersion}), a pure deterministic/idempotent migration step,
+  rejection of malformed or future versions before interpretation, and strict
+  separation from sanitization/validation.
+\item \textbf{Stable identifier-keyed skin-region serialization:} current
+  writes persist all 36 regions as an object keyed by
+  \code{characterRegionId()} with all 16 existing modifier fields/meanings and
+  existing defaults; legacy positional arrays are still read and migrated;
+  \code{CharacterRegion} enum values/order and the 212-word GPU skin sidecar
+  layout are unchanged.
+\item \textbf{Canonical serialization and versioned hashing:} deterministic
+  field ordering, lexicographic stable-id region ordering, sorted maps,
+  normalized numeric output, explicit schema version, a versioned
+  domain-separated content hash, an audit of hash consumers and a documented
+  deterministic transition from legacy hashes.
+\item \textbf{Regression and migration tests:} current-schema round-trip,
+  historical loading, legacy positional array migration, identifier-based
+  handling, all 36 regions $\times$ 16 modifiers, missing/unknown/malformed
+  entries, invalid/future schema versions, idempotence, canonical determinism,
+  fixed hash stability, equivalent legacy/current profiles, repository scene
+  compatibility including \fpath{assets/scenes/human-character.vkscene}, and
+  unchanged skin GPU sidecar output.
+\end{enumerate}
+
+Strict scope was preserved: no population reference profiles, ethnicity
+presets, skeletal diversity parameters, dermatological chromophore fields,
+skeletal geometry, skin shader changes, \code{CharacterRegion} reordering,
+GPU sidecar layout changes, existing preset edits, legacy-format removal,
+unrelated refactoring or Task 03 work were performed. This is a CPU
+persistence/validation task; no GPU visual capture was run and no GPU visual
+verification is claimed.
+
+\section{Schema versions and supported range}
+\label{sec:versions}
+
+The new type \code{CharacterAnatomySchema}
+(\fpath{src/core/character/CharacterAnatomySchema.hpp/.cpp}) owns schema
+constants and migration:
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Contract & Value \\
+\midrule
+Current schema version (\code{kCurrentVersion}) & 2 \\
+Minimum supported historical version (\code{kMinSupportedVersion}) & 1 \\
+Supported reading range & 1--2 inclusive \\
+Missing \code{schemaVersion} member & interpreted as legacy 1 \\
+Future versions ($>2$), zero, negative, fractional, non-numeric & rejected with error \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\code{CharacterAnatomyProfile::schemaVersion} now defaults to 2.
+\code{defaultHuman()} explicitly stamps 2. Every current write emits
+\code{schemaVersion: 2}. \code{sanitize()} no longer touches
+\code{schemaVersion}; \code{validate()} requires exactly the current version
+and reports a migration/validation error otherwise. Only \code{fromJson} (via
+the schema migration step) upgrades historical input before parsing current
+fields. Failed migration or validation leaves the destination profile and
+migration output untouched.
+
+\section{Legacy and current region serialization}
+\label{sec:formats}
+
+\subsection{Legacy schema 1 (positional array)}
+
+Version 1 stored \code{skin.regions} as a JSON array whose index was the
+\code{CharacterRegion} enum ordinal (\code{Head=0} through
+\code{RightFootToes=35}):
+\begin{lstlisting}
+"skin": {
+  "regions": [
+    {"elasticity": 1.0, "tension": 1.0, "roughness": 0.95, ...},
+    {"elasticity": 1.0, ...}
+  ]
+}
+\end{lstlisting}
+Short arrays defaulted the missing tail, missing blocks/fields defaulted via
+\code{defaultHuman()}, and extra entries beyond index 35 were irrelevant.
+Historical repository documents such as \fpath{assets/scenes/human-character.vkscene}
+use schema 1 and omit \code{skin.regions}, \code{skeletal}, \code{dental} and
+other later blocks.
+
+\subsection{Current schema 2 (stable identifier object)}
+
+Current serialization writes \code{skin.regions} as an object keyed by stable
+region ids (\code{characterRegionId()}: \code{abdomen}, \code{face},
+\code{head}, \code{left-eye}, \dots, \code{right-foot-toes}) with all 16
+modifier fields per entry:
+\begin{lstlisting}
+"regions": {
+  "abdomen": {
+    "elasticity": 1.05, "tension": 1.0, "roughness": 1.0, "pore": 1.0,
+    "wrinkle": 1.22, "sss": 1.0, "oiliness": 1.0, "melanin": 1.0,
+    "thickness": 1.25, "poreFrequency": 0.95, "poreIntensity": 0.95,
+    "microNormal": 0.95, "fineDetail": 0.95, "macroColour": 1.05,
+    "follicle": 0.80, "freckle": 0.90
+  },
+  ...
+}
+\end{lstlisting}
+The 16 fields and meanings are unchanged: \code{elasticity}, \code{tension},
+\code{roughness}, \code{pore}, \code{wrinkle}, \code{sss}, \code{oiliness},
+\code{melanin}, \code{thickness}, \code{poreFrequency}, \code{poreIntensity},
+\code{microNormal}, \code{fineDetail}, \code{macroColour}, \code{follicle} and
+\code{freckle}. Missing regions/fields take the existing
+\code{SkinRegionModifiers} defaults.
+
+\paragraph{Input handling.}
+New identifier-keyed input is read independently of member order: unknown
+region ids are ignored, non-object entries are skipped, malformed numeric
+fields are ignored per field without corrupting other fields or regions, and
+duplicate known ids resolve deterministically in document order (last
+value/field wins). Missing regions default. A schema-2 document presenting a
+positional array or other non-object \code{skin.regions} type is rejected
+rather than reinterpreted; the same rejection applies to a non-array legacy
+v1 container.
+
+\paragraph{Preserved runtime contracts.}
+\code{CharacterRegion} values/order remain unchanged
+(\code{Head=0}..\code{RightFoot=16}, appended granular regions \code{Face=17}
+through \code{RightFootToes=35}). \code{CharacterSkinGpuSidecar} remains
+version 2 with 8 header words, 36$\times$4 region words, 20$\times$3 nail
+frames at offset 152, 212 total words, and unchanged packing/ordering.
+\code{SkinParameters}, \code{SkinRegionModifiers} and their effective getters
+are unchanged.
+
+\section{Migration architecture}
+\label{sec:migration}
+
+Migration is a pure JSON transformation owned by
+\code{CharacterAnatomySchema}:
+\begin{itemize}
+\item \code{parseVersion(node, outVersion, error)} reads an optional
+  \code{schemaVersion}. Missing means 1. Non-number, non-finite, non-integral,
+  non-positive or out-of-range values fail with a descriptive message; values
+  above \code{kCurrentVersion} fail as newer than supported.
+\item \code{migrateV1ToV2(source, out, error)} copies the document without
+  clamping values, converts each positional \code{skin.regions[i]} object
+  ($i<36$) to member \code{characterRegionId(CharacterRegion(i))}, skips
+  non-object entries and trailing entries beyond 35, and stamps
+  \code{schemaVersion: 2}. Missing entries remain absent so the current parser
+  supplies defaults.
+\item \code{migrateToCurrent(source, out, error)} dispatches supported
+  versions to explicit steps. Version 1 is upgraded by
+  \code{migrateV1ToV2}; version 2 is structurally checked and copied unchanged.
+  There is no fallback path for unsupported versions.
+\item \code{canonicalRegionOrder()} returns the 36 regions sorted
+  lexicographically by stable id for canonical region output.
+\end{itemize}
+
+\paragraph{Load pipeline.}
+\code{CharacterAnatomyProfile::fromJson} performs (1) input object check,
+(2) \code{migrateToCurrent} on a copy, (3) parse of current-schema fields only,
+starting from \code{defaultHuman()} defaults and reading identifier-keyed
+regions, then (4) \code{validate()}. Thus migration happens before current-data
+interpretation; migration does not sanitize ranges (an out-of-range migrated
+value is still rejected by validation rather than silently clamped by the
+migrator), and failed parsing/validation never overwrites the existing target.
+The migration functions are independently callable and tested.
+
+\paragraph{Determinism and idempotence.}
+There is no randomness, time, unordered iteration or platform-dependent
+branching in migration. Migrating an already migrated document returns
+identical JSON. Loading a schema-1 profile and loading its migrated schema-2
+equivalent produce identical canonical JSON and content hash.
+
+\section{Canonical serialization and content hash}
+\label{sec:canonical}
+
+\code{CharacterAnatomyProfile::canonicalJson()} returns the canonical UTF-8
+JSON text produced by \code{documentJsonString(toJson())}. Canonical rules:
+\begin{itemize}
+\item explicit, fixed member order in every block (the existing \code{toJson}
+  insertion order);
+\item \code{skin.regions} object members sorted lexicographically by stable
+  region id, independent of enum order and input member order;
+\item muscle override maps iterate via \code{std::map} key order; no unordered
+  container iteration;
+\item all stored floats are widened to IEEE-754 double and emitted with
+  shortest round-trip \code{std::to_chars} formatting; negative zero is
+  normalized to zero;
+\item explicit current \code{schemaVersion: 2};
+\item deterministic output for equivalent legacy-migrated and current profiles.
+\end{itemize}
+Loading an older schema-1 document and saving current schema writes the full
+canonical schema-2 document, including all 36 keyed regions and defaulted
+historical fields. Unknown current-schema fields/ids are ignored on load and
+are not retained by the model on rewrite; future schema versions are rejected
+before interpretation so their data is not partially reinterpreted.
+
+\paragraph{Hash semantics.}
+\code{CharacterAnatomyProfile::contentHash()} is a versioned,
+domain-separated FNV-1a 64-bit hash over \code{canonicalJson()} prefixed with
+\code{vulkan-engine.anatomy-profile.v2} and passed through the existing 64-bit
+mix. It is a deterministic identity/cache-invalidation digest, not a
+cryptographic hash.
+
+Legacy schema-1 hashes are deliberately not preserved: the old hash covered
+positional-array schema-1 JSON, while canonical output now contains a
+schema-2 marker, a stable-id object and defaulted fields absent from old
+documents. There is no safe way to preserve the old digest while also
+canonicalizing the representation and version; this is an explicit
+deterministic transition. The consumer audit found no persisted identity or
+cache key that requires legacy-hash equality:
+\begin{itemize}
+\item \code{CharacterDefinition::contentHash()} hashes its deterministic full
+  JSON, which embeds the canonical schema-2 anatomy JSON; it changes
+  deterministically on the transition and is stable across current
+  round-trips.
+\item \code{CharacterGeometryLibrary}/\code{CharacterGeometryTemplate} content
+  hashes are computed from built geometry primitives (bounds/primitives), not
+  from anatomy JSON, so geometry cache correctness is unchanged; profile edits
+  still produce new geometry content as before.
+\item \code{CharacterAnatomyDeformer} caches live-profile/bone state and
+  dirty-region masks; no persistence hash is used for geometry reuse.
+\item \code{GarmentBodyMeasurements::contentHash()} hashes measured body
+  fields independently.
+\item Character assets have no separate saved-character library file; saved
+  characters live in \code{.vkscene} \code{sceneConfiguration.character} (and
+  social participant configs), and scene hashes derive from serialized scene
+  JSON naturally.
+\end{itemize}
+Fixed hash pins in the new persistence test detect unintended canonical
+serialization changes within schema version 2.
+
+\section{Consumer compatibility and integration}
+\label{sec:consumers}
+
+\begin{itemize}
+\item \code{CharacterDefinition::toJson/fromJson} delegate anatomy to the
+  scoped codec; missing anatomy/granular regions default as before, and legacy
+  schema-1 anatomy inside character blocks migrates on load.
+\item Scene config loading/saving: \code{SceneDocument} keeps
+  \code{sceneConfiguration.character} as recipe JSON, so scene loading passes
+  it to \code{CharacterDefinition::fromJson}; saved scene character anatomy is
+  canonical schema 2. Repository scene documents
+  (\fpath{assets/scenes/human-character.vkscene},
+  \code{human-anatomy-validation}, locomotion/environment/social/voice
+  validation, stadium walk and clothes-lab scenes carrying anatomy) were
+  scanned: all character definitions load, validate, migrate to version 2 and
+  round-trip with stable content hash.
+\item Character library persistence: there is no separate saved-character
+  file format beyond scene documents and runtime geometry templates; the
+  existing runtime \code{CharacterGeometryLibrary} interface is unchanged.
+\item Validation: \code{CharacterAnatomyValidation::validateProfile} and
+  \code{CharacterDefinition::validate} now require current schema version 2;
+  loaded/migrated repository documents satisfy it. Out-of-range data still
+  fails validation.
+\item Skin GPU sidecar generation: no code or layout change. A test packs the
+  sidecar for a legacy-loaded \code{human-character} profile and the default
+  profile and verifies bit-identical words and semantic regional decodes.
+\item Character load/initialization: existing \code{CharacterInstance}
+  initialization/validation tests and \code{HumanCharacterStudioController}
+  configuration consume the same profile fields; no visual parameters change
+  for existing characters.
+\end{itemize}
+
+\section{Tests and verification}
+\label{sec:verification}
+
+\paragraph{New suite.}
+\fpath{tests/human_anatomy_persistence_test.cpp} with runner
+\fpath{scripts/test_human_anatomy_persistence.sh} covers:
+current-schema round-trip and semantic comparison of all 36 regions $\times$ 16
+modifiers; schema constants/range; missing schema version; valid/invalid/future
+version parsing and no-mutation on failure; sanitize/validate separation;
+legacy positional array migration with full/partial/malformed/short/long
+arrays; legacy value mapping at indices 0/17/35 and every region; new
+identifier-keyed loading with scrambled order, unknown ids, malformed entries
+and malformed fields; schema-2 positional-array rejection; missing region
+defaults; migration idempotence; migration-vs-validation separation;
+canonical determinism, negative-zero normalization, map ordering, explicit
+schema version and fixed default-profile hash; equivalent legacy/migrated
+profiles; \code{CharacterDefinition} integration; repository scene scanning
+including \fpath{assets/scenes/human-character.vkscene} authored semantic
+value assertions; and unchanged GPU sidecar constants/words/decodes.
+
+\paragraph{Results.}
+Results are recorded below from the task runs (CPU only; no GPU claim). Logs
+are stored under \fpath{logs/human-anatomy-persistence/} and PDFs/build
+intermediates under \fpath{logs/reports/human-anatomy-persistence/}.
+
+\begin{center}
+\begin{tabular}{A Y}
+\toprule
+Check & Result \\
+\midrule
+\code{scripts/test_human_anatomy_persistence.sh} & PASS: 458 checks, 0 failures \\
+\code{scripts/test_human_anatomy.sh} & PASS: 3{,}165 checks, 0 failures \\
+\code{scripts/test_human_anatomy_validation.sh} & PASS: 2{,}427 checks, 0 failures \\
+\code{scripts/test_human_character.sh} & PASS: 2{,}050 checks, 0 failures \\
+\code{scripts/test_human_integumentary_system.sh} & PASS: 33 checks, 0 failures \\
+\code{scripts/test_scene_documents.sh} & PASS: 436 checks, 0 failures \\
+\code{make -j8 debug} (under build lock) & PASS: exit 0, `bin/app` linked; 0 task warnings (6 pre-existing unrelated warnings in AnimationCommand/GarmentDefinition/GarmentFabricProfile/SdfFourierCompressor) \\
+\code{make docs} & PASS: handbook built to `logs/handbook/main.pdf` \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Limitations and explicit non-goals}
+\label{sec:limitations}
+
+\begin{itemize}
+\item Only historical schema version 1 (and missing version) is migrated to
+  current version 2. There is no general minor-version/additive-field
+  preservation mechanism, and future schema versions are rejected rather than
+  partially loaded.
+\item Unknown current-schema fields and unknown region identifiers are safely
+  ignored on load but are not preserved when the profile is rewritten. The 16
+  existing modifier fields are the complete current per-region schema.
+\item Legacy schema-1 content hashes are not bit-preserved; the explicit
+  deterministic schema-2 transition and consumer audit are documented above.
+  Hash stability is guaranteed within current schema version 2, not across
+  schema versions.
+\item The hash is FNV-1a based with a 64-bit mix, suitable for deterministic
+  identity/cache invalidation but not for adversarial collision resistance.
+\item Character assets remain embedded in scene JSON; no standalone character
+  library file format was added. Runtime character geometry/visual behavior is
+  intentionally unchanged.
+\item No population reference profiles, ancestry/ethnicity presets, skeletal
+  diversity controls, dermatological chromophore/undertone/lesion/tan
+  parameters, new geometry/shaders, preset changes or Task 03 work were
+  implemented.
+\end{itemize}
+
+\end{document}
