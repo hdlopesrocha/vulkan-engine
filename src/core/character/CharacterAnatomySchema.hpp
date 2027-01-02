@@ -15,13 +15,14 @@
 // Supported range: schemaVersion 1 (legacy positional skin-region array; an
 // absent schemaVersion is treated as 1), 2 (identifier-keyed skin regions),
 // 3 (schema 2 plus persistent CharacterVariationMetadata generation block) and
-// 4 (current: schema 3 plus the explicit SkinPigmentation chromophore block and
+// 4 (schema 3 plus the explicit SkinPigmentation chromophore block and
 // per-region chromophore modifiers; migrated older documents pin the legacy
-// scalar melanin path so their appearance is preserved). Versions newer than
-// the current version are rejected before any data is interpreted.
+// scalar melanin path so their appearance is preserved) and 5 (current:
+// schema 4 plus the dedicated HairBiologyProfile under `hair`). Versions newer
+// than the current version are rejected before any data is interpreted.
 class CharacterAnatomySchema {
 public:
-    static constexpr uint32_t kCurrentVersion = 4u;
+    static constexpr uint32_t kCurrentVersion = 5u;
     static constexpr uint32_t kMinSupportedVersion = 1u;
 
     static bool isSupportedVersion(uint32_t version);
@@ -61,6 +62,13 @@ public:
     // appearance. Per-region chromophore modifier defaults are supplied by
     // the current-schema parser when absent.
     static bool migrateV3ToV4(const geojson::Value& source, geojson::Value& out,
+                              std::string* error = nullptr);
+
+    // Explicit version 4 -> version 5 step: copies all schema-4 skin, face,
+    // generation and region data unchanged, stamps schemaVersion 5 and
+    // installs the neutral deterministic HairBiologyProfile block (schema-4
+    // legacy appearance/skin migration semantics are untouched).
+    static bool migrateV4ToV5(const geojson::Value& source, geojson::Value& out,
                               std::string* error = nullptr);
 
     // Canonical serialization order for the 36 regions: lexicographic by stable

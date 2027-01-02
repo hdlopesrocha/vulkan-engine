@@ -20,6 +20,7 @@
 #include "src/core/character/DigestiveProfile.hpp"
 #include "src/core/character/FacialParameters.hpp"
 #include "src/core/character/FatDistribution.hpp"
+#include "src/core/character/HairBiologyProfile.hpp"
 #include "src/core/character/FootParameters.hpp"
 #include "src/core/character/HandParameters.hpp"
 #include "src/core/character/PostureParameters.hpp"
@@ -27,10 +28,10 @@
 #include "src/core/io/GeoJsonValue.hpp"
 
 // Persistent aggregate of all anatomical parameters. The current schema is
-// version 3 (identifier-keyed skin regions plus persistent generation/seed/
-// reference metadata); fromJson() migrates supported historical schemas
-// (missing/1 -> 2 -> 3, 2 -> 3) before parsing, defaults missing fields and
-// validates the current schema. Deterministic canonical serialization hashes
+// version 5 (schema 4 dermatological pigmentation plus the dedicated hair
+// biology profile); fromJson() migrates supported historical schemas
+// (missing/1 -> 2 -> 3 -> 4 -> 5 chains) before parsing, defaults missing
+// fields and validates the current schema. Deterministic canonical serialization hashes
 // into CharacterAnatomyProfile::contentHash() and
 // CharacterDefinition::contentHash().
 class CharacterAnatomyProfile {
@@ -41,6 +42,7 @@ public:
     BodyProportions proportions;
     FatDistribution fat;
     SkinParameters skin;
+    HairBiologyProfile hair;
     FacialParameters face;
     HandParameters leftHand;
     HandParameters rightHand;

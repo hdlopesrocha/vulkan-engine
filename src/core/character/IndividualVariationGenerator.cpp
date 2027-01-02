@@ -66,6 +66,12 @@ uint32_t deriveVariationSeed(uint64_t seed, uint64_t salt) {
 void seedProfileVariation(CharacterAnatomyProfile& profile, uint64_t seed) {
     profile.skeletal.variationSeed = deriveVariationSeed(seed, 0x534b454cull);
     profile.dental.variationSeed = deriveVariationSeed(seed, 0x44454e54ull);
+    // Hair variation has its own independent substream/seed. It is derived
+    // only from the request seed and a dedicated salt, never from skeletal,
+    // skin, facial or reference-dataset trait values (no fabricated hair
+    // population statistics exist in the repository).
+    profile.hair.seed =
+        DeterministicPrng::mixSeed(seed, 0x484149523035ull);
 }
 
 double smoothAdiposityFromBmi(double bmi) {
@@ -318,6 +324,8 @@ bool validateAnatomy(CharacterAnatomyProfile& profile, std::string* error) {
         return fail(error, "generated fat distribution out of range");
     if (!profile.skin.valid())
         return fail(error, "generated skin parameters out of range");
+    if (!profile.hair.valid(error))
+        return fail(error, "generated hair parameters out of range");
     if (!profile.morphology.valid())
         return fail(error, "generated morphology parameters out of range");
     if (!profile.skeletal.valid())
@@ -778,6 +786,9 @@ IndividualVariationGenerator::parameterCoverage() {
             "preserved and no scalar-melanin population claim is made.");
     add("skin.regions", ReferenceCoverageStatus::Unsupported, {},
         "All 36 x 16 regional modifier defaults are preserved; not sampled.");
+    add("hair.profile", ReferenceCoverageStatus::Unsupported, {},
+        "ANSUR II has no hair morphology/colour/pigmentation measurements; "
+        "neutral deterministic authoring defaults and independent hair seed kept.");
     add("face.parameters", ReferenceCoverageStatus::Unsupported, {},
         "Soft-tissue facial parameters are not in ANSUR II; defaults kept.");
     add("dental.parameters", ReferenceCoverageStatus::Unsupported, {},

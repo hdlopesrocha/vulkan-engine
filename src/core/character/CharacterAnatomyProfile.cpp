@@ -278,6 +278,7 @@ CharacterAnatomyProfile CharacterAnatomyProfile::defaultHuman() {
     profile.proportions.applyBodyType(BodyTypePreset::Average);
     profile.fat.applyPreset(BodyTypePreset::Average);
     profile.skin = SkinParameters{};
+    profile.hair = HairBiologyProfile{};
     profile.face = FacialParameters{};
     profile.leftHand = HandParameters{};
     profile.rightHand = HandParameters{};
@@ -639,6 +640,7 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     }
     documentJsonSetMember(s, "regions", std::move(sregions));
     documentJsonSetMember(out, "skin", std::move(s));
+    documentJsonSetMember(out, "hair", hair.toJson());
 
     geojson::Value fa = object();
     setN(fa, "eyeSize", face.eyeSize);
@@ -1088,6 +1090,9 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& input,
                 readSkinRegionModifiers(ro, m);
             }
         }
+    }
+    if (const geojson::Value* ha = documentJsonMember(node, "hair")) {
+        if (!loaded.hair.fromJson(*ha, error)) return false;
     }
     if (const geojson::Value* fa = documentJsonMember(node, "face");
         fa && fa->isObject()) {

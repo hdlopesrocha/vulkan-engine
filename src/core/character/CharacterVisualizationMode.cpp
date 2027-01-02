@@ -297,6 +297,18 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::SkinBlood: return "skin-blood";
         case CharacterVisualizationMode::SkinCarotenoid:
             return "skin-carotenoid";
+        case CharacterVisualizationMode::HairDensity:
+            return "hair-density";
+        case CharacterVisualizationMode::HairDirection:
+            return "hair-direction";
+        case CharacterVisualizationMode::HairRoots:
+            return "hair-roots";
+        case CharacterVisualizationMode::HairPigment:
+            return "hair-pigment";
+        case CharacterVisualizationMode::HairlineCoverage:
+            return "hairline-coverage";
+        case CharacterVisualizationMode::HairLod:
+            return "hair-lod";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -661,6 +673,18 @@ const char* characterVisualizationModeDisplayName(
             return "Skin Blood (Oxy/Deoxy)";
         case CharacterVisualizationMode::SkinCarotenoid:
             return "Skin Carotenoid";
+        case CharacterVisualizationMode::HairDensity:
+            return "Hair Density";
+        case CharacterVisualizationMode::HairDirection:
+            return "Hair Fibre Direction";
+        case CharacterVisualizationMode::HairRoots:
+            return "Hair Root Placement";
+        case CharacterVisualizationMode::HairPigment:
+            return "Hair Pigment";
+        case CharacterVisualizationMode::HairlineCoverage:
+            return "Hairline Coverage";
+        case CharacterVisualizationMode::HairLod:
+            return "Hair LOD";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -735,6 +759,15 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::SkinCarotenoid:
             return anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
                    anatomicalLayerBit(AnatomicalLayer::SkinDermis);
+        case CharacterVisualizationMode::HairDensity:
+        case CharacterVisualizationMode::HairDirection:
+        case CharacterVisualizationMode::HairRoots:
+        case CharacterVisualizationMode::HairPigment:
+        case CharacterVisualizationMode::HairlineCoverage:
+        case CharacterVisualizationMode::HairLod:
+            return anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
+                   anatomicalLayerBit(AnatomicalLayer::SkinDermis) |
+                   anatomicalLayerBit(AnatomicalLayer::HairClothing);
         case CharacterVisualizationMode::Dentition:
             return kDentalMask;
         case CharacterVisualizationMode::DentalEnamel:
@@ -1450,6 +1483,19 @@ uint32_t characterVisualizationSkinInspectionMode(
         case CharacterVisualizationMode::SkinPheomelanin: return 9u;
         case CharacterVisualizationMode::SkinBlood: return 10u;
         case CharacterVisualizationMode::SkinCarotenoid: return 11u;
+        default: return 0u;
+    }
+}
+
+uint32_t characterVisualizationHairInspectionMode(
+    CharacterVisualizationMode mode) {
+    switch (mode) {
+        case CharacterVisualizationMode::HairDensity: return 1u;
+        case CharacterVisualizationMode::HairDirection: return 2u;
+        case CharacterVisualizationMode::HairRoots: return 3u;
+        case CharacterVisualizationMode::HairPigment: return 4u;
+        case CharacterVisualizationMode::HairlineCoverage: return 5u;
+        case CharacterVisualizationMode::HairLod: return 6u;
         default: return 0u;
     }
 }

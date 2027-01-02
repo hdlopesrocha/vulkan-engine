@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "src/core/character/CharacterVariationMetadata.hpp"
+#include "src/core/character/HairBiologyProfile.hpp"
 #include "src/core/character/SkinPigmentation.hpp"
 #include "src/core/io/DocumentJson.hpp"
 
@@ -77,6 +78,15 @@ bool validatePigmentationShape(const geojson::Value& node,
             return fail(error,
                         "anatomy profile skin.pigmentation must be a JSON "
                         "object");
+    }
+    return true;
+}
+
+bool validateHairShape(const geojson::Value& node, std::string* error) {
+    if (const geojson::Value* hair = nodeMember(node, "hair")) {
+        if (!hair->isObject())
+            return fail(error,
+                        "anatomy profile hair must be a JSON object");
     }
     return true;
 }
@@ -229,6 +239,28 @@ bool CharacterAnatomySchema::migrateV3ToV4(const geojson::Value& source,
     return true;
 }
 
+bool CharacterAnatomySchema::migrateV4ToV5(const geojson::Value& source,
+                                           geojson::Value& out,
+                                           std::string* error) {
+    if (!source.isObject())
+        return fail(error, "anatomy profile must be a JSON object");
+    uint32_t version = 0u;
+    if (!parseVersion(source, version, error)) return false;
+    if (version != 4u)
+        return fail(error, "anatomy profile schemaVersion " +
+                               std::to_string(version) +
+                               " cannot use the v4 -> v5 migration step");
+    if (!validateRegionsShape(source, false, error)) return false;
+    if (!validateGenerationShape(source, error)) return false;
+    if (!validatePigmentationShape(source, error)) return false;
+    geojson::Value migrated = source;
+    documentJsonSetMember(migrated, "hair", HairBiologyProfile{}.toJson());
+    documentJsonSetMember(migrated, "schemaVersion",
+                          numberValue(static_cast<double>(5u)));
+    out = std::move(migrated);
+    return true;
+}
+
 bool CharacterAnatomySchema::migrateToCurrent(const geojson::Value& source,
                                               geojson::Value& out,
                                               std::string* error) {
@@ -241,18 +273,28 @@ bool CharacterAnatomySchema::migrateToCurrent(const geojson::Value& source,
         if (!migrateV1ToV2(source, v2, error)) return false;
         geojson::Value v3;
         if (!migrateV2ToV3(v2, v3, error)) return false;
-        return migrateV3ToV4(v3, out, error);
+        geojson::Value v4;
+        if (!migrateV3ToV4(v3, v4, error)) return false;
+        return migrateV4ToV5(v4, out, error);
     }
     if (version == 2u) {
         geojson::Value v3;
         if (!migrateV2ToV3(source, v3, error)) return false;
-        return migrateV3ToV4(v3, out, error);
+        geojson::Value v4;
+        if (!migrateV3ToV4(v3, v4, error)) return false;
+        return migrateV4ToV5(v4, out, error);
     }
-    if (version == 3u) return migrateV3ToV4(source, out, error);
-    if (version == 4u) {
+    if (version == 3u) {
+        geojson::Value v4;
+        if (!migrateV3ToV4(source, v4, error)) return false;
+        return migrateV4ToV5(v4, out, error);
+    }
+    if (version == 4u) return migrateV4ToV5(source, out, error);
+    if (version == 5u) {
         if (!validateRegionsShape(source, false, error)) return false;
         if (!validateGenerationShape(source, error)) return false;
         if (!validatePigmentationShape(source, error)) return false;
+        if (!validateHairShape(source, error)) return false;
         out = source;
         return true;
     }

@@ -229,6 +229,13 @@ enum class CharacterVisualizationMode : uint32_t {
     SkinPheomelanin,
     SkinBlood,
     SkinCarotenoid,
+    // Task 05 hair diagnostics appended to preserve every existing id.
+    HairDensity,
+    HairDirection,
+    HairRoots,
+    HairPigment,
+    HairlineCoverage,
+    HairLod,
     Count
 };
 
@@ -255,6 +262,10 @@ bool characterVisualizationIsShoulderMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsUpperLimbMode(CharacterVisualizationMode mode);
 bool characterVisualizationIsLowerLimbMode(CharacterVisualizationMode mode);
 uint32_t characterVisualizationSkinInspectionMode(
+    CharacterVisualizationMode mode);
+// Compact hair diagnostic id: 1 density, 2 fibre direction, 3 root placement,
+// 4 hair pigment, 5 hairline coverage, 6 LOD; 0 = normal shaded hair.
+uint32_t characterVisualizationHairInspectionMode(
     CharacterVisualizationMode mode);
 inline bool characterVisualizationShowsLayer(CharacterVisualizationMode mode,
                                              AnatomicalLayer layer) {
