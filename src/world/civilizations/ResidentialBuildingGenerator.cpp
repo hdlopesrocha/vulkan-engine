@@ -77,6 +77,11 @@ struct Emitter {
         op.kind = kind; op.wall = side; op.floorIndex = floorIndex;
         op.width = width; op.height = height; op.wallThickness = t;
         op.sillHeight = sill;
+        const auto archKind = profile().componentStyle.arch;
+        if (archKind != ArchitecturalComponentStyle::ArchKind::Flat &&
+            kind != ResidentialOpening::Kind::Shutter) {
+            op.arched = ArchitecturalComponents::archFits(archKind, width, height);
+        }
         if (kind == ResidentialOpening::Kind::Window) {
             op.hasShutters = profile().shutterForm != ArchitecturalStyleProfile::ShutterForm::None;
             op.latticeShutters = profile().shutterForm == ArchitecturalStyleProfile::ShutterForm::Lattice;
@@ -160,45 +165,100 @@ struct Emitter {
     }
     void shell() {
         const auto& p = profile();
-        box(Op::Add, p.wallRole == Role::ModernConcrete ? Role::ModernConcrete : Role::StoneTrim,
-            {0.0f, -0.225f, 0.0f}, {W + 0.55f, 0.45f, D + 0.55f},
-            "foundation", "foundation-slab", 0.45f);
-        box(Op::Add, (p.exposedStone || p.whitewashed) ? Role::StoneTrim : p.wallRole,
-            {0.0f, floorBase * 0.5f, 0.0f}, {W + 0.12f, floorBase, D + 0.12f},
-            "foundation", "plinth", 0.35f);
-        for (int f = 0; f < floors; ++f) {
+        const bool modernStyle = p.componentStyle.cornice ==
+                                 ArchitecturalComponentStyle::CorniceStyle::Modern;
+        ArchitecturalComponents::FoundationParams fp;
+        fp.center = {0.0f, -0.45f, 0.0f};
+        fp.width = W;
+        fp.depth = D;
+        fp.wallThickness = t;
+        fp.floorY = floorBase;
+        fp.footingThickness = 0.45f;
+        fp.plinthOverhang = 0.06f;
+        fp.footingOverhang = 0.275f;
+        fp.floorThickness = 0.16f;
+        fp.plinthCourses = 1;
+        fp.steppedFooting = true;
+        fp.floorSlab = true;
+        fp.footingRole = p.wallRole == Role::ModernConcrete ? Role::ModernConcrete : Role::StoneTrim;
+        fp.plinthRole = (p.exposedStone || p.whitewashed) ? Role::StoneTrim : p.wallRole;
+        fp.floorRole = p.floorRole;
+        fp.id = "foundation/main";
+        fp.group = "foundation";
+        fp.tile = 0.35f;
+        ArchitecturalComponents::addFoundation(plan(), fp);
+        for (int f = 1; f < floors; ++f) {
             const float y = floorBase + static_cast<float>(f) * storeyH;
-            if (f == 0) {
-                box(Op::Add, p.floorRole, {0.0f, y - 0.08f, 0.0f},
-                    {W - 2.0f * t + 0.12f, 0.16f, D - 2.0f * t + 0.12f},
-                    "floors", "ground-floor", 0.3f);
-            } else {
-                box(Op::Add, p.floorRole, {0.0f, y - 0.12f, 0.0f},
-                    {W + (jetty ? 0.36f : 0.0f) - 2.0f * t, 0.24f,
-                     D + (jetty ? 0.36f : 0.0f) - 2.0f * t},
-                    "floors", "upper-floor-slab", 0.3f);
-            }
+            const float grow = (jetty && f > 0) ? 0.28f : 0.0f;
+            ArchitecturalComponents::FloorParams sp;
+            sp.center = {0.0f, y - 0.12f, 0.0f};
+            sp.width = W + 2.0f * grow - 2.0f * t;
+            sp.depth = D + 2.0f * grow - 2.0f * t;
+            sp.thickness = 0.24f;
+            sp.role = p.floorRole;
+            sp.id = "floors/upper-" + std::to_string(f);
+            sp.group = "floors";
+            sp.tile = 0.3f;
+            ArchitecturalComponents::addFloorSlab(plan(), sp);
         }
         for (int f = 0; f < floors; ++f) {
             const float grow = (jetty && f > 0) ? 0.28f : 0.0f;
             const float fw = W + 2.0f * grow, fd = D + 2.0f * grow;
             const float y0 = floorBase + static_cast<float>(f) * storeyH;
-            const float cy = y0 + storeyH * 0.5f;
             Role wallRole = p.wallRole;
             if (p.halfTimbered && f > 0) wallRole = Role::Plaster;
             else if (f > 0) wallRole = p.upperWallRole;
-            box(Op::Add, wallRole, {0.0f, cy, fd * 0.5f - t * 0.5f},
-                {fw, storeyH, t}, "walls", "wall-south", 0.28f);
-            box(Op::Add, wallRole, {0.0f, cy, -fd * 0.5f + t * 0.5f},
-                {fw, storeyH, t}, "walls", "wall-north", 0.28f);
-            box(Op::Add, wallRole, {-fw * 0.5f + t * 0.5f, cy, 0.0f},
-                {t, storeyH, fd}, "walls", "wall-west", 0.28f);
-            box(Op::Add, wallRole, {fw * 0.5f - t * 0.5f, cy, 0.0f},
-                {t, storeyH, fd}, "walls", "wall-east", 0.28f);
+            const std::string storey = "storey-" + std::to_string(f);
+            ArchitecturalComponents::WallParams wp;
+            wp.height = storeyH;
+            wp.thickness = t;
+            wp.wallRole = wallRole;
+            wp.baseRole = p.trimRole;
+            wp.baseCourse = (!modernStyle && f == 0);
+            wp.baseHeight = 0.28f;
+            wp.baseProjection = 0.02f;
+            wp.group = "walls";
+            wp.tile = 0.28f;
+            wp.center = {0.0f, y0, fd * 0.5f - t * 0.5f};
+            wp.length = fw; wp.alongX = true;
+            wp.id = storey + "/wall-south";
+            ArchitecturalComponents::addWall(plan(), wp);
+            wp.center = {0.0f, y0, -fd * 0.5f + t * 0.5f};
+            wp.id = storey + "/wall-north";
+            ArchitecturalComponents::addWall(plan(), wp);
+            wp.center = {-fw * 0.5f + t * 0.5f, y0, 0.0f};
+            wp.length = fd; wp.alongX = false;
+            wp.id = storey + "/wall-west";
+            ArchitecturalComponents::addWall(plan(), wp);
+            wp.center = {fw * 0.5f - t * 0.5f, y0, 0.0f};
+            wp.id = storey + "/wall-east";
+            ArchitecturalComponents::addWall(plan(), wp);
         }
         wallTop = floorBase + static_cast<float>(floors) * storeyH;
         topW = W + (jetty && floors > 1 ? 0.56f : 0.0f);
         topD = D + (jetty && floors > 1 ? 0.56f : 0.0f);
+        if (!modernStyle && p.componentStyle.quoins) {
+            const int courses = std::clamp(static_cast<int>(storeyH / 0.55f), 3, 5);
+            for (int ix = 0; ix < 2; ++ix) {
+                for (int iz = 0; iz < 2; ++iz) {
+                    const float xs = ix == 0 ? -1.0f : 1.0f;
+                    const float zs = iz == 0 ? -1.0f : 1.0f;
+                    ArchitecturalComponents::WallCornerParams cp;
+                    cp.center = {xs * W * 0.5f, floorBase, zs * D * 0.5f};
+                    cp.wallThickness = t;
+                    cp.height = storeyH;
+                    cp.signX = xs > 0.0f ? 1 : -1;
+                    cp.signZ = zs > 0.0f ? 1 : -1;
+                    cp.courses = courses;
+                    cp.role = p.trimRole;
+                    cp.id = std::string("quoins/") + (xs < 0 ? "west-" : "east-") +
+                            (zs < 0 ? "north" : "south");
+                    cp.group = "quoins";
+                    cp.tile = 0.24f;
+                    ArchitecturalComponents::addWallCorner(plan(), cp);
+                }
+            }
+        }
         if (p.halfTimbered) {
             for (int f = 1; f < floors; ++f) {
                 ArchitecturalComponents::addHalfTimbering(plan(),
@@ -209,10 +269,77 @@ struct Emitter {
     }
     void cutAndDetailOpenings() {
         for (const auto& op : plan().openings)
-            ArchitecturalComponents::cutOpening(plan(), op);
+            ArchitecturalComponents::addOpeningCut(plan(), op, profile().componentStyle);
         for (const auto& op : plan().openings) {
             if (op.wall == ResidentialOpening::WallSide::Interior) continue;
             ArchitecturalComponents::addOpeningDetails(plan(), op, profile());
+        }
+        const auto& p = profile();
+        if (p.planForm == PlanForm::HalfTimberedHall ||
+            p.planForm == PlanForm::MadeiraAframe) return;
+        const auto& style = p.componentStyle;
+        const float storeyHeight = p.planForm == PlanForm::Courtyard ||
+                                           p.planForm == PlanForm::RomanDomus
+                                       ? storeyH
+                                       : storeyH;
+        const float height = static_cast<float>(floors) * storeyHeight;
+        const bool pilasters =
+            style.pilasters &&
+            (p.planForm == PlanForm::RenaissanceSymmetric ||
+             p.planForm == PlanForm::RomanDomus ||
+             p.planForm == PlanForm::Courtyard ||
+             p.styleId == "roman-classical" ||
+             p.styleId == "islamic-iberian" || p.styleId == "mudejar");
+        for (int s = 0; s < 4; ++s) {
+            const auto side = s == 0 ? ResidentialOpening::WallSide::South
+                            : s == 1 ? ResidentialOpening::WallSide::North
+                            : s == 2 ? ResidentialOpening::WallSide::East
+                                     : ResidentialOpening::WallSide::West;
+            const bool ns = side == ResidentialOpening::WallSide::South ||
+                            side == ResidentialOpening::WallSide::North;
+            ArchitecturalComponents::FacadeParams fp;
+            if (side == ResidentialOpening::WallSide::South)
+                fp.origin = {0.0f, floorBase, D * 0.5f - t * 0.5f};
+            else if (side == ResidentialOpening::WallSide::North)
+                fp.origin = {0.0f, floorBase, -D * 0.5f + t * 0.5f};
+            else if (side == ResidentialOpening::WallSide::East)
+                fp.origin = {W * 0.5f - t * 0.5f, floorBase, 0.0f};
+            else
+                fp.origin = {-W * 0.5f + t * 0.5f, floorBase, 0.0f};
+            fp.width = ns ? W : D;
+            fp.height = height;
+            fp.thickness = t;
+            fp.side = side;
+            fp.emitWall = false;
+            fp.wallRole = p.wallRole;
+            fp.upperWallRole = p.upperWallRole;
+            fp.trimRole = p.trimRole;
+            fp.accentRole = p.accentRole;
+            fp.bays = std::clamp(static_cast<int>(std::round(fp.width / 2.6f)), 1, 8);
+            fp.symmetric = p.symmetricFacade;
+            fp.pilasters = pilasters && (ns || p.planForm == PlanForm::RenaissanceSymmetric);
+            fp.pilastersCount = fp.pilasters ? fp.bays + 1 : 0;
+            fp.pilasterWidth = 0.32f;
+            fp.pilasterProjection = 0.09f;
+            fp.cornice = style.cornice != ArchitecturalComponentStyle::CorniceStyle::Plain &&
+                         style.cornice != ArchitecturalComponentStyle::CorniceStyle::Modern;
+            fp.corniceHeight = fp.cornice ? std::min(0.24f, 0.08f * height + 0.08f) : 0.0f;
+            fp.corniceProjection = 0.14f;
+            fp.frieze = fp.cornice &&
+                        (style.cornice == ArchitecturalComponentStyle::CorniceStyle::Classical ||
+                         style.cornice == ArchitecturalComponentStyle::CorniceStyle::Baroque) &&
+                        height >= 4.5f;
+            fp.friezeHeight = fp.frieze ? 0.20f : 0.0f;
+            fp.stringCourses = style.stringCourses && height >= 4.5f
+                                   ? std::max(1, floors - 1)
+                                   : 0;
+            fp.azulejoPanels = style.azulejoPanels;
+            fp.quoins = false;
+            fp.ornamentDensity = style.ornamentDensity;
+            fp.style = style;
+            fp.id = std::string("facade/") + residentialWallSideName(side);
+            fp.tile = 0.26f;
+            ArchitecturalComponents::addFacadeComposition(plan(), fp);
         }
     }
     void addRoofNow() {
@@ -358,8 +485,9 @@ void emitStandardHouse(ResidentialBuilding& b, Emitter& e) {
         const int steps = std::max(6, static_cast<int>(std::ceil(e.storeyH / 0.19f)));
         const float run = 0.28f * static_cast<float>(steps);
         const float startX = -e.W * 0.42f;
-        const float landingX = startX + run;
-        const float stairDoorX = clampf(landingX - 0.15f, -e.W * 0.36f, e.W * 0.36f);
+        const float stairStartX = startX - 0.1f; // matches addExternalStoneStair
+        const float landingCenterX = stairStartX + run + 0.65f;
+        const float stairDoorX = clampf(landingCenterX - 0.10f, -e.W * 0.36f, e.W * 0.36f);
         const float zStair = e.D * 0.5f + 1.35f;
         ArchitecturalComponents::addExternalStoneStair(e.plan(), p,
             startX, e.floorBase, e.storeyH, 2.55f, zStair, true);
@@ -461,35 +589,78 @@ void emitCourtyard(ResidentialBuilding& b, Emitter& e, bool roman) {
     const float x0 = -W * 0.5f + t, x1 = W * 0.5f - t;
     const float z0 = -D * 0.5f + t, z1 = D * 0.5f - t;
     const float y0 = e.floorBase, y1 = y0 + e.storeyH;
-    // Foundation/plinth and floors are built per wing so the courtyard stays open.
-    e.box(Op::Add, Role::StoneTrim, {0.0f, -0.225f, 0.0f},
-          {W + 0.55f, 0.45f, D + 0.55f}, "foundation", "foundation-slab", 0.45f);
-    // Exterior perimeter walls.
+    // Shared foundation with a single plinth and separate wing/courtyard
+    // floor slabs so the open courtyard stays uncovered.
+    ArchitecturalComponents::FoundationParams fp;
+    fp.center = {0.0f, -0.45f, 0.0f};
+    fp.width = W; fp.depth = D; fp.wallThickness = t;
+    fp.floorY = y0;
+    fp.footingThickness = 0.45f;
+    fp.plinthOverhang = 0.06f;
+    fp.footingOverhang = 0.275f;
+    fp.floorThickness = 0.16f;
+    fp.plinthCourses = 1;
+    fp.steppedFooting = true;
+    fp.floorSlab = false;
+    fp.footingRole = Role::StoneTrim;
+    fp.plinthRole = Role::StoneTrim;
+    fp.floorRole = p.floorRole;
+    fp.id = "foundation/main";
+    fp.group = "foundation";
+    fp.tile = 0.40f;
+    ArchitecturalComponents::addFoundation(e.plan(), fp);
+    // Exterior perimeter walls through the shared wall component.
     for (int f = 0; f < e.floors; ++f) {
-        const float cy = y0 + static_cast<float>(f) * e.storeyH + e.storeyH * 0.5f;
-        e.box(Op::Add, p.wallRole, {0.0f, cy, D * 0.5f - t * 0.5f},
-              {W, e.storeyH, t}, "walls", "wall-south", 0.28f);
-        e.box(Op::Add, p.wallRole, {0.0f, cy, -D * 0.5f + t * 0.5f},
-              {W, e.storeyH, t}, "walls", "wall-north", 0.28f);
-        e.box(Op::Add, p.wallRole, {-W * 0.5f + t * 0.5f, cy, 0.0f},
-              {t, e.storeyH, D}, "walls", "wall-west", 0.28f);
-        e.box(Op::Add, p.wallRole, {W * 0.5f - t * 0.5f, cy, 0.0f},
-              {t, e.storeyH, D}, "walls", "wall-east", 0.28f);
+        const float fy = y0 + static_cast<float>(f) * e.storeyH;
+        const std::string storey = "storey-" + std::to_string(f);
+        ArchitecturalComponents::WallParams wp;
+        wp.height = e.storeyH;
+        wp.thickness = t;
+        wp.wallRole = p.wallRole;
+        wp.baseRole = p.trimRole;
+        wp.baseCourse = (f == 0);
+        wp.baseHeight = 0.28f;
+        wp.baseProjection = 0.02f;
+        wp.group = "walls";
+        wp.tile = 0.28f;
+        wp.center = {0.0f, fy, D * 0.5f - t * 0.5f};
+        wp.length = W; wp.alongX = true;
+        wp.id = storey + "/wall-south";
+        ArchitecturalComponents::addWall(e.plan(), wp);
+        wp.center = {0.0f, fy, -D * 0.5f + t * 0.5f};
+        wp.id = storey + "/wall-north";
+        ArchitecturalComponents::addWall(e.plan(), wp);
+        wp.center = {-W * 0.5f + t * 0.5f, fy, 0.0f};
+        wp.length = D; wp.alongX = false;
+        wp.id = storey + "/wall-west";
+        ArchitecturalComponents::addWall(e.plan(), wp);
+        wp.center = {W * 0.5f - t * 0.5f, fy, 0.0f};
+        wp.id = storey + "/wall-east";
+        ArchitecturalComponents::addWall(e.plan(), wp);
     }
     e.wallTop = y1; e.topW = W; e.topD = D;
-    // Wing floor slabs (N/S full width, E/W between them) and room metadata.
-    e.box(Op::Add, p.floorRole, {0.0f, y0 - 0.08f, -(cd * 0.5f + (D - cd) * 0.25f)},
-          {W - 2.0f * t, 0.16f, (D - cd) * 0.5f - t},
-          "floors", "north-wing-floor", 0.3f);
-    e.box(Op::Add, p.floorRole, {0.0f, y0 - 0.08f, (cd * 0.5f + (D - cd) * 0.25f)},
-          {W - 2.0f * t, 0.16f, (D - cd) * 0.5f - t},
-          "floors", "south-wing-floor", 0.3f);
-    e.box(Op::Add, p.floorRole, {-(cw * 0.5f + (W - cw) * 0.25f), y0 - 0.08f, 0.0f},
-          {(W - cw) * 0.5f - t, 0.16f, cd}, "floors", "west-wing-floor", 0.3f);
-    e.box(Op::Add, p.floorRole, {(cw * 0.5f + (W - cw) * 0.25f), y0 - 0.08f, 0.0f},
-          {(W - cw) * 0.5f - t, 0.16f, cd}, "floors", "east-wing-floor", 0.3f);
-    e.box(Op::Add, p.floorRole, {0.0f, y0 - 0.06f, 0.0f},
-          {cw, 0.12f, cd}, "floors", "courtyard-paving", 0.3f);
+    // Wing floor slabs (N/S full width, E/W between them) and courtyard paving.
+    auto wingFloor = [&](const glm::vec3& center, float width, float depth, const std::string& id) {
+        ArchitecturalComponents::FloorParams sp;
+        sp.center = center;
+        sp.width = width;
+        sp.depth = depth;
+        sp.thickness = 0.16f;
+        sp.role = p.floorRole;
+        sp.id = id;
+        sp.group = "floors";
+        sp.tile = 0.3f;
+        ArchitecturalComponents::addFloorSlab(e.plan(), sp);
+    };
+    wingFloor({0.0f, y0 - 0.08f, -(cd * 0.5f + (D - cd) * 0.25f)},
+              W - 2.0f * t, (D - cd) * 0.5f - t, "floors/north-wing");
+    wingFloor({0.0f, y0 - 0.08f, (cd * 0.5f + (D - cd) * 0.25f)},
+              W - 2.0f * t, (D - cd) * 0.5f - t, "floors/south-wing");
+    wingFloor({-(cw * 0.5f + (W - cw) * 0.25f), y0 - 0.08f, 0.0f},
+              (W - cw) * 0.5f - t, cd, "floors/west-wing");
+    wingFloor({(cw * 0.5f + (W - cw) * 0.25f), y0 - 0.08f, 0.0f},
+              (W - cw) * 0.5f - t, cd, "floors/east-wing");
+    wingFloor({0.0f, y0 - 0.06f, 0.0f}, cw, cd, "floors/courtyard-paving");
     // Partition walls between wings (with interior doors).
     const float pzN = -cd * 0.5f, pzS = cd * 0.5f;
     const float pxW = -cw * 0.5f, pxE = cw * 0.5f;
@@ -523,16 +694,25 @@ void emitCourtyard(ResidentialBuilding& b, Emitter& e, bool roman) {
           {0.8f, 1.98f, 0.34f}, "openings-cut", "interior-door-cut", 0.16f);
     e.box(Op::Cut, Role::StoneWall, {(W * 0.25f + cw * 0.25f), y0 + 0.99f, pzS},
           {0.8f, 1.98f, 0.34f}, "openings-cut", "interior-door-cut", 0.16f);
-    // Arcade columns around courtyard.
+    // Arcade columns around courtyard (shared column component with style order).
     const float colH = e.storeyH - 0.25f;
-    ArchitecturalComponents::addColumnRow(e.plan(), roman ? Role::StoneTrim : p.trimRole,
-        {-cw * 0.5f + 0.2f, y0, cd * 0.5f - 0.2f}, {cw * 0.5f - 0.2f, y0, cd * 0.5f - 0.2f}, 4, colH, 0.34f);
-    ArchitecturalComponents::addColumnRow(e.plan(), roman ? Role::StoneTrim : p.trimRole,
-        {-cw * 0.5f + 0.2f, y0, -cd * 0.5f + 0.2f}, {cw * 0.5f - 0.2f, y0, -cd * 0.5f + 0.2f}, 4, colH, 0.34f);
-    ArchitecturalComponents::addColumnRow(e.plan(), roman ? Role::StoneTrim : p.trimRole,
-        {-cw * 0.5f + 0.2f, y0, -cd * 0.5f + 0.2f}, {-cw * 0.5f + 0.2f, y0, cd * 0.5f - 0.2f}, 3, colH, 0.34f);
-    ArchitecturalComponents::addColumnRow(e.plan(), roman ? Role::StoneTrim : p.trimRole,
-        {cw * 0.5f - 0.2f, y0, -cd * 0.5f + 0.2f}, {cw * 0.5f - 0.2f, y0, cd * 0.5f - 0.2f}, 3, colH, 0.34f);
+    const Role colRole = roman ? Role::StoneTrim : p.trimRole;
+    const auto order = p.componentStyle.column ==
+                               ArchitecturalComponentStyle::ColumnOrder::None
+                           ? ArchitecturalComponentStyle::ColumnOrder::Tuscan
+                           : p.componentStyle.column;
+    ArchitecturalComponents::addColumnRow(e.plan(), colRole,
+        {-cw * 0.5f + 0.2f, y0, cd * 0.5f - 0.2f}, {cw * 0.5f - 0.2f, y0, cd * 0.5f - 0.2f},
+        4, colH, 0.34f, order, colRole, "columns/courtyard-south");
+    ArchitecturalComponents::addColumnRow(e.plan(), colRole,
+        {-cw * 0.5f + 0.2f, y0, -cd * 0.5f + 0.2f}, {cw * 0.5f - 0.2f, y0, -cd * 0.5f + 0.2f},
+        4, colH, 0.34f, order, colRole, "columns/courtyard-north");
+    ArchitecturalComponents::addColumnRow(e.plan(), colRole,
+        {-cw * 0.5f + 0.2f, y0, -cd * 0.5f + 0.2f}, {-cw * 0.5f + 0.2f, y0, cd * 0.5f - 0.2f},
+        3, colH, 0.34f, order, colRole, "columns/courtyard-west");
+    ArchitecturalComponents::addColumnRow(e.plan(), colRole,
+        {cw * 0.5f - 0.2f, y0, -cd * 0.5f + 0.2f}, {cw * 0.5f - 0.2f, y0, cd * 0.5f - 0.2f},
+        3, colH, 0.34f, order, colRole, "columns/courtyard-east");
     // Courtyard fountain/impluvium.
     ArchitecturalComponents::addFountainBasin(e.plan(), {0.0f, y0, 0.0f},
         std::min(cw, cd) * 0.22f, 0.42f,
@@ -540,34 +720,47 @@ void emitCourtyard(ResidentialBuilding& b, Emitter& e, bool roman) {
     if (p.azulejoAccent)
         ArchitecturalComponents::addAzulejoBench(e.plan(), {0.0f, y0, -cd * 0.5f + 0.55f},
             cw * 0.55f, 0.42f, 0.36f);
-    // Wing roofs (4 prisms or flat slabs with parapets).
-    if (p.roofForm == RoofForm::FlatTerrace) {
-        const float th = 0.22f;
-        e.box(Op::Add, p.roofRole, {0.0f, e.wallTop + th * 0.5f, -(cd * 0.5f + (D - cd) * 0.25f)},
-              {W + 0.4f, th, (D - cd) * 0.5f + 0.2f}, "roof", "north-wing-roof", 0.3f);
-        e.box(Op::Add, p.roofRole, {0.0f, e.wallTop + th * 0.5f, (cd * 0.5f + (D - cd) * 0.25f)},
-              {W + 0.4f, th, (D - cd) * 0.5f + 0.2f}, "roof", "south-wing-roof", 0.3f);
-        e.box(Op::Add, p.roofRole, {-(cw * 0.5f + (W - cw) * 0.25f), e.wallTop + th * 0.5f, 0.0f},
-              {(W - cw) * 0.5f + 0.2f, th, cd + 0.2f}, "roof", "west-wing-roof", 0.3f);
-        e.box(Op::Add, p.roofRole, {(cw * 0.5f + (W - cw) * 0.25f), e.wallTop + th * 0.5f, 0.0f},
-              {(W - cw) * 0.5f + 0.2f, th, cd + 0.2f}, "roof", "east-wing-roof", 0.3f);
-    } else {
-        const float pitch = clampf(e.pitchDeg, 15.0f, 35.0f);
-        const float nDepth = (D - cd) * 0.5f + 0.5f;
+    // Wing roofs through the shared roof assembly (flat terraces or gables
+    // oriented along each wing, exact wall-top support and eave overhang).
+    {
         const float nz = -(cd * 0.5f + (D - cd) * 0.25f);
-        const float rise = 0.5f * nDepth * std::tan(glm::radians(pitch));
-        e.prism(Op::Add, p.roofRole, {0.0f, e.wallTop + rise * 0.5f, nz},
-                {W + 0.7f, rise, nDepth}, "roof", "north-wing-roof");
-        e.prism(Op::Add, p.roofRole, {0.0f, e.wallTop + rise * 0.5f, -nz},
-                {W + 0.7f, rise, nDepth}, "roof", "south-wing-roof");
-        const float wDepth = (W - cw) * 0.5f + 0.5f;
+        const float northSpan = (D - cd) * 0.5f + 0.15f;
+        const float westSpan = (W - cw) * 0.5f + 0.15f;
         const float wx = -(cw * 0.5f + (W - cw) * 0.25f);
-        const float wRise = 0.5f * wDepth * std::tan(glm::radians(pitch));
-        e.prism(Op::Add, p.roofRole, {wx, e.wallTop + wRise * 0.5f, 0.0f},
-                {cd + 0.6f, wRise, wDepth}, "roof", "west-wing-roof", glm::vec3(90.0f, 0.0f, 0.0f));
-        e.prism(Op::Add, p.roofRole, {-wx, e.wallTop + wRise * 0.5f, 0.0f},
-                {cd + 0.6f, wRise, wDepth}, "roof", "east-wing-roof", glm::vec3(90.0f, 0.0f, 0.0f));
-        e.roofRise = std::max(rise, wRise);
+        const auto emitWingRoof = [&](const glm::vec3& center, float length, float span,
+                                      bool ridgeAlongX, const std::string& wingId,
+                                      float& outRise) {
+            ArchitecturalComponents::RoofParams rp;
+            rp.center = {center.x, e.wallTop, center.z};
+            rp.length = length;
+            rp.span = span;
+            rp.ridgeAlongX = ridgeAlongX;
+            rp.pitchDeg = p.roofForm == RoofForm::FlatTerrace ? 0.0f
+                                                             : clampf(e.pitchDeg, 15.0f, 35.0f);
+            rp.eaveOverhang = p.roofForm == RoofForm::FlatTerrace ? 0.10f : 0.30f;
+            rp.form = p.roofForm == RoofForm::FlatTerrace
+                          ? RoofForm::FlatTerrace
+                          : RoofForm::Gable;
+            rp.roofRole = p.roofRole;
+            rp.trimRole = p.trimRole;
+            rp.wallRole = p.wallRole;
+            rp.terraceRole = p.floorRole;
+            rp.parapetHeight = 0.45f;
+            rp.parapetThickness = 0.14f;
+            rp.gableVerge = false;
+            rp.id = "roof/" + wingId;
+            rp.group = "roof";
+            rp.tile = 0.3f;
+            float rise = 0.0f;
+            ArchitecturalComponents::addRoofAssembly(e.plan(), rp, &rise);
+            outRise = std::max(outRise, rise);
+        };
+        float wingRise = 0.0f;
+        emitWingRoof({0.0f, e.wallTop, nz}, W, northSpan, true, "north-wing", wingRise);
+        emitWingRoof({0.0f, e.wallTop, -nz}, W, northSpan, true, "south-wing", wingRise);
+        emitWingRoof({wx, e.wallTop, 0.0f}, cd, westSpan, false, "west-wing", wingRise);
+        emitWingRoof({-wx, e.wallTop, 0.0f}, cd, westSpan, false, "east-wing", wingRise);
+        if (p.roofForm != RoofForm::FlatTerrace) e.roofRise = wingRise;
     }
     e.door(ResidentialOpening::WallSide::South, 0, 0.0f, 1.1f, 2.15f, 0.0f,
            ResidentialOpening::Kind::Door);
@@ -656,12 +849,28 @@ void emitRenaissanceOrModern(ResidentialBuilding& b, Emitter& e) {
     }
     // Symmetric entrance: double columns for Renaissance/Neoclassical.
     if (!modern) {
+        ArchitecturalComponents::FloorParams porch;
+        porch.center = {0.0f, -0.06f, e.D * 0.5f + 0.70f};
+        porch.width = 3.7f;
+        porch.depth = 1.45f;
+        porch.thickness = 0.12f;
+        porch.role = p.floorRole;
+        porch.id = "porch/floor";
+        porch.group = "floors";
+        porch.tile = 0.25f;
+        ArchitecturalComponents::addFloorSlab(e.plan(), porch);
+        const auto order = p.componentStyle.column ==
+                                   ArchitecturalComponentStyle::ColumnOrder::None
+                               ? ArchitecturalComponentStyle::ColumnOrder::Composite
+                               : p.componentStyle.column;
         ArchitecturalComponents::addColumnRow(e.plan(), Role::StoneTrim,
-            {-1.2f, 0.0f, e.D * 0.5f + 0.7f}, {-1.2f, 0.0f, e.D * 0.5f + 0.7f}, 1, 2.7f, 0.3f);
+            {-1.2f, 0.0f, e.D * 0.5f + 0.7f}, {-1.2f, 0.0f, e.D * 0.5f + 0.7f},
+            1, 2.7f, 0.3f, order, Role::StoneTrim, "porch/column-west");
         ArchitecturalComponents::addColumnRow(e.plan(), Role::StoneTrim,
-            {1.2f, 0.0f, e.D * 0.5f + 0.7f}, {1.2f, 0.0f, e.D * 0.5f + 0.7f}, 1, 2.7f, 0.3f);
+            {1.2f, 0.0f, e.D * 0.5f + 0.7f}, {1.2f, 0.0f, e.D * 0.5f + 0.7f},
+            1, 2.7f, 0.3f, order, Role::StoneTrim, "porch/column-east");
         ArchitecturalComponents::addBox(e.plan(), Op::Add, Role::StoneTrim,
-            {0.0f, 2.78f, e.D * 0.5f + 0.7f}, {3.0f, 0.18f, 0.75f}, "porch", "porch-entablature", 0.25f);
+            {0.0f, 2.78f, e.D * 0.5f + 0.7f}, {3.0f, 0.18f, 0.75f}, "porch", "porch/entablature", 0.25f);
     }
     e.door(ResidentialOpening::WallSide::South, 0, 0.0f, modern ? 1.25f : 1.15f,
            modern ? 2.3f : 2.15f);

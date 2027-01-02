@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "src/world/civilizations/ArchitecturalComponents.hpp"
 #include "src/world/civilizations/ArchitecturalVariation.hpp"
@@ -15,7 +16,14 @@ using Op = ArchitecturalPrimitive::Operation;
 using PlanKind = ReligiousArchitectureProfile::PlanKind;
 using VaultKind = ReligiousArchitectureProfile::VaultKind;
 using TowerKind = ReligiousArchitectureProfile::TowerKind;
+using ArchKind = ArchitecturalComponentStyle::ArchKind;
+using Order = ArchitecturalComponentStyle::ColumnOrder;
 float clampf(float v, float lo, float hi) { return std::max(lo, std::min(hi, v)); }
+std::string twoDigits(int value) {
+    char buffer[16];
+    std::snprintf(buffer, sizeof(buffer), "%02d", value);
+    return buffer;
+}
 
 struct RBuilder {
     ReligiousBuilding& b;
@@ -57,13 +65,24 @@ struct RBuilder {
 
 void addCrypt(RBuilder& e, float x, float z, float w, float d) {
     // Extend foundation below choir and add crypt room / low walls.
-    e.box(Op::Add, Role::StoneWall, {x, -1.45f, z}, {w, 2.6f, d}, "foundation", "crypt-foundation", 0.45f);
-    e.box(Op::Add, Role::StoneWall, {x, -1.1f, z + d * 0.5f - 0.2f}, {w, 2.2f, 0.4f},
-          "crypt", "crypt-wall-south", 0.3f);
-    e.box(Op::Add, Role::StoneWall, {x, -1.1f, z - d * 0.5f + 0.2f}, {w, 2.2f, 0.4f},
-          "crypt", "crypt-wall-north", 0.3f);
+    ArchitecturalComponents::FloorParams cf;
+    cf.center = {x, -1.45f, z};
+    cf.width = w; cf.depth = d; cf.thickness = 2.6f;
+    cf.role = Role::StoneWall; cf.id = "foundation/crypt"; cf.group = "foundation";
+    cf.tile = 0.45f;
+    (void)ArchitecturalComponents::addFloorSlab(e.plan(), cf);
+    ArchitecturalComponents::WallParams cw;
+    cw.height = 2.2f; cw.thickness = 0.4f;
+    cw.wallRole = Role::StoneWall;
+    cw.group = "crypt"; cw.tile = 0.3f;
+    cw.center = {x, -2.2f, z + d * 0.5f - 0.2f};
+    cw.length = w; cw.alongX = true; cw.id = "crypt/wall-south";
+    (void)ArchitecturalComponents::addWall(e.plan(), cw);
+    cw.center = {x, -2.2f, z - d * 0.5f + 0.2f};
+    cw.id = "crypt/wall-north";
+    (void)ArchitecturalComponents::addWall(e.plan(), cw);
     e.box(Op::Add, Role::StoneTrim, {x, -0.25f, z}, {w * 0.45f, 0.3f, 0.9f},
-          "crypt", "crypt-altar", 0.25f);
+          "crypt", "crypt/altar", 0.25f);
     e.room("crypt", "Crypt", ResidentialRoom::Function::Crypt,
            {x - w * 0.5f + 0.45f, -2.3f, z - d * 0.5f + 0.45f},
            {x + w * 0.5f - 0.45f, -0.45f, z + d * 0.5f - 0.45f}, -1);
@@ -73,25 +92,69 @@ void addSacristy(RBuilder& e, float centerX, float centerZ, bool leftSide) {
     auto& p = e.profile();
     const float w = 3.2f, d = 4.0f, h = 3.3f;
     const float y0 = e.floorBase;
-    e.box(Op::Add, p.wallRole, {centerX, 0.15f, centerZ}, {w, 0.3f, d}, "sacristy", "sacristy-floor", 0.32f);
-    e.box(Op::Add, p.wallRole, {centerX, y0 + h * 0.5f, centerZ + d * 0.5f - 0.2f},
-          {w, h, 0.4f}, "sacristy", "sacristy-wall-s", 0.3f);
-    e.box(Op::Add, p.wallRole, {centerX, y0 + h * 0.5f, centerZ - d * 0.5f + 0.2f},
-          {w, h, 0.4f}, "sacristy", "sacristy-wall-n", 0.3f);
-    e.box(Op::Add, p.wallRole, {centerX - w * 0.5f + 0.2f, y0 + h * 0.5f, centerZ},
-          {0.4f, h, d}, "sacristy", "sacristy-wall-w", 0.3f);
-    e.box(Op::Add, p.wallRole, {centerX + w * 0.5f - 0.2f, y0 + h * 0.5f, centerZ},
-          {0.4f, h, d}, "sacristy", "sacristy-wall-e", 0.3f);
-    const float doorX = leftSide ? centerX + w * 0.5f : centerX - w * 0.5f;
-    e.box(Op::Cut, Role::StoneWall, {doorX, y0 + 1.05f, centerZ},
-          {0.6f, 2.05f, 1.0f}, "openings-cut", "sacristy-door-cut", 0.18f);
-    e.box(Op::Add, Role::Timber, {doorX - (leftSide ? 0.05f : -0.05f), y0 + 1.0f, centerZ},
-          {0.08f, 1.95f, 0.9f}, "doors", "sacristy-door", 0.18f);
-    e.box(Op::Add, p.wallRole, {centerX, y0 + h + 0.1f, centerZ},
-          {w + 0.3f, 0.2f, d + 0.3f}, "sacristy", "sacristy-roof", 0.3f);
-    ArchitecturalComponents::addPrism(e.plan(), Op::Add, p.roofRole,
-        {centerX, y0 + h + 0.2f + 0.55f, centerZ}, {w + 0.5f, 1.1f, d + 0.5f},
-        "sacristy", "sacristy-gable", 0.3f);
+    ArchitecturalComponents::FloorParams sf;
+    sf.center = {centerX, 0.15f, centerZ};
+    sf.width = w; sf.depth = d; sf.thickness = 0.3f;
+    sf.role = p.wallRole; sf.id = "sacristy/floor"; sf.group = "sacristy";
+    sf.tile = 0.32f;
+    (void)ArchitecturalComponents::addFloorSlab(e.plan(), sf);
+    ArchitecturalComponents::WallParams sw;
+    sw.height = h; sw.thickness = 0.4f;
+    sw.wallRole = p.wallRole;
+    sw.baseRole = p.trimRole;
+    sw.group = "sacristy"; sw.tile = 0.30f;
+    sw.center = {centerX, y0, centerZ + d * 0.5f - 0.2f};
+    sw.length = w; sw.alongX = true; sw.id = "sacristy/wall-south";
+    (void)ArchitecturalComponents::addWall(e.plan(), sw);
+    sw.center = {centerX, y0, centerZ - d * 0.5f + 0.2f};
+    sw.id = "sacristy/wall-north";
+    (void)ArchitecturalComponents::addWall(e.plan(), sw);
+    sw.center = {centerX - w * 0.5f + 0.2f, y0, centerZ};
+    sw.length = d; sw.alongX = false; sw.id = "sacristy/wall-west";
+    (void)ArchitecturalComponents::addWall(e.plan(), sw);
+    sw.center = {centerX + w * 0.5f - 0.2f, y0, centerZ};
+    sw.id = "sacristy/wall-east";
+    (void)ArchitecturalComponents::addWall(e.plan(), sw);
+    ResidentialOpening door;
+    door.id = "sacristy/door";
+    door.kind = ResidentialOpening::Kind::Door;
+    door.wall = leftSide ? ResidentialOpening::WallSide::East
+                         : ResidentialOpening::WallSide::West;
+    const float wallX = centerX + (leftSide ? 1.0f : -1.0f) * (w * 0.5f - 0.2f);
+    door.center = {wallX, y0 + 0.02f, centerZ};
+    door.width = 0.82f; door.height = 2.02f; door.wallThickness = 0.4f;
+    door.floorIndex = 0;
+    e.plan().openings.push_back(door);
+    ArchitecturalStyleProfile proxy;
+    proxy.wallRole = p.wallRole; proxy.trimRole = p.trimRole;
+    proxy.timberRole = Role::Timber; proxy.roofRole = p.roofRole;
+    proxy.floorRole = p.floorRole; proxy.accentRole = p.accentRole;
+    proxy.componentStyle = p.componentStyle;
+    proxy.componentStyle.arch = ArchitecturalComponentStyle::ArchKind::Flat;
+    proxy.shutterForm = ArchitecturalStyleProfile::ShutterForm::None;
+    ArchitecturalComponents::addOpeningCut(e.plan(), door, proxy.componentStyle);
+    ArchitecturalComponents::OpeningParams op;
+    op.archKind = ArchitecturalComponentStyle::ArchKind::Flat;
+    op.deepReveal = true; op.surround = true; op.frame = true;
+    op.mullions = false; op.shuttersFollowOpening = false; op.threshold = true;
+    (void)ArchitecturalComponents::addOpeningDetailsEx(e.plan(), door, proxy, op);
+    ArchitecturalComponents::RoofParams rp;
+    rp.center = {centerX, y0 + h, centerZ};
+    rp.length = w;
+    rp.span = d;
+    rp.ridgeAlongX = true;
+    rp.pitchDeg = 29.0f;
+    rp.eaveOverhang = 0.25f;
+    rp.form = ArchitecturalStyleProfile::RoofForm::Gable;
+    rp.roofRole = p.roofRole;
+    rp.trimRole = p.trimRole;
+    rp.wallRole = p.wallRole;
+    rp.terraceRole = p.floorRole;
+    rp.gableVerge = false;
+    rp.id = "sacristy/roof";
+    rp.group = "sacristy";
+    rp.tile = 0.30f;
+    (void)ArchitecturalComponents::addRoofAssembly(e.plan(), rp, nullptr);
     e.room("sacristy", "Sacristy", ResidentialRoom::Function::Sacristy,
            {centerX - w * 0.5f + 0.4f, y0, centerZ - d * 0.5f + 0.4f},
            {centerX + w * 0.5f - 0.4f, y0 + h, centerZ + d * 0.5f - 0.4f}, 0);
@@ -277,20 +340,43 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
     b.plan.periodId = b.resolvedPeriodId;
     b.plan.seed = cfg.seed;
 
-    // ---- Foundations and floors ----
-    e.box(Op::Add, p.wallRole == Role::ModernConcrete ? Role::ModernConcrete : Role::StoneTrim,
-          {0.0f, -0.22f, 0.0f}, {e.totalW + 0.9f, 0.44f, e.L + 0.9f},
-          "foundation", "church-foundation", 0.45f);
-    e.box(Op::Add, Role::StoneTrim, {0.0f, e.floorBase * 0.5f, 0.0f},
-          {e.totalW + 0.2f, e.floorBase, e.L + 0.2f}, "foundation", "plinth", 0.35f);
-    e.box(Op::Add, p.floorRole, {0.0f, e.floorBase - 0.06f, 0.0f},
-          {e.totalW - 2.0f * e.t, 0.12f, e.L - 2.0f * e.t}, "floors", "church-floor", 0.35f);
+    // ---- Foundations and floors (shared foundation component) ----
+    ArchitecturalComponents::FoundationParams fp;
+    fp.center = {0.0f, -0.44f, 0.0f};
+    fp.width = e.totalW;
+    fp.depth = e.L;
+    fp.wallThickness = std::min(0.25f, std::max(0.05f, e.t * 0.25f));
+    fp.floorY = e.floorBase;
+    fp.footingThickness = 0.44f;
+    fp.plinthOverhang = 0.10f;
+    fp.footingOverhang = 0.45f;
+    fp.floorThickness = 0.12f;
+    fp.plinthCourses = 1;
+    fp.steppedFooting = true;
+    fp.floorSlab = true;
+    fp.footingRole = p.wallRole == Role::ModernConcrete ? Role::ModernConcrete : Role::StoneTrim;
+    fp.plinthRole = Role::StoneTrim;
+    fp.floorRole = p.floorRole;
+    fp.id = "foundation/main";
+    fp.group = "foundation";
+    fp.tile = 0.45f;
+    ArchitecturalComponents::addFoundation(e.plan(), fp);
 
     // ---- Main walls: west facade, nave walls, aisle outer walls ----
     const float wallH = e.naveH;
-    const float wallCY = e.floorBase + wallH * 0.5f;
-    e.box(Op::Add, p.wallRole, {0.0f, wallCY, e.westZ + e.t * 0.5f},
-          {e.totalW, wallH, e.t}, "walls", "west-facade", 0.3f);
+    ArchitecturalComponents::WallParams wp;
+    wp.height = wallH;
+    wp.thickness = e.t;
+    wp.wallRole = p.wallRole;
+    wp.baseRole = p.trimRole;
+    wp.baseCourse = true;
+    wp.baseHeight = 0.38f;
+    wp.baseProjection = 0.025f;
+    wp.group = "walls";
+    wp.tile = 0.30f;
+    wp.center = {0.0f, e.floorBase, e.westZ + e.t * 0.5f};
+    wp.length = e.totalW; wp.alongX = true; wp.id = "facade/west";
+    ArchitecturalComponents::addWall(e.plan(), wp);
     const float sideZ0 = e.westZ, sideZ1 = e.naveEndZ;
     const float sideLen = sideZ1 - sideZ0;
     const float sideMidZ = 0.5f * (sideZ0 + sideZ1);
@@ -298,87 +384,184 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
         // Nave arcade walls/piers at x = +-naveW/2; outer aisle walls lower.
         const float aisleTop = e.floorBase + wallH * 0.64f;
         const float aisleWallH = aisleTop - e.floorBase;
-        const float aisleCY = e.floorBase + aisleWallH * 0.5f;
         for (int s = 0; s < 2; ++s) {
             const float sign = s == 0 ? 1.0f : -1.0f;
-            e.box(Op::Add, p.wallRole, {sign * (e.totalW * 0.5f - e.t * 0.5f), aisleCY, sideMidZ},
-                  {e.t, aisleWallH, sideLen}, "aisle-walls", "aisle-outer-wall", 0.3f);
-            e.box(Op::Add, p.wallRole, {sign * (e.naveW * 0.5f), wallCY, sideMidZ},
-                  {e.t * 0.75f, wallH, sideLen}, "walls", "nave-arcade-wall", 0.3f);
+            const std::string side = sign > 0 ? "east" : "west";
+            ArchitecturalComponents::WallParams aisle;
+            aisle.height = aisleWallH;
+            aisle.thickness = e.t;
+            aisle.wallRole = p.wallRole;
+            aisle.baseRole = p.trimRole;
+            aisle.baseCourse = true; aisle.baseHeight = 0.34f; aisle.baseProjection = 0.02f;
+            aisle.group = "aisle-walls";
+            aisle.center = {sign * (e.totalW * 0.5f - e.t * 0.5f), e.floorBase, sideMidZ};
+            aisle.length = sideLen; aisle.alongX = false;
+            aisle.id = "aisle-walls/" + side + "/outer";
+            aisle.tile = 0.30f;
+            ArchitecturalComponents::addWall(e.plan(), aisle);
+            ArchitecturalComponents::WallParams arcadeWall;
+            arcadeWall.height = wallH;
+            arcadeWall.thickness = e.t * 0.75f;
+            arcadeWall.wallRole = p.wallRole;
+            arcadeWall.baseRole = p.trimRole;
+            arcadeWall.group = "walls";
+            arcadeWall.center = {sign * (e.naveW * 0.5f), e.floorBase, sideMidZ};
+            arcadeWall.length = sideLen; arcadeWall.alongX = false;
+            arcadeWall.id = "nave/" + side + "/arcade-wall";
+            arcadeWall.tile = 0.30f;
+            ArchitecturalComponents::addWall(e.plan(), arcadeWall);
             // Aisle lean-to roof.
             const float midX = sign * (e.naveW * 0.5f + e.aisleW * 0.5f);
             const float roofY = 0.5f * (e.wallTop + aisleTop) + 0.25f;
             e.box(Op::Add, p.roofRole,
                   {midX, roofY, sideMidZ},
                   {e.aisleW + 0.6f, 0.22f, sideLen + 0.5f},
-                  "aisle-roof", "aisle-leanto-roof", 0.32f,
+                  "aisle-roof", "aisle-roof/" + side + "/leanto", 0.32f,
                   {0.0f, 0.0f, -sign * 15.0f});
         }
     } else {
         for (int s = 0; s < 2; ++s) {
             const float sign = s == 0 ? 1.0f : -1.0f;
-            e.box(Op::Add, p.wallRole, {sign * (e.totalW * 0.5f - e.t * 0.5f), wallCY, sideMidZ},
-                  {e.t, wallH, sideLen}, "walls", "nave-side-wall", 0.3f);
+            const std::string side = sign > 0 ? "east" : "west";
+            ArchitecturalComponents::WallParams sw;
+            sw.height = wallH;
+            sw.thickness = e.t;
+            sw.wallRole = p.wallRole;
+            sw.baseRole = p.trimRole;
+            sw.baseCourse = true; sw.baseHeight = 0.38f; sw.baseProjection = 0.025f;
+            sw.group = "walls";
+            sw.center = {sign * (e.totalW * 0.5f - e.t * 0.5f), e.floorBase, sideMidZ};
+            sw.length = sideLen; sw.alongX = false;
+            sw.id = "nave/" + side + "/side-wall";
+            sw.tile = 0.30f;
+            ArchitecturalComponents::addWall(e.plan(), sw);
         }
     }
     // End wall between nave and apse (chancel arch wall) with opening cut.
     if (e.apseDepth > 0.0f) {
         const float apseWallZ = e.naveEndZ;
-        // Side returns around chancel arch.
         const float archW = std::max(2.6f, e.apseW * 0.62f);
         for (int s = 0; s < 2; ++s) {
             const float sign = s == 0 ? 1.0f : -1.0f;
             const float segW = (e.totalW * 0.5f - archW * 0.5f);
-            e.box(Op::Add, p.wallRole,
-                  {sign * (archW * 0.5f + segW * 0.5f), wallCY, apseWallZ + e.t * 0.5f},
-                  {segW, wallH, e.t}, "walls", "chancel-arch-wall", 0.3f);
+            ArchitecturalComponents::WallParams cw;
+            cw.height = wallH;
+            cw.thickness = e.t;
+            cw.wallRole = p.wallRole;
+            cw.group = "walls";
+            cw.center = {sign * (archW * 0.5f + segW * 0.5f), e.floorBase,
+                         apseWallZ + e.t * 0.5f};
+            cw.length = segW; cw.alongX = true;
+            cw.id = "nave/chancel-arch-wall-" + std::string(sign > 0 ? "east" : "west");
+            cw.tile = 0.30f;
+            ArchitecturalComponents::addWall(e.plan(), cw);
         }
-        e.box(Op::Add, p.wallRole, {0.0f, e.floorBase + wallH - 0.6f, apseWallZ + e.t * 0.5f},
-              {archW, 1.2f, e.t}, "walls", "chancel-arch-lintel", 0.3f);
+        ArchitecturalComponents::WallParams lintel;
+        lintel.height = 1.2f;
+        lintel.thickness = e.t;
+        lintel.wallRole = p.wallRole;
+        lintel.group = "walls";
+        lintel.center = {0.0f, e.floorBase + wallH - 1.2f, apseWallZ + e.t * 0.5f};
+        lintel.length = archW; lintel.alongX = true;
+        lintel.id = "nave/chancel-arch-lintel";
+        lintel.tile = 0.30f;
+        ArchitecturalComponents::addWall(e.plan(), lintel);
     }
 
     // ---- Apse ----
     if (e.apseDepth > 0.0f) {
-        const float apseCY = e.floorBase + e.apseH * 0.5f;
         const float backZ = e.eastZ - e.t * 0.5f;
-        e.box(Op::Add, p.wallRole, {0.0f, apseCY, backZ},
-              {e.apseW, e.apseH, e.t}, "apse", "apse-east-wall", 0.3f);
+        ArchitecturalComponents::WallParams aw;
+        aw.height = e.apseH;
+        aw.thickness = e.t;
+        aw.wallRole = p.wallRole;
+        aw.group = "apse";
+        aw.tile = 0.30f;
+        aw.center = {0.0f, e.floorBase, backZ};
+        aw.length = e.apseW; aw.alongX = true;
+        aw.id = "apse/east";
+        ArchitecturalComponents::addWall(e.plan(), aw);
         for (int s = 0; s < 2; ++s) {
             const float sign = s == 0 ? 1.0f : -1.0f;
-            e.box(Op::Add, p.wallRole,
-                  {sign * (e.apseW * 0.5f - e.t * 0.5f), apseCY, e.naveEndZ + e.apseDepth * 0.5f},
-                  {e.t, e.apseH, e.apseDepth}, "apse", "apse-side-wall", 0.3f);
+            aw.center = {sign * (e.apseW * 0.5f - e.t * 0.5f), e.floorBase,
+                         e.naveEndZ + e.apseDepth * 0.5f};
+            aw.length = e.apseDepth; aw.alongX = false;
+            aw.id = "apse/" + std::string(sign > 0 ? "east" : "west") + "-side";
+            ArchitecturalComponents::addWall(e.plan(), aw);
         }
-        e.box(Op::Add, p.floorRole, {0.0f, e.floorBase - 0.02f, e.naveEndZ + e.apseDepth * 0.5f},
-              {e.apseW - 2.0f * e.t, 0.1f, e.apseDepth}, "floors", "apse-floor", 0.32f);
-        const float apseRise = 0.5f * (e.apseW + 0.6f) * std::tan(glm::radians(e.pitch * 0.9f));
-        e.prism(Op::Add, p.roofRole,
-                {0.0f, e.floorBase + e.apseH + apseRise * 0.5f, e.naveEndZ + e.apseDepth * 0.5f},
-                {e.apseDepth + 0.8f, apseRise, e.apseW + 0.8f},
-                "apse-roof", "apse-roof", {90.0f, 0.0f, 0.0f});
+        ArchitecturalComponents::FloorParams apseFloor;
+        apseFloor.center = {0.0f, e.floorBase - 0.02f, e.naveEndZ + e.apseDepth * 0.5f};
+        apseFloor.width = e.apseW - 2.0f * e.t;
+        apseFloor.depth = e.apseDepth;
+        apseFloor.thickness = 0.10f;
+        apseFloor.role = p.floorRole;
+        apseFloor.id = "floors/apse";
+        apseFloor.group = "floors";
+        apseFloor.tile = 0.32f;
+        ArchitecturalComponents::addFloorSlab(e.plan(), apseFloor);
+        ArchitecturalComponents::RoofParams ar;
+        ar.center = {0.0f, e.floorBase + e.apseH, e.naveEndZ + e.apseDepth * 0.5f};
+        ar.length = e.apseDepth;
+        ar.span = e.apseW;
+        ar.ridgeAlongX = false;
+        ar.pitchDeg = e.pitch * 0.9f;
+        ar.eaveOverhang = 0.40f;
+        ar.form = ArchitecturalStyleProfile::RoofForm::Gable;
+        ar.roofRole = p.roofRole;
+        ar.trimRole = p.trimRole;
+        ar.wallRole = p.wallRole;
+        ar.terraceRole = p.floorRole;
+        ar.gableVerge = false;
+        ar.id = "apse-roof/main";
+        ar.group = "apse-roof";
+        ar.tile = 0.32f;
+        (void)ArchitecturalComponents::addRoofAssembly(e.plan(), ar, nullptr);
         e.room("sanctuary", "Sanctuary / apse", ResidentialRoom::Function::Sanctuary,
                {-e.apseW * 0.5f + e.t, e.floorBase, e.naveEndZ + e.t},
                {e.apseW * 0.5f - e.t, e.floorBase + e.apseH, e.eastZ - e.t}, 0);
         if (p.ambulatory) {
             const float ambW = e.apseW + 3.6f;
             e.box(Op::Add, p.roofRole, {0.0f, e.floorBase + e.apseH * 0.62f, e.naveEndZ + e.apseDepth * 0.55f},
-                  {ambW, 0.22f, e.apseDepth + 1.6f}, "ambulatory", "ambulatory-roof", 0.32f);
+                  {ambW, 0.22f, e.apseDepth + 1.6f}, "ambulatory", "ambulatory/roof", 0.32f);
+            const auto ambOrder = p.componentStyle.column ==
+                                          ArchitecturalComponentStyle::ColumnOrder::None
+                                      ? ArchitecturalComponentStyle::ColumnOrder::Romanesque
+                                      : p.componentStyle.column;
             for (int s = 0; s < 2; ++s) {
                 const float sign = s == 0 ? 1.0f : -1.0f;
+                const std::string side = sign > 0 ? "east" : "west";
                 const float x = sign * (ambW * 0.5f - 0.25f);
-                e.box(Op::Add, p.wallRole,
-                      {x, e.floorBase + e.apseH * 0.28f, e.naveEndZ + e.apseDepth * 0.55f},
-                      {0.45f, e.apseH * 0.56f, e.apseDepth + 1.2f}, "ambulatory", "ambulatory-wall", 0.3f);
+                ArchitecturalComponents::WallParams awp;
+                awp.height = e.apseH * 0.56f;
+                awp.thickness = 0.45f;
+                awp.wallRole = p.wallRole;
+                awp.group = "ambulatory";
+                awp.center = {x, e.floorBase, e.naveEndZ + e.apseDepth * 0.55f};
+                awp.length = e.apseDepth + 1.2f;
+                awp.alongX = false;
+                awp.id = "ambulatory/" + side + "/wall";
+                awp.tile = 0.30f;
+                ArchitecturalComponents::addWall(e.plan(), awp);
                 for (int c = 0; c < 3; ++c) {
                     const float z = e.naveEndZ + e.apseDepth * (0.2f + 0.3f * static_cast<float>(c));
                     ArchitecturalComponents::addColumnRow(e.plan(), p.trimRole,
                         {sign * (e.apseW * 0.5f + 0.7f), e.floorBase, z},
                         {sign * (e.apseW * 0.5f + 0.7f), e.floorBase, z},
-                        1, e.apseH * 0.72f, 0.36f);
+                        1, e.apseH * 0.72f, 0.36f, ambOrder, p.trimRole,
+                        "ambulatory/" + side + "/column-" + twoDigits(c));
                 }
             }
-            e.box(Op::Add, p.wallRole, {0.0f, e.floorBase + e.apseH * 0.28f, e.eastZ + 0.55f},
-                  {ambW, e.apseH * 0.56f, 0.45f}, "ambulatory", "ambulatory-east-wall", 0.3f);
+            ArchitecturalComponents::WallParams ambEast;
+            ambEast.height = e.apseH * 0.56f;
+            ambEast.thickness = 0.45f;
+            ambEast.wallRole = p.wallRole;
+            ambEast.group = "ambulatory";
+            ambEast.center = {0.0f, e.floorBase, e.eastZ + 0.55f};
+            ambEast.length = ambW;
+            ambEast.alongX = true;
+            ambEast.id = "ambulatory/east-wall";
+            ambEast.tile = 0.30f;
+            ArchitecturalComponents::addWall(e.plan(), ambEast);
         }
     } else if (p.planKind != PlanKind::MosqueHypostyle &&
                p.planKind != PlanKind::SynagogueHall) {
@@ -427,15 +610,33 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
         transeptD = e.bayLen * 1.5f;
         armEnd = e.totalW * 0.5f + 2.8f;
         const float trH = e.naveH * 0.95f;
-        const float trCY = e.floorBase + trH * 0.5f;
         for (int s = 0; s < 2; ++s) {
             const float sign = s == 0 ? 1.0f : -1.0f;
-            e.box(Op::Add, p.wallRole,
-                  {sign * (armEnd - e.t * 0.5f), trCY, crossZ},
-                  {e.t, trH, transeptD}, "walls", "transept-end-wall", 0.3f);
-            e.box(Op::Add, p.floorRole,
-                  {sign * (e.totalW * 0.5f + (armEnd - e.totalW * 0.5f) * 0.5f), e.floorBase - 0.05f, crossZ},
-                  {armEnd - e.totalW * 0.5f, 0.12f, transeptD - 2.0f * e.t}, "floors", "transept-floor", 0.32f);
+            const std::string side = sign > 0 ? "east" : "west";
+            ArchitecturalComponents::WallParams tw;
+            tw.height = trH;
+            tw.thickness = e.t;
+            tw.wallRole = p.wallRole;
+            tw.baseRole = p.trimRole;
+            tw.baseCourse = true; tw.baseHeight = 0.34f; tw.baseProjection = 0.02f;
+            tw.group = "walls";
+            tw.center = {sign * (armEnd - e.t * 0.5f), e.floorBase, crossZ};
+            tw.length = transeptD;
+            tw.alongX = false;
+            tw.id = "transept/" + side + "/end-wall";
+            tw.tile = 0.30f;
+            ArchitecturalComponents::addWall(e.plan(), tw);
+            ArchitecturalComponents::FloorParams tf;
+            tf.center = {sign * (e.totalW * 0.5f + (armEnd - e.totalW * 0.5f) * 0.5f),
+                         e.floorBase - 0.06f, crossZ};
+            tf.width = armEnd - e.totalW * 0.5f;
+            tf.depth = transeptD - 2.0f * e.t;
+            tf.thickness = 0.12f;
+            tf.role = p.floorRole;
+            tf.id = "floors/transept-" + side;
+            tf.group = "floors";
+            tf.tile = 0.32f;
+            ArchitecturalComponents::addFloorSlab(e.plan(), tf);
             e.room(s == 0 ? "transept-east" : "transept-west", "Transept arm",
                    ResidentialRoom::Function::Nave,
                    {std::min(sign * (e.totalW * 0.5f + 0.1f), sign * (armEnd - e.t)),
@@ -443,22 +644,51 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
                    {std::max(sign * (e.totalW * 0.5f + 0.1f), sign * (armEnd - e.t)),
                     e.floorBase + trH, crossZ + transeptD * 0.5f - e.t}, 0);
         }
-        const float trRise = 0.5f * (transeptD + 0.8f) * std::tan(glm::radians(e.pitch));
-        e.prism(Op::Add, p.roofRole,
-                {0.0f, e.floorBase + trH + trRise * 0.5f, crossZ},
-                {2.0f * armEnd + 0.8f, trRise, transeptD + 0.8f},
-                "transept-roof", "transept-roof");
+        ArchitecturalComponents::RoofParams trRoof;
+        trRoof.center = {0.0f, e.floorBase + trH, crossZ};
+        trRoof.length = 2.0f * armEnd;
+        trRoof.span = transeptD;
+        trRoof.ridgeAlongX = true;
+        trRoof.pitchDeg = e.pitch;
+        trRoof.eaveOverhang = 0.40f;
+        trRoof.form = ArchitecturalStyleProfile::RoofForm::Gable;
+        trRoof.roofRole = p.roofRole;
+        trRoof.trimRole = p.trimRole;
+        trRoof.wallRole = p.wallRole;
+        trRoof.terraceRole = p.floorRole;
+        trRoof.gableVerge = false;
+        trRoof.id = "transept-roof/main";
+        trRoof.group = "transept-roof";
+        trRoof.tile = 0.32f;
+        (void)ArchitecturalComponents::addRoofAssembly(e.plan(), trRoof, nullptr);
     }
 
     // ---- Main nave roof and dome ----
-    e.prism(Op::Add, p.roofRole,
-            {0.0f, e.wallTop + e.rise * 0.5f, 0.5f * (e.westZ + e.naveEndZ)},
-            {e.naveLen + 0.8f, e.rise, e.naveW + 0.8f},
-            "roof", "nave-roof", {90.0f, 0.0f, 0.0f});
+    {
+        ArchitecturalComponents::RoofParams nr;
+        nr.center = {0.0f, e.wallTop, 0.5f * (e.westZ + e.naveEndZ)};
+        nr.length = e.naveLen;
+        nr.span = e.naveW;
+        nr.ridgeAlongX = false;
+        nr.pitchDeg = e.pitch;
+        nr.eaveOverhang = 0.40f;
+        nr.form = ArchitecturalStyleProfile::RoofForm::Gable;
+        nr.roofRole = p.roofRole;
+        nr.trimRole = p.trimRole;
+        nr.wallRole = p.wallRole;
+        nr.terraceRole = p.floorRole;
+        nr.gableVerge = true;
+        nr.id = "roof/nave";
+        nr.group = "roof";
+        nr.tile = 0.32f;
+        float naveRise = 0.0f;
+        (void)ArchitecturalComponents::addRoofAssembly(e.plan(), nr, &naveRise);
+        e.rise = naveRise;
+    }
     if (p.dome) {
         const float diameter = std::min(e.naveW * 0.88f, 7.5f);
         ReligiousComponents::addDome(e.plan(), p, {0.0f, e.wallTop - 0.2f, crossZ},
-                                     diameter, 2.6f, diameter * 0.34f);
+                                     diameter, 2.6f, diameter * 0.34f, "dome/crossing");
     }
     if (p.vaultKind == VaultKind::Barrel || p.vaultKind == VaultKind::Groin ||
         p.vaultKind == VaultKind::Artesonado) {
@@ -485,18 +715,23 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
             if (z > e.naveEndZ - 0.5f) break;
             for (int s = 0; s < 2; ++s) {
                 const float sign = s == 0 ? 1.0f : -1.0f;
+                const std::string side = sign > 0 ? "east" : "west";
+                const std::string bay = twoDigits(i);
                 if (p.flyingButtresses && e.aisles > 0) {
                     const float pierX = sign * (e.totalW * 0.5f + 1.0f);
                     ReligiousComponents::addFlyingButtress(e.plan(), p.wallRole,
                         {sign * (e.naveW * 0.5f + 0.4f), e.wallTop * 0.88f, z},
-                        {pierX, e.floorBase, z}, pierH * 0.55f);
+                        {pierX, e.floorBase, z}, pierH * 0.55f,
+                        "flying-buttresses/" + side + "/bay-" + bay);
                     e.box(Op::Add, p.wallRole, {pierX, pierH * 0.5f, z},
-                          {0.85f, pierH, 0.85f}, "buttresses", "buttress-pier", 0.3f);
+                          {0.85f, pierH, 0.85f}, "buttresses",
+                          "buttresses/" + side + "/bay-" + bay + "/pier", 0.3f);
                 } else {
                     const float bx = sign * (e.totalW * 0.5f + 0.35f);
                     const float bh = (e.aisles > 0 ? e.naveH * 0.64f : e.naveH) * 0.86f;
                     ReligiousComponents::addButtress(e.plan(), p.wallRole,
-                        {bx, e.floorBase + bh * 0.5f, z}, bh, 0.65f, 0.85f);
+                        {bx, e.floorBase + bh * 0.5f, z}, bh, 0.65f, 0.85f,
+                        "buttresses/" + side + "/bay-" + bay);
                 }
             }
         }
@@ -547,7 +782,7 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
                 if (clerH > 1.0f && p.styleId != "portuguese-romanesque") {
                     ReligiousComponents::addStainedWindow(e.plan(), p, side, z, i + 100,
                         clerSill, std::min(0.95f, e.bayLen * 0.24f), clerH,
-                        e.naveW, e.L, e.t, pointed);
+                        e.naveW + e.t, e.L, e.t, pointed);
                 }
             } else {
                 const float wh = std::min(e.naveH * 0.42f, 3.6f);
@@ -561,9 +796,9 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
         const float trH = e.naveH * 0.95f;
         const float wh = std::min(trH * 0.42f, 4.0f);
         ReligiousComponents::addStainedWindow(e.plan(), p, ResidentialOpening::WallSide::East,
-            crossZ, 0, windowSill + 0.4f, 1.1f, wh, 2.0f * armEnd, e.L, e.t, pointed);
+            crossZ, 200, windowSill + 0.4f, 1.1f, wh, 2.0f * armEnd, e.L, e.t, pointed);
         ReligiousComponents::addStainedWindow(e.plan(), p, ResidentialOpening::WallSide::West,
-            crossZ, 0, windowSill + 0.4f, 1.1f, wh, 2.0f * armEnd, e.L, e.t, pointed);
+            crossZ, 201, windowSill + 0.4f, 1.1f, wh, 2.0f * armEnd, e.L, e.t, pointed);
     }
 
     // ---- Towers / bell gable / minaret ----
@@ -586,16 +821,18 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
             const float sign = s == 0 ? 1.0f : -1.0f;
             const float tx = sign * (e.totalW * 0.5f - 1.55f);
             ReligiousComponents::addTower(e.plan(), p, {tx, 0.0f, e.westZ + 1.55f},
-                                          3.1f, 3.1f, towerH, true);
+                                          3.1f, 3.1f, towerH, true,
+                                          sign > 0 ? "tower/east" : "tower/west");
         }
     } else if (reqTowers == 1 || p.towerKind == TowerKind::SingleTower) {
         const float tx = e.totalW * 0.5f + 1.55f;
         ReligiousComponents::addTower(e.plan(), p, {tx, 0.0f, e.westZ + 1.6f},
-                                      3.0f, 3.0f, std::min(towerH, e.naveH * 2.8f + 6.0f), true);
+                                      3.0f, 3.0f, std::min(towerH, e.naveH * 2.8f + 6.0f), true,
+                                      "tower/single");
     } else if (p.bellGable || p.towerKind == TowerKind::BellGable) {
         ReligiousComponents::addBellGable(e.plan(), p,
             {0.0f, e.wallTop - 0.25f, e.westZ + e.t * 0.5f},
-            std::min(2.8f, e.totalW * 0.38f), 3.4f, e.t + 0.25f);
+            std::min(2.8f, e.totalW * 0.38f), 3.4f, e.t + 0.25f, "tower/bell-gable");
     }
 
     // ---- Interior elements ----
@@ -613,38 +850,94 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
         }
     }
     if (e.aisles > 0) {
-        // Arcade piers and arches along nave/aisle boundary.
-        for (int i = 0; i <= e.bays; ++i) {
-            const float z = e.westZ + e.t + e.bayLen * static_cast<float>(i);
-            if (z > e.naveEndZ - 0.4f) break;
-            for (int s = 0; s < 2; ++s) {
-                const float sign = s == 0 ? 1.0f : -1.0f;
-                e.box(Op::Add, p.trimRole,
-                      {sign * (e.naveW * 0.5f), e.floorBase + (e.wallTop - e.floorBase) * 0.36f, z},
-                      {0.55f, (e.wallTop - e.floorBase) * 0.72f, 0.55f},
-                      "arcade", "arcade-pier", 0.26f);
-                if (i < e.bays) {
-                    const float zn = z + e.bayLen * 0.5f;
-                    e.box(Op::Add, p.trimRole,
-                          {sign * (e.naveW * 0.5f), e.wallTop - 1.25f, zn},
-                          {0.5f, 0.5f, e.bayLen}, "arcade", "arcade-arch", 0.26f);
-                    if (p.horseshoeArches)
-                        e.box(Op::Add, p.trimRole,
-                              {sign * (e.naveW * 0.5f), e.wallTop - 0.95f, zn},
-                              {0.34f, 0.9f, e.bayLen * 0.82f}, "horseshoe-arches",
-                              "horseshoe-arch", 0.22f, {0.0f, 0.0f, 0.0f});
-                }
-            }
+        // Repeated arcade bays along the nave/aisle boundary through the
+        // shared arcade component (style-specific arch and column order).
+        const ArchKind archKind = p.componentStyle.arch != ArchKind::Flat
+                                      ? p.componentStyle.arch
+                                      : (p.horseshoeArches ? ArchKind::Horseshoe
+                                                           : (p.pointedArches ? ArchKind::Pointed
+                                                                              : ArchKind::Semicircular));
+        const std::string archGroup =
+            archKind == ArchKind::Horseshoe ? "horseshoe-arches"
+            : archKind == ArchKind::Pointed ? "pointed-arches"
+                                            : "arcade";
+        const Order order = p.componentStyle.column == Order::None
+                                ? Order::Romanesque
+                                : p.componentStyle.column;
+        const float ringThickness = 0.18f;
+        const float entabHeight = 0.24f;
+        const float colDiameter = 0.55f;
+        const float available = e.wallTop - e.floorBase;
+        for (int s = 0; s < 2; ++s) {
+            const float sign = s == 0 ? 1.0f : -1.0f;
+            const std::string side = sign > 0 ? "east" : "west";
+            const float startZ = e.westZ + e.t + 0.15f;
+            const float endZ = std::min(e.naveEndZ - 0.45f,
+                                        startZ + e.bayLen * static_cast<float>(e.bays));
+            const int arcBays = std::clamp(
+                static_cast<int>(std::floor((endZ - startZ) / e.bayLen + 1.0e-4f)),
+                1, e.bays);
+            if (endZ - startZ < 1.0f) continue;
+            const float spacing = (endZ - startZ) / static_cast<float>(arcBays);
+            const float clearSpan = std::max(0.35f * e.naveW, spacing - 0.5f);
+            const float autoRise =
+                archKind == ArchKind::Semicircular ? 0.5f * clearSpan
+                : archKind == ArchKind::Horseshoe ? 0.39f * clearSpan
+                : archKind == ArchKind::Segmental ? 0.22f * clearSpan
+                                                  : 0.55f * clearSpan;
+            const float rise = std::min(autoRise, std::max(0.3f, 0.38f * (available - 0.95f)));
+            const float columnHeight =
+                available - rise - ringThickness - entabHeight - 0.40f;
+            if (columnHeight <= 0.6f) continue;
+            ArchitecturalComponents::ArcadeParams ap;
+            ap.start = {sign * (e.naveW * 0.5f), e.floorBase, startZ};
+            ap.end = {sign * (e.naveW * 0.5f), e.floorBase, endZ};
+            ap.bays = arcBays;
+            ap.columnHeight = columnHeight;
+            ap.columnDiameter = colDiameter;
+            ap.depth = 0.50f;
+            ap.archKind = archKind;
+            ap.columnOrder = order;
+            ap.columnRole = p.trimRole;
+            ap.capitalRole = p.trimRole;
+            ap.archRole = p.trimRole;
+            ap.entablature = true;
+            ap.entablatureHeight = entabHeight;
+            ap.id = "arcade/" + side;
+            ap.archGroup = archGroup;
+            ap.tile = 0.26f;
+            (void)ArchitecturalComponents::addArcade(e.plan(), ap);
         }
     } else if (p.horseshoeArches) {
-        // Horseshoe arcade along nave walls for hall-type Mudéjar churches.
+        // Horseshoe-blind arcade along nave walls for hall-type Mudéjar churches.
+        const float available = e.wallTop - e.floorBase;
         for (int i = 0; i < e.bays; ++i) {
             const float z = e.westZ + e.t + (static_cast<float>(i) + 0.5f) * e.bayLen;
             for (int s = 0; s < 2; ++s) {
                 const float sign = s == 0 ? 1.0f : -1.0f;
-                e.box(Op::Add, p.trimRole,
-                      {sign * (e.naveW * 0.5f - e.t * 0.4f), e.wallTop - 1.4f, z},
-                      {0.5f, 0.9f, e.bayLen * 0.7f}, "horseshoe-arches", "horseshoe-arch", 0.24f);
+                const float width = std::min(1.7f, e.bayLen * 0.42f);
+                const float rise = 0.39f * width;
+                const float height = std::min(available - 0.6f, width * 1.2f + 0.2f);
+                if (height <= rise + 0.1f) continue;
+                const float bottom = e.wallTop - 0.35f - height;
+                ArchitecturalComponents::ArchParams ap;
+                ap.center = {sign * (e.naveW * 0.5f - e.t * 0.40f), bottom, z};
+                ap.width = width;
+                ap.height = height;
+                ap.depth = 0.42f;
+                ap.alongX = false;
+                ap.kind = ArchKind::Horseshoe;
+                ap.trimRole = p.trimRole;
+                ap.cutOpening = false;
+                ap.ring = true;
+                ap.ringThickness = 0.16f;
+                ap.keystone = true;
+                ap.imposts = true;
+                ap.id = "horseshoe-arches/" + std::string(sign > 0 ? "east" : "west") +
+                         "/bay-" + twoDigits(i);
+                ap.group = "horseshoe-arches";
+                ap.tile = 0.24f;
+                (void)ArchitecturalComponents::addArch(e.plan(), ap);
             }
         }
     }
@@ -735,40 +1028,78 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
         }
     }
     if (p.planKind == PlanKind::MosqueHypostyle) {
-        // Hypostyle prayer hall columns, mihrab, minbar, sahn forecourt.
+        // Hypostyle prayer hall columns, horseshoe arcade bays, mihrab, minbar
+        // and sahn forecourt through shared structural components.
         const int cols = std::max(3, e.bays);
+        const float spacingZ = e.naveLen / static_cast<float>(cols);
+        const Order order = p.componentStyle.column == Order::None
+                                ? Order::Islamic
+                                : p.componentStyle.column;
+        const float colH = e.naveH * 0.78f;
+        const float clearSpan = std::min(spacingZ - 0.42f,
+                                         std::max(0.8f, e.naveH * 0.28f));
+        const float archRise = 0.39f * clearSpan;
         for (int ix = 0; ix < 3; ++ix) {
+            const float x = (static_cast<float>(ix) - 1.0f) * (e.naveW * 0.28f);
             for (int iz = 0; iz < cols; ++iz) {
-                const float x = (static_cast<float>(ix) - 1.0f) * (e.naveW * 0.28f);
-                const float z = e.westZ + e.t + (static_cast<float>(iz) + 0.5f) * (e.naveLen / static_cast<float>(cols));
+                const float z = e.westZ + e.t +
+                                (static_cast<float>(iz) + 0.5f) * spacingZ;
                 ArchitecturalComponents::addColumnRow(e.plan(), p.trimRole,
-                    {x, e.floorBase, z}, {x, e.floorBase, z}, 1, e.naveH * 0.82f, 0.42f);
-                e.box(Op::Add, p.trimRole,
-                      {x, e.wallTop - 2.01f, z + (e.naveLen / static_cast<float>(cols)) * 0.25f},
-                      {0.55f, 0.65f, (e.naveLen / static_cast<float>(cols)) * 0.55f},
-                      "horseshoe-arches", "prayer-arch", 0.24f);
+                    {x, e.floorBase, z}, {x, e.floorBase, z}, 1, colH, 0.42f,
+                    order, p.trimRole,
+                    "mosque/column-" + twoDigits(ix) + "-" + twoDigits(iz));
+                if (iz + 1 < cols) {
+                    ArchitecturalComponents::ArchParams ap;
+                    ap.center = {x, e.floorBase, z + 0.5f * spacingZ};
+                    ap.width = clearSpan;
+                    ap.height = colH + archRise;
+                    ap.springHeight = colH;
+                    ap.depth = 0.42f;
+                    ap.alongX = false;
+                    ap.kind = ArchKind::Horseshoe;
+                    ap.trimRole = p.trimRole;
+                    ap.cutOpening = false;
+                    ap.ring = true;
+                    ap.ringThickness = 0.16f;
+                    ap.keystone = false;
+                    ap.imposts = true;
+                    ap.id = "mosque/arcade/row-" + twoDigits(ix) + "/bay-" + twoDigits(iz);
+                    ap.group = "horseshoe-arches";
+                    ap.tile = 0.24f;
+                    (void)ArchitecturalComponents::addArch(e.plan(), ap);
+                }
             }
         }
         // Mihrab niche in east wall + minbar.
         e.box(Op::Cut, Role::StoneWall, {0.0f, e.floorBase + 1.45f, e.eastZ - e.t * 0.5f},
-              {1.8f, 2.7f, e.t + 0.4f}, "openings-cut", "mihrab-cut", 0.2f);
+              {1.8f, 2.7f, e.t + 0.4f}, "openings-cut", "mosque/mihrab/cut", 0.2f);
         e.box(Op::Add, p.trimRole, {0.0f, e.floorBase + 2.95f, e.eastZ - e.t * 0.5f},
-              {2.2f, 0.42f, e.t + 0.2f}, "horseshoe-arches", "mihrab-arch", 0.22f);
+              {2.2f, 0.42f, e.t + 0.2f}, "horseshoe-arches", "mosque/mihrab/arch", 0.22f);
         for (int i = 0; i < 4; ++i)
             e.box(Op::Add, p.trimRole, {1.6f, e.floorBase + 0.25f + i * 0.35f, e.eastZ - 2.0f - i * 0.35f},
-                  {0.9f, 0.35f, 0.5f}, "minbar", "minbar-step", 0.24f);
-        // Sawn courtyard (sahn) to the west with arcade walls and fountain.
+                  {0.9f, 0.35f, 0.5f}, "minbar", "minbar/step-" + twoDigits(i), 0.24f);
+        // Sahn courtyard to the west with shared floor/wall/fountain components.
         const float sahnD = std::max(6.0f, e.naveLen * 0.35f);
         const float sahnZ = e.westZ - sahnD * 0.5f - 0.2f;
-        e.box(Op::Add, p.floorRole, {0.0f, e.floorBase - 0.06f, sahnZ},
-              {e.totalW, 0.12f, sahnD}, "floors", "sahn-floor", 0.34f);
-        e.box(Op::Add, p.wallRole, {0.0f, e.floorBase + 1.8f, sahnZ - sahnD * 0.5f},
-              {e.totalW, 3.6f, 0.45f}, "sahn-walls", "sahn-wall-west", 0.3f);
+        ArchitecturalComponents::FloorParams sf;
+        sf.center = {0.0f, e.floorBase - 0.06f, sahnZ};
+        sf.width = e.totalW; sf.depth = sahnD; sf.thickness = 0.12f;
+        sf.role = p.floorRole; sf.id = "floors/sahn"; sf.group = "floors"; sf.tile = 0.34f;
+        (void)ArchitecturalComponents::addFloorSlab(e.plan(), sf);
+        ArchitecturalComponents::WallParams sw;
+        sw.height = 3.6f; sw.thickness = 0.45f;
+        sw.wallRole = p.wallRole;
+        sw.baseRole = p.trimRole;
+        sw.group = "sahn-walls"; sw.tile = 0.30f;
+        sw.center = {0.0f, e.floorBase, sahnZ - sahnD * 0.5f};
+        sw.length = e.totalW; sw.alongX = true; sw.id = "sahn/wall-west";
+        (void)ArchitecturalComponents::addWall(e.plan(), sw);
         for (int s = 0; s < 2; ++s) {
             const float sign = s == 0 ? 1.0f : -1.0f;
-            e.box(Op::Add, p.wallRole,
-                  {sign * (e.totalW * 0.5f - 0.22f), e.floorBase + 1.8f, sahnZ},
-                  {0.45f, 3.6f, sahnD}, "sahn-walls", "sahn-wall-side", 0.3f);
+            sw.center = {sign * (e.totalW * 0.5f - 0.22f), e.floorBase, sahnZ};
+            sw.length = sahnD; sw.alongX = false;
+            sw.id = std::string("sahn/wall-") + (sign > 0 ? "east" : "west");
+            (void)ArchitecturalComponents::addWall(e.plan(), sw);
         }
         e.room("sahn", "Courtyard (sahn)", ResidentialRoom::Function::Courtyard,
                {-e.totalW * 0.5f + 0.5f, e.floorBase, sahnZ - sahnD * 0.5f + 0.5f},
@@ -779,19 +1110,30 @@ ReligiousBuilding ReligiousBuildingGenerator::generate(
     if (p.planKind == PlanKind::SynagogueHall) {
         // Bimah platform in centre, Torah ark on east wall, gallery and benches.
         const float bz = 0.0f;
-        e.box(Op::Add, p.trimRole, {0.0f, e.floorBase + 0.2f, bz},
-              {3.0f, 0.4f, 3.0f}, "bimah", "bimah-platform", 0.24f);
+        ArchitecturalComponents::FloorParams bf;
+        bf.center = {0.0f, e.floorBase + 0.2f, bz};
+        bf.width = 3.0f; bf.depth = 3.0f; bf.thickness = 0.4f;
+        bf.role = p.trimRole; bf.id = "bimah/platform"; bf.group = "bimah"; bf.tile = 0.24f;
+        (void)ArchitecturalComponents::addFloorSlab(e.plan(), bf);
         e.box(Op::Add, Role::Timber, {0.0f, e.floorBase + 1.0f, bz},
-              {1.3f, 1.0f, 0.9f}, "bimah", "bimah-desk", 0.22f);
+              {1.3f, 1.0f, 0.9f}, "bimah", "bimah/desk", 0.22f);
         for (int i = 0; i < 3; ++i)
             e.box(Op::Add, p.trimRole, {0.0f, e.floorBase + 0.12f + i * 0.16f, bz + 1.8f + i * 0.28f},
-                  {1.4f, 0.16f, 0.32f}, "bimah", "bimah-step", 0.2f);
+                  {1.4f, 0.16f, 0.32f}, "bimah", "bimah/step-" + twoDigits(i), 0.2f);
         e.box(Op::Add, p.trimRole, {0.0f, e.floorBase + 1.6f, e.eastZ - e.t - 0.35f},
-              {2.4f, 2.8f, 0.45f}, "bimah", "torah-ark", 0.22f);
+              {2.4f, 2.8f, 0.45f}, "bimah", "bimah/ark", 0.22f);
         e.box(Op::Add, Role::Azulejo, {0.0f, e.floorBase + 1.65f, e.eastZ - e.t - 0.62f},
-              {1.6f, 2.2f, 0.08f}, "bimah", "ark-curtain", 0.2f);
-        e.box(Op::Add, Role::Timber, {0.0f, e.floorBase + 3.25f, 0.5f * (e.westZ + e.eastZ)},
-              {e.naveW - 2.0f * e.t, 0.2f, e.naveLen * 0.42f}, "gallery", "women-gallery-floor", 0.28f);
+              {1.6f, 2.2f, 0.08f}, "bimah", "bimah/ark-curtain", 0.2f);
+        ArchitecturalComponents::FloorParams gf;
+        gf.center = {0.0f, e.floorBase + 3.25f, 0.5f * (e.westZ + e.eastZ)};
+        gf.width = e.naveW - 2.0f * e.t;
+        gf.depth = e.naveLen * 0.42f;
+        gf.thickness = 0.2f;
+        gf.role = Role::Timber;
+        gf.id = "gallery/floor";
+        gf.group = "gallery";
+        gf.tile = 0.28f;
+        (void)ArchitecturalComponents::addFloorSlab(e.plan(), gf);
         e.room("gallery", "Women's gallery", ResidentialRoom::Function::Gallery,
                {-e.naveW * 0.5f + e.t + 0.2f, e.floorBase + 3.35f, e.westZ + e.t + 0.2f},
                {e.naveW * 0.5f - e.t - 0.2f, e.floorBase + 5.2f, e.westZ + e.t + e.naveLen * 0.42f},

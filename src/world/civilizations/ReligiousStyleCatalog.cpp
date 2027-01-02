@@ -2,6 +2,73 @@
 
 #include <algorithm>
 
+namespace {
+ArchitecturalComponentStyle religiousComponentStyleForProfile(
+    const ReligiousArchitectureProfile& p) {
+    ArchitecturalComponentStyle s;
+    s.ornamentDensity = std::clamp(p.decorationDensity, 0.0f, 1.5f);
+    s.deepReveals = true;
+    s.framedWindows = true;
+    s.revealDepth = std::clamp(0.10f + 0.12f * s.ornamentDensity, 0.10f, 0.22f);
+    if (p.pointedArches) s.arch = ArchitecturalComponentStyle::ArchKind::Pointed;
+    else if (p.horseshoeArches) s.arch = ArchitecturalComponentStyle::ArchKind::Horseshoe;
+    else if (p.roundArches) s.arch = ArchitecturalComponentStyle::ArchKind::Semicircular;
+    else s.arch = ArchitecturalComponentStyle::ArchKind::Flat;
+
+    if (p.styleId == "portuguese-romanesque" ||
+        p.styleId == "european-romanesque") {
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Romanesque;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Romanesque;
+        s.pilasters = true; s.quoins = true; s.stringCourses = true;
+        s.doubleDoors = false;
+    } else if (p.styleId == "portuguese-gothic" || p.styleId == "gothic" ||
+               p.styleId == "cistercian-gothic") {
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Gothic;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Gothic;
+        s.pilasters = true; s.quoins = true; s.stringCourses = true;
+        s.doubleDoors = true;
+    } else if (p.styleId == "portuguese-manueline") {
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Manueline;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Manueline;
+        s.pilasters = true; s.quoins = true; s.stringCourses = true;
+        s.azulejoPanels = p.azulejoInterior;
+        s.doubleDoors = true;
+    } else if (p.styleId == "portuguese-baroque" || p.styleId == "baroque" ||
+               p.styleId == "rococo" || p.styleId == "pombaline" ||
+               p.styleId == "portuguese-mannerist") {
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Baroque;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Baroque;
+        s.pilasters = true; s.quoins = false;
+        s.stringCourses = true;
+        s.azulejoPanels = p.azulejoInterior;
+        s.doubleDoors = true;
+    } else if (p.styleId == "italian-renaissance") {
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Corinthian;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Classical;
+        s.pilasters = true; s.quoins = false; s.stringCourses = true;
+        s.doubleDoors = true;
+    } else if (p.styleId == "byzantine") {
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Composite;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Classical;
+        s.pilasters = true; s.quoins = false; s.stringCourses = true;
+        s.doubleDoors = true;
+    } else if (p.styleId == "islamic-iberian" || p.styleId == "mudejar") {
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Islamic;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Islamic;
+        s.pilasters = true; s.quoins = false; s.stringCourses = true;
+        s.azulejoPanels = true;
+        s.doubleDoors = false;
+    } else {
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Romanesque;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Plain;
+        s.pilasters = true;
+        s.stringCourses = false;
+    }
+    if (!p.exposedStone && !p.brickMasonry) s.quoins = false;
+    return s;
+}
+}  // namespace
+
 std::vector<std::string> ReligiousStyleCatalog::supportedConfigurations() {
     return {"portuguese-romanesque-rural", "portuguese-gothic", "portuguese-manueline",
             "portuguese-baroque", "french-gothic-cathedral", "byzantine-church",
@@ -401,5 +468,6 @@ ReligiousArchitectureProfile ReligiousStyleCatalog::resolve(
     }
     if (cfg.decorationDensity >= 0.0f)
         p.decorationDensity = std::clamp(cfg.decorationDensity, 0.0f, 1.5f);
+    p.componentStyle = religiousComponentStyleForProfile(p);
     return p;
 }

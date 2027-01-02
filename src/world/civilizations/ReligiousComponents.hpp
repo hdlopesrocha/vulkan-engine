@@ -20,16 +20,20 @@ public:
                                  float sill, float width, float height,
                                  float W, float D, float t, bool pointed);
     static void addButtress(ArchitecturalPlan& plan, ArchitecturalMaterialRole role,
-                            const glm::vec3& center, float height, float width, float depth);
+                            const glm::vec3& center, float height, float width, float depth,
+                            const std::string& id = "");
     static void addFlyingButtress(ArchitecturalPlan& plan, ArchitecturalMaterialRole role,
-                                  const glm::vec3& wallTop, const glm::vec3& pierTop, float height);
+                                  const glm::vec3& wallTop, const glm::vec3& pierTop, float height,
+                                  const std::string& id = "");
     static void addTower(ArchitecturalPlan& plan, const ReligiousArchitectureProfile& profile,
                          const glm::vec3& base, float width, float depth, float height,
-                         bool belfryOpenings);
+                         bool belfryOpenings, const std::string& id = "");
     static void addBellGable(ArchitecturalPlan& plan, const ReligiousArchitectureProfile& profile,
-                             const glm::vec3& base, float width, float height, float thickness);
+                             const glm::vec3& base, float width, float height, float thickness,
+                             const std::string& id = "tower/bell-gable");
     static void addDome(ArchitecturalPlan& plan, const ReligiousArchitectureProfile& profile,
-                        const glm::vec3& center, float diameter, float drumHeight, float domeHeight);
+                        const glm::vec3& center, float diameter, float drumHeight, float domeHeight,
+                        const std::string& id = "dome/main");
     static void addVaultRibs(ArchitecturalPlan& plan, const ReligiousArchitectureProfile& profile,
                              float bayLength, int bays, float naveWidth, float eaveY,
                              float zStart, bool transverseOnly = false);

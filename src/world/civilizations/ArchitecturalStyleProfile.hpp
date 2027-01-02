@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "src/world/civilizations/ArchitecturalComponentStyle.hpp"
 #include "src/world/civilizations/ArchitecturalMaterialRole.hpp"
 
 // Geometric/architectural interpretation of a historical style + regional
@@ -68,6 +69,10 @@ struct ArchitecturalStyleProfile {
     float windowHeightMin = 1.1f, windowHeightMax = 1.5f;
     float ornamentDensity = 0.35f;
     float irregularity = 0.15f;
+
+    // Component style parameters derived from this profile by
+    // ArchitecturalStyleCatalog (still the single style source of truth).
+    ArchitecturalComponentStyle componentStyle;
 
     std::vector<std::string> historicalMaterialIds;
     std::vector<std::string> compatibilityNotes;

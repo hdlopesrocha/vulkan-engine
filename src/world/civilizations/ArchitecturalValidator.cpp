@@ -2,8 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <set>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 bool overlapsXZ(const ResidentialRoom& a, const ResidentialRoom& b, float tolerance) {
@@ -142,7 +146,8 @@ void ArchitecturalValidator::validateGeometry(const ArchitecturalStyleProfile& p
         }
     }
 
-    // Openings: valid, within wall extents, non-overlapping on same wall/floor.
+    // Openings: valid, within wall extents, non-overlapping on same wall/floor,
+    // and geometrically matched by a real wall cut through the full wall.
     std::map<std::string, std::vector<const ResidentialOpening*>> openingsByWall;
     for (const auto& op : plan.openings) {
         if (!op.valid()) {
@@ -160,16 +165,103 @@ void ArchitecturalValidator::validateGeometry(const ArchitecturalStyleProfile& p
                                   "Ground-floor external door has a raised sill", op.id);
         }
         bool cutFound = false;
+        bool mainCutFound = false;
+        glm::vec3 mainCutMin(std::numeric_limits<float>::max());
+        glm::vec3 mainCutMax(std::numeric_limits<float>::lowest());
+        glm::vec3 cutMin(std::numeric_limits<float>::max());
+        glm::vec3 cutMax(std::numeric_limits<float>::lowest());
         for (const auto& p : plan.primitives) {
             if (p.operation == ArchitecturalPrimitive::Operation::Cut &&
-                p.group == "openings-cut" && p.label == op.id) {
-                cutFound = true; break;
+                p.group == "openings-cut" &&
+                (p.label == op.id || p.label == op.id + "-head")) {
+                cutFound = true;
+                cutMin = glm::min(cutMin, p.boundsMin());
+                cutMax = glm::max(cutMax, p.boundsMax());
+                if (p.label == op.id) {
+                    mainCutFound = true;
+                    mainCutMin = glm::min(mainCutMin, p.boundsMin());
+                    mainCutMax = glm::max(mainCutMax, p.boundsMax());
+                }
             }
         }
         if (!cutFound)
             report.addError("opening-without-cut", "Opening has no wall cut primitive", op.id);
         const bool alongX = op.wall == ResidentialOpening::WallSide::North ||
                             op.wall == ResidentialOpening::WallSide::South;
+        const bool cutAlongX = alongX ||
+                               (op.wall == ResidentialOpening::WallSide::Interior &&
+                                op.interiorAlongX);
+        if (cutFound) {
+            const float tol = 0.06f;
+            if (cutAlongX) {
+                if (cutMin.x > op.center.x - 0.5f * op.width + tol ||
+                    cutMax.x < op.center.x + 0.5f * op.width - tol)
+                    report.addError("opening-cut-mismatch",
+                                    "Opening cut width does not match opening width", op.id);
+            } else {
+                if (cutMin.z > op.center.z - 0.5f * op.width + tol ||
+                    cutMax.z < op.center.z + 0.5f * op.width - tol)
+                    report.addError("opening-cut-mismatch",
+                                    "Opening cut width does not match opening width", op.id);
+            }
+            if (cutMin.y > op.center.y + tol ||
+                cutMax.y < op.center.y + op.height - 0.10f)
+                report.addError("opening-cut-mismatch",
+                                "Opening cut height does not match opening height", op.id);
+            if (!mainCutFound) {
+                report.addError("opening-without-cut",
+                                "Opening has no main wall cut primitive", op.id);
+            } else {
+                const bool mainWidth = cutAlongX
+                    ? (mainCutMin.x <= op.center.x - 0.5f * op.width + tol &&
+                       mainCutMax.x >= op.center.x + 0.5f * op.width - tol)
+                    : (mainCutMin.z <= op.center.z - 0.5f * op.width + tol &&
+                       mainCutMax.z >= op.center.z + 0.5f * op.width - tol);
+                if (!mainWidth || mainCutMin.y > op.center.y + tol ||
+                    mainCutMax.y < op.center.y + 0.5f * op.height)
+                    report.addError("opening-cut-mismatch",
+                                    "Main opening cut does not cover the opening lower pane",
+                                    op.id);
+            }
+            if (op.wall != ResidentialOpening::WallSide::Interior) {
+                // Find the wall segment containing the opening; the cut must
+                // pass through its entire thickness (no wall blocking a window).
+                const ArchitecturalPrimitive* hostWall = nullptr;
+                const glm::vec3 probe = {op.center.x, op.center.y + 0.5f * op.height,
+                                         op.center.z};
+                for (const auto& p : plan.primitives) {
+                    if (p.operation != ArchitecturalPrimitive::Operation::Add) continue;
+                    const bool wallLike = p.group == "walls" ||
+                                          p.group.find("wall") != std::string::npos ||
+                                          p.label.find("/wall") != std::string::npos;
+                    if (!wallLike) continue;
+                    const glm::vec3 lo = p.boundsMin(), hi = p.boundsMax();
+                    const float eps = 0.16f;
+                    if (probe.x < lo.x - eps || probe.x > hi.x + eps ||
+                        probe.y < lo.y - eps || probe.y > hi.y + eps ||
+                        probe.z < lo.z - eps || probe.z > hi.z + eps) continue;
+                    hostWall = &p;
+                    break;
+                }
+                if (!hostWall) {
+                    report.addError("opening-without-wall",
+                                    "Opening is not located in a wall primitive", op.id);
+                } else {
+                    const glm::vec3 wlo = hostWall->boundsMin();
+                    const glm::vec3 whi = hostWall->boundsMax();
+                    const bool through = cutAlongX
+                        ? (cutMin.z <= wlo.z + 0.06f && cutMax.z >= whi.z - 0.06f)
+                        : (cutMin.x <= wlo.x + 0.06f && cutMax.x >= whi.x - 0.06f);
+                    if (!through)
+                        report.addError("opening-cut-not-through-wall",
+                                        "Wall remains solid across the opening depth", op.id);
+                    if (op.center.y < wlo.y - 0.10f ||
+                        op.center.y + op.height > whi.y + 0.10f)
+                        report.addError("opening-outside-wall-height",
+                                        "Opening extends beyond wall height", op.id);
+                }
+            }
+        }
         if (hasWalls) {
             if (alongX) {
                 if (op.center.x - 0.5f * op.width < wallMin.x - 0.05f ||
@@ -222,6 +314,134 @@ void ArchitecturalValidator::validateGeometry(const ArchitecturalStyleProfile& p
     if (maxFloor > 0 && !hasStair)
         report.addError("missing-stair", "Multi-storey plan has no staircase", "stairs");
 
+    // Stable component metadata and structural relationship validation.
+    for (size_t i = 0; i < plan.primitives.size(); ++i) {
+        const auto& p = plan.primitives[i];
+        if (p.group.empty() || p.label.empty()) {
+            report.addError("missing-primitive-metadata",
+                            "Primitive is missing a stable group or label",
+                            "#" + std::to_string(i));
+        }
+    }
+    // Column base/shaft/capital continuity and support on a floor/foundation.
+    for (const auto& shaft : plan.primitives) {
+        const std::string suffix = "/shaft";
+        if (shaft.label.size() <= suffix.size() ||
+            shaft.label.compare(shaft.label.size() - suffix.size(), suffix.size(), suffix) != 0)
+            continue;
+        const std::string prefix = shaft.label.substr(0, shaft.label.size() - suffix.size());
+        bool hasBase = false, hasCapital = false;
+        float baseMaxY = -1.0e9f, capMinY = 1.0e9f, baseMinY = 1.0e9f;
+        glm::vec3 baseLo(1.0e9f), baseHi(-1.0e9f);
+        for (const auto& p : plan.primitives) {
+            const bool isBase = p.label == prefix + "/base" ||
+                                p.label.rfind(prefix + "/base/", 0) == 0;
+            const bool isCapital = p.label == prefix + "/capital" ||
+                                   p.label.rfind(prefix + "/capital/", 0) == 0;
+            if (isBase) {
+                hasBase = true;
+                baseMaxY = std::max(baseMaxY, p.boundsMax().y);
+                baseMinY = std::min(baseMinY, p.boundsMin().y);
+                baseLo = glm::min(baseLo, p.boundsMin());
+                baseHi = glm::max(baseHi, p.boundsMax());
+            } else if (isCapital) {
+                hasCapital = true;
+                capMinY = std::min(capMinY, p.boundsMin().y);
+            }
+        }
+        if (!hasBase || !hasCapital) {
+            report.addError("column-incomplete",
+                            "Column/pilaster lacks base or capital transition", prefix);
+            continue;
+        }
+        const auto& sLo = shaft.boundsMin();
+        const auto& sHi = shaft.boundsMax();
+        if (std::abs(baseMaxY - sLo.y) > 0.08f)
+            report.addError("column-base-gap", "Column base does not meet shaft", prefix);
+        if (std::abs(capMinY - sHi.y) > 0.08f)
+            report.addError("column-capital-gap", "Column shaft does not meet capital", prefix);
+        const bool isColumnGroup = shaft.group == "columns";
+        if (isColumnGroup) {
+            bool supported = false;
+            for (const auto& p : plan.primitives) {
+                if (p.operation != ArchitecturalPrimitive::Operation::Add) continue;
+                if (p.label.rfind(prefix, 0) == 0) continue;
+                const glm::vec3 lo = p.boundsMin(), hi = p.boundsMax();
+                const bool vertical = hi.y >= baseMinY - 0.10f &&
+                                      hi.y <= baseMinY + 0.20f;
+                const bool overlap = lo.x <= baseHi.x + 0.12f && hi.x >= baseLo.x - 0.12f &&
+                                     lo.z <= baseHi.z + 0.12f && hi.z >= baseLo.z - 0.12f;
+                if (vertical && overlap) { supported = true; break; }
+            }
+            if (!supported)
+                report.addError("column-unsupported",
+                                "Column base is not supported by a floor/foundation", prefix);
+        }
+    }
+    // Stair flights: sequential steps, monotonic elevation and landing match.
+    {
+        std::map<std::string, std::vector<std::pair<int, const ArchitecturalPrimitive*>>> stairs;
+        for (const auto& p : plan.primitives) {
+            if (p.group != "interior-stair" && p.group != "external-stair") continue;
+            const size_t marker = p.label.rfind("/step-");
+            if (marker == std::string::npos) continue;
+            const std::string number = p.label.substr(marker + 6);
+            if (number.empty() || number.find_first_not_of("0123456789") != std::string::npos)
+                continue;
+            const int index = std::stoi(number);
+            stairs[p.label.substr(0, marker)].push_back({index, &p});
+        }
+        for (auto& [prefix, steps] : stairs) {
+            std::sort(steps.begin(), steps.end(),
+                      [](const auto& a, const auto& b) { return a.first < b.first; });
+            if (steps.size() < 2) {
+                report.addError("stair-too-short", "Stair flight needs individual steps", prefix);
+                continue;
+            }
+            for (size_t i = 0; i < steps.size(); ++i) {
+                if (steps[i].first != static_cast<int>(i))
+                    report.addError("stair-missing-step", "Stair step sequence has a gap", prefix);
+                if (i > 0) {
+                    const auto& prev = *steps[i - 1].second;
+                    const auto& cur = *steps[i].second;
+                    if (cur.boundsMax().y <= prev.boundsMax().y + 0.02f)
+                        report.addError("stair-nonmonotonic",
+                                        "Stair steps do not ascend in index order", prefix);
+                    const float tol = 0.08f;
+                    const bool overlapXZ =
+                        prev.boundsMin().x <= cur.boundsMax().x + tol &&
+                        cur.boundsMin().x <= prev.boundsMax().x + tol &&
+                        prev.boundsMin().z <= cur.boundsMax().z + tol &&
+                        cur.boundsMin().z <= prev.boundsMax().z + tol;
+                    if (!overlapXZ)
+                        report.addError("stair-discontinuity",
+                                        "Consecutive stair steps are disconnected", prefix);
+                }
+            }
+            const auto& bottom = *steps.front().second;
+            const auto& top = *steps.back().second;
+            if (top.boundsMax().y - bottom.boundsMin().y < 0.4f)
+                report.addError("stair-insufficient-rise",
+                                "Stair flight does not connect elevations", prefix);
+            for (const auto& p : plan.primitives) {
+                if (p.label == prefix + "/landing") {
+                    if (std::abs(p.boundsMax().y - top.boundsMax().y) > 0.08f)
+                        report.addError("stair-landing-mismatch",
+                                        "Stair landing elevation does not match top step",
+                                        prefix);
+                    const float tol = 0.10f;
+                    const bool overlapXZ =
+                        p.boundsMin().x <= top.boundsMax().x + tol &&
+                        top.boundsMin().x <= p.boundsMax().x + tol &&
+                        p.boundsMin().z <= top.boundsMax().z + tol &&
+                        top.boundsMin().z <= p.boundsMax().z + tol;
+                    if (!overlapXZ)
+                        report.addError("stair-landing-detached",
+                                        "Stair landing does not meet top step", prefix);
+                }
+            }
+        }
+    }
 }
 
 void ArchitecturalValidator::validateHistorical(const HistoricalDatabase* db,

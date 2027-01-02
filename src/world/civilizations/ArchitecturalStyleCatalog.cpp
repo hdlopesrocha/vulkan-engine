@@ -1,6 +1,132 @@
 #include "src/world/civilizations/ArchitecturalStyleCatalog.hpp"
 
+#include <algorithm>
+
 namespace {
+ArchitecturalComponentStyle componentStyleForProfile(
+    const ArchitecturalStyleProfile& p) {
+    ArchitecturalComponentStyle s;
+    s.ornamentDensity = std::clamp(p.ornamentDensity, 0.0f, 1.5f);
+    s.deepReveals = true;
+    s.framedWindows = true;
+    s.revealDepth = std::clamp(0.08f + 0.10f * p.ornamentDensity, 0.08f, 0.18f);
+    if (p.styleId == "roman-classical") {
+        s.arch = ArchitecturalComponentStyle::ArchKind::Semicircular;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Tuscan;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Classical;
+        s.pilasters = true;
+        s.stringCourses = true;
+        s.doubleDoors = true;
+    } else if (p.styleId == "ancient-greek") {
+        s.arch = ArchitecturalComponentStyle::ArchKind::Flat;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Doric;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Classical;
+        s.pilasters = true;
+        s.stringCourses = true;
+    } else if (p.styleId == "islamic-iberian" || p.styleId == "mudejar") {
+        s.arch = ArchitecturalComponentStyle::ArchKind::Horseshoe;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Islamic;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Islamic;
+        s.pilasters = true;
+        s.stringCourses = true;
+        s.azulejoPanels = true;
+    } else if (p.styleId == "portuguese-gothic" || p.styleId == "gothic" ||
+               p.styleId == "cistercian-gothic" || p.styleId == "gothic-revival") {
+        s.arch = ArchitecturalComponentStyle::ArchKind::Pointed;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Gothic;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Gothic;
+        s.pilasters = true;
+        s.quoins = true;
+        s.stringCourses = true;
+    } else if (p.styleId == "portuguese-manueline") {
+        s.arch = ArchitecturalComponentStyle::ArchKind::Pointed;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Manueline;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Manueline;
+        s.pilasters = true;
+        s.quoins = true;
+        s.stringCourses = true;
+        s.azulejoPanels = p.azulejoAccent;
+        s.doubleDoors = true;
+    } else if (p.styleId == "portuguese-romanesque" ||
+               p.styleId == "european-romanesque") {
+        s.arch = ArchitecturalComponentStyle::ArchKind::Semicircular;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Romanesque;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Romanesque;
+        s.pilasters = true;
+        s.quoins = true;
+        s.stringCourses = true;
+    } else if (p.styleId == "baroque" || p.styleId == "rococo" ||
+               p.styleId == "portuguese-baroque" || p.styleId == "pombaline") {
+        s.arch = p.styleId == "rococo"
+                     ? ArchitecturalComponentStyle::ArchKind::Segmental
+                     : ArchitecturalComponentStyle::ArchKind::Semicircular;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Baroque;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Baroque;
+        s.pilasters = true;
+        s.stringCourses = true;
+        s.azulejoPanels = p.azulejoAccent;
+        s.doubleDoors = true;
+    } else if (p.styleId == "italian-renaissance" ||
+               p.styleId == "french-renaissance" || p.styleId == "palladian" ||
+               p.styleId == "portuguese-mannerist" ||
+               p.styleId == "portuguese-neoclassical" ||
+               p.styleId == "neoclassical" ||
+               p.styleId == "northern-renaissance") {
+        s.arch = ArchitecturalComponentStyle::ArchKind::Semicircular;
+        s.column = p.styleId == "italian-renaissance"
+                       ? ArchitecturalComponentStyle::ColumnOrder::Corinthian
+                       : (p.styleId == "palladian"
+                              ? ArchitecturalComponentStyle::ColumnOrder::Ionic
+                              : ArchitecturalComponentStyle::ColumnOrder::Composite);
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Classical;
+        s.pilasters = true;
+        s.stringCourses = true;
+        s.doubleDoors = p.symmetricFacade;
+    } else if (p.styleId == "modernism" ||
+               p.styleId == "contemporary-european" ||
+               p.styleId == "postmodern" || p.styleId == "brutalism" ||
+               p.styleId == "art-deco" || p.styleId == "art-nouveau" ||
+               p.styleId == "portuguese-modernism") {
+        s.arch = ArchitecturalComponentStyle::ArchKind::Flat;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::None;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Modern;
+        s.pilasters = false;
+        s.quoins = false;
+        s.stringCourses = false;
+    } else if (p.halfTimbered || p.styleId == "medieval") {
+        s.arch = ArchitecturalComponentStyle::ArchKind::Flat;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::TimberFrame;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Plain;
+        s.quoins = false;
+        s.pilasters = false;
+    } else {
+        // Regional vernacular and remaining historical styles: flat lintelled
+        // openings with stone/whitewash quoin and trim details.
+        s.arch = ArchitecturalComponentStyle::ArchKind::Flat;
+        s.column = ArchitecturalComponentStyle::ColumnOrder::Tuscan;
+        s.cornice = ArchitecturalComponentStyle::CorniceStyle::Plain;
+        s.quoins = (p.exposedStone && p.wallRole == ArchitecturalMaterialRole::StoneWall &&
+                    !p.whitewashed) ||
+                   p.regionId == "portugal-azores" ||
+                   p.regionId == "portugal-beira";
+        s.stringCourses = false;
+        s.pilasters = false;
+        const bool azulejoRegion =
+            p.regionId == "portugal-alentejo" ||
+            p.regionId == "portugal-algarve" ||
+            p.regionId == "portugal-estremadura" ||
+            p.regionId == "portugal-ribatejo";
+        s.azulejoPanels =
+            (p.accentRole == ArchitecturalMaterialRole::Azulejo && azulejoRegion) ||
+            (p.styleId != "portuguese-vernacular" && p.azulejoAccent);
+        if (p.regionId == "portugal-estremadura" ||
+            p.regionId == "portugal-ribatejo") {
+            s.cornice = ArchitecturalComponentStyle::CorniceStyle::Classical;
+        }
+    }
+    return s;
+}
+
 void setMaterials(ArchitecturalStyleProfile& p, ArchitecturalMaterialRole wall,
                   ArchitecturalMaterialRole upper, ArchitecturalMaterialRole roof,
                   ArchitecturalMaterialRole floor, ArchitecturalMaterialRole trim) {
@@ -665,5 +791,6 @@ ArchitecturalStyleProfile ArchitecturalStyleCatalog::resolve(
         p.provenance.push_back("period:" + style->periodIds.front());
     else if (!periodId.empty())
         p.provenance.push_back("period:" + periodId);
+    p.componentStyle = componentStyleForProfile(p);
     return p;
 }

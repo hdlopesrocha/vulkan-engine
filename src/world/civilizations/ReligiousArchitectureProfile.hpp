@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "src/world/civilizations/ArchitecturalComponentStyle.hpp"
 #include "src/world/civilizations/ArchitecturalMaterialRole.hpp"
 
 // Geometric/architectural interpretation of a historical religious typology,
@@ -74,6 +75,10 @@ struct ReligiousArchitectureProfile {
     float decorationDensity = 0.4f;
     float apseDepth = 4.0f;
     float cloisterSize = 14.0f;
+
+    // Component style parameters derived from this profile by
+    // ReligiousStyleCatalog (still the single style source of truth).
+    ArchitecturalComponentStyle componentStyle;
 
     std::vector<std::string> historicalMaterialIds;
     std::vector<std::string> provenance;
