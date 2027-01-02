@@ -108,6 +108,14 @@ public:
     // Falls back to commitAnatomyEdit() if no published sidecar exists.
     bool commitSkinMaterialEdit(uint64_t dirtyRegionMask =
                                     kAllCharacterRegionsMask);
+    // Incremental hair-only commit: validates the prototype hair profile,
+    // regenerates the compact strand block from the current posed deformer
+    // primitives (no geometry model/deformer/skin-sidecar rebuild) and
+    // rewrites the appended hair block in place. Falls back to a body rebuild
+    // only when another character word block follows the primary hair block
+    // (or no hair block exists yet). Scalp cap shape controls still require
+    // commitAnatomyEdit().
+    bool commitHairMaterialEdit();
     // Applies a centralized skeletal morphology preset (Male/Female/Custom),
     // rebuilds the authoritative skeleton/landmarks/geometry and persists the
     // resulting profile through the normal edit pipeline.

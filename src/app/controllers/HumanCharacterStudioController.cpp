@@ -19,6 +19,8 @@
 #include "src/core/character/CharacterUpperLimbArticulation.hpp"
 #include "src/core/character/CharacterLowerLimbArticulation.hpp"
 #include "src/geometry/character/CharacterSkinGpuSidecar.hpp"
+#include "src/geometry/character/CharacterHairGpuBuffer.hpp"
+#include "src/geometry/character/CharacterHairSystem.hpp"
 #include "src/geometry/character/CharacterSdfPackedField.hpp"
 #include "src/geometry/character/CharacterSdfQueryStats.hpp"
 #include "src/geometry/character/CharacterSurfaceGroup.hpp"
@@ -412,6 +414,15 @@ struct PackedCharacterBodyInfo {
     uint32_t ellipsoidCount = 0u;
     uint32_t roundedBoxCount = 0u;
     uint32_t visiblePrimitiveCount = 0u;
+    uint32_t hairWordOffset = 0u;
+    uint32_t hairStrandCount = 0u;
+    uint32_t hairCandidateCount = 0u;
+    uint32_t hairRejectedCount = 0u;
+    uint32_t hairWordCount = 0u;
+    uint32_t hairBvhNodeCount = 0u;
+    float hairBuildMs = 0.0f;
+    glm::vec3 hairBoundsMin{0.0f};
+    glm::vec3 hairBoundsMax{0.0f};
 };
 
 bool appendCharacterFieldBody(CharacterInstance& instance,
@@ -1669,10 +1680,68 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
     const uint32_t skinWordOffset = CharacterSkinGpuSidecar::append(
         words, profile.skin, wrinkleDrivers, nailFrames,
         characterVisualizationSkinInspectionMode(mode), &nailAppearance);
+    // Compact bounded hair block appended immediately after the unchanged
+    // 286-word v3 skin sidecar (offset derived as skinWordOffset + 286; the
+    // 192 B body record and skin sidecar layout are untouched). Generation
+    // uses the same visible epidermis primitives, pose and deterministic seed.
+    uint32_t hairWordOffset = 0u;
+    uint32_t hairStrandCount = 0u;
+    uint32_t hairCandidateCount = 0u;
+    uint32_t hairRejectedCount = 0u;
+    uint32_t hairWordCount = 0u;
+    uint32_t hairBvhNodeCount = 0u;
+    float hairBuildMs = 0.0f;
+    glm::vec3 hairBoundsMin(std::numeric_limits<float>::max());
+    glm::vec3 hairBoundsMax(std::numeric_limits<float>::lowest());
+    const bool hairLayerVisible =
+        (layerMask & anatomicalLayerBit(AnatomicalLayer::HairClothing)) != 0u;
+    std::vector<CharacterHairStrand> hairStrands;
+    if (hairLayerVisible) {
+        const auto hb0 = std::chrono::steady_clock::now();
+        hairStrands = CharacterHairSystem::generate(
+            visible, profile, instance.skeleton(), pose, timeSeconds,
+            CharacterHairGpuBuffer::kMaxStrands, &hairCandidateCount,
+            &hairRejectedCount);
+        const auto hb1 = std::chrono::steady_clock::now();
+        hairBuildMs = std::chrono::duration<float, std::milli>(hb1 - hb0)
+                          .count();
+        if (!hairStrands.empty()) {
+            for (const CharacterHairStrand& s : hairStrands) {
+                const float r = std::max({s.rootRadius, s.midRadius,
+                                          s.tipRadius});
+                hairBoundsMin = glm::min(
+                    hairBoundsMin,
+                    glm::min(s.root, glm::min(s.mid, s.tip)) - glm::vec3(r));
+                hairBoundsMax = glm::max(
+                    hairBoundsMax,
+                    glm::max(s.root, glm::max(s.mid, s.tip)) + glm::vec3(r));
+            }
+            hairStrandCount = static_cast<uint32_t>(hairStrands.size());
+        }
+    }
+    uint32_t hairOffsetOut = 0u;
+    if (CharacterHairGpuBuffer::append(
+            words, hairStrands, profile.hair,
+            characterVisualizationHairInspectionMode(mode),
+            kCharacterSdfMaxWords, hairOffsetOut)) {
+        hairWordOffset = hairOffsetOut;
+        CharacterHairGpuHeader hairHeader;
+        if (CharacterHairGpuBuffer::decodeHeader(
+                words, hairWordOffset, hairHeader)) {
+            hairWordCount = hairHeader.totalWords;
+            hairBvhNodeCount = hairHeader.nodeCount;
+        }
+    }
     DynamicSdfBodyGpu body{};
     body.posType = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f);
     body.rot = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
-    setBodyBounds(body, field.boundsMin, field.boundsMax);
+    glm::vec3 bodyBoundsMin = field.boundsMin;
+    glm::vec3 bodyBoundsMax = field.boundsMax;
+    if (hairStrandCount > 0u) {
+        bodyBoundsMin = glm::min(bodyBoundsMin, hairBoundsMin);
+        bodyBoundsMax = glm::max(bodyBoundsMax, hairBoundsMax);
+    }
+    setBodyBounds(body, bodyBoundsMin, bodyBoundsMax);
     body.shape = glm::vec4(
         static_cast<float>(field.primitiveCount),
         static_cast<float>(field.sweepCount),
@@ -1711,6 +1780,15 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
         outInfo->roundedBoxCount = roundedBoxCount;
         outInfo->visiblePrimitiveCount =
             static_cast<uint32_t>(visible.size());
+        outInfo->hairWordOffset = hairWordOffset;
+        outInfo->hairStrandCount = hairStrandCount;
+        outInfo->hairCandidateCount = hairCandidateCount;
+        outInfo->hairRejectedCount = hairRejectedCount;
+        outInfo->hairWordCount = hairWordCount;
+        outInfo->hairBvhNodeCount = hairBvhNodeCount;
+        outInfo->hairBuildMs = hairBuildMs;
+        outInfo->hairBoundsMin = hairBoundsMin;
+        outInfo->hairBoundsMax = hairBoundsMax;
     }
     return true;
 }
@@ -4511,6 +4589,142 @@ bool HumanCharacterStudioController::commitSkinMaterialEdit(
     return true;
 }
 
+bool HumanCharacterStudioController::commitHairMaterialEdit() {
+    if (!configured_) return false;
+    editProfile_.sanitize();
+    std::string error;
+    if (!editProfile_.validate(&error)) {
+        std::cerr << "[HumanCharacter] invalid hair profile: " << error
+                  << std::endl;
+        return false;
+    }
+    DynamicSdfBodyGpu* primary = nullptr;
+    for (DynamicSdfBodyGpu& body : bodies_) {
+        if (body.meta.w == DynamicSdfBodyGpu::kCharacterField) {
+            primary = &body;
+            break;
+        }
+    }
+    if (!primary || primary->cutMax.z < 0.5f) {
+        return commitAnatomyEdit(0u);
+    }
+    const uint32_t skinOffset =
+        static_cast<uint32_t>(primary->cutMax.z + 0.5f);
+    if (static_cast<uint64_t>(skinOffset) +
+            CharacterSkinGpuSidecar::kTotalWords > characterWords_.size())
+        return commitAnatomyEdit(0u);
+    const uint32_t hairOffset =
+        skinOffset + CharacterSkinGpuSidecar::kTotalWords;
+    CharacterHairGpuHeader oldHeader;
+    if (!CharacterHairGpuBuffer::decodeHeaderAfterSkin(
+            characterWords_, skinOffset, oldHeader)) {
+        return commitAnatomyEdit(0u);
+    }
+    // Primary hair block must be the trailing block for an in-place resize;
+    // multi-character scenes with following social blocks fall back to the
+    // existing body repack path.
+    if (static_cast<uint64_t>(hairOffset) + oldHeader.totalWords !=
+            characterWords_.size() &&
+        characterWords_.size() > static_cast<size_t>(hairOffset) +
+                                      oldHeader.totalWords) {
+        if (!character_.setAnatomyProfile(editProfile_, &error, 0u)) {
+            std::cerr << "[HumanCharacter] failed to apply hair edit: "
+                      << error << std::endl;
+            return false;
+        }
+        rebuildBodies();
+        ++diagnostics_.hairIncrementalUpdateCount;
+        return true;
+    }
+
+    const auto hb0 = std::chrono::steady_clock::now();
+    std::vector<CharacterHairStrand> strands;
+    uint32_t candidateCount = 0u;
+    uint32_t rejectedCount = 0u;
+    const uint64_t hairLayerMask = editProfile_.effectiveLayerMask();
+    const bool hairVisible =
+        (hairLayerMask & anatomicalLayerBit(AnatomicalLayer::HairClothing)) != 0u;
+    if (hairVisible && configured_) {
+        const auto& prims = character_.anatomyDeformer().primitives();
+        const uint32_t availableWords = static_cast<uint32_t>(
+            kCharacterSdfMaxWords - hairOffset);
+        const uint32_t maxStrands =
+            CharacterHairGpuBuffer::maxStrandsForWordBudget(availableWords);
+        strands = CharacterHairSystem::generate(
+            prims, editProfile_, character_.skeleton(),
+            character_.pose(), sceneTimeSeconds_, maxStrands,
+            &candidateCount, &rejectedCount);
+    }
+    const auto hb1 = std::chrono::steady_clock::now();
+    const float hairBuildMs = std::chrono::duration<float, std::milli>(
+        hb1 - hb0).count();
+
+    std::vector<glm::vec4> rewritten;
+    rewritten.reserve(static_cast<size_t>(hairOffset) +
+                      CharacterHairGpuBuffer::kMaxWords);
+    rewritten.insert(rewritten.end(), characterWords_.begin(),
+                     characterWords_.begin() + hairOffset);
+    uint32_t newOffset = 0u;
+    if (!CharacterHairGpuBuffer::append(
+            rewritten, strands, editProfile_.hair,
+            characterVisualizationHairInspectionMode(
+                editProfile_.visualizationMode),
+            kCharacterSdfMaxWords, newOffset) ||
+        newOffset != hairOffset) {
+        return commitAnatomyEdit(0u);
+    }
+    if (!character_.setAnatomyProfile(editProfile_, &error, 0u)) {
+        std::cerr << "[HumanCharacter] failed to apply hair material edit: "
+                  << error << std::endl;
+        return false;
+    }
+    characterWords_ = std::move(rewritten);
+    CharacterHairGpuHeader newHeader;
+    uint32_t strandCount = 0u;
+    uint32_t nodeCount = 0u;
+    uint32_t wordCount = 0u;
+    if (CharacterHairGpuBuffer::decodeHeader(characterWords_, newOffset,
+                                             newHeader)) {
+        strandCount = newHeader.strandCount;
+        nodeCount = newHeader.nodeCount;
+        wordCount = newHeader.totalWords;
+    }
+    // Expand the primary body AABB to cover the regenerated strand extents.
+    glm::vec3 bmin = glm::vec3(primary->boundsMin);
+    glm::vec3 bmax = glm::vec3(primary->boundsMax);
+    // Shrink bounds back to the SDF field first (stored field bounds are not
+    // separately retained; keep existing union if hair shrank, which is safe
+    // and conservative).
+    for (const CharacterHairStrand& s : strands) {
+        const float r = std::max({s.rootRadius, s.midRadius, s.tipRadius});
+        bmin = glm::min(bmin, glm::min(s.root, glm::min(s.mid, s.tip)) -
+                                 glm::vec3(r));
+        bmax = glm::max(bmax, glm::max(s.root, glm::max(s.mid, s.tip)) +
+                                 glm::vec3(r));
+    }
+    setBodyBounds(*primary, bmin, bmax);
+    diagnostics_.hairStrandCount = strandCount;
+    diagnostics_.hairCandidateCount = candidateCount;
+    diagnostics_.hairRejectedCount = rejectedCount;
+    diagnostics_.hairWordCount = wordCount;
+    diagnostics_.hairBytes = wordCount * static_cast<uint32_t>(sizeof(glm::vec4));
+    diagnostics_.hairBvhNodeCount = nodeCount;
+    diagnostics_.lastHairBuildMs = hairBuildMs;
+    diagnostics_.characterSdfWordCount =
+        static_cast<uint32_t>(characterWords_.size());
+    diagnostics_.gpuUploadBytes = static_cast<uint32_t>(
+        bodies_.size() * sizeof(DynamicSdfBodyGpu) +
+        characterWords_.size() * sizeof(glm::vec4) +
+        sizeof(DynamicSdfParamsGpu));
+    ++diagnostics_.poseUpdateCount;
+    ++diagnostics_.hairIncrementalUpdateCount;
+    poseDirty_ = false;
+    profileDirty_ = false;
+    activationDirty_ = false;
+    bodiesDirty_ = false;
+    return true;
+}
+
 void HumanCharacterStudioController::refreshAfterEdit() {
     if (!configured_) return;
     character_.updateAnatomy(&activation_, sceneTimeSeconds_,
@@ -6713,6 +6927,16 @@ void HumanCharacterStudioController::rebuildBodies() {
     diagnostics_.dynamicCurvedPlateCount = curvedPlateCount;
     diagnostics_.characterSdfWordCount =
         static_cast<uint32_t>(characterWords_.size());
+    diagnostics_.hairStrandCount = primaryInfo.hairStrandCount;
+    diagnostics_.hairCandidateCount = primaryInfo.hairCandidateCount;
+    diagnostics_.hairRejectedCount = primaryInfo.hairRejectedCount;
+    diagnostics_.hairWordCount = primaryInfo.hairWordCount;
+    diagnostics_.hairBytes = primaryInfo.hairWordCount *
+        static_cast<uint32_t>(sizeof(glm::vec4));
+    diagnostics_.hairBvhNodeCount = primaryInfo.hairBvhNodeCount;
+    diagnostics_.hairPeakCapacityStrands =
+        CharacterHairGpuBuffer::kMaxStrands;
+    diagnostics_.lastHairBuildMs = primaryInfo.hairBuildMs;
     diagnostics_.characterSdfBvhNodeCount = primitiveNodeCount;
     diagnostics_.characterSdfGroupNodeCount = groupNodeCount;
     if (model.valid()) {

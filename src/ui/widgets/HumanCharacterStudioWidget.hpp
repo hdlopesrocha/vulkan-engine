@@ -30,6 +30,7 @@ private:
     void renderTendonFasciaEditor();
     void renderFatEditor();
     void renderSkinEditor();
+    void renderHairEditor();
     void renderFaceEditor();
     void renderEarNoseEditor();
     void renderHandEditor();
@@ -51,6 +52,7 @@ private:
     int section_ = 0;
     int faceSubPage_ = 0;
     int selectedRegion_ = 0;
+    int selectedHairDomain_ = 0;
     int selectedBone_ = 0;
     int selectedTooth_ = 0;
     int selectedMuscle_ = 0;

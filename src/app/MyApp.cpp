@@ -45,6 +45,7 @@
 #include "src/world/characters/HumanVoiceSpeechValidationProject.hpp"
 #include "src/world/characters/HumanLocomotionValidationProject.hpp"
 #include "src/core/character/CharacterAnatomyValidation.hpp"
+#include "src/core/character/HairBiologyProfile.hpp"
 #include "src/core/character/IndividualVariationGenerator.hpp"
 #include "src/core/character/IndividualVariationRequest.hpp"
 #include "src/core/character/ReferenceDatasetLibrary.hpp"
@@ -3926,6 +3927,19 @@ void MyApp::prepareSceneViewFrame(uint32_t frameIdx) {
             state.tab->typeId() == scene::kFootballStadiumType);
         state.renderer->setVehicleCompactFlatShader(
             state.tab->typeId() == scene::kVehicleLabType);
+        const bool humanPane =
+            state.tab->typeId() == scene::kHumanCharacterType ||
+            state.tab->typeId() ==
+                HumanAnatomyValidationProject::kSceneTypeId ||
+            state.tab->typeId() ==
+                HumanLocomotionValidationProject::kSceneTypeId ||
+            state.tab->typeId() ==
+                HumanEnvironmentInteractionValidationProject::kSceneTypeId ||
+            state.tab->typeId() ==
+                HumanSocialInteractionValidationProject::kSceneTypeId ||
+            state.tab->typeId() ==
+                HumanVoiceSpeechValidationProject::kSceneTypeId;
+        state.renderer->setCharacterCompactFlatShader(humanPane);
         state.renderer->setProceduralShaderRequired(proceduralShaderTrace_,
                                                     proceduralShaderShade_);
         state.renderer->uploadTable(frameIdx);
@@ -4339,6 +4353,15 @@ struct ValidationSweepFrame {
     std::string expression;
     std::array<float, kFacialActionCount> actionWeights{};
     float faceAsymmetry = 0.0f;
+    bool hasHair = false;
+    HairBiologyProfile hair;
+    bool hasHairFaceOverride = false;
+    float hairBrowThickness = 0.5f;
+    float hairBrowProminence = 0.5f;
+    float hairUpperLash = 0.44f;
+    float hairLowerLash = 0.22f;
+    float hairEyelashLength = 0.5f;
+    float hairEyelashThickness = 0.5f;
     const char* mode = nullptr;
     const char* pose = nullptr;
     const char* gait = nullptr;
@@ -4915,6 +4938,257 @@ const std::vector<ValidationSweepFrame>& humanAnatomySweepFrames() {
                    0.30f, 0.16f, 0.55f, 0.30f, 0.28f);
         addPigment("pig_regional_sole", "lower-limb-foot-plantar", true,
                    0.30f, 0.16f, 0.55f, 0.30f, 0.28f);
+        // Task 05 deterministic hair biology/geometry/pigmentation/LOD/diagnostic
+        // matrix (parameter-based labels only; no identity/population labels).
+        auto addHair = [&](const char* name, const char* view,
+                           std::function<void(HairBiologyProfile&)> mutate,
+                           const char* mode = nullptr,
+                           const char* pose = nullptr) {
+            ValidationSweepFrame frame;
+            frame.name = name;
+            frame.viewKey = view;
+            frame.hasHair = true;
+            frame.hair = HairBiologyProfile{};
+            if (mutate) mutate(frame.hair);
+            frame.mode = mode;
+            frame.pose = pose;
+            add(frame);
+        };
+        addHair("hair_neutral_default", "head-front", nullptr);
+        addHair("hair_neutral_profile", "head-three-quarter-left", nullptr);
+        addHair("hair_dense_straight_short", "head-front",
+                [](HairBiologyProfile& h) {
+                    h.scalpDensity = 1.0f;
+                    h.scalpLengthMm = 9.0f;
+                    h.curlAmount = 0.0f;
+                    h.waviness = 0.0f;
+                    h.fibreDiameterMicrometres = 82.0f;
+                    for (size_t i = 0; i < kHairDomainCount; ++i)
+                        if (hairDomainIsScalp(static_cast<HairDomain>(i)))
+                            h.regionalDensity[i] = 1.0f;
+                });
+        addHair("hair_dense_straight_long", "head-three-quarter-left",
+                [](HairBiologyProfile& h) {
+                    h.scalpDensity = 0.95f;
+                    h.scalpLengthMm = 185.0f;
+                    h.curlAmount = 0.02f;
+                    h.waviness = 0.03f;
+                    h.taper = 0.32f;
+                    for (size_t i = 0; i < kHairDomainCount; ++i)
+                        if (hairDomainIsScalp(static_cast<HairDomain>(i)))
+                            h.regionalDensity[i] = 1.0f;
+                    for (HairDomain d : {HairDomain::Chin, HairDomain::Jaw,
+                                         HairDomain::Moustache, HairDomain::Cheeks})
+                        h.regionalDensity[static_cast<size_t>(d)] = 1.0f;
+                    h.beardLengthMm = 16.0f;
+                    h.moustacheLengthMm = 10.0f;
+                });
+        addHair("hair_wavy", "head-three-quarter-left",
+                [](HairBiologyProfile& h) {
+                    h.scalpLengthMm = 70.0f;
+                    h.curlAmount = 0.18f;
+                    h.curlRadiusMm = 60.0f;
+                    h.waviness = 0.65f;
+                    h.clumping = 0.4f;
+                });
+        addHair("hair_curly", "head-three-quarter-left",
+                [](HairBiologyProfile& h) {
+                    h.scalpLengthMm = 62.0f;
+                    h.curlAmount = 1.0f;
+                    h.curlRadiusMm = 11.0f;
+                    h.waviness = 0.25f;
+                    h.clumping = 0.45f;
+                    h.fibreDiameterMicrometres = 64.0f;
+                });
+        addHair("hair_short_cropped", "head-left-profile",
+                [](HairBiologyProfile& h) {
+                    h.scalpLengthMm = 5.0f;
+                    h.curlAmount = 0.15f;
+                    h.waviness = 0.10f;
+                });
+        addHair("hair_long", "head-left-profile",
+                [](HairBiologyProfile& h) {
+                    h.scalpLengthMm = 210.0f;
+                    h.waviness = 0.20f;
+                    h.curlAmount = 0.12f;
+                });
+        addHair("hair_hairline_high", "closeup-forehead-brow",
+                [](HairBiologyProfile& h) { h.hairlineHeight = 0.95f; });
+        addHair("hair_temporal_recession", "head-three-quarter-left",
+                [](HairBiologyProfile& h) {
+                    h.temporalRecession = 0.95f;
+                    h.hairlineShape = 0.9f;
+                });
+        addHair("hair_crown_thin", "head-top",
+                [](HairBiologyProfile& h) {
+                    h.crownCoverage = 0.12f;
+                    h.hairlineHeight = 0.35f;
+                    h.scalpDensity = 0.28f;
+                    h.regionalDensity[static_cast<size_t>(
+                        HairDomain::ScalpVertex)] = 0.16f;
+                    h.regionalDensity[static_cast<size_t>(
+                        HairDomain::ScalpCrown)] = 0.10f;
+                });
+        addHair("hair_sideburns_long", "closeup-ear-left",
+                [](HairBiologyProfile& h) {
+                    h.sideburnLength = 1.0f;
+                    h.regionalDensity[static_cast<size_t>(HairDomain::Sideburns)] = 1.0f;
+                    h.regionalLengthScale[static_cast<size_t>(HairDomain::Sideburns)] = 1.6f;
+                });
+        addHair("hair_beard_sparse", "closeup-jaw-chin",
+                [](HairBiologyProfile& h) {
+                    for (HairDomain d : {HairDomain::Moustache, HairDomain::Chin,
+                                         HairDomain::Jaw, HairDomain::Cheeks})
+                        h.regionalDensity[static_cast<size_t>(d)] = 0.25f;
+                    h.beardLengthMm = 6.0f;
+                    h.moustacheLengthMm = 5.0f;
+                });
+        addHair("hair_beard_dense_long", "closeup-jaw-chin",
+                [](HairBiologyProfile& h) {
+                    for (HairDomain d : {HairDomain::Moustache, HairDomain::Chin,
+                                         HairDomain::Jaw, HairDomain::Cheeks,
+                                         HairDomain::Sideburns})
+                        h.regionalDensity[static_cast<size_t>(d)] = 1.0f;
+                    h.beardLengthMm = 28.0f;
+                    h.moustacheLengthMm = 16.0f;
+                    h.beardGrooming = 0.10f;
+                    h.curlAmount = 0.45f;
+                    h.curlRadiusMm = 19.0f;
+                });
+        addHair("hair_beard_groomed", "closeup-jaw-chin",
+                [](HairBiologyProfile& h) {
+                    for (HairDomain d : {HairDomain::Moustache, HairDomain::Chin,
+                                         HairDomain::Jaw, HairDomain::Cheeks,
+                                         HairDomain::Sideburns})
+                        h.regionalDensity[static_cast<size_t>(d)] = 1.0f;
+                    h.beardLengthMm = 18.0f;
+                    h.moustacheLengthMm = 12.0f;
+                    h.beardGrooming = 1.0f;
+                    h.curlAmount = 0.10f;
+                });
+        addHair("hair_moustache_variation", "closeup-philtrum",
+                [](HairBiologyProfile& h) {
+                    h.moustacheLengthMm = 16.0f;
+                    h.regionalDensity[static_cast<size_t>(HairDomain::Moustache)] = 0.9f;
+                });
+        addHair("hair_eyebrow_sparse", "closeup-eyebrows-eyelashes", nullptr);
+        f.back().hasHairFaceOverride = true;
+        f.back().hairBrowThickness = 0.12f;
+        f.back().hairBrowProminence = 0.35f;
+        addHair("hair_eyebrow_dense", "closeup-eyebrows-eyelashes", nullptr);
+        f.back().hasHairFaceOverride = true;
+        f.back().hairBrowThickness = 0.95f;
+        f.back().hairBrowProminence = 0.80f;
+        addHair("hair_eyelash_sparse", "closeup-eyelash", nullptr);
+        f.back().hasHairFaceOverride = true;
+        f.back().hairUpperLash = 0.10f;
+        f.back().hairLowerLash = 0.04f;
+        f.back().hairEyelashLength = 0.55f;
+        f.back().hairEyelashThickness = 0.35f;
+        addHair("hair_eyelash_dense", "closeup-eyelash", nullptr);
+        f.back().hasHairFaceOverride = true;
+        f.back().hairUpperLash = 0.28f;
+        f.back().hairLowerLash = 0.12f;
+        f.back().hairEyelashLength = 0.60f;
+        f.back().hairEyelashThickness = 0.50f;
+        addHair("hair_body_sparse", "closeup-muscle-chest",
+                [](HairBiologyProfile& h) {
+                    for (HairDomain d : {HairDomain::Chest, HairDomain::Abdomen,
+                                         HairDomain::Back, HairDomain::UpperArms,
+                                         HairDomain::Forearms, HairDomain::Legs,
+                                         HairDomain::DorsalHands, HairDomain::DorsalFeet})
+                        h.regionalDensity[static_cast<size_t>(d)] = 0.06f;
+                    h.bodyHairLengthMm = 5.0f;
+                    h.vellusFraction = 0.55f;
+                });
+        addHair("hair_body_dense_regional", "closeup-muscle-chest",
+                [](HairBiologyProfile& h) {
+                    for (HairDomain d : {HairDomain::Chest, HairDomain::Abdomen,
+                                         HairDomain::Back, HairDomain::UpperArms,
+                                         HairDomain::Forearms, HairDomain::Legs,
+                                         HairDomain::DorsalHands, HairDomain::DorsalFeet})
+                        h.regionalDensity[static_cast<size_t>(d)] = 1.0f;
+                    h.bodyHairLengthMm = 16.0f;
+                    h.curlAmount = 0.45f;
+                    h.curlRadiusMm = 22.0f;
+                    h.waviness = 0.35f;
+                });
+        addHair("hair_body_arm", "closeup-muscle-forearm",
+                [](HairBiologyProfile& h) {
+                    h.regionalDensity[static_cast<size_t>(HairDomain::Forearms)] = 1.0f;
+                    h.regionalDensity[static_cast<size_t>(HairDomain::UpperArms)] = 0.85f;
+                    h.regionalDensity[static_cast<size_t>(HairDomain::DorsalHands)] = 0.35f;
+                    h.bodyHairLengthMm = 15.0f;
+                    h.regionalLengthScale[static_cast<size_t>(HairDomain::Forearms)] = 1.25f;
+                });
+        addHair("hair_body_leg", "closeup-leg-left",
+                [](HairBiologyProfile& h) {
+                    h.regionalDensity[static_cast<size_t>(HairDomain::Legs)] = 1.0f;
+                    h.bodyHairLengthMm = 16.0f;
+                    h.regionalCurlScale[static_cast<size_t>(HairDomain::Legs)] = 1.3f;
+                });
+        addHair("hair_pigment_dark", "closeup-forehead-brow",
+                [](HairBiologyProfile& h) {
+                    h.pigmentation.eumelanin = 0.95f;
+                    h.pigmentation.pheomelanin = 0.08f;
+                    h.pigmentation.greyWhiteFraction = 0.0f;
+                });
+        addHair("hair_pigment_light", "closeup-forehead-brow",
+                [](HairBiologyProfile& h) {
+                    h.pigmentation.eumelanin = 0.07f;
+                    h.pigmentation.pheomelanin = 0.12f;
+                    h.pigmentation.greyWhiteFraction = 0.02f;
+                });
+        addHair("hair_pigment_red_yellow", "closeup-forehead-brow",
+                [](HairBiologyProfile& h) {
+                    h.pigmentation.eumelanin = 0.16f;
+                    h.pigmentation.pheomelanin = 0.88f;
+                    h.pigmentation.greyWhiteFraction = 0.0f;
+                });
+        addHair("hair_pigment_grey_white", "closeup-forehead-brow",
+                [](HairBiologyProfile& h) {
+                    h.pigmentation.eumelanin = 0.22f;
+                    h.pigmentation.pheomelanin = 0.10f;
+                    h.pigmentation.greyWhiteFraction = 0.88f;
+                });
+        addHair("hair_natural_variation_high", "closeup-forehead-brow",
+                [](HairBiologyProfile& h) {
+                    h.pigmentation.fibreVariation = 0.70f;
+                    h.perStrandVariation = 0.70f;
+                    h.pigmentation.regionalVariation = 0.55f;
+                });
+        addHair("hair_head_turn_pose", "head-three-quarter-left", nullptr,
+                nullptr, "head-rotation");
+        addHair("hair_lod_near_closeup", "closeup-face",
+                [](HairBiologyProfile& h) {
+                    h.scalpLengthMm = 45.0f;
+                    h.curlAmount = 0.25f;
+                });
+        addHair("hair_lod_medium_full", "muscle-anterior-full",
+                [](HairBiologyProfile& h) {
+                    h.scalpLengthMm = 45.0f;
+                    h.curlAmount = 0.25f;
+                });
+        addHair("hair_lod_far_full", "front",
+                [](HairBiologyProfile& h) {
+                    h.scalpLengthMm = 45.0f;
+                    h.curlAmount = 0.25f;
+                });
+        addHair("hair_occipital_medium", "muscle-posterior-full", nullptr);
+        addHair("hair_diag_density", "head-front",
+                [](HairBiologyProfile& h) { h.scalpDensity = 0.9f; },
+                "hair-density");
+        addHair("hair_diag_direction", "head-three-quarter-left", nullptr,
+                "hair-direction");
+        addHair("hair_diag_roots", "closeup-forehead-brow", nullptr,
+                "hair-roots");
+        addHair("hair_diag_pigment", "closeup-forehead-brow", nullptr,
+                "hair-pigment");
+        addHair("hair_diag_hairline", "closeup-forehead-brow", nullptr,
+                "hairline-coverage");
+        addHair("hair_diag_lod", "front", nullptr, "hair-lod");
+        // Configure existing facial brow/eyelash controls for the dedicated
+        // sparse/dense comparison frames through faceFields below.
         return f;
     }();
     return frames;
@@ -4932,6 +5206,21 @@ std::vector<const ValidationSweepFrame*> activeValidationSweepFrames(
     for (const ValidationSweepFrame& frame : humanAnatomySweepFrames())
         if (validationSweepFrameSelected(frame, filter))
             active.push_back(&frame);
+    // Optional inclusive/exclusive slice (start:end) for splitting long
+    // Maximum sweeps into cache/device-reset-safe batches.
+    if (const char* range = std::getenv("VULKAN_HUMAN_ANATOMY_SWEEP_RANGE");
+        range && *range) {
+        int start = 0;
+        int end = static_cast<int>(active.size());
+        if (std::sscanf(range, "%d:%d", &start, &end) >= 1) {
+            start = std::clamp(start, 0, static_cast<int>(active.size()));
+            end = std::clamp(end, start,
+                             static_cast<int>(active.size()));
+            std::vector<const ValidationSweepFrame*> sliced(
+                active.begin() + start, active.begin() + end);
+            active.swap(sliced);
+        }
+    }
     return active;
 }
 
@@ -4964,6 +5253,17 @@ void MyApp::setAnatomyKeyDirOverride(bool enabled, const glm::vec3& dir) {
 }
 
 void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
+    if (sceneRenderer && sceneRenderer->octreeRaymarchRenderer) {
+        // Human character scenes use the RADV ACO-safe compact character flat
+        // module (full character field + hair retained; static background
+        // simplified). Opt out with VULKAN_OCTREE_COMPACT_CHARACTER_SHADE=0.
+        const char* compactEnv =
+            std::getenv("VULKAN_OCTREE_COMPACT_CHARACTER_SHADE");
+        const bool compact =
+            !compactEnv || !*compactEnv || std::strcmp(compactEnv, "0") != 0;
+        sceneRenderer->octreeRaymarchRenderer
+            ->setCharacterCompactFlatShader(compact);
+    }
     if (!humanCharacterController_.configured()) return;
     const char* biomechOffEnv = std::getenv("VULKAN_HUMAN_ANATOMY_BIOMECH_OFF");
     const std::string biomechKey =
@@ -5104,6 +5404,23 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
             edit.face.asymmetry = base.face.asymmetry;
             edit.leftFoot.toeCurl = base.leftFoot.toeCurl;
             edit.rightFoot.toeCurl = base.rightFoot.toeCurl;
+            const bool hairChanged = sweepFrame->hasHair ||
+                humanCharacterAppliedHairSweepFrame_;
+            edit.hair = sweepFrame->hasHair ? sweepFrame->hair : base.hair;
+            edit.face.browThickness = base.face.browThickness;
+            edit.face.browProminence = base.face.browProminence;
+            edit.face.upperEyelashDensity = base.face.upperEyelashDensity;
+            edit.face.lowerEyelashDensity = base.face.lowerEyelashDensity;
+            edit.face.eyelashLength = base.face.eyelashLength;
+            edit.face.eyelashThickness = base.face.eyelashThickness;
+            if (sweepFrame->hasHairFaceOverride) {
+                edit.face.browThickness = sweepFrame->hairBrowThickness;
+                edit.face.browProminence = sweepFrame->hairBrowProminence;
+                edit.face.upperEyelashDensity = sweepFrame->hairUpperLash;
+                edit.face.lowerEyelashDensity = sweepFrame->hairLowerLash;
+                edit.face.eyelashLength = sweepFrame->hairEyelashLength;
+                edit.face.eyelashThickness = sweepFrame->hairEyelashThickness;
+            }
             const uint64_t flags = sweepFrame->flags;
             const bool skinChanged = (flags & (kSweepMelanin | kSweepRoughness |
                 kSweepPore | kSweepSss | kSweepOiliness | kSweepWrinkle |
@@ -5112,7 +5429,8 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
                 kSweepFreckle | kSweepPigmentModel | kSweepEumelanin |
                 kSweepPheomelanin | kSweepOxyHaemoglobin |
                 kSweepDeoxyHaemoglobin | kSweepCarotenoid)) != 0u;
-            const bool faceChanged = (flags & (kSweepUpperLash |
+            const bool faceChanged = sweepFrame->hasHairFaceOverride ||
+                (flags & (kSweepUpperLash |
                 kSweepLowerLash | kSweepBlinkLeft | kSweepBlinkRight |
                 kSweepSquint | kSweepGaze | kSweepFrontalis |
                 kSweepEyelidFold | kSweepEyelidMargin |
@@ -5247,9 +5565,9 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
                             static_cast<FacialAction>(i), w);
                 }
             }
-            if (skinChanged || faceChanged || feetChanged) {
+            if (skinChanged || faceChanged || feetChanged || hairChanged) {
                 uint64_t dirty = 0;
-                if (skinChanged) dirty |= kAllCharacterRegionsMask;
+                if (skinChanged || hairChanged) dirty |= kAllCharacterRegionsMask;
                 if (faceChanged) {
                     for (CharacterRegion r : {
                              CharacterRegion::Head, CharacterRegion::Face,
@@ -5277,6 +5595,7 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
             std::cout << "[HumanCharacter] validation sweep frame="
                       << frameIndex << " name=" << sweepFrame->name
                       << " view=" << sweepFrame->viewKey << std::endl;
+            humanCharacterAppliedHairSweepFrame_ = sweepFrame->hasHair;
             humanCharacterAppliedSweepFrame_ = frameIndex;
         }
     }
@@ -5334,7 +5653,14 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
             "VULKAN_HUMAN_ANATOMY_BLINK_LEFT",
             "VULKAN_HUMAN_ANATOMY_BLINK_RIGHT",
             "VULKAN_HUMAN_ANATOMY_SQUINT",
-            "VULKAN_HUMAN_ANATOMY_TOE_CURL"};
+            "VULKAN_HUMAN_ANATOMY_TOE_CURL",
+            "VULKAN_HUMAN_ANATOMY_HAIR_OFF",
+            "VULKAN_HUMAN_ANATOMY_HAIR_DENSITY",
+            "VULKAN_HUMAN_ANATOMY_HAIR_LENGTH_MM",
+            "VULKAN_HUMAN_ANATOMY_HAIR_CURL_AMOUNT",
+            "VULKAN_HUMAN_ANATOMY_HAIR_CURL_RADIUS_MM",
+            "VULKAN_HUMAN_ANATOMY_HAIR_BEARD_LENGTH_MM",
+            "VULKAN_HUMAN_ANATOMY_HAIR_BODY_LENGTH_MM"};
         std::string key;
         for (const char* name : skins) {
             if (const char* value = envValue(name)) {
@@ -5357,6 +5683,7 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
             };
             bool skinChanged = false;
             bool faceChanged = false;
+            bool hairChanged = false;
             const bool explicitPigmentModelEnv =
                 envValue("VULKAN_HUMAN_ANATOMY_USE_PIGMENT_MODEL") != nullptr ||
                 envValue("VULKAN_HUMAN_ANATOMY_EUMELANIN") != nullptr ||
@@ -5517,6 +5844,56 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
                 edit.rightFoot.toeCurl.fill(curl);
                 feetChanged = true;
             }
+            // Capture/benchmark hair overrides (applied through the existing
+            // incremental hair-only commit path; no geometry rebuild).
+            if (const char* value =
+                    envValue("VULKAN_HUMAN_ANATOMY_HAIR_OFF")) {
+                const bool off = std::strcmp(value, "0") != 0 &&
+                                 std::strcmp(value, "false") != 0;
+                if (off) {
+                    edit.hair.scalpDensity = 0.0f;
+                    edit.hair.regionalDensity.fill(0.0f);
+                }
+                hairChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_HAIR_DENSITY")) {
+                const float density = std::clamp(
+                    parse("VULKAN_HUMAN_ANATOMY_HAIR_DENSITY",
+                          edit.hair.scalpDensity), 0.0f, 1.0f);
+                edit.hair.scalpDensity = density;
+                edit.hair.regionalDensity.fill(density);
+                hairChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_HAIR_LENGTH_MM")) {
+                edit.hair.scalpLengthMm = std::clamp(
+                    parse("VULKAN_HUMAN_ANATOMY_HAIR_LENGTH_MM",
+                          edit.hair.scalpLengthMm), 0.5f, 400.0f);
+                hairChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_HAIR_CURL_AMOUNT")) {
+                edit.hair.curlAmount = std::clamp(
+                    parse("VULKAN_HUMAN_ANATOMY_HAIR_CURL_AMOUNT",
+                          edit.hair.curlAmount), 0.0f, 1.0f);
+                hairChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_HAIR_CURL_RADIUS_MM")) {
+                edit.hair.curlRadiusMm = std::clamp(
+                    parse("VULKAN_HUMAN_ANATOMY_HAIR_CURL_RADIUS_MM",
+                          edit.hair.curlRadiusMm), 3.0f, 500.0f);
+                hairChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_HAIR_BEARD_LENGTH_MM")) {
+                edit.hair.beardLengthMm = std::clamp(
+                    parse("VULKAN_HUMAN_ANATOMY_HAIR_BEARD_LENGTH_MM",
+                          edit.hair.beardLengthMm), 0.3f, 80.0f);
+                hairChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_HAIR_BODY_LENGTH_MM")) {
+                edit.hair.bodyHairLengthMm = std::clamp(
+                    parse("VULKAN_HUMAN_ANATOMY_HAIR_BODY_LENGTH_MM",
+                          edit.hair.bodyHairLengthMm), 0.3f, 80.0f);
+                hairChanged = true;
+            }
             uint64_t dirty = 0;
             if (skinChanged) dirty |= kAllCharacterRegionsMask;
             if (faceChanged) {
@@ -5537,6 +5914,7 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
                 }
             }
             if (dirty != 0) humanCharacterController_.commitAnatomyEdit(dirty);
+            if (hairChanged) humanCharacterController_.commitHairMaterialEdit();
             humanCharacterAppliedSkinEnvKey_ = key;
         }
         if (const char* value = envValue("VULKAN_HUMAN_ANATOMY_KEY_DIR")) {

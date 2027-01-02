@@ -153,4 +153,16 @@ struct CharacterDiagnostics {
     float bvhTraversalAverage = 0.0f;
     float normalEvaluationMs = 0.0f;
     float sdfQueryAverageMs = 0.0f;
+
+    // Task 05 compact hair system diagnostics (measured CPU generation/upload
+    // counters; strand/BVH word counts are exact for the published block).
+    uint32_t hairStrandCount = 0;
+    uint32_t hairCandidateCount = 0;
+    uint32_t hairRejectedCount = 0;
+    uint32_t hairWordCount = 0;
+    uint32_t hairBytes = 0;
+    uint32_t hairBvhNodeCount = 0;
+    uint32_t hairPeakCapacityStrands = 0;
+    float lastHairBuildMs = 0.0f;
+    uint32_t hairIncrementalUpdateCount = 0;
 };

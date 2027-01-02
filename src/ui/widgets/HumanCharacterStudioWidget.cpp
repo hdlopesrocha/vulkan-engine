@@ -21,6 +21,12 @@
 #include "src/core/character/CharacterRegion.hpp"
 #include "src/core/character/CharacterVisualizationMode.hpp"
 #include "src/core/character/SkinOpticalModel.hpp"
+#include "src/core/character/HairBiologyProfile.hpp"
+#include "src/core/character/HairDomain.hpp"
+#include "src/core/character/HairPigmentation.hpp"
+#include "src/core/character/HairSystemMetrics.hpp"
+#include "src/geometry/character/CharacterHairSystem.hpp"
+#include "src/geometry/character/CharacterHairGpuBuffer.hpp"
 #include "src/core/character/FacialAction.hpp"
 #include "src/core/character/FacialExpression.hpp"
 #include "src/core/character/HandGesture.hpp"
@@ -83,6 +89,7 @@ const char* kSections[] = {
     "Cardiopulmonary",
     "Digestive",
     "Character Diagnostics",
+    "Hair Editor",
 };
 
 constexpr int kSectionCount =
@@ -217,6 +224,7 @@ void HumanCharacterStudioWidget::render() {
         case 23: renderCardiopulmonaryEditor(); break;
         case 24: renderDigestiveEditor(); break;
         case 25: renderDiagnostics(); break;
+        case 26: renderHairEditor(); break;
         default: renderDiagnostics(); break;
     }
 }
@@ -1089,6 +1097,220 @@ void HumanCharacterStudioWidget::renderSkinEditor() {
                         sampleWrinkle,
                         skin.wrinkleDepthAt(region, {0.05f, 0.2f, 0.02f},
                                             1.0f, 0.0f, 0.02f, 0.2f) * 1000.0f);
+}
+
+void HumanCharacterStudioWidget::renderHairEditor() {
+    CharacterAnatomyProfile& profile = controller_->editProfile();
+    HairBiologyProfile& hair = profile.hair;
+    bool hairChanged = false;
+    bool geometryChanged = false;
+    bool inspectionChanged = false;
+    auto slider = [&](const char* label, float* value, float lo, float hi,
+                      bool geometry = false) {
+        if (ImGui::SliderFloat(label, value, lo, hi)) {
+            hairChanged = true;
+            if (geometry) geometryChanged = true;
+        }
+    };
+    ImGui::TextDisabled("Hair inspection (appended modes; ids unchanged)");
+    const uint32_t activeHair =
+        characterVisualizationHairInspectionMode(profile.visualizationMode);
+    const char* hairDiagLabels[] = {
+        "Shaded Hair", "Hair Density", "Hair Fibre Direction",
+        "Hair Root Placement", "Hair Pigment", "Hairline Coverage",
+        "Hair LOD"};
+    const CharacterVisualizationMode hairDiagModes[] = {
+        CharacterVisualizationMode::Complete,
+        CharacterVisualizationMode::HairDensity,
+        CharacterVisualizationMode::HairDirection,
+        CharacterVisualizationMode::HairRoots,
+        CharacterVisualizationMode::HairPigment,
+        CharacterVisualizationMode::HairlineCoverage,
+        CharacterVisualizationMode::HairLod};
+    if (ImGui::BeginCombo("Hair Diagnostic Mode",
+                          hairDiagLabels[std::min(activeHair, 6u)])) {
+        for (uint32_t i = 0u; i <= 6u; ++i) {
+            if (ImGui::Selectable(hairDiagLabels[i], activeHair == i)) {
+                profile.visualizationMode = hairDiagModes[i];
+                inspectionChanged = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (activeHair != 0u) {
+        ImGui::TextDisabled(
+            "Density: coverage/region colour. Direction: fibre tangent RGB. "
+            "Roots: root proximity glow. Pigment: R eumelanin / G pheomelanin "
+            "/ B grey-white. Hairline: scalp coverage map. LOD: near green / "
+            "medium yellow / far cap.");
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("Scalp grooming and hairline");
+    slider("Scalp Density", &hair.scalpDensity, 0.0f, 1.0f);
+    slider("Scalp Fibre Length (mm)", &hair.scalpLengthMm, 0.5f, 400.0f);
+    slider("Hairline Height", &hair.hairlineHeight, 0.0f, 1.0f, true);
+    slider("Temporal Recession", &hair.temporalRecession, 0.0f, 1.0f, true);
+    slider("Crown Coverage", &hair.crownCoverage, 0.0f, 1.0f, true);
+    slider("Sideburn Length", &hair.sideburnLength, 0.0f, 1.0f, true);
+    slider("Hairline Shape", &hair.hairlineShape, 0.0f, 1.0f);
+    slider("Hairline Asymmetry", &hair.asymmetry, 0.0f, 1.0f, true);
+    ImGui::Separator();
+    ImGui::TextDisabled("Fibre shaft, curl and growth");
+    slider("Fibre Diameter (um)", &hair.fibreDiameterMicrometres, 15.0f,
+           140.0f);
+    slider("Curl Radius (mm)", &hair.curlRadiusMm, 3.0f, 500.0f);
+    slider("Curl Amount", &hair.curlAmount, 0.0f, 1.0f);
+    slider("Waviness (independent)", &hair.waviness, 0.0f, 1.0f);
+    slider("Root-to-Tip Taper", &hair.taper, 0.05f, 0.95f);
+    slider("Inclination From Normal (deg)", &hair.inclinationDegrees, 0.0f,
+           88.0f);
+    slider("Local Growth Direction Bias", &hair.growthDirectionBias, -1.0f,
+           1.0f);
+    slider("Fibre Roughness", &hair.roughness, 0.0f, 1.0f);
+    slider("Directional Specular", &hair.specularStrength, 0.0f, 1.0f);
+    slider("Clumping", &hair.clumping, 0.0f, 1.0f);
+    slider("Per-Strand Variation", &hair.perStrandVariation, 0.0f, 1.0f);
+    slider("Vellus Fraction (continuous)", &hair.vellusFraction, 0.0f, 1.0f);
+    slider("Variation Intensity", &hair.variationIntensity, 0.0f, 1.0f);
+    ImGui::TextDisabled("Stable hair seed: %llu (algorithm v%u)",
+                        static_cast<unsigned long long>(hair.seed),
+                        HairBiologyProfile::kAlgorithmVersion);
+    ImGui::Separator();
+    ImGui::TextDisabled("Hair pigmentation (independent from skin)");
+    HairPigmentation& pig = hair.pigmentation;
+    slider("Eumelanin", &pig.eumelanin, 0.0f,
+           HairPigmentation::kMaxMelanin);
+    slider("Pheomelanin", &pig.pheomelanin, 0.0f,
+           HairPigmentation::kMaxMelanin);
+    slider("Grey / White Fraction", &pig.greyWhiteFraction, 0.0f, 1.0f);
+    slider("Fibre Colour Variation", &pig.fibreVariation, 0.0f, 1.0f);
+    slider("Regional Colour Variation", &pig.regionalVariation, 0.0f, 1.0f);
+    ImGui::Separator();
+    ImGui::TextDisabled("Facial hair grooming");
+    slider("Beard Length (mm)", &hair.beardLengthMm, 0.3f, 80.0f);
+    slider("Moustache Length (mm)", &hair.moustacheLengthMm, 0.3f, 80.0f);
+    slider("Beard Grooming / Trim", &hair.beardGrooming, 0.0f, 1.0f);
+    slider("Body Hair Length (mm)", &hair.bodyHairLengthMm, 0.3f, 80.0f);
+    ImGui::TextDisabled("Regional coverage (density 0..1)");
+    for (size_t i = 0; i < kHairDomainCount; ++i) {
+        const HairDomain d = static_cast<HairDomain>(i);
+        if (hairDomainUsesExistingGeometry(d)) continue;
+        float& density = hair.regionalDensity[i];
+        if (ImGui::SliderFloat(hairDomainDisplayName(d), &density, 0.0f,
+                               1.0f)) {
+            hairChanged = true;
+            if (hairDomainIsFacial(d)) geometryChanged = true; // facial roots
+        }
+    }
+    // Existing eyebrow/eyelash controls remain authoritative and are not
+    // duplicated; they are surfaced here for convenience and use the existing
+    // facial generators through a facial-region geometry rebuild.
+    ImGui::Separator();
+    ImGui::TextDisabled("Eyebrows and eyelashes (existing generators)");
+    FacialParameters& face = profile.face;
+    auto faceSlider = [&](const char* label, float* value, float lo,
+                          float hi) {
+        if (ImGui::SliderFloat(label, value, lo, hi)) {
+            hairChanged = true;
+            geometryChanged = true;
+        }
+    };
+    faceSlider("Upper Eyelash Density", &face.upperEyelashDensity, 0.0f, 1.0f);
+    faceSlider("Lower Eyelash Density", &face.lowerEyelashDensity, 0.0f, 1.0f);
+    faceSlider("Eyelash Length", &face.eyelashLength, 0.0f, 1.0f);
+    faceSlider("Eyelash Thickness", &face.eyelashThickness, 0.0f, 1.0f);
+    faceSlider("Eyelash Curvature", &face.eyelashCurvature, 0.0f, 1.0f);
+    faceSlider("Eyelash Variation", &face.eyelashVariation, 0.0f, 1.0f);
+    faceSlider("Brow Height", &face.browHeight, 0.0f, 1.0f);
+    faceSlider("Brow Arch", &face.browArch, 0.0f, 1.0f);
+    faceSlider("Brow Thickness", &face.browThickness, 0.0f, 1.0f);
+    faceSlider("Brow Prominence", &face.browProminence, 0.0f, 1.0f);
+    // Per-domain regional adjustment selector (length/diameter/curl/pigment).
+    selectedHairDomain_ = std::clamp(selectedHairDomain_, 0,
+                                     static_cast<int>(kHairDomainCount) - 1);
+    const HairDomain selected =
+        static_cast<HairDomain>(selectedHairDomain_);
+    if (ImGui::BeginCombo("Regional Domain",
+                          hairDomainDisplayName(selected))) {
+        for (size_t i = 0; i < kHairDomainCount; ++i) {
+            const HairDomain d = static_cast<HairDomain>(i);
+            if (ImGui::Selectable(hairDomainDisplayName(d),
+                                  static_cast<int>(i) ==
+                                      selectedHairDomain_))
+                selectedHairDomain_ = static_cast<int>(i);
+        }
+        ImGui::EndCombo();
+    }
+    const size_t di = static_cast<size_t>(selected);
+    slider("Region Length Scale", &hair.regionalLengthScale[di], 0.15f, 4.0f);
+    slider("Region Diameter Scale", &hair.regionalDiameterScale[di], 0.35f,
+           2.5f);
+    slider("Region Curl Scale", &hair.regionalCurlScale[di], 0.0f, 2.5f);
+    slider("Region Eumelanin Scale", &hair.regionalEumelaninScale[di], 0.2f,
+           2.5f);
+    slider("Region Pheomelanin Scale", &hair.regionalPheomelaninScale[di],
+           0.2f, 2.5f);
+    slider("Region Grey Scale", &hair.regionalGreyScale[di], 0.0f, 3.0f);
+    ImGui::Separator();
+    // Derived readouts and GPU memory estimate.
+    HairSystemMetrics metrics = CharacterHairSystem::estimateMetrics(profile);
+    const CharacterDiagnostics& diag = controller_->diagnostics();
+    if (diag.hairStrandCount > 0u && !geometryChanged) {
+        metrics.emittedStrandCount = diag.hairStrandCount;
+        metrics.gpuStrandRecords = diag.hairStrandCount;
+        metrics.gpuBvhNodeCount = diag.hairBvhNodeCount;
+        metrics.gpuWordCount = diag.hairWordCount;
+        metrics.gpuBytes = diag.hairBytes;
+    }
+    const ImVec4 hairSwatch(
+        std::clamp(metrics.srgb.r, 0.0f, 1.0f),
+        std::clamp(metrics.srgb.g, 0.0f, 1.0f),
+        std::clamp(metrics.srgb.b, 0.0f, 1.0f), 1.0f);
+    ImGui::ColorButton("Hair Pigment Swatch", hairSwatch,
+                       ImGuiColorEditFlags_NoAlpha |
+                           ImGuiColorEditFlags_NoPicker |
+                           ImGuiColorEditFlags_NoTooltip,
+                       ImVec2(22.0f, 22.0f));
+    ImGui::SameLine();
+    ImGui::TextDisabled(
+        "Effective eum %.2f / pheo %.2f / grey %.2f - linear %.3f %.3f %.3f "
+        "(independent from skin chromophores)",
+        metrics.effectiveEumelanin, metrics.effectivePheomelanin,
+        metrics.effectiveGreyFraction, metrics.linearRgb.r,
+        metrics.linearRgb.g, metrics.linearRgb.b);
+    ImGui::TextDisabled(
+        "Estimated fibres: scalp %u / facial %u / body %u / existing "
+        "brow+lash SDF %u (total emitted %u)",
+        metrics.estimatedScalpStrands, metrics.estimatedFacialStrands,
+        metrics.estimatedBodyStrands,
+        metrics.estimatedExistingGeometryStrands,
+        metrics.emittedStrandCount);
+    ImGui::TextDisabled(
+        "Average fibre: %.1f um diameter, %.1f mm length; GPU block: %u "
+        "strands, %u BVH nodes, %u vec4 words, %.1f KiB (peak cap %u strands "
+        "= %.1f KiB)",
+        metrics.averageDiameterMicrometres, metrics.averageLengthMm,
+        metrics.gpuStrandRecords, metrics.gpuBvhNodeCount,
+        metrics.gpuWordCount,
+        static_cast<double>(metrics.gpuBytes) / 1024.0,
+        metrics.gpuPeakCapacityStrands,
+        static_cast<double>(metrics.gpuPeakCapacityBytes) / 1024.0);
+    ImGui::TextDisabled(
+        "LOD thresholds: near < %.2f m detailed fibres, medium < %.2f m "
+        "clumped/reduced detail, far >= %.2f m compact scalp cap. Current "
+        "editor LOD: %s. Measured build %.2f ms, incremental edits %u.",
+        CharacterHairGpuBuffer::kNearLodDistanceM,
+        CharacterHairGpuBuffer::kMediumLodDistanceM,
+        CharacterHairGpuBuffer::kFarLodDistanceM,
+        CharacterHairSystem::lodLabel(metrics.currentLodLevel),
+        diag.lastHairBuildMs, diag.hairIncrementalUpdateCount);
+    if (inspectionChanged || geometryChanged) {
+        uint64_t dirty = geometryChanged ? facialMask() : 0u;
+        if (geometryChanged) dirty |= kAllCharacterRegionsMask;
+        controller_->commitAnatomyEdit(dirty);
+    } else if (hairChanged) {
+        controller_->commitHairMaterialEdit();
+    }
 }
 
 void HumanCharacterStudioWidget::renderFaceEditor() {

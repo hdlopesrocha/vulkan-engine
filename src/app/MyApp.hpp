@@ -902,6 +902,7 @@ public:
     CharacterAnatomyProfile humanCharacterSweepBaseProfile_;
     bool humanCharacterSweepBaseValid_ = false;
     int humanCharacterAppliedSweepFrame_ = -1;
+    bool humanCharacterAppliedHairSweepFrame_ = false;
     void setAnatomyKeyDirOverride(bool enabled,
                                   const glm::vec3& dir = glm::vec3(0.0f));
     bool anatomyKeyDirOverrideActive_ = false;
@@ -3399,6 +3400,30 @@ public:
         }
 
         sceneRenderer = new SceneRenderer();
+        // Human/anatomy validation needs its RADV ACO-safe flat shading
+        // module before the renderer's asynchronous init builds the eager
+        // flat pipeline. Detect the startup validation controls here; an
+        // explicit VULKAN_OCTREE_COMPACT_CHARACTER_SHADE=0 disables it.
+        if (sceneRenderer->octreeRaymarchRenderer) {
+            const char* compactEnv =
+                std::getenv("VULKAN_OCTREE_COMPACT_CHARACTER_SHADE");
+            bool humanStartup = false;
+            if (const char* mode = std::getenv("VULKAN_ANIMATION_AUTOTEST"))
+                if (mode && std::strstr(mode, "human_anatomy_validation"))
+                    humanStartup = true;
+            if (const char* view = std::getenv("VULKAN_HUMAN_ANATOMY_VIEW"))
+                if (view && *view) humanStartup = true;
+            if (const char* views = std::getenv("VULKAN_HUMAN_ANATOMY_VIEWS"))
+                if (views && *views) humanStartup = true;
+            if (const char* sweep = std::getenv("VULKAN_HUMAN_ANATOMY_SWEEP"))
+                if (sweep && *sweep) humanStartup = true;
+            if (std::getenv("VULKAN_HUMAN_CHARACTER_SCENE")) humanStartup = true;
+            bool compactHuman = humanStartup;
+            if (compactEnv && *compactEnv)
+                compactHuman = std::strcmp(compactEnv, "0") != 0;
+            sceneRenderer->octreeRaymarchRenderer
+                ->setCharacterCompactFlatShader(compactHuman);
+        }
         // Settings already default to the Minimal tier; apply the boot preset
         // once here so the renderer-owned gates (atmospheric rays, wind) match
         // it. VULKAN_GRAPHICS_QUALITY=maximum|minimal selects the preset for
