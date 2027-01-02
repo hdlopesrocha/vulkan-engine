@@ -1,0 +1,5646 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task04-temporal-animation-manifest-v1",
+  "createdUtc": "2027-01-02T09:15:45Z",
+  "gitHead": "cdffd1a808da085596f4348084e8435c5ee557f5",
+  "renderer": "production WildlifeRenderer -> WildlifePoseInput -> WildlifeGaitController -> WildlifePoseSolver -> WildlifeAnatomyBuilder; diagnostic-only /render wbehavior/wphase/wspeed/waltitude override",
+  "scene": "assets/scenes/wildlife-anatomy-baseline.vkscene",
+  "qualityPreset": "maximum",
+  "resolution": [
+    1280,
+    720
+  ],
+  "phasePolicy": "Deterministic evenly spaced phases 0..full cycle (2*pi for gait cycles; 2*pi/wingFreq for wingbeats).",
+  "sequenceCount": 13,
+  "frameCount": 104,
+  "sequences": [
+    {
+      "sequenceId": "bumblebee_tripod",
+      "sequence": {
+        "id": "bumblebee_tripod",
+        "species": "bumblebee",
+        "gait": "insect_tripod",
+        "behavior": "walking",
+        "speed": "walk",
+        "altitude": 0.0,
+        "view": "diag_dorsal",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 0.12,
+      "frames": [
+        {
+          "id": "bumblebee_tripod__phase00",
+          "kind": "temporal",
+          "sequence": "bumblebee_tripod",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "walking",
+          "speedMps": 0.12,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "insect_tripod",
+          "view": "diag_dorsal",
+          "note": "insect_tripod full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_tripod__phase00.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536799,
+          "pngSha256": "79fd8dadf1e171a92baad3ae1a32417033f1e3fc5baf68297ca3f921c1655a83",
+          "jpgBytes": 362060,
+          "jpgSha256": "8aa1802527ee75270021a3ef0b627f63a387890e3ddb2b86153590e6db784674",
+          "capturedUtc": "2027-01-02T10:10:50Z"
+        },
+        {
+          "id": "bumblebee_tripod__phase01",
+          "kind": "temporal",
+          "sequence": "bumblebee_tripod",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "walking",
+          "speedMps": 0.12,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "insect_tripod",
+          "view": "diag_dorsal",
+          "note": "insect_tripod full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_tripod__phase01.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536567,
+          "pngSha256": "07a8618fb1b07959007086044c86fb50f714d6244945ac510e9d268cbd623bd6",
+          "jpgBytes": 362066,
+          "jpgSha256": "973a0d129fda2727bb29c0cd6c6045194b3e9bca4a94f24058fa15d1c245af45",
+          "capturedUtc": "2027-01-02T10:10:55Z"
+        },
+        {
+          "id": "bumblebee_tripod__phase02",
+          "kind": "temporal",
+          "sequence": "bumblebee_tripod",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "walking",
+          "speedMps": 0.12,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "insect_tripod",
+          "view": "diag_dorsal",
+          "note": "insect_tripod full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_tripod__phase02.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536415,
+          "pngSha256": "dff32d631ee1444ddee8e4b5498fd6fb0f3a672b1d2eb521e0afaef0e9146b0e",
+          "jpgBytes": 362129,
+          "jpgSha256": "14be7420379d739f8ba863e7b4cda0da728d1755191d9cf5fd2657bea4e59980",
+          "capturedUtc": "2027-01-02T10:10:59Z"
+        },
+        {
+          "id": "bumblebee_tripod__phase03",
+          "kind": "temporal",
+          "sequence": "bumblebee_tripod",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "walking",
+          "speedMps": 0.12,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "insect_tripod",
+          "view": "diag_dorsal",
+          "note": "insect_tripod full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_tripod__phase03.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536923,
+          "pngSha256": "a3b8035e3484ed4c1a512685cd1c993f1d703e3b082060ea49c01da87f5f5058",
+          "jpgBytes": 362059,
+          "jpgSha256": "d67e6130f340102eb2e74eb3423ba200815d864c6eddcab9594218faccfd0740",
+          "capturedUtc": "2027-01-02T10:11:03Z"
+        },
+        {
+          "id": "bumblebee_tripod__phase04",
+          "kind": "temporal",
+          "sequence": "bumblebee_tripod",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "walking",
+          "speedMps": 0.12,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "insect_tripod",
+          "view": "diag_dorsal",
+          "note": "insect_tripod full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_tripod__phase04.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536452,
+          "pngSha256": "3c215db74485fdd323c0aeb9ec96fe36b7357b3963238d4a594e603df9e4d19a",
+          "jpgBytes": 362073,
+          "jpgSha256": "d001393b471dc01e7c3761e45f78eface07c302e46a84917f838dfafc9ab0162",
+          "capturedUtc": "2027-01-02T10:11:07Z"
+        },
+        {
+          "id": "bumblebee_tripod__phase05",
+          "kind": "temporal",
+          "sequence": "bumblebee_tripod",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "walking",
+          "speedMps": 0.12,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "insect_tripod",
+          "view": "diag_dorsal",
+          "note": "insect_tripod full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_tripod__phase05.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536612,
+          "pngSha256": "ee5df9c67ef79fd6f3c76e34ee3faba72d6e6d8944d9f295f7bb0939ce6c19e5",
+          "jpgBytes": 362098,
+          "jpgSha256": "ed3e558aba5ba3f557d61e8bdee740cc8b3ab5af84f1a118191a3ba45fc0f891",
+          "capturedUtc": "2027-01-02T10:11:12Z"
+        },
+        {
+          "id": "bumblebee_tripod__phase06",
+          "kind": "temporal",
+          "sequence": "bumblebee_tripod",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "walking",
+          "speedMps": 0.12,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "insect_tripod",
+          "view": "diag_dorsal",
+          "note": "insect_tripod full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_tripod__phase06.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536567,
+          "pngSha256": "d99b866f8aa61a564e03b63c5aeb3fbadd3bb9aa83a9b28db84cb401d54ee87e",
+          "jpgBytes": 362069,
+          "jpgSha256": "a8136af8bdefa6a56c59ac0b307156d1003d99204cda4830959804fbc7998802",
+          "capturedUtc": "2027-01-02T10:11:16Z"
+        },
+        {
+          "id": "bumblebee_tripod__phase07",
+          "kind": "temporal",
+          "sequence": "bumblebee_tripod",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "walking",
+          "speedMps": 0.12,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "insect_tripod",
+          "view": "diag_dorsal",
+          "note": "insect_tripod full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_tripod__phase07.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_tripod__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536512,
+          "pngSha256": "69fbf07b10d5f1288410165b42d93c65dada578c614d7c6039c8d219356d41e2",
+          "jpgBytes": 362082,
+          "jpgSha256": "be102c73d0b841aafbfe7dce9124cdef658f2a6a71eff398c4888aa8f951b6fa",
+          "capturedUtc": "2027-01-02T10:11:20Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "bumblebee_wingbeat",
+      "sequence": {
+        "id": "bumblebee_wingbeat",
+        "species": "bumblebee",
+        "gait": "flight",
+        "behavior": "running",
+        "speed": 0.85,
+        "altitude": 0.45,
+        "view": "diag_dorsal",
+        "phaseRange": 1.5707963267948966,
+        "wingFreq": 4.0
+      },
+      "speedMps": 0.2125,
+      "frames": [
+        {
+          "id": "bumblebee_wingbeat__phase00",
+          "kind": "temporal",
+          "sequence": "bumblebee_wingbeat",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "running",
+          "speedMps": 0.2125,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_dorsal",
+          "note": "flight full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_wingbeat__phase00.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2537390,
+          "pngSha256": "ba5d0733a4cf26e12453d0408ef6f579001f36a2f1ea680c9cd208b6f81c4d93",
+          "jpgBytes": 362437,
+          "jpgSha256": "c0b2fdadb8e0dbcf97df5599baf4f8f07b2be433a0922e01fedaf1f491f212da",
+          "capturedUtc": "2027-01-02T10:11:24Z"
+        },
+        {
+          "id": "bumblebee_wingbeat__phase01",
+          "kind": "temporal",
+          "sequence": "bumblebee_wingbeat",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "running",
+          "speedMps": 0.2125,
+          "phaseRad": 0.19634954084936207,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_dorsal",
+          "note": "flight full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_wingbeat__phase01.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2537122,
+          "pngSha256": "7f2ce0603ef230939a64328a860667f99c392688e4c416c62c166a651a6790d8",
+          "jpgBytes": 362329,
+          "jpgSha256": "05ebe1e24c88b6a006937ffeb3fde87e6ab6bf1c049b46f3c8d41610f55b998b",
+          "capturedUtc": "2027-01-02T10:11:29Z"
+        },
+        {
+          "id": "bumblebee_wingbeat__phase02",
+          "kind": "temporal",
+          "sequence": "bumblebee_wingbeat",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "running",
+          "speedMps": 0.2125,
+          "phaseRad": 0.39269908169872414,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_dorsal",
+          "note": "flight full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_wingbeat__phase02.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2537083,
+          "pngSha256": "9a96baf84610f3a6d90f0ff970b324f7a7fd5fcb7326d39d7d03838d82dfcb1f",
+          "jpgBytes": 362408,
+          "jpgSha256": "75e61334a4a759b0d6cedb959b31eda11418f82e0588a5159f842be3f41b35fb",
+          "capturedUtc": "2027-01-02T10:11:33Z"
+        },
+        {
+          "id": "bumblebee_wingbeat__phase03",
+          "kind": "temporal",
+          "sequence": "bumblebee_wingbeat",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "running",
+          "speedMps": 0.2125,
+          "phaseRad": 0.5890486225480862,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_dorsal",
+          "note": "flight full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_wingbeat__phase03.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2537030,
+          "pngSha256": "8705ce0386bf0e27a76212058eebf6e8793eb2d3e59a02dd0eedc872ff5c43e3",
+          "jpgBytes": 362491,
+          "jpgSha256": "3f98fb5b4396af74a4dd494abe405afe8d7213d40ce33a6286bacd40dd3312bf",
+          "capturedUtc": "2027-01-02T10:11:37Z"
+        },
+        {
+          "id": "bumblebee_wingbeat__phase04",
+          "kind": "temporal",
+          "sequence": "bumblebee_wingbeat",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "running",
+          "speedMps": 0.2125,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_dorsal",
+          "note": "flight full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_wingbeat__phase04.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536824,
+          "pngSha256": "fb995337f5d8200cb7650fdc16f84c2a744ce3f7331f1129d8e3044e34911320",
+          "jpgBytes": 362430,
+          "jpgSha256": "0835144851569e3118f502e7b868fdb177a1c7dc85cf14e52388d25209998e7a",
+          "capturedUtc": "2027-01-02T10:11:41Z"
+        },
+        {
+          "id": "bumblebee_wingbeat__phase05",
+          "kind": "temporal",
+          "sequence": "bumblebee_wingbeat",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "running",
+          "speedMps": 0.2125,
+          "phaseRad": 0.9817477042468103,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_dorsal",
+          "note": "flight full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_wingbeat__phase05.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2537051,
+          "pngSha256": "31f90a9b30ae39c305046a6aec913896d3698eb543ae78ea8f4e31e5ebe0bb61",
+          "jpgBytes": 362355,
+          "jpgSha256": "81865bd730ca8585caca9e5dd562b8094d19a61274d2b1afa613b83055b5a679",
+          "capturedUtc": "2027-01-02T10:11:45Z"
+        },
+        {
+          "id": "bumblebee_wingbeat__phase06",
+          "kind": "temporal",
+          "sequence": "bumblebee_wingbeat",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "running",
+          "speedMps": 0.2125,
+          "phaseRad": 1.1780972450961724,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_dorsal",
+          "note": "flight full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_wingbeat__phase06.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2536827,
+          "pngSha256": "50e1e35b5cd6a382de809dd2d2e1d01404b72ec82e7650ba01d5120c905a816c",
+          "jpgBytes": 362449,
+          "jpgSha256": "d1b9e03b5bee613d33112fc6ec1202486025ce2509bab284551ad14b84940be8",
+          "capturedUtc": "2027-01-02T10:11:50Z"
+        },
+        {
+          "id": "bumblebee_wingbeat__phase07",
+          "kind": "temporal",
+          "sequence": "bumblebee_wingbeat",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "bumblebee",
+          "behavior": "running",
+          "speedMps": 0.2125,
+          "phaseRad": 1.3744467859455345,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_dorsal",
+          "note": "flight full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/bumblebee_wingbeat__phase07.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.21449,
+              1.1297,
+              0.58929
+            ],
+            "target": [
+              1e-05,
+              0.2341,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/bumblebee_wingbeat__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2537007,
+          "pngSha256": "a5c3dc74010004caa825415453e70f5c53106ae03fd7669c4ff4af67ecda7ba8",
+          "jpgBytes": 362459,
+          "jpgSha256": "a6df3f0584d740d213d37c6fb16b7d3fff527f2564a4a92ba21f5226abbfa9b2",
+          "capturedUtc": "2027-01-02T10:11:54Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "common_frog_hop",
+      "sequence": {
+        "id": "common_frog_hop",
+        "species": "common_frog",
+        "gait": "frog_hop",
+        "behavior": "running",
+        "speed": 0.85,
+        "altitude": 0.0,
+        "view": "diag_side",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 0.68,
+      "frames": [
+        {
+          "id": "common_frog_hop__phase00",
+          "kind": "temporal",
+          "sequence": "common_frog_hop",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "common_frog",
+          "behavior": "running",
+          "speedMps": 0.68,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "frog_hop",
+          "view": "diag_side",
+          "note": "frog_hop full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_frog_hop__phase00.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00649,
+              0.06218,
+              0.24356
+            ],
+            "target": [
+              0.00649,
+              0.02795,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1263233,
+          "pngSha256": "4e7cd23e7a873e140471ce07a75c1e063e2eaaff574f2b9720d4e1d02e199833",
+          "jpgBytes": 165777,
+          "jpgSha256": "1f72e6a3c8b9b13b64d105c4b8cf3269bc86b4b04c09b8a879897d852a7de5db",
+          "capturedUtc": "2027-01-02T10:09:30Z"
+        },
+        {
+          "id": "common_frog_hop__phase01",
+          "kind": "temporal",
+          "sequence": "common_frog_hop",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "common_frog",
+          "behavior": "running",
+          "speedMps": 0.68,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "frog_hop",
+          "view": "diag_side",
+          "note": "frog_hop full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_frog_hop__phase01.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00649,
+              0.06218,
+              0.24356
+            ],
+            "target": [
+              0.00649,
+              0.02795,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1264529,
+          "pngSha256": "a14abaa5ddd99896feb70448d68ae054efae2cbe7d5c5d8de3a69ab470fd3d35",
+          "jpgBytes": 166274,
+          "jpgSha256": "270bbb490726d71a43a632cfce28153d753c2ece1c6706fc506aa86bf5798d3e",
+          "capturedUtc": "2027-01-02T10:09:33Z"
+        },
+        {
+          "id": "common_frog_hop__phase02",
+          "kind": "temporal",
+          "sequence": "common_frog_hop",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "common_frog",
+          "behavior": "running",
+          "speedMps": 0.68,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "frog_hop",
+          "view": "diag_side",
+          "note": "frog_hop full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_frog_hop__phase02.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00649,
+              0.06218,
+              0.24356
+            ],
+            "target": [
+              0.00649,
+              0.02795,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1263714,
+          "pngSha256": "6911ed23c686fd647ac890e793f7e59a1857ac39f4d443369355ba7b11a963cf",
+          "jpgBytes": 165989,
+          "jpgSha256": "66bbb998cba4a79867a7146599d944da1931ccf75a45b5a0d18bd6d9f4be0882",
+          "capturedUtc": "2027-01-02T10:09:36Z"
+        },
+        {
+          "id": "common_frog_hop__phase03",
+          "kind": "temporal",
+          "sequence": "common_frog_hop",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "common_frog",
+          "behavior": "running",
+          "speedMps": 0.68,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "frog_hop",
+          "view": "diag_side",
+          "note": "frog_hop full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_frog_hop__phase03.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00649,
+              0.06218,
+              0.24356
+            ],
+            "target": [
+              0.00649,
+              0.02795,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1273997,
+          "pngSha256": "786f4c5d53a6e891c46a50928dac3238dc582894841bae7f6829d8aa55a455de",
+          "jpgBytes": 165317,
+          "jpgSha256": "294612b6680779a035508fdfbc7538b3c5ddc063a929bf0fd1e63ce27fa0d821",
+          "capturedUtc": "2027-01-02T10:09:39Z"
+        },
+        {
+          "id": "common_frog_hop__phase04",
+          "kind": "temporal",
+          "sequence": "common_frog_hop",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "common_frog",
+          "behavior": "running",
+          "speedMps": 0.68,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "frog_hop",
+          "view": "diag_side",
+          "note": "frog_hop full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_frog_hop__phase04.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00649,
+              0.06218,
+              0.24356
+            ],
+            "target": [
+              0.00649,
+              0.02795,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1276807,
+          "pngSha256": "3133003724808a7d4d18fec13e39acb4a6e7a905569d652ec069d88a05c5ac91",
+          "jpgBytes": 164475,
+          "jpgSha256": "d9b35e45fc6407fff3f408f79b9a1a82bb12f3621e19e592aa7c35fc8bf2a8db",
+          "capturedUtc": "2027-01-02T10:09:42Z"
+        },
+        {
+          "id": "common_frog_hop__phase05",
+          "kind": "temporal",
+          "sequence": "common_frog_hop",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "common_frog",
+          "behavior": "running",
+          "speedMps": 0.68,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "frog_hop",
+          "view": "diag_side",
+          "note": "frog_hop full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_frog_hop__phase05.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00649,
+              0.06218,
+              0.24356
+            ],
+            "target": [
+              0.00649,
+              0.02795,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1276765,
+          "pngSha256": "e68484feb47eef52375941c5be4450de96594bd58f24667e5cb5ab8c07661618",
+          "jpgBytes": 164928,
+          "jpgSha256": "495d4e41513002920ff5db281ebfdf4a1367e032fa5178d4b41abf597e90d7c8",
+          "capturedUtc": "2027-01-02T10:09:45Z"
+        },
+        {
+          "id": "common_frog_hop__phase06",
+          "kind": "temporal",
+          "sequence": "common_frog_hop",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "common_frog",
+          "behavior": "running",
+          "speedMps": 0.68,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "frog_hop",
+          "view": "diag_side",
+          "note": "frog_hop full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_frog_hop__phase06.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00649,
+              0.06218,
+              0.24356
+            ],
+            "target": [
+              0.00649,
+              0.02795,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1272491,
+          "pngSha256": "6d2abce55b29f21ced24cf0fb542ae7eb290b552e3d959b8c505761173ff8073",
+          "jpgBytes": 165225,
+          "jpgSha256": "d4cc79df59e42bf58a448f4d97bf9064e6e9864b8b777256fa0cf06b969572c2",
+          "capturedUtc": "2027-01-02T10:09:48Z"
+        },
+        {
+          "id": "common_frog_hop__phase07",
+          "kind": "temporal",
+          "sequence": "common_frog_hop",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "common_frog",
+          "behavior": "running",
+          "speedMps": 0.68,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "frog_hop",
+          "view": "diag_side",
+          "note": "frog_hop full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_frog_hop__phase07.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00649,
+              0.06218,
+              0.24356
+            ],
+            "target": [
+              0.00649,
+              0.02795,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_frog_hop__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1268031,
+          "pngSha256": "73791aca24af58f1138c42d9b986d49b92424ae3fe5374aaff541cdc3a82bbf3",
+          "jpgBytes": 166092,
+          "jpgSha256": "9fb82d6666de18afa163fb7cd5b409050bf59b87a814e989168a06359ac8b995",
+          "capturedUtc": "2027-01-02T10:09:51Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "common_hawk_walk",
+      "sequence": {
+        "id": "common_hawk_walk",
+        "species": "common_hawk",
+        "gait": "raptor_walk",
+        "behavior": "walking",
+        "speed": "walk",
+        "altitude": 0.0,
+        "view": "diag_side",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 0.4,
+      "frames": [
+        {
+          "id": "common_hawk_walk__phase00",
+          "kind": "temporal",
+          "sequence": "common_hawk_walk",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "walking",
+          "speedMps": 0.4,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "raptor_walk",
+          "view": "diag_side",
+          "note": "raptor_walk full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_walk__phase00.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.0638,
+              1.06003,
+              3.72972
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1520076,
+          "pngSha256": "da1118585a0251e71f0d0378a0d3863361e6a6c1cc0bdf3ef931152b9727ede2",
+          "jpgBytes": 197416,
+          "jpgSha256": "57bc33e985cc9b4dcdf75772a151d5b4466153f8002e9414104bb91befffa0cf",
+          "capturedUtc": "2027-01-02T10:05:17Z"
+        },
+        {
+          "id": "common_hawk_walk__phase01",
+          "kind": "temporal",
+          "sequence": "common_hawk_walk",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "walking",
+          "speedMps": 0.4,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "raptor_walk",
+          "view": "diag_side",
+          "note": "raptor_walk full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_walk__phase01.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.0638,
+              1.06003,
+              3.72972
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1520231,
+          "pngSha256": "3779f49e6df9961b04ff2a6e7debadc7fcce7a1bb9983efa8150dc1d98028227",
+          "jpgBytes": 197385,
+          "jpgSha256": "5f7fa4fa6f5bfd22beaf916ba68ed6af5c30025c892a42911dd6146e5a213c14",
+          "capturedUtc": "2027-01-02T10:05:20Z"
+        },
+        {
+          "id": "common_hawk_walk__phase02",
+          "kind": "temporal",
+          "sequence": "common_hawk_walk",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "walking",
+          "speedMps": 0.4,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "raptor_walk",
+          "view": "diag_side",
+          "note": "raptor_walk full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_walk__phase02.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.0638,
+              1.06003,
+              3.72972
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1519715,
+          "pngSha256": "a9c48a31ff2be21974f25b9851a487c9a6ab20dceafa4b3e7a8113021ab781cb",
+          "jpgBytes": 197463,
+          "jpgSha256": "b7a43aa1f9783fad567aaa0a6320a7394bb9fc284746d7e2991c7e64edba88b7",
+          "capturedUtc": "2027-01-02T10:05:22Z"
+        },
+        {
+          "id": "common_hawk_walk__phase03",
+          "kind": "temporal",
+          "sequence": "common_hawk_walk",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "walking",
+          "speedMps": 0.4,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "raptor_walk",
+          "view": "diag_side",
+          "note": "raptor_walk full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_walk__phase03.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.0638,
+              1.06003,
+              3.72972
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1520203,
+          "pngSha256": "cbb41d968450374f4efd69c58288a4ba82ecf77fac84367df2e06efc60b766c9",
+          "jpgBytes": 197525,
+          "jpgSha256": "8d7c0a0521d233e723c71e14818d7074d4293cf0a19ce7601c26aadd256312ff",
+          "capturedUtc": "2027-01-02T10:05:25Z"
+        },
+        {
+          "id": "common_hawk_walk__phase04",
+          "kind": "temporal",
+          "sequence": "common_hawk_walk",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "walking",
+          "speedMps": 0.4,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "raptor_walk",
+          "view": "diag_side",
+          "note": "raptor_walk full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_walk__phase04.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.0638,
+              1.06003,
+              3.72972
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1520407,
+          "pngSha256": "7f34d2a8faee3ea48b6f3ad90e7350adc5db5e2229a8ecc3bd19b1c37ac6424b",
+          "jpgBytes": 197417,
+          "jpgSha256": "b373109e9e8c0b33d1df3a1c7ae1e178e776bc7476efa125a3a7dbf4be1389d4",
+          "capturedUtc": "2027-01-02T10:05:28Z"
+        },
+        {
+          "id": "common_hawk_walk__phase05",
+          "kind": "temporal",
+          "sequence": "common_hawk_walk",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "walking",
+          "speedMps": 0.4,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "raptor_walk",
+          "view": "diag_side",
+          "note": "raptor_walk full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_walk__phase05.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.0638,
+              1.06003,
+              3.72972
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1520938,
+          "pngSha256": "17bcad8499947641c4fa6fc94bad21ff5f51f5fb61507e8169ee6542f278f628",
+          "jpgBytes": 197425,
+          "jpgSha256": "88b8e671eacdf943672660e2ae8de98c21d351a83186fac6b95ffacd38a66c52",
+          "capturedUtc": "2027-01-02T10:05:31Z"
+        },
+        {
+          "id": "common_hawk_walk__phase06",
+          "kind": "temporal",
+          "sequence": "common_hawk_walk",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "walking",
+          "speedMps": 0.4,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "raptor_walk",
+          "view": "diag_side",
+          "note": "raptor_walk full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_walk__phase06.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.0638,
+              1.06003,
+              3.72972
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1519893,
+          "pngSha256": "6d5d018a082c74ccbc2b70598e035cf35fc8488f1853481a943c406e946d826f",
+          "jpgBytes": 197471,
+          "jpgSha256": "b97afbaf5fcc9bd5120a3b80cb5063b2903182407054defa2d9ee809a79282c1",
+          "capturedUtc": "2027-01-02T10:05:34Z"
+        },
+        {
+          "id": "common_hawk_walk__phase07",
+          "kind": "temporal",
+          "sequence": "common_hawk_walk",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "walking",
+          "speedMps": 0.4,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "raptor_walk",
+          "view": "diag_side",
+          "note": "raptor_walk full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_walk__phase07.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.0638,
+              1.06003,
+              3.72972
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_walk__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1520098,
+          "pngSha256": "993bf4493634940ee33d61826c0d35e931e450bcdee221712ee0ff0612a06eb1",
+          "jpgBytes": 197542,
+          "jpgSha256": "f9398c2079da73d44a7de47f129129c039578063dcbdf3deaa8e98f2b54717da",
+          "capturedUtc": "2027-01-02T10:05:37Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "common_hawk_wingbeat",
+      "sequence": {
+        "id": "common_hawk_wingbeat",
+        "species": "common_hawk",
+        "gait": "flight",
+        "behavior": "running",
+        "speed": 0.85,
+        "altitude": 0.45,
+        "view": "diag_three_quarter",
+        "phaseRange": 3.490658503988659,
+        "wingFreq": 1.8
+      },
+      "speedMps": 0.85,
+      "frames": [
+        {
+          "id": "common_hawk_wingbeat__phase00",
+          "kind": "temporal",
+          "sequence": "common_hawk_wingbeat",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "running",
+          "speedMps": 0.85,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_three_quarter",
+          "note": "flight full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_wingbeat__phase00.jpg",
+          "camera": {
+            "view": "diag_three_quarter",
+            "position": [
+              2.1503,
+              1.80071,
+              3.23764
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2021959,
+          "pngSha256": "95edabc26c9e2f4ef612ca8b5659de2841b842b37c22493fd96755dac375fde6",
+          "jpgBytes": 248819,
+          "jpgSha256": "db07a9e32318f055079e5e5dc237821ca4dbede3bf0bbcc53672fa7935378849",
+          "capturedUtc": "2027-01-02T10:05:40Z"
+        },
+        {
+          "id": "common_hawk_wingbeat__phase01",
+          "kind": "temporal",
+          "sequence": "common_hawk_wingbeat",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "running",
+          "speedMps": 0.85,
+          "phaseRad": 0.4363323129985824,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_three_quarter",
+          "note": "flight full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_wingbeat__phase01.jpg",
+          "camera": {
+            "view": "diag_three_quarter",
+            "position": [
+              2.1503,
+              1.80071,
+              3.23764
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2023575,
+          "pngSha256": "06f5f8bfa4f4798fb6a26fe2ec82b7b1f45cf68326985d35ffceff808f4abe14",
+          "jpgBytes": 249682,
+          "jpgSha256": "4e316b2de60802e4ff474c368047533a84323df039a136367526a65433f9b7f0",
+          "capturedUtc": "2027-01-02T10:05:43Z"
+        },
+        {
+          "id": "common_hawk_wingbeat__phase02",
+          "kind": "temporal",
+          "sequence": "common_hawk_wingbeat",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "running",
+          "speedMps": 0.85,
+          "phaseRad": 0.8726646259971648,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_three_quarter",
+          "note": "flight full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_wingbeat__phase02.jpg",
+          "camera": {
+            "view": "diag_three_quarter",
+            "position": [
+              2.1503,
+              1.80071,
+              3.23764
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2023091,
+          "pngSha256": "446339b95229afe0678c179edb16b46f323adf26662a538f6915fb78657e0ecb",
+          "jpgBytes": 250005,
+          "jpgSha256": "a1eb10fc8adb58c4d98cce1c8b81b35a643436c3b39c1f23b593d7e7153d1d60",
+          "capturedUtc": "2027-01-02T10:05:47Z"
+        },
+        {
+          "id": "common_hawk_wingbeat__phase03",
+          "kind": "temporal",
+          "sequence": "common_hawk_wingbeat",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "running",
+          "speedMps": 0.85,
+          "phaseRad": 1.3089969389957472,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_three_quarter",
+          "note": "flight full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_wingbeat__phase03.jpg",
+          "camera": {
+            "view": "diag_three_quarter",
+            "position": [
+              2.1503,
+              1.80071,
+              3.23764
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2022643,
+          "pngSha256": "cbcd81b9c3d1cac3f5acbbd10aca63feec161048f6c980a3402207fa6da7346d",
+          "jpgBytes": 249566,
+          "jpgSha256": "8163add498e6b9b1b90381f035d3526432da3d7b1f573c7d2a4e05d5704b27f8",
+          "capturedUtc": "2027-01-02T10:05:50Z"
+        },
+        {
+          "id": "common_hawk_wingbeat__phase04",
+          "kind": "temporal",
+          "sequence": "common_hawk_wingbeat",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "running",
+          "speedMps": 0.85,
+          "phaseRad": 1.7453292519943295,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_three_quarter",
+          "note": "flight full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_wingbeat__phase04.jpg",
+          "camera": {
+            "view": "diag_three_quarter",
+            "position": [
+              2.1503,
+              1.80071,
+              3.23764
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2022447,
+          "pngSha256": "767cd7eb72d263d58a140caef0c0661bc9a820af60003fc5aca80a7b5c4c5c62",
+          "jpgBytes": 248892,
+          "jpgSha256": "479769f7fac02480e4e724d958e87e994208d61b52cc8f492fc1a702302daf81",
+          "capturedUtc": "2027-01-02T10:05:54Z"
+        },
+        {
+          "id": "common_hawk_wingbeat__phase05",
+          "kind": "temporal",
+          "sequence": "common_hawk_wingbeat",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "running",
+          "speedMps": 0.85,
+          "phaseRad": 2.181661564992912,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.926990816987242,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_three_quarter",
+          "note": "flight full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_wingbeat__phase05.jpg",
+          "camera": {
+            "view": "diag_three_quarter",
+            "position": [
+              2.1503,
+              1.80071,
+              3.23764
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2022302,
+          "pngSha256": "92b7637362f13c9f32dd84d5ee92f0447f31705fa8c04ccff568f1bcea5c3621",
+          "jpgBytes": 248931,
+          "jpgSha256": "950a81156e2685d547f016eedc5d12e8eaf89f9b2290aee722091bc07af3a4ad",
+          "capturedUtc": "2027-01-02T10:05:57Z"
+        },
+        {
+          "id": "common_hawk_wingbeat__phase06",
+          "kind": "temporal",
+          "sequence": "common_hawk_wingbeat",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "running",
+          "speedMps": 0.85,
+          "phaseRad": 2.6179938779914944,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_three_quarter",
+          "note": "flight full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_wingbeat__phase06.jpg",
+          "camera": {
+            "view": "diag_three_quarter",
+            "position": [
+              2.1503,
+              1.80071,
+              3.23764
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2023003,
+          "pngSha256": "6249bf5314ece3c1cf3a572ac493cb58a00602698ffd955acc7f01859d180e54",
+          "jpgBytes": 249263,
+          "jpgSha256": "288beb47724edf7ae0617ad7a5cc03782acd52672f6245ca97403444b9c4a464",
+          "capturedUtc": "2027-01-02T10:06:01Z"
+        },
+        {
+          "id": "common_hawk_wingbeat__phase07",
+          "kind": "temporal",
+          "sequence": "common_hawk_wingbeat",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "common_hawk",
+          "behavior": "running",
+          "speedMps": 0.85,
+          "phaseRad": 3.0543261909900767,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.45,
+          "gait": "flight",
+          "view": "diag_three_quarter",
+          "note": "flight full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_hawk_wingbeat__phase07.jpg",
+          "camera": {
+            "view": "diag_three_quarter",
+            "position": [
+              2.1503,
+              1.80071,
+              3.23764
+            ],
+            "target": [
+              -0.0638,
+              0.54647,
+              0.07558
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_hawk_wingbeat__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2022932,
+          "pngSha256": "34547b5f5054b5d48f0c614b805df86d46229e99a5e6e2fb4ddeec0fa8b61565",
+          "jpgBytes": 249128,
+          "jpgSha256": "142eeb61d4d3189433b5c9d7473443170592f6f6aed409a38fe6c10de44131bf",
+          "capturedUtc": "2027-01-02T10:06:04Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "common_lizard_undulation",
+      "sequence": {
+        "id": "common_lizard_undulation",
+        "species": "common_lizard",
+        "gait": "reptile_undulation",
+        "behavior": "walking",
+        "speed": "walk",
+        "altitude": 0.0,
+        "view": "diag_dorsal",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 0.45,
+      "frames": [
+        {
+          "id": "common_lizard_undulation__phase00",
+          "kind": "temporal",
+          "sequence": "common_lizard_undulation",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "common_lizard",
+          "behavior": "walking",
+          "speedMps": 0.45,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "reptile_undulation",
+          "view": "diag_dorsal",
+          "note": "reptile_undulation full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_lizard_undulation__phase00.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.10715,
+              0.61354,
+              0.38503
+            ],
+            "target": [
+              -0.03298,
+              0.02838,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2369409,
+          "pngSha256": "485303fe7a200427ad4c9b99d161cbe96373489741586be8f2d8d2a6a80e4acd",
+          "jpgBytes": 297233,
+          "jpgSha256": "9c82f1357962b08cbe0cffa0cfd625eb484a9506bde3db69f506972b984f844b",
+          "capturedUtc": "2027-01-02T10:08:12Z"
+        },
+        {
+          "id": "common_lizard_undulation__phase01",
+          "kind": "temporal",
+          "sequence": "common_lizard_undulation",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "common_lizard",
+          "behavior": "walking",
+          "speedMps": 0.45,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "reptile_undulation",
+          "view": "diag_dorsal",
+          "note": "reptile_undulation full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_lizard_undulation__phase01.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.10715,
+              0.61354,
+              0.38503
+            ],
+            "target": [
+              -0.03298,
+              0.02838,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2367182,
+          "pngSha256": "0077598212f234b4ddd6d7ecd5dca760626579d45f4a5536eab70aa3c77b5ca3",
+          "jpgBytes": 297472,
+          "jpgSha256": "dc70ac01f191cbbd9570995aa43b0db1b7e6c5d48eca5dce0d389f75d7a57a18",
+          "capturedUtc": "2027-01-02T10:08:16Z"
+        },
+        {
+          "id": "common_lizard_undulation__phase02",
+          "kind": "temporal",
+          "sequence": "common_lizard_undulation",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "common_lizard",
+          "behavior": "walking",
+          "speedMps": 0.45,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "reptile_undulation",
+          "view": "diag_dorsal",
+          "note": "reptile_undulation full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_lizard_undulation__phase02.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.10715,
+              0.61354,
+              0.38503
+            ],
+            "target": [
+              -0.03298,
+              0.02838,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2371030,
+          "pngSha256": "ee3d609800a0857a68a44d5d71b8785bc568925e2b24306b227e9ae915657f87",
+          "jpgBytes": 297520,
+          "jpgSha256": "7fe6bdda31b516b33c8c75c5dc478596189d6c848ffb8b283f99208e84bf1d7d",
+          "capturedUtc": "2027-01-02T10:08:20Z"
+        },
+        {
+          "id": "common_lizard_undulation__phase03",
+          "kind": "temporal",
+          "sequence": "common_lizard_undulation",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "common_lizard",
+          "behavior": "walking",
+          "speedMps": 0.45,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "reptile_undulation",
+          "view": "diag_dorsal",
+          "note": "reptile_undulation full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_lizard_undulation__phase03.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.10715,
+              0.61354,
+              0.38503
+            ],
+            "target": [
+              -0.03298,
+              0.02838,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2370613,
+          "pngSha256": "05766ee5f24eadb928b4540be6537f4bbbf9c1cb563fafc21acd8fb65e117632",
+          "jpgBytes": 297572,
+          "jpgSha256": "3300ca084c11da442d4047028f8a6be3a913b8f7cfffd79e577a260fddbdd73c",
+          "capturedUtc": "2027-01-02T10:08:24Z"
+        },
+        {
+          "id": "common_lizard_undulation__phase04",
+          "kind": "temporal",
+          "sequence": "common_lizard_undulation",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "common_lizard",
+          "behavior": "walking",
+          "speedMps": 0.45,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "reptile_undulation",
+          "view": "diag_dorsal",
+          "note": "reptile_undulation full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_lizard_undulation__phase04.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.10715,
+              0.61354,
+              0.38503
+            ],
+            "target": [
+              -0.03298,
+              0.02838,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2368662,
+          "pngSha256": "11c400396da48e87d52482b717991b2cdf9d5de212efadd85239287f1bd0622c",
+          "jpgBytes": 297450,
+          "jpgSha256": "88ad1c0e4315f217409b7f2d5025cbe180dc3668f9298fed8a1048ffa34fad2d",
+          "capturedUtc": "2027-01-02T10:08:28Z"
+        },
+        {
+          "id": "common_lizard_undulation__phase05",
+          "kind": "temporal",
+          "sequence": "common_lizard_undulation",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "common_lizard",
+          "behavior": "walking",
+          "speedMps": 0.45,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "reptile_undulation",
+          "view": "diag_dorsal",
+          "note": "reptile_undulation full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_lizard_undulation__phase05.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.10715,
+              0.61354,
+              0.38503
+            ],
+            "target": [
+              -0.03298,
+              0.02838,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2368126,
+          "pngSha256": "253ce9a9cb78744a81df80a9464a7f041bede3edef25dc3c92a3e58d0b98dbca",
+          "jpgBytes": 297418,
+          "jpgSha256": "36994f9e7c2b6f78ae34a5ea417d158909141633ccada00f4877b826bf04421f",
+          "capturedUtc": "2027-01-02T10:08:31Z"
+        },
+        {
+          "id": "common_lizard_undulation__phase06",
+          "kind": "temporal",
+          "sequence": "common_lizard_undulation",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "common_lizard",
+          "behavior": "walking",
+          "speedMps": 0.45,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "reptile_undulation",
+          "view": "diag_dorsal",
+          "note": "reptile_undulation full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_lizard_undulation__phase06.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.10715,
+              0.61354,
+              0.38503
+            ],
+            "target": [
+              -0.03298,
+              0.02838,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2366838,
+          "pngSha256": "9021ecd4a26e24578ec2595fe0ff2eb865d0b38af4f4173253694e9de65d9168",
+          "jpgBytes": 297193,
+          "jpgSha256": "5fc4e46897111d38f217be4b384fddae6110c8b9d7ff44e20ac2e13a439fa53a",
+          "capturedUtc": "2027-01-02T10:08:35Z"
+        },
+        {
+          "id": "common_lizard_undulation__phase07",
+          "kind": "temporal",
+          "sequence": "common_lizard_undulation",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "common_lizard",
+          "behavior": "walking",
+          "speedMps": 0.45,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "reptile_undulation",
+          "view": "diag_dorsal",
+          "note": "reptile_undulation full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/common_lizard_undulation__phase07.jpg",
+          "camera": {
+            "view": "diag_dorsal",
+            "position": [
+              0.10715,
+              0.61354,
+              0.38503
+            ],
+            "target": [
+              -0.03298,
+              0.02838,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/common_lizard_undulation__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 2370363,
+          "pngSha256": "5ca6cf9e2940ea8c9b21f62598a332a1ae09c599a32536360c8d815334f5cd59",
+          "jpgBytes": 297254,
+          "jpgSha256": "99d725fa37b92cbfeae40a9da84dd7c14a1d5576ce4c2586e9c9b6513b9c4a4d",
+          "capturedUtc": "2027-01-02T10:08:39Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "european_hare_bound",
+      "sequence": {
+        "id": "european_hare_bound",
+        "species": "european_hare",
+        "gait": "hare_bound",
+        "behavior": "running",
+        "speed": 0.85,
+        "altitude": 0.0,
+        "view": "diag_side",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 10.2,
+      "frames": [
+        {
+          "id": "european_hare_bound__phase00",
+          "kind": "temporal",
+          "sequence": "european_hare_bound",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "european_hare",
+          "behavior": "running",
+          "speedMps": 10.2,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "hare_bound",
+          "view": "diag_side",
+          "note": "hare_bound full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/european_hare_bound__phase00.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.01285,
+              0.4131,
+              1.40103
+            ],
+            "target": [
+              0.01285,
+              0.2161,
+              -0.00075
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1611006,
+          "pngSha256": "8d37481d2eaf361b071c7ecb929d350e5f82e7e4037002d170b7aa2017edd546",
+          "jpgBytes": 220203,
+          "jpgSha256": "9d8a4062139486bc22bda30530fa503758b89cb3072e3987d9f2ec262c6fd834",
+          "capturedUtc": "2027-01-02T09:28:43Z"
+        },
+        {
+          "id": "european_hare_bound__phase01",
+          "kind": "temporal",
+          "sequence": "european_hare_bound",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "european_hare",
+          "behavior": "running",
+          "speedMps": 10.2,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "hare_bound",
+          "view": "diag_side",
+          "note": "hare_bound full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/european_hare_bound__phase01.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.01285,
+              0.4131,
+              1.40103
+            ],
+            "target": [
+              0.01285,
+              0.2161,
+              -0.00075
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1609419,
+          "pngSha256": "be1873293337ab387158c570b6aa0bdcba310c74fad3bbef2bcc3d914639cda3",
+          "jpgBytes": 220374,
+          "jpgSha256": "9cca82d459e18dedbb4a079de23dc0faa350b2244a30d0313a44cdc427581282",
+          "capturedUtc": "2027-01-02T09:28:46Z"
+        },
+        {
+          "id": "european_hare_bound__phase02",
+          "kind": "temporal",
+          "sequence": "european_hare_bound",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "european_hare",
+          "behavior": "running",
+          "speedMps": 10.2,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "hare_bound",
+          "view": "diag_side",
+          "note": "hare_bound full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/european_hare_bound__phase02.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.01285,
+              0.4131,
+              1.40103
+            ],
+            "target": [
+              0.01285,
+              0.2161,
+              -0.00075
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1607566,
+          "pngSha256": "890c7c9c08adc4e99c196946b0d9882dd27d2f238fe6809065cd9e34c805e830",
+          "jpgBytes": 220514,
+          "jpgSha256": "d7fd14d0fb2524f4709e2e86185e86401a620be5307c5f26c8f575a0eac2921e",
+          "capturedUtc": "2027-01-02T09:28:49Z"
+        },
+        {
+          "id": "european_hare_bound__phase03",
+          "kind": "temporal",
+          "sequence": "european_hare_bound",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "european_hare",
+          "behavior": "running",
+          "speedMps": 10.2,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "hare_bound",
+          "view": "diag_side",
+          "note": "hare_bound full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/european_hare_bound__phase03.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.01285,
+              0.4131,
+              1.40103
+            ],
+            "target": [
+              0.01285,
+              0.2161,
+              -0.00075
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1608538,
+          "pngSha256": "afbdb9a5edfe6bcab3b736052b075ed8eb81acf855fe007210ddb69b986117fd",
+          "jpgBytes": 220156,
+          "jpgSha256": "32b3c081b6683a46965ca545aaae87399608d6aa6e8ce4cf38878f6adfca3868",
+          "capturedUtc": "2027-01-02T09:28:52Z"
+        },
+        {
+          "id": "european_hare_bound__phase04",
+          "kind": "temporal",
+          "sequence": "european_hare_bound",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "european_hare",
+          "behavior": "running",
+          "speedMps": 10.2,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "hare_bound",
+          "view": "diag_side",
+          "note": "hare_bound full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/european_hare_bound__phase04.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.01285,
+              0.4131,
+              1.40103
+            ],
+            "target": [
+              0.01285,
+              0.2161,
+              -0.00075
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1610206,
+          "pngSha256": "2b5a15e0c6cec48bc13a9bf7b9df487d43b26bd62bf4fb942fb3cd16af7a7fba",
+          "jpgBytes": 220225,
+          "jpgSha256": "d778abe1d001cd4123739230cf79c93a509cd947b1368b043a30d677613df11f",
+          "capturedUtc": "2027-01-02T09:28:55Z"
+        },
+        {
+          "id": "european_hare_bound__phase05",
+          "kind": "temporal",
+          "sequence": "european_hare_bound",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "european_hare",
+          "behavior": "running",
+          "speedMps": 10.2,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "hare_bound",
+          "view": "diag_side",
+          "note": "hare_bound full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/european_hare_bound__phase05.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.01285,
+              0.4131,
+              1.40103
+            ],
+            "target": [
+              0.01285,
+              0.2161,
+              -0.00075
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1611130,
+          "pngSha256": "f0e9e184d408136b517b0114259b76912282419cc910ba795bcad8ffeeebdeed",
+          "jpgBytes": 220188,
+          "jpgSha256": "49d874f0fe3d10f5394a18f44137ec7a01c04fdd870f14635b03dd641c3d88a7",
+          "capturedUtc": "2027-01-02T09:28:58Z"
+        },
+        {
+          "id": "european_hare_bound__phase06",
+          "kind": "temporal",
+          "sequence": "european_hare_bound",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "european_hare",
+          "behavior": "running",
+          "speedMps": 10.2,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "hare_bound",
+          "view": "diag_side",
+          "note": "hare_bound full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/european_hare_bound__phase06.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.01285,
+              0.4131,
+              1.40103
+            ],
+            "target": [
+              0.01285,
+              0.2161,
+              -0.00075
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1609939,
+          "pngSha256": "285250d3a893e1bd089071d6a90e5255840a94dcd00576ec5e18be4284ceeea7",
+          "jpgBytes": 220348,
+          "jpgSha256": "02ee1d2b5641bfc5511b54eed4fd46196d0eb9ae739ad2b10c2468ba3c175546",
+          "capturedUtc": "2027-01-02T09:29:01Z"
+        },
+        {
+          "id": "european_hare_bound__phase07",
+          "kind": "temporal",
+          "sequence": "european_hare_bound",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "european_hare",
+          "behavior": "running",
+          "speedMps": 10.2,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "hare_bound",
+          "view": "diag_side",
+          "note": "hare_bound full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/european_hare_bound__phase07.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.01285,
+              0.4131,
+              1.40103
+            ],
+            "target": [
+              0.01285,
+              0.2161,
+              -0.00075
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/european_hare_bound__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1613780,
+          "pngSha256": "5441ba3dbbd93830b34e079b3662ade90676cf905e8eb0917fda8cc279193c11",
+          "jpgBytes": 220375,
+          "jpgSha256": "95a087af41294ca8ca403f2582d6f2ed96a8ef67020d9060c55ca46401c93fcb",
+          "capturedUtc": "2027-01-02T09:29:04Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "gray_wolf_gallop",
+      "sequence": {
+        "id": "gray_wolf_gallop",
+        "species": "gray_wolf",
+        "gait": "quadruped_gallop",
+        "behavior": "running",
+        "speed": 0.85,
+        "altitude": 0.0,
+        "view": "diag_side",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 6.375,
+      "frames": [
+        {
+          "id": "gray_wolf_gallop__phase00",
+          "kind": "temporal",
+          "sequence": "gray_wolf_gallop",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "gray_wolf",
+          "behavior": "running",
+          "speedMps": 6.375,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_gallop",
+          "view": "diag_side",
+          "note": "quadruped_gallop full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/gray_wolf_gallop__phase00.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.02564,
+              1.0337,
+              3.48562
+            ],
+            "target": [
+              -0.02564,
+              0.5439,
+              0.00053
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1441952,
+          "pngSha256": "80c186d7d72eaad6dff7aee4506f73c744ea4ba04bfc771eed547f2612eb4611",
+          "jpgBytes": 189055,
+          "jpgSha256": "9298f15b3d22e50d4f5a6ad2913464bb8ac13e6bb32b747fee4d6e9d15ad9ccc",
+          "capturedUtc": "2027-01-02T09:29:52Z"
+        },
+        {
+          "id": "gray_wolf_gallop__phase01",
+          "kind": "temporal",
+          "sequence": "gray_wolf_gallop",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "gray_wolf",
+          "behavior": "running",
+          "speedMps": 6.375,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_gallop",
+          "view": "diag_side",
+          "note": "quadruped_gallop full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/gray_wolf_gallop__phase01.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.02564,
+              1.0337,
+              3.48562
+            ],
+            "target": [
+              -0.02564,
+              0.5439,
+              0.00053
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1456666,
+          "pngSha256": "ac3e50ade4dae5defd286d05d1541e1691db00d1e4c963c029c5c7b9b25fd50d",
+          "jpgBytes": 190541,
+          "jpgSha256": "5adfa85833b001c340f0a06e8b4a6d5f0021103d831c9df3a16a006d16d8678f",
+          "capturedUtc": "2027-01-02T09:29:55Z"
+        },
+        {
+          "id": "gray_wolf_gallop__phase02",
+          "kind": "temporal",
+          "sequence": "gray_wolf_gallop",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "gray_wolf",
+          "behavior": "running",
+          "speedMps": 6.375,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_gallop",
+          "view": "diag_side",
+          "note": "quadruped_gallop full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/gray_wolf_gallop__phase02.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.02564,
+              1.0337,
+              3.48562
+            ],
+            "target": [
+              -0.02564,
+              0.5439,
+              0.00053
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1464590,
+          "pngSha256": "f2ae0d912e7c299d35661e32724b60dc93a71bb06ec83d7b8082fe82c0933eb5",
+          "jpgBytes": 191237,
+          "jpgSha256": "f682aae8f0c343fa30a29983be9411f9bcecbf47a09bb1794419c5853c5684a6",
+          "capturedUtc": "2027-01-02T09:29:57Z"
+        },
+        {
+          "id": "gray_wolf_gallop__phase03",
+          "kind": "temporal",
+          "sequence": "gray_wolf_gallop",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "gray_wolf",
+          "behavior": "running",
+          "speedMps": 6.375,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_gallop",
+          "view": "diag_side",
+          "note": "quadruped_gallop full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/gray_wolf_gallop__phase03.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.02564,
+              1.0337,
+              3.48562
+            ],
+            "target": [
+              -0.02564,
+              0.5439,
+              0.00053
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1454866,
+          "pngSha256": "8bc43a3a2f31b263faacc385efc1e966fb872d4036d0eba5bd8aa3a31670dbd8",
+          "jpgBytes": 190162,
+          "jpgSha256": "ef68ce95054b381697a61a59771e45b6b94b77298c721d81c6c8034de6d82857",
+          "capturedUtc": "2027-01-02T09:30:00Z"
+        },
+        {
+          "id": "gray_wolf_gallop__phase04",
+          "kind": "temporal",
+          "sequence": "gray_wolf_gallop",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "gray_wolf",
+          "behavior": "running",
+          "speedMps": 6.375,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_gallop",
+          "view": "diag_side",
+          "note": "quadruped_gallop full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/gray_wolf_gallop__phase04.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.02564,
+              1.0337,
+              3.48562
+            ],
+            "target": [
+              -0.02564,
+              0.5439,
+              0.00053
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1441691,
+          "pngSha256": "d621d11874681e2b41bcd00225522d8b8d420a10df81cc122970be2bc878fe13",
+          "jpgBytes": 188901,
+          "jpgSha256": "5393fd50c19191eaa12976b164e81db6d8d43ca9d6992d31c5dcab733b37bc26",
+          "capturedUtc": "2027-01-02T09:30:03Z"
+        },
+        {
+          "id": "gray_wolf_gallop__phase05",
+          "kind": "temporal",
+          "sequence": "gray_wolf_gallop",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "gray_wolf",
+          "behavior": "running",
+          "speedMps": 6.375,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_gallop",
+          "view": "diag_side",
+          "note": "quadruped_gallop full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/gray_wolf_gallop__phase05.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.02564,
+              1.0337,
+              3.48562
+            ],
+            "target": [
+              -0.02564,
+              0.5439,
+              0.00053
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1436821,
+          "pngSha256": "05f6cfa828b4b73ad7500d36ef6331ed50d00fca57de4b64c1e6359153b06737",
+          "jpgBytes": 188272,
+          "jpgSha256": "7392fa8c9e189377b708a3dd907b7d9baa893d25524d20bc1cce72f91bf0d0c7",
+          "capturedUtc": "2027-01-02T09:30:06Z"
+        },
+        {
+          "id": "gray_wolf_gallop__phase06",
+          "kind": "temporal",
+          "sequence": "gray_wolf_gallop",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "gray_wolf",
+          "behavior": "running",
+          "speedMps": 6.375,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_gallop",
+          "view": "diag_side",
+          "note": "quadruped_gallop full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/gray_wolf_gallop__phase06.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.02564,
+              1.0337,
+              3.48562
+            ],
+            "target": [
+              -0.02564,
+              0.5439,
+              0.00053
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1438436,
+          "pngSha256": "d13da639771026a5d7971dfd00a9d3aeb43747bd41c91e6f5c354335d6b10c95",
+          "jpgBytes": 188358,
+          "jpgSha256": "9d81e17235aa3af9e74ce16fcdac7c0a15ae5c7d775444753126f9d05b03b8f1",
+          "capturedUtc": "2027-01-02T09:30:08Z"
+        },
+        {
+          "id": "gray_wolf_gallop__phase07",
+          "kind": "temporal",
+          "sequence": "gray_wolf_gallop",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "gray_wolf",
+          "behavior": "running",
+          "speedMps": 6.375,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_gallop",
+          "view": "diag_side",
+          "note": "quadruped_gallop full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/gray_wolf_gallop__phase07.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.02564,
+              1.0337,
+              3.48562
+            ],
+            "target": [
+              -0.02564,
+              0.5439,
+              0.00053
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/gray_wolf_gallop__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1437824,
+          "pngSha256": "21f27a1c22178659ee194c9d8b6a0e6c5d5c59d8086302dc3cd9274f55fdfa40",
+          "jpgBytes": 188669,
+          "jpgSha256": "dc50d3509ed09bc97e925d70cb46f65edee40c7a1119e5a9afa18c28525736ff",
+          "capturedUtc": "2027-01-02T09:30:11Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "hedgehog_walk",
+      "sequence": {
+        "id": "hedgehog_walk",
+        "species": "hedgehog",
+        "gait": "quadruped_walk",
+        "behavior": "walking",
+        "speed": "walk",
+        "altitude": 0.0,
+        "view": "diag_side",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 0.35,
+      "frames": [
+        {
+          "id": "hedgehog_walk__phase00",
+          "kind": "temporal",
+          "sequence": "hedgehog_walk",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "hedgehog",
+          "behavior": "walking",
+          "speedMps": 0.35,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/hedgehog_walk__phase00.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00491,
+              0.20312,
+              0.73314
+            ],
+            "target": [
+              0.00491,
+              0.09951,
+              -0.00412
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1565650,
+          "pngSha256": "fa2d67c08900314ad99eb3f4cd4e19bc2cca40537f68420ec68db5825e48a645",
+          "jpgBytes": 216573,
+          "jpgSha256": "3f393456368cc3cf825b9618109d989859003d2cffec9f11c179b2b0455dd0a0",
+          "capturedUtc": "2027-01-02T10:06:55Z"
+        },
+        {
+          "id": "hedgehog_walk__phase01",
+          "kind": "temporal",
+          "sequence": "hedgehog_walk",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "hedgehog",
+          "behavior": "walking",
+          "speedMps": 0.35,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/hedgehog_walk__phase01.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00491,
+              0.20312,
+              0.73314
+            ],
+            "target": [
+              0.00491,
+              0.09951,
+              -0.00412
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1564748,
+          "pngSha256": "b60ab36dfa144dce54a0657d5c5d49680df0ecbf549382efd7302d272012ca3e",
+          "jpgBytes": 216815,
+          "jpgSha256": "7405ae524cbd6df37723d7785c7d3d134b215120945d4b370d1d07d6151f1629",
+          "capturedUtc": "2027-01-02T10:06:58Z"
+        },
+        {
+          "id": "hedgehog_walk__phase02",
+          "kind": "temporal",
+          "sequence": "hedgehog_walk",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "hedgehog",
+          "behavior": "walking",
+          "speedMps": 0.35,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/hedgehog_walk__phase02.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00491,
+              0.20312,
+              0.73314
+            ],
+            "target": [
+              0.00491,
+              0.09951,
+              -0.00412
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1565393,
+          "pngSha256": "3b231bed1f26a3d9003e354f04a112eedc2b53eb2e1c77a65588906206ee1b73",
+          "jpgBytes": 216643,
+          "jpgSha256": "5333a77aaf02d2e212165f9e130735fcc613eea764fb317efaba0802667ed334",
+          "capturedUtc": "2027-01-02T10:07:01Z"
+        },
+        {
+          "id": "hedgehog_walk__phase03",
+          "kind": "temporal",
+          "sequence": "hedgehog_walk",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "hedgehog",
+          "behavior": "walking",
+          "speedMps": 0.35,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/hedgehog_walk__phase03.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00491,
+              0.20312,
+              0.73314
+            ],
+            "target": [
+              0.00491,
+              0.09951,
+              -0.00412
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1566014,
+          "pngSha256": "615fe33830bb90c1eac1bb31289c975048e553780ef325cf699ba47aeb0d390e",
+          "jpgBytes": 217027,
+          "jpgSha256": "7f816450e52b30e82a04bd9e2adf2ec01278f3ec87d0c9a47b9b1d3d5044bc65",
+          "capturedUtc": "2027-01-02T10:07:04Z"
+        },
+        {
+          "id": "hedgehog_walk__phase04",
+          "kind": "temporal",
+          "sequence": "hedgehog_walk",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "hedgehog",
+          "behavior": "walking",
+          "speedMps": 0.35,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/hedgehog_walk__phase04.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00491,
+              0.20312,
+              0.73314
+            ],
+            "target": [
+              0.00491,
+              0.09951,
+              -0.00412
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1566637,
+          "pngSha256": "b14b03747f0162ba42d0be1013b6b2ae28c3a2721a9d8b53fd0143b1f4940d68",
+          "jpgBytes": 216524,
+          "jpgSha256": "a90c391e3d733968921b91f816adf528f764668b59a8968d8a04369dd89778f8",
+          "capturedUtc": "2027-01-02T10:07:08Z"
+        },
+        {
+          "id": "hedgehog_walk__phase05",
+          "kind": "temporal",
+          "sequence": "hedgehog_walk",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "hedgehog",
+          "behavior": "walking",
+          "speedMps": 0.35,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/hedgehog_walk__phase05.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00491,
+              0.20312,
+              0.73314
+            ],
+            "target": [
+              0.00491,
+              0.09951,
+              -0.00412
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1565546,
+          "pngSha256": "d81952df48807b5a5ce91cd24e3add8f2c721ce383308ef299a0f9239fa6d3a1",
+          "jpgBytes": 216655,
+          "jpgSha256": "801f25aeae154b9e30d1331c97c2e93225bdea04a71bcefcc6dbd7df975f6c67",
+          "capturedUtc": "2027-01-02T10:07:11Z"
+        },
+        {
+          "id": "hedgehog_walk__phase06",
+          "kind": "temporal",
+          "sequence": "hedgehog_walk",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "hedgehog",
+          "behavior": "walking",
+          "speedMps": 0.35,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/hedgehog_walk__phase06.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00491,
+              0.20312,
+              0.73314
+            ],
+            "target": [
+              0.00491,
+              0.09951,
+              -0.00412
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1565798,
+          "pngSha256": "c6c4200fcdb95dbce920f4374132f3431f63af7c81b7975b7cea5e84bd9e2cee",
+          "jpgBytes": 216752,
+          "jpgSha256": "af43d851beac1ec8147d932b5ed4834e2f0f4a8c7eebda4ec94167066c5a0eb3",
+          "capturedUtc": "2027-01-02T10:07:15Z"
+        },
+        {
+          "id": "hedgehog_walk__phase07",
+          "kind": "temporal",
+          "sequence": "hedgehog_walk",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "hedgehog",
+          "behavior": "walking",
+          "speedMps": 0.35,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/hedgehog_walk__phase07.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.00491,
+              0.20312,
+              0.73314
+            ],
+            "target": [
+              0.00491,
+              0.09951,
+              -0.00412
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/hedgehog_walk__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1564993,
+          "pngSha256": "2d762a941d842d1ca86efd84ee335feaf1e958146a058e8a5f56f819e945b1a9",
+          "jpgBytes": 216492,
+          "jpgSha256": "8372ab781e11ba31ae663ddf3b79ad038f77bd93bf63fd1da8a82692c3d07ce1",
+          "capturedUtc": "2027-01-02T10:07:18Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "mallard_duck_waddle",
+      "sequence": {
+        "id": "mallard_duck_waddle",
+        "species": "mallard_duck",
+        "gait": "duck_waddle",
+        "behavior": "walking",
+        "speed": "walk",
+        "altitude": 0.0,
+        "view": "diag_front",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 0.7,
+      "frames": [
+        {
+          "id": "mallard_duck_waddle__phase00",
+          "kind": "temporal",
+          "sequence": "mallard_duck_waddle",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "mallard_duck",
+          "behavior": "walking",
+          "speedMps": 0.7,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "duck_waddle",
+          "view": "diag_front",
+          "note": "duck_waddle full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/mallard_duck_waddle__phase00.jpg",
+          "camera": {
+            "view": "diag_front",
+            "position": [
+              2.99984,
+              1.10388,
+              0.57966
+            ],
+            "target": [
+              -0.03625,
+              0.44858,
+              0.04432
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1714470,
+          "pngSha256": "f0f3af0d61dc69d790e244966d2168278c51c1c33cd83a0d8b16226359184f97",
+          "jpgBytes": 213093,
+          "jpgSha256": "e0a51b71ea6092fc99d2c221e093b74268a268f6b7ed3f0ada37e2ff8d83cbdc",
+          "capturedUtc": "2027-01-02T09:39:10Z"
+        },
+        {
+          "id": "mallard_duck_waddle__phase01",
+          "kind": "temporal",
+          "sequence": "mallard_duck_waddle",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "mallard_duck",
+          "behavior": "walking",
+          "speedMps": 0.7,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "duck_waddle",
+          "view": "diag_front",
+          "note": "duck_waddle full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/mallard_duck_waddle__phase01.jpg",
+          "camera": {
+            "view": "diag_front",
+            "position": [
+              2.99984,
+              1.10388,
+              0.57966
+            ],
+            "target": [
+              -0.03625,
+              0.44858,
+              0.04432
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1715340,
+          "pngSha256": "6d83a0a318cddce4ff44d369e45c3662cb9253b1494e455046a96d89690acc55",
+          "jpgBytes": 213113,
+          "jpgSha256": "7a170ef98ad2995898d279d5e4b064c5bed00a9686fe47823c158775d418a301",
+          "capturedUtc": "2027-01-02T09:39:13Z"
+        },
+        {
+          "id": "mallard_duck_waddle__phase02",
+          "kind": "temporal",
+          "sequence": "mallard_duck_waddle",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "mallard_duck",
+          "behavior": "walking",
+          "speedMps": 0.7,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "duck_waddle",
+          "view": "diag_front",
+          "note": "duck_waddle full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/mallard_duck_waddle__phase02.jpg",
+          "camera": {
+            "view": "diag_front",
+            "position": [
+              2.99984,
+              1.10388,
+              0.57966
+            ],
+            "target": [
+              -0.03625,
+              0.44858,
+              0.04432
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1715303,
+          "pngSha256": "82cee48bfdf35d4c7dfdea73cfe53ed4f623b0ab0c74255be86493a02c038839",
+          "jpgBytes": 213140,
+          "jpgSha256": "6a53c6be842f5312a84ce165ecb6fa87114da2224386cd377bc686a6784fa14b",
+          "capturedUtc": "2027-01-02T09:39:17Z"
+        },
+        {
+          "id": "mallard_duck_waddle__phase03",
+          "kind": "temporal",
+          "sequence": "mallard_duck_waddle",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "mallard_duck",
+          "behavior": "walking",
+          "speedMps": 0.7,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "duck_waddle",
+          "view": "diag_front",
+          "note": "duck_waddle full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/mallard_duck_waddle__phase03.jpg",
+          "camera": {
+            "view": "diag_front",
+            "position": [
+              2.99984,
+              1.10388,
+              0.57966
+            ],
+            "target": [
+              -0.03625,
+              0.44858,
+              0.04432
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1714505,
+          "pngSha256": "613268a24ea8d53ab2155956022d43b77f5098ea69344032311b3a6ae99da556",
+          "jpgBytes": 213198,
+          "jpgSha256": "03aad3299461700c02f7135c85f26c727738e4a81390fbff6795e64697e3a58a",
+          "capturedUtc": "2027-01-02T09:39:20Z"
+        },
+        {
+          "id": "mallard_duck_waddle__phase04",
+          "kind": "temporal",
+          "sequence": "mallard_duck_waddle",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "mallard_duck",
+          "behavior": "walking",
+          "speedMps": 0.7,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "duck_waddle",
+          "view": "diag_front",
+          "note": "duck_waddle full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/mallard_duck_waddle__phase04.jpg",
+          "camera": {
+            "view": "diag_front",
+            "position": [
+              2.99984,
+              1.10388,
+              0.57966
+            ],
+            "target": [
+              -0.03625,
+              0.44858,
+              0.04432
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1714726,
+          "pngSha256": "dc70d7626f7745efea519e1612c19d9f66250b2514b2c8f484c9a88abca49d93",
+          "jpgBytes": 213060,
+          "jpgSha256": "cc23b17e3d4239f6de4324eb64861112394c36a60bde59fe0a2352cdebf2dd10",
+          "capturedUtc": "2027-01-02T09:39:23Z"
+        },
+        {
+          "id": "mallard_duck_waddle__phase05",
+          "kind": "temporal",
+          "sequence": "mallard_duck_waddle",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "mallard_duck",
+          "behavior": "walking",
+          "speedMps": 0.7,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "duck_waddle",
+          "view": "diag_front",
+          "note": "duck_waddle full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/mallard_duck_waddle__phase05.jpg",
+          "camera": {
+            "view": "diag_front",
+            "position": [
+              2.99984,
+              1.10388,
+              0.57966
+            ],
+            "target": [
+              -0.03625,
+              0.44858,
+              0.04432
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1714468,
+          "pngSha256": "4c91597bd6bc040362ed56c259fde0becf149e00a0c50fc8582716a850b69fe4",
+          "jpgBytes": 213137,
+          "jpgSha256": "214006707c8b5b1ae9de60568eb8b505799aa8be1b754e39d8be88d80d679d52",
+          "capturedUtc": "2027-01-02T09:39:26Z"
+        },
+        {
+          "id": "mallard_duck_waddle__phase06",
+          "kind": "temporal",
+          "sequence": "mallard_duck_waddle",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "mallard_duck",
+          "behavior": "walking",
+          "speedMps": 0.7,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "duck_waddle",
+          "view": "diag_front",
+          "note": "duck_waddle full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/mallard_duck_waddle__phase06.jpg",
+          "camera": {
+            "view": "diag_front",
+            "position": [
+              2.99984,
+              1.10388,
+              0.57966
+            ],
+            "target": [
+              -0.03625,
+              0.44858,
+              0.04432
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1714670,
+          "pngSha256": "4a4f09f89e2915a1ba983d1468be14bcf142ed38e5af27a8209bba291d3904ed",
+          "jpgBytes": 213105,
+          "jpgSha256": "93b43c2284a260b4f74a6b3526f7a5ff212e4193f989f82e972b20d5fb4fb8b4",
+          "capturedUtc": "2027-01-02T09:39:30Z"
+        },
+        {
+          "id": "mallard_duck_waddle__phase07",
+          "kind": "temporal",
+          "sequence": "mallard_duck_waddle",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "mallard_duck",
+          "behavior": "walking",
+          "speedMps": 0.7,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "duck_waddle",
+          "view": "diag_front",
+          "note": "duck_waddle full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/mallard_duck_waddle__phase07.jpg",
+          "camera": {
+            "view": "diag_front",
+            "position": [
+              2.99984,
+              1.10388,
+              0.57966
+            ],
+            "target": [
+              -0.03625,
+              0.44858,
+              0.04432
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/mallard_duck_waddle__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1714280,
+          "pngSha256": "97d48d4416de7909cd17a392a4f7e7b76352d7d553523fd86faf19b357fdcac9",
+          "jpgBytes": 213119,
+          "jpgSha256": "4e5e7d1b6a123db19a0b8890465d8d9e9b5c17d86de3dded60b850a344a67cc1",
+          "capturedUtc": "2027-01-02T09:39:33Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "pheasant_walk",
+      "sequence": {
+        "id": "pheasant_walk",
+        "species": "pheasant",
+        "gait": "bird_walk",
+        "behavior": "walking",
+        "speed": "walk",
+        "altitude": 0.0,
+        "view": "diag_side",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 0.9,
+      "frames": [
+        {
+          "id": "pheasant_walk__phase00",
+          "kind": "temporal",
+          "sequence": "pheasant_walk",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "pheasant",
+          "behavior": "walking",
+          "speedMps": 0.9,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "bird_walk",
+          "view": "diag_side",
+          "note": "bird_walk full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/pheasant_walk__phase00.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.06426,
+              1.0206,
+              3.66656
+            ],
+            "target": [
+              -0.06426,
+              0.51251,
+              0.05129
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1528371,
+          "pngSha256": "402243afac051fe3c7464aca8ef842130e74e3e0f7fb5b1195d219608f31e312",
+          "jpgBytes": 199755,
+          "jpgSha256": "7bdf3eba30c145010004b54271d654ecae783b655d59df44cb056d19001ea14a",
+          "capturedUtc": "2027-01-02T09:35:57Z"
+        },
+        {
+          "id": "pheasant_walk__phase01",
+          "kind": "temporal",
+          "sequence": "pheasant_walk",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "pheasant",
+          "behavior": "walking",
+          "speedMps": 0.9,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "bird_walk",
+          "view": "diag_side",
+          "note": "bird_walk full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/pheasant_walk__phase01.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.06426,
+              1.0206,
+              3.66656
+            ],
+            "target": [
+              -0.06426,
+              0.51251,
+              0.05129
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1529079,
+          "pngSha256": "a61c177a1a21e7f6dbeb277244474a9f1a3ac549e7f58ecf140b8978e884d331",
+          "jpgBytes": 199809,
+          "jpgSha256": "e44fb41b725c42cb5657c01242eb5339ae09ea049fe8099d4a624b323d5aaec5",
+          "capturedUtc": "2027-01-02T09:36:00Z"
+        },
+        {
+          "id": "pheasant_walk__phase02",
+          "kind": "temporal",
+          "sequence": "pheasant_walk",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "pheasant",
+          "behavior": "walking",
+          "speedMps": 0.9,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "bird_walk",
+          "view": "diag_side",
+          "note": "bird_walk full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/pheasant_walk__phase02.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.06426,
+              1.0206,
+              3.66656
+            ],
+            "target": [
+              -0.06426,
+              0.51251,
+              0.05129
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1528253,
+          "pngSha256": "21d29a55acfa5fbc1b7630e127a425f048c03bf26c99282999fce6f01f689227",
+          "jpgBytes": 199652,
+          "jpgSha256": "33a92c49db9ea3a6cb02122af97d4f999f1bc5c4d00bdd5be73533f94b9300f1",
+          "capturedUtc": "2027-01-02T09:36:03Z"
+        },
+        {
+          "id": "pheasant_walk__phase03",
+          "kind": "temporal",
+          "sequence": "pheasant_walk",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "pheasant",
+          "behavior": "walking",
+          "speedMps": 0.9,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "bird_walk",
+          "view": "diag_side",
+          "note": "bird_walk full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/pheasant_walk__phase03.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.06426,
+              1.0206,
+              3.66656
+            ],
+            "target": [
+              -0.06426,
+              0.51251,
+              0.05129
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1528568,
+          "pngSha256": "08aacb3c4f8792af5b59729a7f5f218acc88a598642f729457d6b415d2d09c5c",
+          "jpgBytes": 199688,
+          "jpgSha256": "b0717b56543caea7113f63460de55cccfa464ce092e686e0664f8508af6a8fee",
+          "capturedUtc": "2027-01-02T09:36:06Z"
+        },
+        {
+          "id": "pheasant_walk__phase04",
+          "kind": "temporal",
+          "sequence": "pheasant_walk",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "pheasant",
+          "behavior": "walking",
+          "speedMps": 0.9,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "bird_walk",
+          "view": "diag_side",
+          "note": "bird_walk full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/pheasant_walk__phase04.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.06426,
+              1.0206,
+              3.66656
+            ],
+            "target": [
+              -0.06426,
+              0.51251,
+              0.05129
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1528300,
+          "pngSha256": "d087acdddef5fb0b21d002628ba9b119661e7d31f98a15896f491915e9ac786d",
+          "jpgBytes": 199735,
+          "jpgSha256": "7208bfd4c0ff269975144ce254763d48b35896f60a7eae46592d82167700165f",
+          "capturedUtc": "2027-01-02T09:36:08Z"
+        },
+        {
+          "id": "pheasant_walk__phase05",
+          "kind": "temporal",
+          "sequence": "pheasant_walk",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "pheasant",
+          "behavior": "walking",
+          "speedMps": 0.9,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "bird_walk",
+          "view": "diag_side",
+          "note": "bird_walk full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/pheasant_walk__phase05.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.06426,
+              1.0206,
+              3.66656
+            ],
+            "target": [
+              -0.06426,
+              0.51251,
+              0.05129
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1528285,
+          "pngSha256": "89c44129cd97cd8813d7813c533a5025538308a850f343dbdbfe40fbad16b111",
+          "jpgBytes": 199787,
+          "jpgSha256": "f483937987fa5f00061b37044ad6afb114bf633c3c620171a0818a81ad9e740c",
+          "capturedUtc": "2027-01-02T09:36:11Z"
+        },
+        {
+          "id": "pheasant_walk__phase06",
+          "kind": "temporal",
+          "sequence": "pheasant_walk",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "pheasant",
+          "behavior": "walking",
+          "speedMps": 0.9,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "bird_walk",
+          "view": "diag_side",
+          "note": "bird_walk full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/pheasant_walk__phase06.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.06426,
+              1.0206,
+              3.66656
+            ],
+            "target": [
+              -0.06426,
+              0.51251,
+              0.05129
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1528034,
+          "pngSha256": "505dd05a22e77f117c57bc0fabc4aacf225f8a0ed2a23f5166396ea98940e1da",
+          "jpgBytes": 199668,
+          "jpgSha256": "3e05666fe7c96bbe6f806e41d2a5de423ab9dde49f4bbf054035663e8a140723",
+          "capturedUtc": "2027-01-02T09:36:14Z"
+        },
+        {
+          "id": "pheasant_walk__phase07",
+          "kind": "temporal",
+          "sequence": "pheasant_walk",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "pheasant",
+          "behavior": "walking",
+          "speedMps": 0.9,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "bird_walk",
+          "view": "diag_side",
+          "note": "bird_walk full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/pheasant_walk__phase07.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              -0.06426,
+              1.0206,
+              3.66656
+            ],
+            "target": [
+              -0.06426,
+              0.51251,
+              0.05129
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/pheasant_walk__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1528046,
+          "pngSha256": "8d7dfa6fee6966d131f5a78de2d662dece92e215873dc3bd8dfa24c1492d6c34",
+          "jpgBytes": 199689,
+          "jpgSha256": "af5cdd1cedce7902d3f88bab11ea0615fe0ed68d4e23194c395014b7a46b4581",
+          "capturedUtc": "2027-01-02T09:36:17Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "red_deer_trot",
+      "sequence": {
+        "id": "red_deer_trot",
+        "species": "red_deer",
+        "gait": "quadruped_trot",
+        "behavior": "running",
+        "speed": 0.65,
+        "altitude": 0.0,
+        "view": "diag_side",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 3.575,
+      "frames": [
+        {
+          "id": "red_deer_trot__phase00",
+          "kind": "temporal",
+          "sequence": "red_deer_trot",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "running",
+          "speedMps": 3.575,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_trot",
+          "view": "diag_side",
+          "note": "quadruped_trot full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_trot__phase00.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1354268,
+          "pngSha256": "c8d0ed6787670ef13974b59faff35df6f34cb8766c5315198a32333c8451d162",
+          "jpgBytes": 173913,
+          "jpgSha256": "4888d7bb32d99f3010f6c9c0a4e9ccb4f69369f94ef8fe53b1dfcffa01a0b414",
+          "capturedUtc": "2027-01-02T09:18:26Z"
+        },
+        {
+          "id": "red_deer_trot__phase01",
+          "kind": "temporal",
+          "sequence": "red_deer_trot",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "running",
+          "speedMps": 3.575,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_trot",
+          "view": "diag_side",
+          "note": "quadruped_trot full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_trot__phase01.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1360670,
+          "pngSha256": "432996798d8dd7f6038b8a0296d6137ea7aca30f2517687c804956339021855f",
+          "jpgBytes": 174580,
+          "jpgSha256": "9bcf5398445d5d14b9765b73c0b423a92fa2f18dc52c8afe10f18ad553cf04b9",
+          "capturedUtc": "2027-01-02T09:18:28Z"
+        },
+        {
+          "id": "red_deer_trot__phase02",
+          "kind": "temporal",
+          "sequence": "red_deer_trot",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "running",
+          "speedMps": 3.575,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_trot",
+          "view": "diag_side",
+          "note": "quadruped_trot full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_trot__phase02.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1360330,
+          "pngSha256": "3811c94b933f72600063486c36412b8fe718070ad56d2bfaa8e66ebc91e58a1d",
+          "jpgBytes": 174539,
+          "jpgSha256": "90db8487810e1dda1d5cfc02e3184f1bccc91a37c14c919c55d541948b1eb3e5",
+          "capturedUtc": "2027-01-02T09:18:31Z"
+        },
+        {
+          "id": "red_deer_trot__phase03",
+          "kind": "temporal",
+          "sequence": "red_deer_trot",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "running",
+          "speedMps": 3.575,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_trot",
+          "view": "diag_side",
+          "note": "quadruped_trot full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_trot__phase03.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1356600,
+          "pngSha256": "0d708b43608c268280420e1c86bf475c9d7ea463ffc83dd9e422e5ce936ad8da",
+          "jpgBytes": 174170,
+          "jpgSha256": "056537e781819d5d7f441aec27ea8a4c0a7b062f07d07ee2566d225f9452eeb3",
+          "capturedUtc": "2027-01-02T09:18:34Z"
+        },
+        {
+          "id": "red_deer_trot__phase04",
+          "kind": "temporal",
+          "sequence": "red_deer_trot",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "running",
+          "speedMps": 3.575,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_trot",
+          "view": "diag_side",
+          "note": "quadruped_trot full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_trot__phase04.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1355499,
+          "pngSha256": "e3ad8fcd264211e82376315eb86c2e1546f20ab0f07ad554e7ecc80939358746",
+          "jpgBytes": 174001,
+          "jpgSha256": "2dea30ff679092ab83ddaddf7fef344fa78d1cf68414f33412f9078b0d5ebce5",
+          "capturedUtc": "2027-01-02T09:18:36Z"
+        },
+        {
+          "id": "red_deer_trot__phase05",
+          "kind": "temporal",
+          "sequence": "red_deer_trot",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "running",
+          "speedMps": 3.575,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_trot",
+          "view": "diag_side",
+          "note": "quadruped_trot full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_trot__phase05.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1355903,
+          "pngSha256": "0a7b6e7bd365817defa67dc7ed1e547162f2c278c4d659be3eae3e919bd888f1",
+          "jpgBytes": 173993,
+          "jpgSha256": "eb7855cbdb1acab73e19250ae004314f99d97afa8ebb37038df1e0e8b1fa035a",
+          "capturedUtc": "2027-01-02T09:18:39Z"
+        },
+        {
+          "id": "red_deer_trot__phase06",
+          "kind": "temporal",
+          "sequence": "red_deer_trot",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "running",
+          "speedMps": 3.575,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_trot",
+          "view": "diag_side",
+          "note": "quadruped_trot full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_trot__phase06.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1350988,
+          "pngSha256": "72f738ae2a8a8a97345b6cc6eb4666a4bcdd463f8f909d81323943c13cab2258",
+          "jpgBytes": 173383,
+          "jpgSha256": "6fd15ce65dbf4bdfcf67a4fd96f5c4d810e0a9539a95959f321dd257cd38112c",
+          "capturedUtc": "2027-01-02T09:18:42Z"
+        },
+        {
+          "id": "red_deer_trot__phase07",
+          "kind": "temporal",
+          "sequence": "red_deer_trot",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "running",
+          "speedMps": 3.575,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_trot",
+          "view": "diag_side",
+          "note": "quadruped_trot full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_trot__phase07.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_trot__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1349478,
+          "pngSha256": "82b63839b711bb96a732571d9ab521a60e1cd34936103a5a4c6632d704848703",
+          "jpgBytes": 173294,
+          "jpgSha256": "e207daf5b1b88645fa141430efae65c63401dcb779f2b32bdb7946d2ad485122",
+          "capturedUtc": "2027-01-02T09:18:44Z"
+        }
+      ]
+    },
+    {
+      "sequenceId": "red_deer_walk",
+      "sequence": {
+        "id": "red_deer_walk",
+        "species": "red_deer",
+        "gait": "quadruped_walk",
+        "behavior": "walking",
+        "speed": "walk",
+        "altitude": 0.0,
+        "view": "diag_side",
+        "phaseRange": 6.283185307179586,
+        "wingFreq": 1.0
+      },
+      "speedMps": 1.4,
+      "frames": [
+        {
+          "id": "red_deer_walk__phase00",
+          "kind": "temporal",
+          "sequence": "red_deer_walk",
+          "frameIndex": 0,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "walking",
+          "speedMps": 1.4,
+          "phaseRad": 0.0,
+          "cycleFraction": 0.0,
+          "wingPhaseRad": 0.0,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 0/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase00.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_walk__phase00.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase00.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1355940,
+          "pngSha256": "fa0ec0f07e3678e0438362763243e7b2f987f1e92e2d0b901b4db601c4ab273d",
+          "jpgBytes": 173723,
+          "jpgSha256": "d879d0858b733d4f39010d6b8c1b62513098c4946c28fbc71aacd69db13dd867",
+          "capturedUtc": "2027-01-02T09:18:04Z"
+        },
+        {
+          "id": "red_deer_walk__phase01",
+          "kind": "temporal",
+          "sequence": "red_deer_walk",
+          "frameIndex": 1,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "walking",
+          "speedMps": 1.4,
+          "phaseRad": 0.7853981633974483,
+          "cycleFraction": 0.125,
+          "wingPhaseRad": 0.7853981633974483,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 1/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase01.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_walk__phase01.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase01.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1357195,
+          "pngSha256": "e36ded4c25c2ba7a6861ca88f0a20e4cc54effaebc4eef585122a363dcbd17a0",
+          "jpgBytes": 173916,
+          "jpgSha256": "55b2b94b67aa74388032055500d89423f531ebbc92bdea325fc895b60a75c8a5",
+          "capturedUtc": "2027-01-02T09:18:07Z"
+        },
+        {
+          "id": "red_deer_walk__phase02",
+          "kind": "temporal",
+          "sequence": "red_deer_walk",
+          "frameIndex": 2,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "walking",
+          "speedMps": 1.4,
+          "phaseRad": 1.5707963267948966,
+          "cycleFraction": 0.25,
+          "wingPhaseRad": 1.5707963267948966,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 2/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase02.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_walk__phase02.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase02.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1355576,
+          "pngSha256": "0e9ef3e82884b606b5cb765d66d1bc7681acb8fd97705bce51ba98d07cab67d8",
+          "jpgBytes": 173807,
+          "jpgSha256": "3fa69de4f959774d38c0721ca1bacf075d84ca7b474a87916b355640ebd59794",
+          "capturedUtc": "2027-01-02T09:18:09Z"
+        },
+        {
+          "id": "red_deer_walk__phase03",
+          "kind": "temporal",
+          "sequence": "red_deer_walk",
+          "frameIndex": 3,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "walking",
+          "speedMps": 1.4,
+          "phaseRad": 2.356194490192345,
+          "cycleFraction": 0.375,
+          "wingPhaseRad": 2.356194490192345,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 3/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase03.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_walk__phase03.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase03.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1354320,
+          "pngSha256": "4bcf332181488f766be24452e156c17c9e9b19a88826d8d8361b05dacfac6636",
+          "jpgBytes": 173665,
+          "jpgSha256": "c5073ceb8c019a1837a35aa4b68b9451c81f27365c11570372a77dee2b1b3206",
+          "capturedUtc": "2027-01-02T09:18:12Z"
+        },
+        {
+          "id": "red_deer_walk__phase04",
+          "kind": "temporal",
+          "sequence": "red_deer_walk",
+          "frameIndex": 4,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "walking",
+          "speedMps": 1.4,
+          "phaseRad": 3.141592653589793,
+          "cycleFraction": 0.5,
+          "wingPhaseRad": 3.141592653589793,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 4/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase04.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_walk__phase04.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase04.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1355744,
+          "pngSha256": "4dad1d2a35f97822577f915c50a5b12a11e3b646dfac08df14c67f4778ea5023",
+          "jpgBytes": 174104,
+          "jpgSha256": "0de17e30091bbecd6586f17c163c1cb8846ee02ee4ce4c3014f4bd6dd386ccdd",
+          "capturedUtc": "2027-01-02T09:18:15Z"
+        },
+        {
+          "id": "red_deer_walk__phase05",
+          "kind": "temporal",
+          "sequence": "red_deer_walk",
+          "frameIndex": 5,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "walking",
+          "speedMps": 1.4,
+          "phaseRad": 3.9269908169872414,
+          "cycleFraction": 0.625,
+          "wingPhaseRad": 3.9269908169872414,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 5/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase05.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_walk__phase05.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase05.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1356849,
+          "pngSha256": "7f7dd1496601238e447ac4c34b2f7181ae267c29b561894d4ecd56e0debc4734",
+          "jpgBytes": 174013,
+          "jpgSha256": "7a6a56ade51eb122f3f9f4b33d02162422d55ec297c7a391875a8155f26086bd",
+          "capturedUtc": "2027-01-02T09:18:17Z"
+        },
+        {
+          "id": "red_deer_walk__phase06",
+          "kind": "temporal",
+          "sequence": "red_deer_walk",
+          "frameIndex": 6,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "walking",
+          "speedMps": 1.4,
+          "phaseRad": 4.71238898038469,
+          "cycleFraction": 0.75,
+          "wingPhaseRad": 4.71238898038469,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 6/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase06.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_walk__phase06.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase06.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1353910,
+          "pngSha256": "ee158614180986e677c8e63e5e55f1b1623d1abb9e04c6f465d226160722d452",
+          "jpgBytes": 173732,
+          "jpgSha256": "cd7f81c9407cc71a049e8284be0375eb504700b90a595c9c95c1bb41d4fbe8fe",
+          "capturedUtc": "2027-01-02T09:18:20Z"
+        },
+        {
+          "id": "red_deer_walk__phase07",
+          "kind": "temporal",
+          "sequence": "red_deer_walk",
+          "frameIndex": 7,
+          "frameCount": 8,
+          "species": "red_deer",
+          "behavior": "walking",
+          "speedMps": 1.4,
+          "phaseRad": 5.497787143782138,
+          "cycleFraction": 0.875,
+          "wingPhaseRad": 5.497787143782138,
+          "altitudeMeters": 0.0,
+          "gait": "quadruped_walk",
+          "view": "diag_side",
+          "note": "quadruped_walk full-cycle phase 7/8",
+          "file": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase07.png",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/temporal/red_deer_walk__phase07.jpg",
+          "camera": {
+            "view": "diag_side",
+            "position": [
+              0.07813,
+              1.75295,
+              5.97269
+            ],
+            "target": [
+              0.07813,
+              0.91354,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "groundNormal": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "heading": [
+            1.0,
+            0.0
+          ],
+          "lod": "near",
+          "renderQuality": 2,
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task04/animation_captures/red_deer_walk__phase07.png",
+          "width": 1280,
+          "height": 720,
+          "pngBytes": 1350694,
+          "pngSha256": "0a4c9564d12707a6ee3e605c66458c694a9fc42a997196f495714288c4c8aca2",
+          "jpgBytes": 173408,
+          "jpgSha256": "19a9d2bd1535dc6cc6d196dacaab363c285c49551de804714cd790a071929ea5",
+          "capturedUtc": "2027-01-02T09:18:23Z"
+        }
+      ]
+    }
+  ]
+}

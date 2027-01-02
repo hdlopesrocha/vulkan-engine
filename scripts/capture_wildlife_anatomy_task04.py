@@ -159,7 +159,7 @@ def speed_for(species: str, spec: str) -> float:
 
 
 def start_session(root: Path, logs_dir: Path, species: str, run_id: str,
-                  timeout: float = 240.0):
+                  timeout: float = 1800.0):
     run_dir = logs_dir / "runs" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     log_path = run_dir / "server.log"
@@ -388,9 +388,7 @@ def main() -> int:
     }
     if manifest_path.exists() and args.skip_existing:
         try:
-            old = json.loads(manifest_path.read_text())
-            if args.only or args.kind != "all":
-                manifest = old
+            manifest = json.loads(manifest_path.read_text())
         except Exception:
             pass
 

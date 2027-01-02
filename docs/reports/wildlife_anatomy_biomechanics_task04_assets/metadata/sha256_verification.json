@@ -1,0 +1,27 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task04-sha-verification-v1",
+  "verifiedUtc": "2027-01-02T10:18:08Z",
+  "committedImageRecordsChecked": 224,
+  "mismatches": [],
+  "allImageHashesMatch": true,
+  "task01_02_03AssetsUntouched": [
+    {
+      "path": "docs/reports/wildlife_anatomy_biomechanics_baseline_assets",
+      "worktreeStatus": "",
+      "untouched": true
+    },
+    {
+      "path": "docs/reports/wildlife_anatomy_biomechanics_task02_assets",
+      "worktreeStatus": "",
+      "untouched": true
+    },
+    {
+      "path": "docs/reports/wildlife_anatomy_biomechanics_task03_assets",
+      "worktreeStatus": "",
+      "untouched": true
+    }
+  ],
+  "testLogsCopied": [
+    "docs/reports/wildlife_anatomy_biomechanics_task04_assets/metadata/test_logs/wildlife_articulation_test.log"
+  ]
+}

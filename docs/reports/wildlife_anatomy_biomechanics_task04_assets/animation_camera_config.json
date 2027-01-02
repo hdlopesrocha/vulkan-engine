@@ -1,0 +1,1053 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task04-animation-camera-config-v1",
+  "createdUtc": "2027-01-02T00:00:00Z",
+  "purpose": "Task 04 deterministic animation diagnostic cameras fitted to measured articulated motion AABBs (idle/walk/fast/flight); separate from frozen Task 01/03 manifests.",
+  "projection": {
+    "fovDeg": 32.0,
+    "aspect": 1.7777777777777777,
+    "resolution": [
+      1280,
+      720
+    ],
+    "nearPlane": 0.1,
+    "farPlane": 200.0
+  },
+  "frozenReference": "docs/reports/wildlife_anatomy_biomechanics_baseline_assets/camera_config.json",
+  "speciesOrder": [
+    "red_deer",
+    "roe_deer",
+    "wild_boar",
+    "european_hare",
+    "gray_wolf",
+    "red_fox",
+    "pheasant",
+    "mallard_duck",
+    "common_hawk",
+    "hedgehog",
+    "common_lizard",
+    "common_frog",
+    "bumblebee"
+  ],
+  "viewsPerSpecies": [
+    "diag_three_quarter",
+    "diag_side",
+    "diag_dorsal",
+    "diag_front"
+  ],
+  "species": {
+    "red_deer": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            4.13879,
+            3.21383,
+            5.79923
+          ],
+          "target": [
+            0.07813,
+            0.91354,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            0.07813,
+            1.75295,
+            5.97269
+          ],
+          "target": [
+            0.07813,
+            0.91354,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            1.48889,
+            6.80437,
+            3.87605
+          ],
+          "target": [
+            0.07813,
+            0.91354,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            7.04866,
+            2.41803,
+            1.22909
+          ],
+          "target": [
+            0.07813,
+            0.91354,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -1.04372211784,
+        -0.1505408212144,
+        -0.64626844972
+      ],
+      "boundsMax": [
+        1.1999781998399999,
+        1.9776186345344,
+        0.64626844972
+      ]
+    },
+    "roe_deer": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            1.93798,
+            1.49142,
+            2.66182
+          ],
+          "target": [
+            0.07431,
+            0.43569,
+            0.00022
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            0.07431,
+            0.81941,
+            2.73052
+          ],
+          "target": [
+            0.07431,
+            0.43569,
+            0.00022
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.70335,
+            3.06235,
+            1.72851
+          ],
+          "target": [
+            0.07431,
+            0.43569,
+            0.00022
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            3.39178,
+            1.15172,
+            0.58518
+          ],
+          "target": [
+            0.07431,
+            0.43569,
+            0.00022
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.46851842992000003,
+        -0.07244138677792,
+        -0.23446295976000003
+      ],
+      "boundsMax": [
+        0.61712845592,
+        0.94382268635392,
+        0.23490367676
+      ]
+    },
+    "wild_boar": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            2.23969,
+            1.56164,
+            3.02851
+          ],
+          "target": [
+            0.1236,
+            0.36292,
+            0.00641
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            0.1236,
+            0.74739,
+            2.74211
+          ],
+          "target": [
+            0.1236,
+            0.36292,
+            0.00641
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.87357,
+            3.49453,
+            2.06694
+          ],
+          "target": [
+            0.1236,
+            0.36292,
+            0.00641
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            3.77373,
+            1.15075,
+            0.65003
+          ],
+          "target": [
+            0.1236,
+            0.36292,
+            0.00641
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.69366323792,
+        -0.091269076232,
+        -0.38250653156
+      ],
+      "boundsMax": [
+        0.94085699092,
+        0.817102562832,
+        0.39532531556
+      ]
+    },
+    "european_hare": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            0.95556,
+            0.75012,
+            1.34558
+          ],
+          "target": [
+            0.01285,
+            0.2161,
+            -0.00075
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            0.01285,
+            0.4131,
+            1.40103
+          ],
+          "target": [
+            0.01285,
+            0.2161,
+            -0.00075
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.33163,
+            1.54719,
+            0.87508
+          ],
+          "target": [
+            0.01285,
+            0.2161,
+            -0.00075
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            1.68127,
+            0.5762,
+            0.29344
+          ],
+          "target": [
+            0.01285,
+            0.2161,
+            -0.00075
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.24738141576,
+        -0.044766521951600004,
+        -0.12128713632
+      ],
+      "boundsMax": [
+        0.27308910776,
+        0.4769596641816,
+        0.11979452432000001
+      ]
+    },
+    "gray_wolf": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            2.65853,
+            2.06443,
+            3.83391
+          ],
+          "target": [
+            -0.02564,
+            0.5439,
+            0.00053
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            -0.02564,
+            1.0337,
+            3.48562
+          ],
+          "target": [
+            -0.02564,
+            0.5439,
+            0.00053
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.8714,
+            4.28958,
+            2.46511
+          ],
+          "target": [
+            -0.02564,
+            0.5439,
+            0.00053
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            4.93889,
+            1.61542,
+            0.87591
+          ],
+          "target": [
+            -0.02564,
+            0.5439,
+            0.00053
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -1.1133799958800001,
+        -0.10071294537160001,
+        -0.31019151476
+      ],
+      "boundsMax": [
+        1.06210998788,
+        1.1885214541016,
+        0.31124842476000003
+      ]
+    },
+    "red_fox": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            1.43113,
+            1.15621,
+            2.17555
+          ],
+          "target": [
+            -0.08768,
+            0.29583,
+            0.00647
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            -0.08768,
+            0.58899,
+            2.09242
+          ],
+          "target": [
+            -0.08768,
+            0.29583,
+            0.00647
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.41321,
+            2.38734,
+            1.38264
+          ],
+          "target": [
+            -0.08768,
+            0.29583,
+            0.00647
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            2.79698,
+            0.91844,
+            0.51511
+          ],
+          "target": [
+            -0.08768,
+            0.29583,
+            0.00647
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.78707828536,
+        -0.05166762927120001,
+        -0.147569857
+      ],
+      "boundsMax": [
+        0.6117263683599999,
+        0.6433350931312001,
+        0.160500958
+      ]
+    },
+    "pheasant": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            2.18637,
+            1.78744,
+            3.26552
+          ],
+          "target": [
+            -0.06426,
+            0.51251,
+            0.05129
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            -0.06426,
+            1.0206,
+            3.66656
+          ],
+          "target": [
+            -0.06426,
+            0.51251,
+            0.05129
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.76622,
+            3.98029,
+            2.33302
+          ],
+          "target": [
+            -0.06426,
+            0.51251,
+            0.05129
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            3.40685,
+            1.2617,
+            0.66334
+          ],
+          "target": [
+            -0.06426,
+            0.51251,
+            0.05129
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.4297317066,
+        -0.08568965338616,
+        -0.46830148452
+      ],
+      "boundsMax": [
+        0.3012148986,
+        1.11070892358416,
+        0.57088304552
+      ]
+    },
+    "mallard_duck": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            1.94721,
+            1.57217,
+            2.87699
+          ],
+          "target": [
+            -0.03625,
+            0.44858,
+            0.04432
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            -0.03625,
+            0.89723,
+            3.23657
+          ],
+          "target": [
+            -0.03625,
+            0.44858,
+            0.04432
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.69904,
+            3.51887,
+            2.0645
+          ],
+          "target": [
+            -0.03625,
+            0.44858,
+            0.04432
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            2.99984,
+            1.10388,
+            0.57966
+          ],
+          "target": [
+            -0.03625,
+            0.44858,
+            0.04432
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.35046376539999996,
+        -0.07587369410740001,
+        -0.42496207024
+      ],
+      "boundsMax": [
+        0.2779622544,
+        0.9730430754524,
+        0.51359432624
+      ]
+    },
+    "common_hawk": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            2.1503,
+            1.80071,
+            3.23764
+          ],
+          "target": [
+            -0.0638,
+            0.54647,
+            0.07558
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            -0.0638,
+            1.06003,
+            3.72972
+          ],
+          "target": [
+            -0.0638,
+            0.54647,
+            0.07558
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.72985,
+            3.86045,
+            2.25612
+          ],
+          "target": [
+            -0.0638,
+            0.54647,
+            0.07558
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            3.46831,
+            1.30883,
+            0.69839
+          ],
+          "target": [
+            -0.0638,
+            0.54647,
+            0.07558
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.38505767064,
+        -0.09145225321796001,
+        -0.3564260468
+      ],
+      "boundsMax": [
+        0.25746620964,
+        1.18439761283096,
+        0.5075918898
+      ]
+    },
+    "hedgehog": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            0.52885,
+            0.39631,
+            0.74414
+          ],
+          "target": [
+            0.00491,
+            0.09951,
+            -0.00412
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            0.00491,
+            0.20312,
+            0.73314
+          ],
+          "target": [
+            0.00491,
+            0.09951,
+            -0.00412
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.19603,
+            0.89755,
+            0.52098
+          ],
+          "target": [
+            0.00491,
+            0.09951,
+            -0.00412
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            0.85728,
+            0.28348,
+            0.14618
+          ],
+          "target": [
+            0.00491,
+            0.09951,
+            -0.00412
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.15170308192,
+        -0.01954559060684,
+        -0.11828897043600001
+      ],
+      "boundsMax": [
+        0.16153205192,
+        0.21856447793383998,
+        0.110053709636
+      ]
+    },
+    "common_lizard": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            0.27484,
+            0.20275,
+            0.43961
+          ],
+          "target": [
+            -0.03298,
+            0.02838,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            -0.03298,
+            0.10383,
+            0.53687
+          ],
+          "target": [
+            -0.03298,
+            0.02838,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.10715,
+            0.61354,
+            0.38503
+          ],
+          "target": [
+            -0.03298,
+            0.02838,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            0.45874,
+            0.13451,
+            0.0867
+          ],
+          "target": [
+            -0.03298,
+            0.02838,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.19685641899999998,
+        -0.00661022725136,
+        -0.091693008168
+      ],
+      "boundsMax": [
+        0.130887213,
+        0.06336126945936,
+        0.091693008168
+      ]
+    },
+    "common_frog": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            0.1776,
+            0.12488,
+            0.24437
+          ],
+          "target": [
+            0.00649,
+            0.02795,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            0.00649,
+            0.06218,
+            0.24356
+          ],
+          "target": [
+            0.00649,
+            0.02795,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.07129,
+            0.29852,
+            0.17803
+          ],
+          "target": [
+            0.00649,
+            0.02795,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            0.2735,
+            0.08558,
+            0.04708
+          ],
+          "target": [
+            0.00649,
+            0.02795,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.04091085706,
+        -0.0095107208224,
+        -0.042950268124
+      ],
+      "boundsMax": [
+        0.05389959206,
+        0.0654124328424,
+        0.042951002024
+      ]
+    },
+    "bumblebee": {
+      "views": {
+        "diag_three_quarter": {
+          "position": [
+            0.7394,
+            0.65295,
+            1.05597
+          ],
+          "target": [
+            1e-05,
+            0.2341,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 35.0,
+          "elevationDeg": 18.0,
+          "note": "three-quarter animation inspection"
+        },
+        "diag_side": {
+          "position": [
+            1e-05,
+            0.42232,
+            1.33926
+          ],
+          "target": [
+            1e-05,
+            0.2341,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 8.0,
+          "note": "low side gait/foot/tail inspection"
+        },
+        "diag_dorsal": {
+          "position": [
+            0.21449,
+            1.1297,
+            0.58929
+          ],
+          "target": [
+            1e-05,
+            0.2341,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 20.0,
+          "elevationDeg": 55.0,
+          "note": "dorsal undulation/spine/wing inspection"
+        },
+        "diag_front": {
+          "position": [
+            1.29657,
+            0.51394,
+            0.22862
+          ],
+          "target": [
+            1e-05,
+            0.2341,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 80.0,
+          "elevationDeg": 12.0,
+          "note": "front head/limb/wing inspection"
+        }
+      },
+      "boundsMin": [
+        -0.014237611058000001,
+        -0.0379403181868,
+        -0.030783528996000002
+      ],
+      "boundsMax": [
+        0.014249518018,
+        0.5061346569767999,
+        0.030783528996000002
+      ]
+    }
+  }
+}

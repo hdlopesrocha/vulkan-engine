@@ -1,0 +1,8 @@
+{
+  "frozenReference": "docs/reports/wildlife_anatomy_biomechanics_baseline_assets/camera_config.json",
+  "frozenReferenceSha256": "91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081",
+  "frozenCopy": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/frozen_camera_config.json",
+  "frozenCopySha256": "91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081",
+  "animationManifest": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation_camera_config.json",
+  "animationManifestSha256": "8ca4f9d701096d6173efd48ade02cc8a486d339681937a4d4d9baaa35bb3bcae"
+}

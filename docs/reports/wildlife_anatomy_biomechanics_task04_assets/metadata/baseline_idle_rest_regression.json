@@ -1,0 +1,1182 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task04-idle-rest-regression-v1",
+  "createdUtc": "2027-01-02T09:31:37Z",
+  "baselineCommit": "cdffd1a8",
+  "method": "Raw 192 B DynamicSdfBodyGpu record FNV-1a hash over diagnostic near/mid/far snapshots (id=0x1000+speciesIndex, scale=1, phase=0.7, behaviour idle=0/resting=8/grazing=3) built by Task 03 commit cdffd1a8 vs Task 04 working tree.",
+  "idleRestEntries": 78,
+  "idleRestIdentical": 78,
+  "grazingEntries": 39,
+  "grazingChanged": 39,
+  "rows": [
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "bumblebee",
+      "task03Bodies": 28,
+      "task04Bodies": 28,
+      "task03Fnv64": "a3c9accf0b760820",
+      "task04Fnv64": "a3c9accf0b760820",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "common_frog",
+      "task03Bodies": 42,
+      "task04Bodies": 42,
+      "task03Fnv64": "eb19180eca9817df",
+      "task04Fnv64": "eb19180eca9817df",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "common_hawk",
+      "task03Bodies": 55,
+      "task04Bodies": 55,
+      "task03Fnv64": "e547bfc4a0037ee6",
+      "task04Fnv64": "e547bfc4a0037ee6",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "common_lizard",
+      "task03Bodies": 73,
+      "task04Bodies": 73,
+      "task03Fnv64": "6fa58a75be967f8c",
+      "task04Fnv64": "6fa58a75be967f8c",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "european_hare",
+      "task03Bodies": 52,
+      "task04Bodies": 52,
+      "task03Fnv64": "9e325cb7109aff75",
+      "task04Fnv64": "9e325cb7109aff75",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "gray_wolf",
+      "task03Bodies": 66,
+      "task04Bodies": 66,
+      "task03Fnv64": "e06aa3634efb179f",
+      "task04Fnv64": "e06aa3634efb179f",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "hedgehog",
+      "task03Bodies": 91,
+      "task04Bodies": 91,
+      "task03Fnv64": "1401f4b5fc749e23",
+      "task04Fnv64": "1401f4b5fc749e23",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "mallard_duck",
+      "task03Bodies": 43,
+      "task04Bodies": 43,
+      "task03Fnv64": "3709b0c3901b951b",
+      "task04Fnv64": "3709b0c3901b951b",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "pheasant",
+      "task03Bodies": 53,
+      "task04Bodies": 53,
+      "task03Fnv64": "de440f682efea98f",
+      "task04Fnv64": "de440f682efea98f",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "red_deer",
+      "task03Bodies": 72,
+      "task04Bodies": 72,
+      "task03Fnv64": "a5e8b82b4da862b5",
+      "task04Fnv64": "a5e8b82b4da862b5",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "red_fox",
+      "task03Bodies": 63,
+      "task04Bodies": 63,
+      "task03Fnv64": "f1eae8e80e52a307",
+      "task04Fnv64": "f1eae8e80e52a307",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "roe_deer",
+      "task03Bodies": 57,
+      "task04Bodies": 57,
+      "task03Fnv64": "dab02da861a9b7ba",
+      "task04Fnv64": "dab02da861a9b7ba",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 0,
+      "species": "wild_boar",
+      "task03Bodies": 54,
+      "task04Bodies": 54,
+      "task03Fnv64": "7a1290815af235d0",
+      "task04Fnv64": "7a1290815af235d0",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "bumblebee",
+      "task03Bodies": 27,
+      "task04Bodies": 27,
+      "task03Fnv64": "ac0546f7e2eca7b4",
+      "task04Fnv64": "ac0546f7e2eca7b4",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "common_frog",
+      "task03Bodies": 22,
+      "task04Bodies": 22,
+      "task03Fnv64": "34574c572b3c19f2",
+      "task04Fnv64": "34574c572b3c19f2",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "common_hawk",
+      "task03Bodies": 41,
+      "task04Bodies": 41,
+      "task03Fnv64": "d2de5914e1fb8cad",
+      "task04Fnv64": "d2de5914e1fb8cad",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "common_lizard",
+      "task03Bodies": 41,
+      "task04Bodies": 41,
+      "task03Fnv64": "0c62a6044f78ef8a",
+      "task04Fnv64": "0c62a6044f78ef8a",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "european_hare",
+      "task03Bodies": 30,
+      "task04Bodies": 30,
+      "task03Fnv64": "ec86b9ac1ef4ff69",
+      "task04Fnv64": "ec86b9ac1ef4ff69",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "gray_wolf",
+      "task03Bodies": 40,
+      "task04Bodies": 40,
+      "task03Fnv64": "3f0bde121c145687",
+      "task04Fnv64": "3f0bde121c145687",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "hedgehog",
+      "task03Bodies": 47,
+      "task04Bodies": 47,
+      "task03Fnv64": "5636dd94e2084477",
+      "task04Fnv64": "5636dd94e2084477",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "mallard_duck",
+      "task03Bodies": 30,
+      "task04Bodies": 30,
+      "task03Fnv64": "a2d3cbf89c5f303b",
+      "task04Fnv64": "a2d3cbf89c5f303b",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "pheasant",
+      "task03Bodies": 37,
+      "task04Bodies": 37,
+      "task03Fnv64": "07663f63641a3bf6",
+      "task04Fnv64": "07663f63641a3bf6",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "red_deer",
+      "task03Bodies": 48,
+      "task04Bodies": 48,
+      "task03Fnv64": "2d464d7bb34a21ec",
+      "task04Fnv64": "2d464d7bb34a21ec",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "red_fox",
+      "task03Bodies": 41,
+      "task04Bodies": 41,
+      "task03Fnv64": "ad0c1b1e3400f557",
+      "task04Fnv64": "ad0c1b1e3400f557",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "roe_deer",
+      "task03Bodies": 39,
+      "task04Bodies": 39,
+      "task03Fnv64": "556acc0700bd4844",
+      "task04Fnv64": "556acc0700bd4844",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 1,
+      "species": "wild_boar",
+      "task03Bodies": 40,
+      "task04Bodies": 40,
+      "task03Fnv64": "cab31e3f14e92598",
+      "task04Fnv64": "cab31e3f14e92598",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "bumblebee",
+      "task03Bodies": 18,
+      "task04Bodies": 18,
+      "task03Fnv64": "5dbb04a1a5fd8f62",
+      "task04Fnv64": "5dbb04a1a5fd8f62",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "common_frog",
+      "task03Bodies": 9,
+      "task04Bodies": 9,
+      "task03Fnv64": "d326f934b83d0044",
+      "task04Fnv64": "d326f934b83d0044",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "common_hawk",
+      "task03Bodies": 15,
+      "task04Bodies": 15,
+      "task03Fnv64": "89ce884494a0df8e",
+      "task04Fnv64": "89ce884494a0df8e",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "common_lizard",
+      "task03Bodies": 13,
+      "task04Bodies": 13,
+      "task03Fnv64": "af8dcfc695176a9d",
+      "task04Fnv64": "af8dcfc695176a9d",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "european_hare",
+      "task03Bodies": 13,
+      "task04Bodies": 13,
+      "task03Fnv64": "3e47aa97d8203ee1",
+      "task04Fnv64": "3e47aa97d8203ee1",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "gray_wolf",
+      "task03Bodies": 16,
+      "task04Bodies": 16,
+      "task03Fnv64": "e4bdaf2ed9392e77",
+      "task04Fnv64": "e4bdaf2ed9392e77",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "hedgehog",
+      "task03Bodies": 16,
+      "task04Bodies": 16,
+      "task03Fnv64": "bc2c5e50b26080e6",
+      "task04Fnv64": "bc2c5e50b26080e6",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "mallard_duck",
+      "task03Bodies": 13,
+      "task04Bodies": 13,
+      "task03Fnv64": "0812604bb5400b16",
+      "task04Fnv64": "0812604bb5400b16",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "pheasant",
+      "task03Bodies": 14,
+      "task04Bodies": 14,
+      "task03Fnv64": "2d696853d0be3388",
+      "task04Fnv64": "2d696853d0be3388",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "red_deer",
+      "task03Bodies": 18,
+      "task04Bodies": 18,
+      "task03Fnv64": "ffd6cba804a50b7b",
+      "task04Fnv64": "ffd6cba804a50b7b",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "red_fox",
+      "task03Bodies": 16,
+      "task04Bodies": 16,
+      "task03Fnv64": "42b4b85eb836dea4",
+      "task04Fnv64": "42b4b85eb836dea4",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "roe_deer",
+      "task03Bodies": 18,
+      "task04Bodies": 18,
+      "task03Fnv64": "059cabda52d3c045",
+      "task04Fnv64": "059cabda52d3c045",
+      "identical": true
+    },
+    {
+      "behavior": 0,
+      "lod": 2,
+      "species": "wild_boar",
+      "task03Bodies": 17,
+      "task04Bodies": 17,
+      "task03Fnv64": "a15dc14b409b7dbd",
+      "task04Fnv64": "a15dc14b409b7dbd",
+      "identical": true
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "bumblebee",
+      "task03Bodies": 28,
+      "task04Bodies": 28,
+      "task03Fnv64": "01c595b4638fc17c",
+      "task04Fnv64": "ca8f797d59d96202",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "common_frog",
+      "task03Bodies": 42,
+      "task04Bodies": 42,
+      "task03Fnv64": "4a3f4d22bf36f6ae",
+      "task04Fnv64": "fb18246ab6a1e39c",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "common_hawk",
+      "task03Bodies": 55,
+      "task04Bodies": 55,
+      "task03Fnv64": "5c6e7ddb075c1f4e",
+      "task04Fnv64": "8e55dbb4ea0bd803",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "common_lizard",
+      "task03Bodies": 73,
+      "task04Bodies": 73,
+      "task03Fnv64": "4d715c9b9aa1cf66",
+      "task04Fnv64": "541e692b7aa53e07",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "european_hare",
+      "task03Bodies": 52,
+      "task04Bodies": 52,
+      "task03Fnv64": "f445cb1514519324",
+      "task04Fnv64": "644c78ecf0c28bb0",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "gray_wolf",
+      "task03Bodies": 66,
+      "task04Bodies": 66,
+      "task03Fnv64": "c73ec8ae127d621b",
+      "task04Fnv64": "ae486db949c52182",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "hedgehog",
+      "task03Bodies": 91,
+      "task04Bodies": 91,
+      "task03Fnv64": "e493772cd9affe7d",
+      "task04Fnv64": "5c5cef083cd2cf15",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "mallard_duck",
+      "task03Bodies": 43,
+      "task04Bodies": 43,
+      "task03Fnv64": "88c703e51e3c297b",
+      "task04Fnv64": "d113e11ce7ba88d6",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "pheasant",
+      "task03Bodies": 53,
+      "task04Bodies": 53,
+      "task03Fnv64": "843fa3e4e7c805a9",
+      "task04Fnv64": "c431af39af82c0b3",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "red_deer",
+      "task03Bodies": 72,
+      "task04Bodies": 72,
+      "task03Fnv64": "3c95c6ce70c12883",
+      "task04Fnv64": "d3b799f50be10b81",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "red_fox",
+      "task03Bodies": 63,
+      "task04Bodies": 63,
+      "task03Fnv64": "9345a817a86da1c2",
+      "task04Fnv64": "7052b37ce069457a",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "roe_deer",
+      "task03Bodies": 57,
+      "task04Bodies": 57,
+      "task03Fnv64": "3555d118306303e1",
+      "task04Fnv64": "50c5d41675535747",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 0,
+      "species": "wild_boar",
+      "task03Bodies": 54,
+      "task04Bodies": 54,
+      "task03Fnv64": "2f249e164b36e329",
+      "task04Fnv64": "99eecf344aae4389",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "bumblebee",
+      "task03Bodies": 27,
+      "task04Bodies": 27,
+      "task03Fnv64": "1750261d6b1d0030",
+      "task04Fnv64": "4cc3efeb8e5e0992",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "common_frog",
+      "task03Bodies": 22,
+      "task04Bodies": 22,
+      "task03Fnv64": "bb62ad4a3de0fc7b",
+      "task04Fnv64": "9f3ec3eff36fbac5",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "common_hawk",
+      "task03Bodies": 41,
+      "task04Bodies": 41,
+      "task03Fnv64": "2210d27b0778eb05",
+      "task04Fnv64": "a4d7be5fc41ef0b2",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "common_lizard",
+      "task03Bodies": 41,
+      "task04Bodies": 41,
+      "task03Fnv64": "94fd32477d3e4c04",
+      "task04Fnv64": "2a84cf81b1c24008",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "european_hare",
+      "task03Bodies": 30,
+      "task04Bodies": 30,
+      "task03Fnv64": "835af4a7148b487c",
+      "task04Fnv64": "5e1606cd4c4fff70",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "gray_wolf",
+      "task03Bodies": 40,
+      "task04Bodies": 40,
+      "task03Fnv64": "a611e1066b06da6b",
+      "task04Fnv64": "57d08e063760db6e",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "hedgehog",
+      "task03Bodies": 47,
+      "task04Bodies": 47,
+      "task03Fnv64": "8cac39924b7b19a1",
+      "task04Fnv64": "11a5f290dfc6045c",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "mallard_duck",
+      "task03Bodies": 30,
+      "task04Bodies": 30,
+      "task03Fnv64": "685f61a1c686355b",
+      "task04Fnv64": "e71a1f0ee85549b9",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "pheasant",
+      "task03Bodies": 37,
+      "task04Bodies": 37,
+      "task03Fnv64": "0fdcd8c5fd83fbc0",
+      "task04Fnv64": "bf91ce600ae216ba",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "red_deer",
+      "task03Bodies": 48,
+      "task04Bodies": 48,
+      "task03Fnv64": "229e87c6fddad202",
+      "task04Fnv64": "79b23e7fade57e94",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "red_fox",
+      "task03Bodies": 41,
+      "task04Bodies": 41,
+      "task03Fnv64": "1d670743886c7482",
+      "task04Fnv64": "2312ae143f51f7fe",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "roe_deer",
+      "task03Bodies": 39,
+      "task04Bodies": 39,
+      "task03Fnv64": "f93009df2159ba63",
+      "task04Fnv64": "74aec5a69450c4e9",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 1,
+      "species": "wild_boar",
+      "task03Bodies": 40,
+      "task04Bodies": 40,
+      "task03Fnv64": "84bea1b8704c85c1",
+      "task04Fnv64": "ea58a89f362a7f25",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "bumblebee",
+      "task03Bodies": 18,
+      "task04Bodies": 18,
+      "task03Fnv64": "de7f6471916d6456",
+      "task04Fnv64": "cb73a01c4d79bc00",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "common_frog",
+      "task03Bodies": 9,
+      "task04Bodies": 9,
+      "task03Fnv64": "fc1948f62a793378",
+      "task04Fnv64": "a95dd74291489489",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "common_hawk",
+      "task03Bodies": 15,
+      "task04Bodies": 15,
+      "task03Fnv64": "92429200f79aaafa",
+      "task04Fnv64": "ef95576c986e40ab",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "common_lizard",
+      "task03Bodies": 13,
+      "task04Bodies": 13,
+      "task03Fnv64": "ea7af14c38bd8b3f",
+      "task04Fnv64": "8a946795b9f5e53c",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "european_hare",
+      "task03Bodies": 13,
+      "task04Bodies": 13,
+      "task03Fnv64": "3628534e821ae049",
+      "task04Fnv64": "b12b6e4cb0069bb2",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "gray_wolf",
+      "task03Bodies": 16,
+      "task04Bodies": 16,
+      "task03Fnv64": "c76aefd9c7d9d324",
+      "task04Fnv64": "bc63da584cfd2dce",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "hedgehog",
+      "task03Bodies": 16,
+      "task04Bodies": 16,
+      "task03Fnv64": "8e662ab5cc5f7a5d",
+      "task04Fnv64": "98ed2aef5afc46d5",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "mallard_duck",
+      "task03Bodies": 13,
+      "task04Bodies": 13,
+      "task03Fnv64": "8214c4ab6e563560",
+      "task04Fnv64": "f6e9b2a7198f16a5",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "pheasant",
+      "task03Bodies": 14,
+      "task04Bodies": 14,
+      "task03Fnv64": "e9178e4318c2a708",
+      "task04Fnv64": "79bc23046849ae0c",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "red_deer",
+      "task03Bodies": 18,
+      "task04Bodies": 18,
+      "task03Fnv64": "b48ae89bba2f1d82",
+      "task04Fnv64": "d9fe2af586caf680",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "red_fox",
+      "task03Bodies": 16,
+      "task04Bodies": 16,
+      "task03Fnv64": "bfb24413db15ebf9",
+      "task04Fnv64": "87e6be71b26e95b9",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "roe_deer",
+      "task03Bodies": 18,
+      "task04Bodies": 18,
+      "task03Fnv64": "aeb84e7841dad2fb",
+      "task04Fnv64": "337286bc73b02fcd",
+      "identical": false
+    },
+    {
+      "behavior": 3,
+      "lod": 2,
+      "species": "wild_boar",
+      "task03Bodies": 17,
+      "task04Bodies": 17,
+      "task03Fnv64": "e1cc49b6ff21adb1",
+      "task04Fnv64": "a684c13d7181e735",
+      "identical": false
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "bumblebee",
+      "task03Bodies": 28,
+      "task04Bodies": 28,
+      "task03Fnv64": "9e33ce0d292c89b7",
+      "task04Fnv64": "9e33ce0d292c89b7",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "common_frog",
+      "task03Bodies": 42,
+      "task04Bodies": 42,
+      "task03Fnv64": "2aa8bd18af204462",
+      "task04Fnv64": "2aa8bd18af204462",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "common_hawk",
+      "task03Bodies": 55,
+      "task04Bodies": 55,
+      "task03Fnv64": "82ab470aca503302",
+      "task04Fnv64": "82ab470aca503302",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "common_lizard",
+      "task03Bodies": 73,
+      "task04Bodies": 73,
+      "task03Fnv64": "77eb34d6f6b43400",
+      "task04Fnv64": "77eb34d6f6b43400",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "european_hare",
+      "task03Bodies": 52,
+      "task04Bodies": 52,
+      "task03Fnv64": "d4c48ac4cfb9cf4f",
+      "task04Fnv64": "d4c48ac4cfb9cf4f",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "gray_wolf",
+      "task03Bodies": 66,
+      "task04Bodies": 66,
+      "task03Fnv64": "e32904efb32639a2",
+      "task04Fnv64": "e32904efb32639a2",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "hedgehog",
+      "task03Bodies": 91,
+      "task04Bodies": 91,
+      "task03Fnv64": "38f39e361b1fac59",
+      "task04Fnv64": "38f39e361b1fac59",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "mallard_duck",
+      "task03Bodies": 43,
+      "task04Bodies": 43,
+      "task03Fnv64": "c984595b005abcc9",
+      "task04Fnv64": "c984595b005abcc9",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "pheasant",
+      "task03Bodies": 53,
+      "task04Bodies": 53,
+      "task03Fnv64": "adea17f807356e70",
+      "task04Fnv64": "adea17f807356e70",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "red_deer",
+      "task03Bodies": 72,
+      "task04Bodies": 72,
+      "task03Fnv64": "a51e173147326753",
+      "task04Fnv64": "a51e173147326753",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "red_fox",
+      "task03Bodies": 63,
+      "task04Bodies": 63,
+      "task03Fnv64": "a680ffca73ad773f",
+      "task04Fnv64": "a680ffca73ad773f",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "roe_deer",
+      "task03Bodies": 57,
+      "task04Bodies": 57,
+      "task03Fnv64": "c7357be79e297b53",
+      "task04Fnv64": "c7357be79e297b53",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 0,
+      "species": "wild_boar",
+      "task03Bodies": 54,
+      "task04Bodies": 54,
+      "task03Fnv64": "f2d34620bd7d203f",
+      "task04Fnv64": "f2d34620bd7d203f",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "bumblebee",
+      "task03Bodies": 27,
+      "task04Bodies": 27,
+      "task03Fnv64": "1459624a36e1bc8b",
+      "task04Fnv64": "1459624a36e1bc8b",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "common_frog",
+      "task03Bodies": 22,
+      "task04Bodies": 22,
+      "task03Fnv64": "a444bad7ccf350cb",
+      "task04Fnv64": "a444bad7ccf350cb",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "common_hawk",
+      "task03Bodies": 41,
+      "task04Bodies": 41,
+      "task03Fnv64": "73daa92125718073",
+      "task04Fnv64": "73daa92125718073",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "common_lizard",
+      "task03Bodies": 41,
+      "task04Bodies": 41,
+      "task03Fnv64": "efc88b7a389fa926",
+      "task04Fnv64": "efc88b7a389fa926",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "european_hare",
+      "task03Bodies": 30,
+      "task04Bodies": 30,
+      "task03Fnv64": "70504a8882731b3b",
+      "task04Fnv64": "70504a8882731b3b",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "gray_wolf",
+      "task03Bodies": 40,
+      "task04Bodies": 40,
+      "task03Fnv64": "8f06bb530b33a7d6",
+      "task04Fnv64": "8f06bb530b33a7d6",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "hedgehog",
+      "task03Bodies": 47,
+      "task04Bodies": 47,
+      "task03Fnv64": "5bcaa2f7de111444",
+      "task04Fnv64": "5bcaa2f7de111444",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "mallard_duck",
+      "task03Bodies": 30,
+      "task04Bodies": 30,
+      "task03Fnv64": "962bfcec3b6ea38e",
+      "task04Fnv64": "962bfcec3b6ea38e",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "pheasant",
+      "task03Bodies": 37,
+      "task04Bodies": 37,
+      "task03Fnv64": "ced24c516ac4d760",
+      "task04Fnv64": "ced24c516ac4d760",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "red_deer",
+      "task03Bodies": 48,
+      "task04Bodies": 48,
+      "task03Fnv64": "770740230f5cc8be",
+      "task04Fnv64": "770740230f5cc8be",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "red_fox",
+      "task03Bodies": 41,
+      "task04Bodies": 41,
+      "task03Fnv64": "f972c92115ecd987",
+      "task04Fnv64": "f972c92115ecd987",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "roe_deer",
+      "task03Bodies": 39,
+      "task04Bodies": 39,
+      "task03Fnv64": "6fe2cf5568ba383d",
+      "task04Fnv64": "6fe2cf5568ba383d",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 1,
+      "species": "wild_boar",
+      "task03Bodies": 40,
+      "task04Bodies": 40,
+      "task03Fnv64": "54d11aed0cfdee2b",
+      "task04Fnv64": "54d11aed0cfdee2b",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "bumblebee",
+      "task03Bodies": 18,
+      "task04Bodies": 18,
+      "task03Fnv64": "241e1efef477c92d",
+      "task04Fnv64": "241e1efef477c92d",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "common_frog",
+      "task03Bodies": 9,
+      "task04Bodies": 9,
+      "task03Fnv64": "8f898743fc99bd39",
+      "task04Fnv64": "8f898743fc99bd39",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "common_hawk",
+      "task03Bodies": 15,
+      "task04Bodies": 15,
+      "task03Fnv64": "a15625517ae781e0",
+      "task04Fnv64": "a15625517ae781e0",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "common_lizard",
+      "task03Bodies": 13,
+      "task04Bodies": 13,
+      "task03Fnv64": "92cc47cf9496c3c5",
+      "task04Fnv64": "92cc47cf9496c3c5",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "european_hare",
+      "task03Bodies": 13,
+      "task04Bodies": 13,
+      "task03Fnv64": "81db72e01f1289e3",
+      "task04Fnv64": "81db72e01f1289e3",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "gray_wolf",
+      "task03Bodies": 16,
+      "task04Bodies": 16,
+      "task03Fnv64": "ce1eca6588668dcc",
+      "task04Fnv64": "ce1eca6588668dcc",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "hedgehog",
+      "task03Bodies": 16,
+      "task04Bodies": 16,
+      "task03Fnv64": "b2e111b71c8688e6",
+      "task04Fnv64": "b2e111b71c8688e6",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "mallard_duck",
+      "task03Bodies": 13,
+      "task04Bodies": 13,
+      "task03Fnv64": "b4526d749fd88506",
+      "task04Fnv64": "b4526d749fd88506",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "pheasant",
+      "task03Bodies": 14,
+      "task04Bodies": 14,
+      "task03Fnv64": "e32202efff4a6183",
+      "task04Fnv64": "e32202efff4a6183",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "red_deer",
+      "task03Bodies": 18,
+      "task04Bodies": 18,
+      "task03Fnv64": "d9d6de44e8d98926",
+      "task04Fnv64": "d9d6de44e8d98926",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "red_fox",
+      "task03Bodies": 16,
+      "task04Bodies": 16,
+      "task03Fnv64": "673d9dd227dd0a71",
+      "task04Fnv64": "673d9dd227dd0a71",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "roe_deer",
+      "task03Bodies": 18,
+      "task04Bodies": 18,
+      "task03Fnv64": "09db4f10c92a2bde",
+      "task04Fnv64": "09db4f10c92a2bde",
+      "identical": true
+    },
+    {
+      "behavior": 8,
+      "lod": 2,
+      "species": "wild_boar",
+      "task03Bodies": 17,
+      "task04Bodies": 17,
+      "task03Fnv64": "97d7e88165374e5c",
+      "task04Fnv64": "97d7e88165374e5c",
+      "identical": true
+    }
+  ]
+}

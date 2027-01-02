@@ -98,6 +98,7 @@ struct WildlifeSpeciesAnatomy {
     // head anatomy: muzzle, beak, jaw, eyes, ears, antennae, tusks, antlers, horns
     // explicit limb pairs: limbs / limbPairCount + foot descriptors
     // flight/tail/appendages: wings / wingPairCount, tail, spines, insect
+    WildlifeGaitProfile gait; // Task 04 explicit gait modes/limits
     void sanitize();
     uint64_t contentHash() const;
 };

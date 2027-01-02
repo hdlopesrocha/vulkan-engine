@@ -1,0 +1,12 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task04-build-summary-v1",
+  "recordedUtc": "2027-01-02T10:18:08Z",
+  "debugBuild": "make -j8 debug (exit 0; logs task metadata/build_debug.log; Task 03 full build baseline had 14 pre-existing unrelated warnings, Task 04 modified/new sources compile clean with -Wall -Wextra)",
+  "taskSourceWarnings": 0,
+  "shadersCompiled": 87,
+  "shaderLog": "metadata/shaders.log",
+  "spirvValSummary": "spirv_val_total=87 failures=0",
+  "spirvValLog": "metadata/spirv_val.log",
+  "makeDocs": "make docs exit 0; handbook built to logs/handbook/main.pdf (log metadata/make_docs.log)",
+  "reportPdf": "logs/reports/wildlife-anatomy-biomechanics-task04/wildlife_anatomy_biomechanics_task04_articulation_gaits.pdf"
+}

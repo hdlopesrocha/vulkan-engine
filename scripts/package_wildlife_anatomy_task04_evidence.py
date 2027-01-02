@@ -171,8 +171,9 @@ def scan_logs(run_entries, kind: str):
                  and "0 fatal" not in ln.lower()]
         errors = [ln for ln in lines if "Validation Error" in ln]
         warnings = [ln for ln in lines if "Validation Warning" in ln]
-        maximum = "maximum" in " ".join(run.get("env", {}).get("VULKAN_GRAPHICS_QUALITY", "").lower() for _ in [0]) or any(
-            v == "maximum" for k, v in run.get("env", {}).items()
+        maximum = any(
+            str(v).lower() == "maximum"
+            for k, v in run.get("env", {}).items()
             if k == "VULKAN_GRAPHICS_QUALITY")
         rec = {
             "runId": run.get("runId"),
@@ -306,6 +307,7 @@ def copy_metadata_and_verify():
     # SHA verification of all committed Task 04 image files.
     checked = 0
     mismatches = []
+    seen_files = {}
     for meta_name in ["animation_metadata.json", "frozen_capture_metadata.json"]:
         mp = meta_dir / meta_name
         if not mp.exists():
@@ -320,14 +322,16 @@ def copy_metadata_and_verify():
             records.extend(run.get("views", run.get("frames", [])))
         for rec in records:
             rel = rec.get("committedFile")
-            expected = rec.get("committedSha256")
+            expected = rec.get("committedSha256", rec.get("jpgSha256"))
             if not rel or not expected:
                 continue
-            p = ROOT / rel
-            checked += 1
-            if not p.exists() or sha256(p) != expected:
-                mismatches.append({"file": rel, "expected": expected,
-                                   "actual": sha256(p) if p.exists() else None})
+            seen_files[rel] = expected
+    for rel, expected in sorted(seen_files.items()):
+        p = ROOT / rel
+        checked += 1
+        if not p.exists() or sha256(p) != expected:
+            mismatches.append({"file": rel, "expected": expected,
+                               "actual": sha256(p) if p.exists() else None})
     untouched = []
     for rel in ["docs/reports/wildlife_anatomy_biomechanics_baseline_assets",
                 "docs/reports/wildlife_anatomy_biomechanics_task02_assets",

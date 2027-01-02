@@ -1,0 +1,80 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task04-test-results-v1",
+  "recordedUtc": "2027-01-02T10:18:08Z",
+  "allPassed": true,
+  "tests": [
+    {
+      "name": "wildlife_articulation",
+      "command": "bash scripts/test_wildlife_articulation.sh",
+      "log": "logs/wildlife-anatomy-biomechanics-task04/tests/regression/wildlife_articulation.log",
+      "checks": 83,
+      "failures": 0,
+      "passed": true
+    },
+    {
+      "name": "wildlife_anatomy",
+      "command": "bash scripts/test_wildlife_anatomy.sh",
+      "log": "logs/wildlife-anatomy-biomechanics-task04/tests/regression/wildlife_anatomy.log",
+      "checks": 67,
+      "failures": 0,
+      "passed": true
+    },
+    {
+      "name": "wildlife_ecosystem",
+      "command": "bash scripts/test_wildlife_ecosystem.sh",
+      "log": "logs/wildlife-anatomy-biomechanics-task04/tests/regression/wildlife_ecosystem.log",
+      "checks": 239,
+      "failures": 0,
+      "passed": true
+    },
+    {
+      "name": "insect_ecology",
+      "command": "bash scripts/test_insect_ecology.sh",
+      "log": "logs/wildlife-anatomy-biomechanics-task04/tests/regression/insect_ecology.log",
+      "checks": 126,
+      "failures": 0,
+      "passed": true
+    },
+    {
+      "name": "scene_documents",
+      "command": "bash scripts/test_scene_documents.sh",
+      "log": "logs/wildlife-anatomy-biomechanics-task04/tests/regression/scene_documents.log",
+      "checks": 436,
+      "failures": 0,
+      "passed": true
+    },
+    {
+      "name": "human_character",
+      "command": "temporary wrapper adding pre-existing src/core/animation/LunarBodyReference.cpp",
+      "log": "logs/wildlife-anatomy-biomechanics-task04/tests/regression/human_character.log",
+      "checks": 2050,
+      "failures": 0,
+      "passed": true
+    },
+    {
+      "name": "human_anatomy",
+      "command": "bash scripts/test_human_anatomy.sh",
+      "log": "logs/wildlife-anatomy-biomechanics-task04/tests/regression/human_anatomy.log",
+      "checks": 3165,
+      "failures": 0,
+      "passed": true
+    },
+    {
+      "name": "human_anatomy_persistence",
+      "command": "bash scripts/test_human_anatomy_persistence.sh",
+      "log": "logs/wildlife-anatomy-biomechanics-task04/tests/regression/human_anatomy_persistence.log",
+      "checks": 482,
+      "failures": 0,
+      "passed": true
+    },
+    {
+      "name": "clothes_lab_phase7",
+      "command": "bash scripts/test_clothes_lab.sh phase7",
+      "log": "logs/wildlife-anatomy-biomechanics-task04/tests/regression/clothes_lab_phase7.log",
+      "checks": 358,
+      "failures": 0,
+      "passed": true
+    }
+  ],
+  "note": "human_character stock runner has a pre-existing missing LunarBodyReference.cpp link input; verified with a temporary wrapper adding only that existing source (no repository change)."
+}
