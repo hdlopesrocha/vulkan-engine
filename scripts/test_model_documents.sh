@@ -17,6 +17,7 @@ GEOM_SRCS=$(find src/core/math/geometry -maxdepth 1 -name '*.cpp' | sort)
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
+    $(find src/core/memory -name '*.cpp' | sort) \
     tests/model_document_test.cpp \
     src/world/landmarks/document/ModelDocument.cpp \
     src/world/landmarks/document/ModelDocumentLibrary.cpp \
