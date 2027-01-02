@@ -220,3 +220,22 @@ astronomical frame. Moving the Moon updates the transform without touching
 nodes, and its deterministic terrain field is a bounded 1-Lipschitz radial
 graph $f(p)=(|p|-R_M-h(\hat p))/L$ with crater/maria/highland/ridge/fine
 components; see \fpath{docs/specs/moon-persistent-octree.md}.
+
+The persistent Earth body extends the same frame separation with stable
+\code{earth} identity, 6{,}371\,km reference radius, an explicit base
+orientation plus spin rotation state
+$R_{\text{astro}\leftarrow\text{fixed}}(t)=R_{\text{base}}R_y(\theta_0+\omega t)$,
+double astronomical/geodetic conversions, and an always-available compact
+Level-A global spherical representation. Its deterministic procedural
+radial-graph SDF is conservatively 1-Lipschitz ($L=1.263$) and its octree/global
+map are planet-fixed data untouched by body motion or camera changes. At
+planet-fixed camera positions around $6.37\times10^6$\,m, \code{Camera}
+builds its view matrix directly from the stored orientation basis instead of
+\code{glm::lookAt(position, position + forward, up)}, because adding a unit
+forward vector to a planet-scale float32 position quantizes the direction to
+the position ULP; the primary octree trace and sky fullscreen vertex likewise
+reconstruct camera rays from the view-projection rotation rows/scales
+(\code{rmTraceCameraRayDirection()} in the trace module and the explicit basis
+in \code{SkyRendererFullscreen.vert}) rather than cancelling the world
+translation through \code{inverse(viewProjection)}. See
+\fpath{docs/specs/earth-global-planetary-representation.md}.

@@ -1,0 +1,521 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.65cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}p{8cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\newcommand{\measured}{\textcolor{green!40!black}{\textbf{[M]}}}
+\newcommand{\source}{\textcolor{blue!45!black}{\textbf{[S]}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Persistent Global Earth Representation and Camera-Driven Terrain Refinement\\[0.35em]
+\large TASK 03 --- Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{
+  pdftitle={Persistent Global Earth Representation and Camera-Driven Terrain Refinement --- TASK 03 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope, result and evidence boundary}
+
+This report records TASK 03: the persistent global Earth planetary body and
+camera-driven terrain refinement built on the engine's existing octree, SDF,
+chunk-residency, coordinate-frame, renderer and Animation Lab systems. Baseline
+was \code{f168178a} (\code{docs: document persistent lunar octree and add task
+02 report}) in an isolated worktree; Task 01 coordinate frames, camera
+trajectory and \code{MoonToEarthJourney}, and Task 02
+\code{MoonTerrainOctree}/\code{MoonChunkResidency}/\code{MoonTerrainScene}/
+\code{LunarBodyReference} were inspected and reused.
+
+The implementation provides: a persistent \code{EarthPlanetaryBody} with stable
+identity, 6,371 km reference radius, planet-fixed coordinates, base orientation,
+spin rotation state, double-precision astronomical transforms and geodetic
+conversions; an always-available Level-A complete spherical global
+representation (\code{EarthGlobalRepresentation} exact SDF sampling plus a
+compact deterministic RGBA float equirectangular map) that requires \emph{zero}
+terrain chunks; a deterministic procedural Earth radial-graph SDF with
+continents, islands, ocean shelves/floors, plains, plateaus, valleys, mountain
+ranges, polar ice, river systems, lake basins, deserts, forests, coastlines and
+all 11 material classes, conservative 1-Lipschitz; a four-level hierarchy
+(Global $\rightarrow$ Regional $\rightarrow$ Local $\rightarrow$ Maximum) using
+the existing \code{Octree}/\code{OctreeNode} payload format and
+\code{Octree::apply}; a deterministic bounded priority planner (current camera
+vicinity, predicted Task-01 trajectory, visible region, seam neighborhoods);
+critical continuity between global samples/map and refined octree terrain
+(position, elevation, normals, material classes, exact leaf corners); a
+GPU global globe pass (\code{EarthGlobeRenderer} + \code{EarthGlobe.frag})
+inside the existing solid color+depth scope that renders complete Earth with
+zero terrain chunks while local refined chunks overwrite only where closer; an
+Earth-stable \code{EarthChunkResidency} on the existing
+\code{ChunkResidencyManager}/\code{ChunkPager}/\code{ChunkStore}/
+\code{OCTREE_GZIP} with Task-01 predictive trajectory registration; an optional
+no-geometry \code{EarthBodyReference} in \code{.vkanim} with deterministic
+direct-seek/playback evaluation; CPU tests, real hardware capture evidence and
+measured CPU/GPU budgets.
+
+\paragraph{Scope limits.} The complete Moon-to-Earth cinematic camera film,
+atmospheric entry/atmospheric scattering, Earth weather/climate, measured
+real-world Earth geodata/coastlines, a whole-planet cube-sphere page forest,
+GPU-side runtime terrain scheduling and the final botanical destination are not
+claimed or implemented here. The Earth geography is explicitly deterministic
+procedural data, not a measured dataset.
+
+\section{Existing architecture reused}
+
+\begin{itemize}
+\item \textbf{Octree and node format:} \fpath{src/geometry/octree/Octree.*},
+  \code{OctreeNode}/\code{OctreeNodePayload} (\code{sdf[8]}, \code{brushIndex},
+  \code{hsv}, \code{blockId}, \code{bits}, \code{lod}, \code{chunkLod},
+  \code{version}), \code{Octree::apply}, \code{getSdfAt}/
+  \code{getSdfAndGradient}, \code{Simplifier}, \code{SimpleBrush},
+  \code{TriplanarMappingPainter}. No second node/octree format exists.
+\item \textbf{SDF/noise:} \code{SignedDistanceFunction},
+  \code{BoundingSphere}/\code{BoundingCube}, existing CPU
+  \code{stb_perlin_noise3}; no triangle mesh/Marching Cubes/Surface Nets/Dual
+  Contouring/QEF.
+\item \textbf{Residency/persistence:} \code{ChunkResidencyManager},
+  \code{ChunkPager}, \code{ChunkStore}, \code{ChunkCodec} exact
+  \code{OCTREE_GZIP}, \code{ChunkOctreeAttachment},
+  \code{ChunkResidencyRecord}/\code{ChunkSnapshotBuilder}, quiescence gate
+  interface and \code{MemoryBudgetController}.
+\item \textbf{Task 01 planetary foundation:} \code{PlanetaryBodyId},
+  \code{CelestialBodyState}, \code{PlanetaryRigidTransform},
+  \code{PlanetaryFrameSystem}, \code{PlanetaryGeodeticCoordinate},
+  \code{PlanetaryTangentAnchor}, \code{PlanetaryRenderOrigin},
+  \code{PlanetaryCameraTrajectory}, \code{PlanetaryTrajectoryKey} and
+  \code{MoonToEarthJourney}.
+\item \textbf{Rendering:} existing full-screen Vulkan pipeline conventions
+  (\code{GraphicsPipelineConfig}, \code{DescriptorAllocator},
+  \code{MyApp} async solid traversal/shading queue split, existing solid
+  color \code{D32\_SFLOAT} depth target and scene lighting UBO), existing
+  \code{OctreeRaymarchRenderer} table path for local chunks and existing
+  validation/capture/benchmark harness.
+\item \textbf{Scenes/Animation Lab:} generic \code{SceneContentBuilder},
+  \code{SceneDocumentScene} dispatch, \code{.vkscene} library, \code{SceneType},
+  \code{AnimationProject}/\code{AnimationSequence}/\code{JsonWriter}/
+  \code{geojson::Value}.
+\end{itemize}
+
+\section{Persistent Earth body and coordinates}
+
+\code{EarthPlanetaryBody} owns \code{persistentBodyId = "earth"},
+\code{PlanetaryBodyId::Earth}, $R_E = 6{,}371{,}000$ m
+(\code{kEarthPhysicalRadiusMeters}), the planet-fixed axes convention (+Y spin
+axis, +X longitude 0, +Z longitude +90 degrees), a double-precision
+\code{CelestialBodyState} and the separate Level-A global representation. The
+stable world identity is
+\begin{equation}
+  \text{worldId} = \texttt{earth-body:Earth:terrain-v1:}\langle
+  \text{seed}\rangle\texttt{:}\langle\text{recipeHash}\rangle,
+\end{equation}
+derived only from body identity and the deterministic terrain recipe
+(seed/base radius/relief scales). It is independent of camera, astronomical
+centre, orientation and resident chunks.
+
+The body exposes explicit double transforms
+\code{planetFixedToAstronomical}/\code{astronomicalToPlanetFixed}, point and
+orientation conversions, and geodetic conversions
+\code{astronomicalPointFromGeodetic}/\code{geodeticFromAstronomical}
+(validated against Task-01 \code{PlanetaryFrameSystem::EarthFixed} and
+\code{LocalTangent} transforms to $10^{-6}$ m in tests). Rotation state is
+composed after the base orientation:
+\begin{equation}
+  R_{\text{astro}\leftarrow\text{fixed}}(t) =
+  R_{\text{base}}\;R_y(\theta_0 + \omega t),
+\end{equation}
+with deterministic \code{orientationAtTime(seconds)} and
+\code{bodyStateAtTime(centre, seconds)}; default $\omega =
+7.2921159\times10^{-5}$ rad/s. Moving the body centre/orientation or advancing
+rotation never changes the global map, recipe hash, world id or octree.
+
+\section{Level-A global spherical representation}
+
+\code{EarthGlobalRepresentation} is the persistent global body representation,
+independent of the octree, camera and residency:
+\begin{itemize}
+\item \code{sampleDirection(dir, computeNormal)} evaluates the exact
+  \code{EarthTerrainSdf} anywhere on the sphere and returns finite elevation,
+  surface radius, surface point, stable outward unit normal (central
+  differences at 8 m planetary-scale step), land/water flags, water depth,
+  moisture and \code{EarthSurfaceClass}.
+\item \code{buildGlobalMap(width, height)} deterministically fills the
+  compact equirectangular RGBA32F map (default $512\times256$, tests
+  $256\times128$): $R$ = elevation metres, $G$ = surface class id, $B$ = water
+  depth metres, $A$ = moisture. \code{EarthGlobalStats} records
+  all-texels-finite, complete $360^\circ\times180^\circ$ coverage, land/ocean
+  fractions, elevation/radius bounds, per-class histogram and build time. The
+  512x256 map is 2 MiB RGBA32F on the GPU and is uploaded only when its
+  revision/dimensions change.
+\item \code{EarthGlobeRenderer} renders the complete sphere from that map and
+  the scene light UBO: a full-screen analytic radial-graph ray march with
+  sphere-traced conservative SDF, ocean classes below sea level placed on the
+  curved 6,371 km sea-level sphere, land following the elevation field,
+  map-gradient normals, stable per-class albedo/roughness, Lambert sun lighting,
+  ocean Fresnel/specular and snow glint. Depth is written from the real hit
+  position; the pass is recorded in the existing solid color+depth scope with
+  depth test \code{LESS} and depth write after local octree shading. Closer
+  local refined terrain stays; every pixel without local chunks shows complete
+  Earth. There is no triangle mesh, flat disc or disconnected regional
+  impostor.
+\end{itemize}
+
+\section{Deterministic procedural Earth terrain SDF}
+
+\code{EarthTerrainSdf} is a pure radial graph in planet-fixed space:
+\begin{equation}
+  u=\frac{p}{|p|},\qquad f(p)=\frac{|p|-R_E-h(u)}{L}.
+\end{equation}
+All features are computed from the validated \code{EarthTerrainParameters}
+(seed, radius, sea level, continent/mountain/detail/ocean scales, map size) and
+the existing \code{stb_perlin_noise3} with deterministic splitmix64-derived
+octave offsets:
+\begin{itemize}
+\item \textbf{Continents/islands:} 14 fixed fictional/procedural spherical
+  blob regions ($14$ \code{ContinentBlob} entries) plus two seeded
+  low-frequency fBm octaves; a smooth threshold produces irregular coastlines
+  and island chains. The layout is procedural, not measured Earth geography.
+\item \textbf{Ocean floor:} shelf-to-abyss depth $20\dots\approx8{,}400$ m from
+  shore distance with two low-frequency ocean octaves and scale control.
+\item \textbf{Plains/plateaus/valleys/mountains:} three base fBm octaves,
+  smooth plateau tablelands ($+1{,}400$ m), ridged $(1-|n|)^2$ ranges
+  ($2{,}300/900/320$ m octaves masked by an orogeny field and land interior),
+  valley channels, polar ice caps ($+300$ m) and seven seeded detail octaves
+  down to $\sim22$ km wavelength.
+\item \textbf{Rivers/lakes:} smooth channel fields carved on land (river
+  $-130$ m, lake basin $-260$ m) with interior masks; classes \code{River} and
+  \code{Lake} are water classes on land.
+\item \textbf{Classification:} 11 stable ids \code{Ocean},
+  \code{ShallowWater}, \code{Beach}, \code{Grassland}, \code{Forest},
+  \code{Desert}, \code{MountainRock}, \code{SnowIce}, \code{Plateau},
+  \code{River}, \code{Lake}; land is $elevation > seaLevel$; coastline is the
+  elevation zero crossing; ocean water depth is $-elevation$; desert/forest
+  use a seeded moisture field and latitude; snow/ice uses polar mask/latitude
+  and high elevation.
+\item \textbf{Lipschitz safety:} \code{buildNoiseAndSlopeBounds} sums
+  conservative gradient contributions (linear octave $3\,\text{amplitude}\cdot
+  \text{frequency}$, ridged $6\,\text{amplitude}\cdot\text{frequency}$,
+  smoothstep mask derivatives and feature scales) and sets
+  $L=\sqrt{1+S^2}$ with a 1.5 safety margin. Default $L=1.263$, $S=0.772$;
+  tests sample 3{,}000 nearby space/surface pairs and find maximum scaled
+  difference ratio $0.797 \le 1$. The zero set is unchanged by $L$.
+\end{itemize}
+No Marching Cubes, Surface Nets, Dual Contouring, QEF or authoritative
+triangle mesh is generated or consulted.
+
+\section{Hierarchy, camera-driven refinement and continuity}
+
+The hierarchy and cells are:
+
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Level & Mechanism & Default cell & Default radius/bounds \\
+\midrule
+A Global & \code{EarthGlobalRepresentation} + GPU globe & map texel & whole sphere, zero chunks \\
+B Regional & Earth octree regional patches & 32,768 m & 131,072 m \\
+C Local & Earth octree local patches & 2,048 m & 16,384 m \\
+D Vicinity & Earth octree maximum patches & 32 m & 1,024 m \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\code{EarthLodPolicy} selects the finest tier whose projected cell error
+$cell\cdot focal/(altitude+cell)$ fits its pixel budget
+(48/20/8/3 px for Global/Regional/Local/Maximum) at 55$^\circ$ vertical FOV,
+720 px viewport, with 1.2 hysteresis. \code{EarthRefinementPlanner} builds a
+strictly priority-ordered bounded list (default max 8):
+1 \code{CurrentVicinity}; 2 \code{PredictedTrajectory} from Task-01 camera
+trajectory samples transformed to Earth-fixed (capped at 2, each at its own
+tier radius/cell); 3 \code{VisibleRegion} from the camera look ray / limb
+direction; 4 four \code{SeamNeighborhood} tangent-offset patches around the
+current region. A far-space camera with no near prediction returns an empty
+region list, so Level A serves the complete planet with zero chunks.
+
+\code{EarthTerrainOctree} uses one persistent Earth-fixed root cube
+$[-2^{23},+2^{23}]^3$ m (half extent 8,388,608 m, length 16,777,216 m), chunk
+lattice 524,288 m, max chunk level 16. \code{initialize()} seeds a finite
+positive empty root sentinel and produces exactly one root node with zero
+surface/terrain chunks. \code{Octree::shape} carries two clipped-shape fixes:
+an all-INFINITY seed cell that still intersects a clipped shape consults
+\code{function.check()} instead of classifying Empty immediately, and the
+finite empty-root sentinel lets a regional sphere descend through the huge root
+without building whole-Earth surface nodes. \code{refineForCamera}/
+\code{refineRegion} apply \code{EarthTerrainRegionSdf} (exact SDF inside the
+sphere, $+\infty$ outside) with \code{EarthReplaceSampledOperation} through the
+existing \code{Octree::apply} path at the tier's minimum cell size;
+\code{sanitizeAncestorFields()} resets every non-leaf ancestor/path node to a
+constant positive empty sentinel while retaining its children, so exact
+sampled Earth SDF corners exist only on refined leaf cells (no mixed
+sentinel/exact trilinear ancestor surfaces). Active refined region spheres
+(up to 8) are passed in the globe UBO; the shader suppresses compact global
+land fragments inside them (never ocean) so exact local terrain owns refined
+land without z-fighting/double coverage. Existing resident nodes outside the
+region are retained. A stationary camera/unchanged
+region is a deterministic no-op. Moving far away does not delete terrain.
+Refined surface leaves are painted with existing \code{SceneMaterialTable}
+indices selected from the shared \code{EarthSurfaceClass}
+(\code{Grass_001}, \code{Ground_Forest_002}, \code{Sand_007}/\code{Sand_002},
+\code{Rough_rock_021}, \code{Snow_001}, \code{Canyon_Rock_001}) and neutral
+HSV pigment \code{(0,0.5,0.5)} so local terrain
+keeps the loaded texture colours and the global map's biome colour language;
+ancestor path nodes receive the same palette for hit-ring fallback, and
+ocean-floor leaves use the submerged rock base under the global sea-level
+sphere. The globe shader uses brighter ocean albedos plus a small ambient
+scatter term so the curved sea reads as blue from near-surface altitude.
+
+\paragraph{Planetary camera and ray precision.} Three float32 hazards at
+planet-fixed coordinates around $6.37\times10^6$ m were addressed:
+(1) \code{Camera::getViewMatrix()} now builds the view basis directly from the
+stored orientation instead of \code{glm::lookAt(position, position + forward,
+up)}, whose \code{position + forward} addition quantizes the direction to the
+position float ULP and rotates the whole view;
+(2) the primary octree trace (\code{OctreeRaymarchTrace.frag}) reconstructs
+camera rays with its local \code{rmTraceCameraRayDirection(ndc)} helper from
+the rotation rows/scales of \code{ubo.viewProjection} instead of
+\code{inverse(viewProjection) * vec4(ndc, 1, 1)}, whose far-point subtraction
+cancels the planet-scale translation (and returns NaN beyond the far-plane
+precision limit); the same explicit basis is used by
+\code{SkyRendererFullscreen.vert}, removing banded sky rays;
+(3) \code{RaymarchPrimary.glsl} raises the primary trace ceiling
+\code{RM_PRIMARY_MAX_STEPS} to 16{,}384 and
+\code{OctreeRaymarchRenderer::kPrimaryStepsMax/Default} to 16{,}384: a dense
+Earth 32 m maximum-tier patch exhausted the legacy 1024-step budget on grazing
+rays. The shading continuation keeps its legacy 1024 clamp and its existing
+inverse-projection direction path; deriving the shading ray from the stored hit
+position (\code{hitPos - camera}) is a small documented follow-up that needs a
+new cold-compiled shading pipeline. No shader changes are required for the
+global globe pass, which keeps its explicit camera basis/tan-half-FOV UBO
+fields.
+
+\paragraph{Continuity.} Global and local representations sample the same
+\code{EarthTerrainSdf}; tests verify that global map stats/pixels remain
+unchanged while local regions generate, that local zero-surface
+radius differs from the exact global surface by at most 0.50 m at the 32 m
+maximum tier, that local stored-SDF normals agree with stable global normals to
+0.025 rad over probe directions, that material/land class is identical at
+probes, and that refined maximum-tier leaf SDF corners equal exact global SDF
+values within 0.05 (no seam cracks). The global GPU pass remains the fallback where no local terrain exists (and
+for the curved global ocean); global land inside active refined spheres is
+suppressed so local exact terrain converges without double surfaces, with no
+planet fade.
+
+\section{Ocean and land}
+
+Global ocean/shallow/river/lake classes derive from the same elevation field;
+global ocean water lies on the curved $R_E$ sea-level sphere regardless of
+ocean-floor resolution and coastlines follow the elevation zero crossing.
+Local octree solid terrain includes ocean floors and land; when the camera is
+below the global surface the GPU globe pass discards itself so local
+underwater terrain is visible. Existing procedural material palette/lighting
+and the solid/octree renderer are reused; no separate water engine or second
+terrain renderer exists.
+
+\section{Residency, predictive paging and bounded memory}
+
+\code{EarthChunkResidency} reuses the existing manager/store/pager/codec:
+\begin{itemize}
+\item Manifest \code{worldId}/\code{worldIdHash} from the Earth-stable body
+  recipe, \code{chunkSize = 524{,}288} m, dyadic levels 0..16, layer 0
+  \code{earth-surface}; chunk keys are stable integer dyadic cells under the
+  Earth-fixed lattice.
+\item Camera registration discovers live surface chunks and persisted files
+  around the sub-camera point without duplicate registration;
+  \code{registerPredictedChunks}/\code{registerPredictedTrajectoryChunks}
+  evaluate Task-01 trajectory samples in Earth-fixed coordinates and register
+  persisted/available candidates around predicted positions;
+  \code{updateCamera(..., predicted)} requests page-in with
+  \code{ChunkPriority::Prefetch} before normal camera candidates.
+\item Save/page-out/page-in use the existing bounded asynchronous pager,
+  \code{OCTREE\_GZIP} and transactional detach/attach; reopening the store
+  against the same Earth world id finds persisted chunks; restored snapshots
+  preserve identical node count/fields/versions (no regeneration);
+  \code{EarthQuiescenceGate} refuses transitions while external consumers are
+  active; \code{MemoryBudgetController} bounds live memory.
+\end{itemize}
+
+\section{Scene, renderer and Animation Lab integration}
+
+\code{assets/scenes/earth-global.vkscene} (\code{sceneType}/\code{sceneKind}
+\code{earth-global}) drives \code{EarthGlobalScene}. It reads terrain
+seed/scales, global map dimensions, Earth LOD cells/radii and optional
+\code{residencyStorePath}; builds \code{EarthPlanetaryBody} and the global map
+immediately (logging coverage, land/ocean fractions, elevation/radius bounds,
+map milliseconds and \code{chunks=0 terrainInitialized=0}); wraps the live
+opaque layer octree non-owningly as \code{EarthTerrainOctree}; keeps zero
+terrain chunks for a global-tier camera; and refines on \code{CameraMovedEvent}
+through the existing post-frame event hook. \code{VULKAN\_EARTH\_SCENE=1}
+selects the scene; \code{VULKAN\_EARTH\_VIEW=space|globe|regional|local|surface|ocean|coast}
+frames it. \code{MyApp} lazily initializes \code{EarthGlobeRenderer}, uploads
+the global map only when its revision/dimensions change, prepares its 432 B
+UBO from body/global/scene light state and records the globe pass after local
+octree shading inside the solid color+depth scope. \code{EarthGlobalScene} is
+exposed through \code{SceneContentBuilder::earthGlobalScene()} and
+\code{SceneDocumentScene}; no separate render pass stack exists.
+
+\code{EarthBodyReference} is an optional top-level \code{.vkanim} block
+written only when enabled: body identity \code{earth}, persistent body id,
+6,371 km radius, terrain seed/relief scales, global/regional/local/maximum cell
+sizes and region radii, \code{requireCameraVicinityRefinement}, base orientation
+quaternion, \code{rotationAngleRad}, \code{rotationRateRadPerSec}, destination
+and start geodetic coordinates. Camera approach trajectory remains
+\code{AnimationSequence::planetaryTrajectory}. Generated octree nodes, SDF
+corners, global map pixels, chunk payloads, residency records and GPU buffers
+are never serialized; \code{readJson} rejects forbidden geometry keys.
+\code{orientationAtTime}/\code{bodyStateAtTime} evaluate rotation
+deterministically, and tests verify direct frame seeking equals sequential
+playback for the shared trajectory and deterministic refinement planning.
+
+\section{Validation, captures and measurements}
+
+\paragraph{CPU acceptance suite.} \code{scripts/test_earth_global.sh} builds and
+runs \code{tests/earth_global_test.cpp}: 174 checks, 0 failures \measured.
+Coverage includes deterministic procedural terrain/features/Lipschitz
+(max ratio 0.797), all 11 classes, complete global map coverage
+($256\times128$ test map: 42.3\% land, 57.7\% ocean, elevation
+$-8{,}669\ldots+5{,}129$ m, radius $6{,}362{,}332\ldots6{,}376{,}128$ m),
+CPU SDF silhouette ray cast (37x37 grid, 185 hits, fraction 0.135 vs expected
+0.134, one contiguous disk, hit radius $6{,}362{,}372\ldots6{,}375{,}370$ m),
+geodetic/Cartesian/Task-01 frame round trips, spin state, planet-fixed
+\code{Camera} view-matrix basis precision at $6.37\times10^6$ m, LOD policy
+tiers/hysteresis/viewport scaling, planner priority ordering/bounds/predicted
+prefetch/seam neighborhoods, zero-chunk root initialization, regional
+(1,153 nodes) / local (2,753 nodes) / maximum (24,233 nodes; 10,672 maximum
+leaves; 10,663 terrain chunk nodes; 2,304 KiB reserved, far below 32 GB)
+bounded refinement, stationary no-op, far-camera retention, global-to-local
+continuity (0.50 m surface error, 0.025 rad normal error), exact leaf corners,
+biome-palette leaf material assignment, body transform invariance
+(bit-identical node content/structure over 12 position/orientation states),
+real disk-backed \code{ChunkResidencyManager}
+save/page-out/page-in/reopen/gate/64 MiB budget and Task-01 predictive
+trajectory registration, \code{EarthBodyReference}/\code{AnimationProject}
+round-trip/content-hash/validation/forbidden-geometry/direct-seek-vs-playback,
+and the mandatory last test: complete global Earth representation with
+\code{octreeNodes=1}, \code{surfaceNodes=0}, \code{chunks=0} and complete
+silhouette coverage (213/441 rays over the test cone, all finite).
+\code{tests/animation_project_test.cpp} adds Earth \code{.vkanim} reference
+checks (built/run via \code{scripts/test_animation_studio.sh}). Related CPU
+suites rerun after the camera/octree changes all pass: animation studio
+\code{--cpu} (project 476, command 367, weather 15, offline 173, overlay 67,
+clock 31 checks), lunar persistent octree 142 checks, planetary coordinate
+navigation 32{,}827 checks, and scene documents 436 checks.
+
+\paragraph{Measured CPU timings \measured.} The final test run on this host
+(x86-64, CPU-only test binary compiled \code{-O2}; timings vary with shared
+host load, several runs spanned roughly $18$--$105$ ms for the global map and
+$12$--$322$ ms for cumulative local refinement) measured in the final logged
+run: body init $<0.01$ ms; default $512\times256$ global map 105.4 ms
+(131,072 texels; the $256\times128$ test map 21.8 ms); elevation-only
+evaluation 0.762 $\mu$s/sample; full sample with normal 5.059 $\mu$s/sample;
+Earth octree root initialization 0.08 ms; regional refinement 12.15 ms
+(1,153 nodes); local refinement 321.86 ms (18,105 nodes cumulative; 2,753
+nodes for one local-tier patch); maximum refinement 93.84 ms (19,217 nodes
+cumulative; 24,233 nodes in the acceptance octree); reserved octree memory
+2,176--2,304 KiB; residency gzip save 134.2 ms, page-out 47.2 ms, page-in
+30.0 ms for a 498,350-byte chunk file (38,265-node subtree snapshot). The
+committed machine-readable snapshot of these measurements and captures is
+\fpath{docs/reports/earth_global_planetary_representation_measurements.json}.
+GPU capture/benchmark measurements are recorded below from actual Maximum
+runs; nothing is estimated or fabricated.
+
+\paragraph{Captures and evidence.} \code{scripts/capture_earth_global.sh} runs
+Maximum graphics quality headless Vulkan captures under
+\fpath{logs/earth-global-planetary-representation/}:
+\fpath{earth_space.log/.png}, \fpath{earth_regional.log/.png},
+\fpath{earth_local.log/.png}, \fpath{earth_surface.log/.png},
+\fpath{earth_ocean.log/.png}. The script fails on any validation
+error/VUID/device-lost message, requires a screenshot per view, and asserts the
+space view reports \code{chunks=0 terrainInitialized=0} with no octree
+initialization. Captures are generated by the real Vulkan solid/octree/globe
+path in the debug build; exact frame times and VRAM are copied from the logs
+after the capture run. Where hardware capture could not run, that limitation is
+stated explicitly instead of claiming results.
+
+\paragraph{Measured GPU capture results \measured.} All five Maximum-preset
+views ran at 1280x720 for six frames in the debug build, with zero validation
+errors/VUID/DEVICE\_LOST messages, one 2,097,152-byte RGBA32F global map upload
+per run (512x256 texels), and zero terrain chunks for the space view. Frame
+timings below are the captured \code{[Bench]} GPU means (ms) from the final
+logs; remote/shared host load affects absolute numbers and these are debug-build
+measurements.
+
+\begin{center}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+View & GPU & Traversal & Solid shade & Nodes & Surface chunks \\
+\midrule
+space (Level A, zero chunks) & 4.06 & 0.55 & 1.16 & 1 & 0 \\
+regional (Level B) & 354.40 & 63.42 & 288.97 & 1,113 & 187 \\
+local (Level C) & 238.17 & 83.85 & 152.38 & 2,345 & 457 \\
+surface/maximum (Level D) & 1,592.23 & 1,330.67 & 259.66 & 38,345 & 5,122 \\
+ocean (globe sea + local 2 km) & 86.09 & 81.47 & 2.72 & 2,169 & 362 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The space pass costs about 4 ms (about 0.55 ms traversal, 1.16 ms solid
+including the globe pass) with no octree terrain; the 32 m maximum-tier
+close-up costs about 1.59 s in debug because primary rays may run up to the
+16,384-iteration cap through the dense 32 m lattice. The ocean view is dominated
+by global sea and traversal (solid local shading only 2.72 ms because the
+curved global ocean covers the refined ocean floor from above). Shader
+validation: \code{glslc --target-env=vulkan1.3} + \code{spirv-val} pass for
+\code{EarthGlobe.frag} and all built trace/shade/water/telemetry/sky variants
+(\fpath{logs/earth-global-planetary-representation/shader_validation.log}).
+
+\section{Limitations}
+
+\begin{itemize}
+\item Geography is deterministic procedural/fictional, not measured Earth
+  geodata; coastlines/continents do not match real Earth datasets.
+\item The GPU globe renders Earth-local float coordinates using CPU double
+  physical transforms; it is not yet a full double-precision multi-body GPU
+  render graph.
+\item The global map is a compact $512\times256$ fallback (2 MiB GPU) whose
+  shader normals/detail approximate the exact field at map scale; the
+  authoritative convergence target is the exact CPU SDF and local octree.
+\item Refinement planning and residency are CPU-driven and integrated with the
+  existing renderer table upload/pager; there is no autonomous GPU-side
+  fine-grained work queue or cube-sphere page forest.
+\item Local patches are clipped to their refinement spheres: the compact map
+  to exact local terrain handover suppresses globe land inside the spheres, so
+  regional/local captures show hard circular patch boundaries and coarse leaf
+  facets rather than a production-grade blended/stitched LOD transition.
+\item Extreme 32 m maximum-tier captures still show a few thin one-pixel
+  cell-boundary seams; the primary trace reaches almost all rays at the 16,384
+  step cap, but no crack-free watertight leaf-boundary guarantee is claimed.
+  The shading pass direction still uses the inverse-projection path (hit
+  position - camera is the planned follow-up), and the local material palette
+  reuses existing scene textures rather than an Earth-specific erosion/bump
+  material.
+\item Ocean is the curved global sea-level sphere with map colours/specular
+  plus the global ocean floor fallback; there are no local ocean wave/foam
+  simulations or measured Earth bathymetry/coastlines.
+\item Atmospheric scattering/entry, climate/weather, complete Moon-to-Earth
+  cinematic and final botanical destination are out of scope.
+\end{itemize}
+
+\end{document}

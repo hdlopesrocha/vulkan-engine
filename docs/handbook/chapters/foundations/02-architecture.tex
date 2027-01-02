@@ -100,7 +100,7 @@ locomotion/balance/IK/posture/gesture runtime, analytic ground surfaces,
 opt-in deterministic human-environment interaction/contact/grasp/manipulation
 controller and runtime, 12-demo four-view validation project, Studio Human
 Interaction section and live \code{Character.Interaction.*} channels. \\
-\fpath{src/core/planetary/}, \fpath{src/world/planetary/} & Multi-scale planetary coordinate/navigation foundation: seven reference frames, stable Earth/Moon body states, double rigid transforms, spherical geodetic/tangent model shared with botanical coordinates, local-origin float rebasing, deterministic double/quaternion camera trajectory and the six-stage Moon-to-Earth journey fixture (\fpath{docs/specs/planetary-coordinate-navigation.md}). \\
+\fpath{src/core/planetary/}, \fpath{src/world/planetary/} & Multi-scale planetary coordinate/navigation foundation (seven frames, stable Earth/Moon bodies, double transforms, spherical geodetic/tangent model, local-origin rebasing, deterministic camera trajectory, Moon-to-Earth fixture) plus persistent Moon octree terrain and persistent global Earth body/representation/procedural SDF/priority refinement/chunk residency (\fpath{docs/specs/planetary-coordinate-navigation.md}, \fpath{docs/specs/moon-persistent-octree.md}, \fpath{docs/specs/earth-global-planetary-representation.md}); \fpath{src/render/passes/earth/} renders complete global Earth inside the solid depth/lighting scope. \\
 \fpath{src/world/weather/}, \fpath{src/world/lighting/} & Weather/season/time-of-day model, presets,
 snow, Moon/sky/atmosphere/cloud settings, 14 water environment profiles and 23
 sub-profiles (\code{WaterProfiles}); light collection and per-scene light presets. \\

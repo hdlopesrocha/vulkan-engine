@@ -1115,3 +1115,21 @@ serializing octree/GPU state. See
 \fpath{src/world/planetary/README.md}. The existing sky/Moon disc remains the
 far celestial tier; Earth terrain/atmosphere and a complete double-precision
 multi-body render graph remain later tasks.
+
+\paragraph{Persistent global Earth representation and globe pass.}
+\code{EarthPlanetaryBody}/\code{EarthGlobalRepresentation} provide the stable
+Earth identity, 6{,}371\,km radius, orientation/rotation state, double
+astronomical transforms/geodetic conversions and the always-ready compact
+procedural global map (elevation, 11 surface classes, water depth, moisture;
+procedural geography, not measured data). \code{EarthGlobeRenderer} records a
+full-screen analytic radial-graph ray march in the existing solid
+color+depth scope after local octree shading with depth test \code{LESS} and
+depth write: ocean classes sit on the curved sea-level sphere, land follows
+the elevation field, normals derive from map gradients, and shading uses the
+scene light UBO. Complete Earth therefore renders with zero terrain chunks;
+closer local refined Earth octree chunks (existing raymarcher path) stay on
+top and converge to the same exact field. The \code{earth-global} scene
+refines bounded regions on camera events and optionally integrates existing
+Earth chunk paging. See
+\fpath{docs/specs/earth-global-planetary-representation.md} and
+\fpath{docs/reports/earth_global_planetary_representation_implementation.tex}.

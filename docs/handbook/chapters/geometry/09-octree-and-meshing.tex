@@ -1731,3 +1731,39 @@ quiescence gate can refuse transitions without losing residency. The
 \code{moon-terrain.vkscene} scene wraps the live opaque layer octree
 non-owningly and refines on camera events through the existing raymarcher and
 shadow path.
+
+\paragraph{Persistent global Earth and zero-chunk global hierarchy.}
+\code{EarthTerrainOctree} owns an Earth-fixed root cube
+$[-2^{23},+2^{23}]^3$\,m (16{,}777{,}216\,m across, 524{,}288\,m chunk
+lattice, max chunk level 16). \code{initialize()} seeds a finite positive
+empty root sentinel and creates one root node and zero surface/terrain chunks:
+the complete planet is the separate Level-A
+\code{EarthGlobalRepresentation} (exact SDF sampling plus a compact
+$512\times256$ RGBA32F elevation/class/water/moisture map) rendered by
+\code{EarthGlobeRenderer} inside the existing solid depth/lighting scope.
+\code{Octree::shape} adds two clipped-region fixes: an all-INFINITY seed cell
+that still intersects the shape consults \code{function.check()} instead of
+classifying Empty immediately, and the finite sentinel root lets a regional
+sphere descend without generating whole-Earth surface nodes.
+\code{EarthRefinementPlanner} emits at most 8 strictly priority-ordered regions
+(current camera vicinity, predicted Task-01 trajectory, visible region, four
+seam neighborhoods), each at its own tier cell/radius
+(Regional 32\,km/128\,km, Local 2\,km/16\,km, Maximum 32\,m/1\,km), applied
+through \code{Octree::apply} with \code{EarthTerrainRegionSdf} and a
+region-preserving replace operation. Local corners are exact global SDF
+samples; after each apply, non-leaf ancestors keep only a positive sentinel
+field and refined surface leaves receive exact scene material-table indices
+from \code{EarthSurfaceClass} (grass/forest/sand/rock/snow/canyon) so local
+terrain keeps the global biome colour language (neutral HSV pigment preserves
+the loaded texture colours); tests verify surface convergence (0.50\,m), normal
+convergence (0.025\,rad), material agreement and zero-chunk root behavior.
+The primary trace budget constant \code{RM_PRIMARY_MAX_STEPS} was raised to
+16{,}384 (renderer \code{kPrimaryStepsDefault/Max = 16384}) because a dense
+32\,m patch
+exhausted the legacy 1024-step budget; the shading continuation keeps 1024.
+The hard sphere-clipped global/local handover and residual thin cell-edge
+seams in extreme close-ups are documented as follow-up work. Earth chunk
+residency reuses the same residency manager/pager/\code{OCTREE_GZIP} with an
+Earth-stable manifest, camera/predicted-trajectory registration and
+\code{ChunkPriority::Prefetch}. See
+\fpath{docs/specs/earth-global-planetary-representation.md}.

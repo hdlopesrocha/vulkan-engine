@@ -162,6 +162,23 @@ subtraction; see
   [src/render/gpu/pipeline/README.md](src/render/gpu/pipeline/README.md) and the handbook
   chapter on pipeline management
   ([docs/handbook/chapters/runtime/06-pipeline-management.tex](docs/handbook/chapters/runtime/06-pipeline-management.tex)).
+- **Persistent global Earth representation** — Vulkan-free persistent Earth
+  body (`src/world/planetary/EarthPlanetaryBody`, `EarthGlobalRepresentation`,
+  `EarthTerrainSdf`, `EarthTerrainOctree`, `EarthRefinementPlanner`,
+  `EarthChunkResidency`): stable `earth` identity, 6,371 km radius, planet-fixed
+  orientation/rotation state, double astronomical transforms/geodetic
+  conversions; deterministic 1-Lipschitz procedural Earth SDF (continents,
+  islands, ocean shelves/floors, plains, plateaus, valleys, mountain ranges,
+  polar ice, rivers, lakes, deserts, forests, coastlines; 11 material classes;
+  procedural geography, not measured data); always-available compact global
+  spherical map requiring zero terrain chunks; four-level Global/Regional/Local/
+  Maximum hierarchy with bounded priority-ordered camera/trajectory/visible/seam
+  refinement; existence of the Earth octree root only (zero surface chunks);
+  existing `ChunkResidencyManager`/`OCTREE_GZIP` Earth chunk paging with
+  predictive trajectory prefetch; `earth-global` scene + `EarthGlobeRenderer`
+  globe pass (complete planet without chunks) through the existing solid
+  depth/lighting scope; optional no-geometry `.vkanim` `EarthBodyReference`.
+  See [docs/specs/earth-global-planetary-representation.md](docs/specs/earth-global-planetary-representation.md).
 - **Persistent lunar octree surface** — Vulkan-free Moon-local domain
   (`src/world/planetary/`) with a deterministic 1-Lipschitz crater/maria/
   highland/mountain/fine-displacement SDF stored in the existing
@@ -282,6 +299,7 @@ top-level API index are in [API.md](API.md); project specifications live under
 | Scene-owned lighting and weather | [docs/specs/scene-lighting.md](docs/specs/scene-lighting.md) |
 | Physically based atmosphere, sky and volumetric weather | [docs/specs/physical-atmosphere-sky-volumetrics.md](docs/specs/physical-atmosphere-sky-volumetrics.md), [report](docs/reports/physical_atmosphere_sky_volumetrics.tex) |
 | Moon rendering, Moon Illusion and Moonlight | [docs/specs/celestial-sky.md](docs/specs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
+| Persistent global Earth representation and terrain refinement | [docs/specs/earth-global-planetary-representation.md](docs/specs/earth-global-planetary-representation.md), [report](docs/reports/earth_global_planetary_representation_implementation.tex), [handbook ch. 9/19](docs/handbook/chapters/geometry/09-octree-and-meshing.tex) |
 | Persistent lunar octree surface and navigable Moon | [docs/specs/moon-persistent-octree.md](docs/specs/moon-persistent-octree.md), [report](docs/reports/moon_persistent_octree_implementation.tex), [handbook ch. 9/19](docs/handbook/chapters/geometry/09-octree-and-meshing.tex) |
 | Multi-scale planetary coordinate frames and Moon→Earth navigation | [docs/specs/planetary-coordinate-navigation.md](docs/specs/planetary-coordinate-navigation.md), [report](docs/reports/moon_to_earth_coordinate_navigation_task01.tex), [handbook ch. 4](docs/handbook/chapters/foundations/04-mathematical-foundations.tex) |
 | GPU SDF Surface Effects System | [docs/specs/surface_effects.md](docs/specs/surface_effects.md), [report](docs/sdf_surface_effects_and_raymarch.tex), [handbook ch. 16](docs/handbook/chapters/materials/16-material-mixing-and-shading.tex) |

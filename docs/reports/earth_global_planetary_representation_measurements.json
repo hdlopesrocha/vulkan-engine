@@ -1,0 +1,347 @@
+{
+  "task": "TASK 03 persistent global Earth representation and camera-driven terrain refinement",
+  "baseline_commit": "f168178a",
+  "capture_date_utc": "2027-01-02T09:53:52Z",
+  "source_log_directory": "logs/earth-global-planetary-representation/",
+  "evidence_note": "Committed snapshot parsed from the fresh CPU acceptance test and Maximum-mode Vulkan capture logs; no values estimated.",
+  "tests": {
+    "earth_global": {
+      "checks": 174,
+      "failures": 0
+    }
+  },
+  "cpu": {
+    "octree_acceptance": {
+      "root_nodes": 1,
+      "regional_nodes": 1153,
+      "local_nodes": 2753,
+      "maximum_nodes": 24233,
+      "maximum_leaves": 10672,
+      "chunk_nodes": 10663,
+      "refine_regional_ms": 11.9,
+      "refine_local_ms": 18.1,
+      "refine_maximum_ms": 279.9,
+      "init_ms": 0.08,
+      "surface_error_m": 0.5,
+      "normal_error_rad": 0.025,
+      "reserved_kib": 2304
+    },
+    "residency": {
+      "registered": 1,
+      "save_ms": 134.2,
+      "page_out_ms": 47.2,
+      "page_in_ms": 30.0,
+      "target_nodes": 38265,
+      "predicted": 1,
+      "trajectory_keys": 1,
+      "chunk_file_bytes": 498350
+    },
+    "performance": {
+      "body_init_ms": 0.0,
+      "global_map_512x256_ms": 105.4,
+      "texels": 131072,
+      "land_fraction": 0.423,
+      "elevation_eval_us": 0.762,
+      "sample_us": 5.059,
+      "octree_init_ms": 0.08,
+      "refine_regional_ms": 12.15,
+      "regional_nodes": 1153,
+      "refine_local_ms": 321.86,
+      "local_nodes": 18105,
+      "refine_maximum_ms": 93.84,
+      "maximum_nodes": 19217,
+      "reserved_kib": 2176,
+      "live_kib": 1696,
+      "loaded_map_env": 0.0
+    },
+    "max_lipschitz_ratio": 0.79685
+  },
+  "gpu_captures": {
+    "graphics_quality": "maximum",
+    "resolution": [
+      1280,
+      720
+    ],
+    "views": {
+      "space": {
+        "log": "logs/earth-global-planetary-representation/earth_space.log",
+        "log_bytes": 52171,
+        "png": "logs/earth-global-planetary-representation/earth_space.png",
+        "png_bytes": 331162,
+        "png_sha256": "ea493276b3837a7d3601521c34c9cd3035bea4163de2f99bce10184a18f242e5",
+        "validation_errors": 0,
+        "bench": {
+          "frames": 6.0,
+          "gpu": 4.062,
+          "post": 1.571,
+          "sky": 0.362,
+          "cpu_update": 0.549,
+          "cpu_record": 3.781,
+          "traversal": 0.552,
+          "solid": 1.157,
+          "gpu_median": 3.719,
+          "gpu_p95": 4.922,
+          "cpu_update_median": 0.603,
+          "cpu_update_p95": 0.724,
+          "cpu_record_median": 3.9,
+          "cpu_record_p95": 5.245,
+          "shade_solid": 0.178,
+          "shade_water": 0.139
+        },
+        "global_map_gpu_bytes": 2097152,
+        "global_map_revision": "17978700171192396077",
+        "viewport": [
+          1280,
+          720
+        ],
+        "map_size": [
+          512,
+          256
+        ],
+        "gpu_map_bytes": 2097152,
+        "global": {
+          "chunks": "0/0",
+          "terrainInitialized": "0",
+          "map": "512x256",
+          "land": "42.2974%",
+          "ocean": "57.7026%",
+          "mapMs": 402.88
+        },
+        "frames": 6
+      },
+      "regional": {
+        "log": "logs/earth-global-planetary-representation/earth_regional.log",
+        "log_bytes": 57678,
+        "png": "logs/earth-global-planetary-representation/earth_regional.png",
+        "png_bytes": 1022080,
+        "png_sha256": "771b8636c973b58e7b43c61789f4591d56929eaeb9414f15b648d4b113029229",
+        "validation_errors": 0,
+        "bench": {
+          "frames": 6.0,
+          "gpu": 354.4,
+          "post": 1.37,
+          "sky": 0.24,
+          "cpu_update": 0.613,
+          "cpu_record": 3.807,
+          "traversal": 63.423,
+          "solid": 288.969,
+          "gpu_median": 355.661,
+          "gpu_p95": 357.127,
+          "cpu_update_median": 0.63,
+          "cpu_update_p95": 0.771,
+          "cpu_record_median": 3.604,
+          "cpu_record_p95": 4.507,
+          "shade_solid": 287.254,
+          "shade_water": 0.406
+        },
+        "global_map_gpu_bytes": 2097152,
+        "global_map_revision": "17978700171192396077",
+        "viewport": [
+          1280,
+          720
+        ],
+        "map_size": [
+          512,
+          256
+        ],
+        "gpu_map_bytes": 2097152,
+        "global": {
+          "chunks": "0/0",
+          "terrainInitialized": "0",
+          "map": "512x256",
+          "land": "42.2974%",
+          "ocean": "57.7026%",
+          "mapMs": 429.538
+        },
+        "lod": {
+          "tier": "regional",
+          "regions_refined": 5,
+          "regions_requested": 5,
+          "region_radius_m": 131072.0,
+          "cell_size_m": 32768.0,
+          "nodes_before": 1,
+          "nodes_after": 1113,
+          "surface_chunks": 187,
+          "projected_error_px": 68.0978,
+          "highest_priority": "current-vicinity"
+        },
+        "frames": 6
+      },
+      "local": {
+        "log": "logs/earth-global-planetary-representation/earth_local.log",
+        "log_bytes": 34626,
+        "png": "logs/earth-global-planetary-representation/earth_local.png",
+        "png_bytes": 610362,
+        "png_sha256": "2778dbc899224fbec158c3fdf74f2641c56ca88b05c38ddae9547880f93b5580",
+        "validation_errors": 0,
+        "bench": {
+          "frames": 6.0,
+          "gpu": 238.167,
+          "post": 1.371,
+          "sky": 0.244,
+          "cpu_update": 0.555,
+          "cpu_record": 5.226,
+          "traversal": 83.854,
+          "solid": 152.384,
+          "gpu_median": 238.711,
+          "gpu_p95": 239.819,
+          "cpu_update_median": 0.573,
+          "cpu_update_p95": 0.658,
+          "cpu_record_median": 5.207,
+          "cpu_record_p95": 6.327,
+          "shade_solid": 149.778,
+          "shade_water": 0.302
+        },
+        "global_map_gpu_bytes": 2097152,
+        "global_map_revision": "17978700171192396077",
+        "viewport": [
+          1280,
+          720
+        ],
+        "map_size": [
+          512,
+          256
+        ],
+        "gpu_map_bytes": 2097152,
+        "global": {
+          "chunks": "0/0",
+          "terrainInitialized": "0",
+          "map": "512x256",
+          "land": "42.2974%",
+          "ocean": "57.7026%",
+          "mapMs": 374.595
+        },
+        "lod": {
+          "tier": "local",
+          "regions_refined": 3,
+          "regions_requested": 5,
+          "region_radius_m": 16384.0,
+          "cell_size_m": 2048.0,
+          "nodes_before": 1,
+          "nodes_after": 2345,
+          "surface_chunks": 457,
+          "projected_error_px": 64.2355,
+          "highest_priority": "current-vicinity"
+        },
+        "frames": 6
+      },
+      "surface": {
+        "log": "logs/earth-global-planetary-representation/earth_surface.log",
+        "log_bytes": 109378,
+        "png": "logs/earth-global-planetary-representation/earth_surface.png",
+        "png_bytes": 1130820,
+        "png_sha256": "9b8f0bfce4cb3c93525e566a551da6fbb94a013b14e2a9317106b867571638c8",
+        "validation_errors": 0,
+        "bench": {
+          "frames": 6.0,
+          "gpu": 1592.231,
+          "post": 1.378,
+          "sky": 0.246,
+          "cpu_update": 0.472,
+          "cpu_record": 3.686,
+          "traversal": 1330.667,
+          "solid": 259.655,
+          "gpu_median": 1592.364,
+          "gpu_p95": 1598.444,
+          "cpu_update_median": 0.49,
+          "cpu_update_p95": 0.629,
+          "cpu_record_median": 3.823,
+          "cpu_record_p95": 5.245,
+          "shade_solid": 256.524,
+          "shade_water": 0.407
+        },
+        "global_map_gpu_bytes": 2097152,
+        "global_map_revision": "17978700171192396077",
+        "viewport": [
+          1280,
+          720
+        ],
+        "map_size": [
+          512,
+          256
+        ],
+        "gpu_map_bytes": 2097152,
+        "global": {
+          "chunks": "0/0",
+          "terrainInitialized": "0",
+          "map": "512x256",
+          "land": "42.2974%",
+          "ocean": "57.7026%",
+          "mapMs": 407.939
+        },
+        "lod": {
+          "tier": "maximum",
+          "regions_refined": 1,
+          "regions_requested": 1,
+          "region_radius_m": 1024.0,
+          "cell_size_m": 32.0,
+          "nodes_before": 1,
+          "nodes_after": 38345,
+          "surface_chunks": 5122,
+          "projected_error_px": 48.9135,
+          "highest_priority": "current-vicinity"
+        },
+        "frames": 6
+      },
+      "ocean": {
+        "log": "logs/earth-global-planetary-representation/earth_ocean.log",
+        "log_bytes": 34587,
+        "png": "logs/earth-global-planetary-representation/earth_ocean.png",
+        "png_bytes": 70418,
+        "png_sha256": "da82837aa99d56638714c39d0699af6f5ec0fb44fee60f93b33a54a58db5d367",
+        "validation_errors": 0,
+        "bench": {
+          "frames": 6.0,
+          "gpu": 86.089,
+          "post": 1.369,
+          "sky": 0.239,
+          "cpu_update": 0.758,
+          "cpu_record": 6.614,
+          "traversal": 81.465,
+          "solid": 2.72,
+          "gpu_median": 86.075,
+          "gpu_p95": 86.763,
+          "cpu_update_median": 0.746,
+          "cpu_update_p95": 0.937,
+          "cpu_record_median": 7.185,
+          "cpu_record_p95": 8.057,
+          "shade_solid": 0.208,
+          "shade_water": 0.164
+        },
+        "global_map_gpu_bytes": 2097152,
+        "global_map_revision": "17978700171192396077",
+        "viewport": [
+          1280,
+          720
+        ],
+        "map_size": [
+          512,
+          256
+        ],
+        "gpu_map_bytes": 2097152,
+        "global": {
+          "chunks": "0/0",
+          "terrainInitialized": "0",
+          "map": "512x256",
+          "land": "42.2974%",
+          "ocean": "57.7026%",
+          "mapMs": 392.086
+        },
+        "lod": {
+          "tier": "local",
+          "regions_refined": 3,
+          "regions_requested": 5,
+          "region_radius_m": 16384.0,
+          "cell_size_m": 2048.0,
+          "nodes_before": 1,
+          "nodes_after": 2169,
+          "surface_chunks": 362,
+          "projected_error_px": 52.3629,
+          "highest_priority": "current-vicinity"
+        },
+        "frames": 6
+      }
+    }
+  },
+  "shader_validation": "glslc --target-env=vulkan1.3 + spirv-val on EarthGlobe and octree raymarch SPIR-V variants (shader_validation.log)"
+}
