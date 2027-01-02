@@ -4639,7 +4639,9 @@ public:
     bool stampVehicleLabLayer();
     uint64_t vehicleLabGeometryHash() const;
     uint64_t vehicleLabMaterialHash() const;
-    bool uploadVehicleLabMaterials(std::vector<uint32_t>* instanceBaseOut);
+    bool uploadVehicleLabMaterials(
+        std::vector<uint32_t>* instanceBaseOut,
+        std::vector<std::vector<uint32_t>>* instanceSlotsOut = nullptr);
     void syncHumanCharacterValidationState(const SceneDocument* document);
     void applyHumanCharacterValidationCamera();
     void syncClothesLabRuntime(const SceneDocument* document,

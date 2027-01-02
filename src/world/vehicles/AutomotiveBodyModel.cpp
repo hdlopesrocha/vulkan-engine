@@ -1267,6 +1267,10 @@ float AutomotiveBodyModel::shellField(const glm::vec3& p,
         const float bed = bedCavity(p, e.s);
         shell = smoothMax(shell, -bed, 0.022f);
     }
+    // Far outside (positive) or deep inside solid material (negative) the
+    // surface masks cannot change the field: early-out avoids evaluating
+    // every window/feature mask for most octree samples.
+    if (shell > 0.35f || shell < -0.22f) return shell;
     // Window openings: union of active window masks, removed from the shell.
     float windowUnion = 1.0e3f;
     for (int i = 0; i < static_cast<int>(AutomotiveBodyRegion::Count); ++i) {

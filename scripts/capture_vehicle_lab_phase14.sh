@@ -29,7 +29,14 @@ printf 'name\tstate\tui\tcamera\twidth\theight\tbytes\tsha256\tfile\n' \
 BEFORE="$ROOT/logs/vehicle-lab-phase14/before"
 rm -f "$BEFORE"/*.png "$BEFORE/manifest.tsv"
 printf 'name\tsource\twidth\theight\tbytes\tsha256\tfile\n' > "$BEFORE/manifest.tsv"
-if [[ -d "$ROOT/logs/vehicle-lab-phase13/captures/maximum" ]]; then
+P13_CAPTURES="${VEHICLE_LAB_PHASE13_CAPTURE_DIR:-}"
+if [[ -z "$P13_CAPTURES" ]]; then
+  for candidate in "$ROOT/logs/vehicle-lab-phase13/captures/maximum" \
+                   "/home/hdlrocha/vulkan-engine/logs/vehicle-lab-phase13/captures/maximum"; do
+    if [[ -d "$candidate" ]]; then P13_CAPTURES="$candidate"; break; fi
+  done
+fi
+if [[ -n "$P13_CAPTURES" && -d "$P13_CAPTURES" ]]; then
   for pair in \
     "010_hero_sedan_front_three_quarter.png:before_sedan_front_three_quarter.png" \
     "012_sedan_side_silhouette.png:before_sedan_side.png" \
@@ -37,7 +44,7 @@ if [[ -d "$ROOT/logs/vehicle-lab-phase13/captures/maximum" ]]; then
     "050_suv_hero_front_three_quarter.png:before_suv_front_three_quarter.png" \
     "053_sportscoupe_side.png:before_sportscoupe_side.png"; do
     src="${pair%%:*}"; dst="${pair#*:}"
-    cp "$ROOT/logs/vehicle-lab-phase13/captures/maximum/$src" "$BEFORE/$dst"
+    cp "$P13_CAPTURES/$src" "$BEFORE/$dst"
     python3 - "$BEFORE/$dst" "$dst" "$src" "$BEFORE/manifest.tsv" <<'PY'
 import hashlib, os, struct, sys
 path, name, source, tsv = sys.argv[1:5]
@@ -225,19 +232,14 @@ import json, math, sys
 d = json.load(open(sys.argv[1]))
 C = d["configuration"]["dimensions"]
 L = float(C["length"]); W = float(C["width"]); H = float(C["height"])
-ty = H * 0.45
-# side: horizontal fill ~85% of 1280 frame at vertical fov 36 (hfov ~58 deg)
-side_d = L * 1.08
-front_d = L * 0.90
-three_d = L * 1.22
-def p(dirx, diry, dirz, dist, tyoff=0.0):
-    n = math.sqrt(dirx*dirx + diry*diry + dirz*dirz)
-    return f"{dirx/n*dist:.2f},{ty + diry/n*dist:.2f},{dirz/n*dist:.2f}"
-print(f"side={p(1.0, 0.34, 0.0, side_d)}")
-print(f"front={p(0.0, 0.30, 1.0, front_d)}")
-print(f"rear={p(0.0, 0.30, -1.0, front_d)}")
-print(f"front34={p(0.60, 0.38, 0.70, three_d)}")
-print(f"rear34={p(0.60, 0.38, -0.70, three_d)}")
+ty = H * 0.40
+# Automotive studio cameras: low eye height keeps silhouette/wheel arches
+# readable; side fills ~85% of frame, 3/4 uses 0.72L lateral / 0.98L front.
+print(f"side={L*1.12:.2f},{H*0.72:.2f},0.00")
+print(f"front=0.00,{H*0.72:.2f},{L*0.94:.2f}")
+print(f"rear=0.00,{H*0.72:.2f},{-L*0.94:.2f}")
+print(f"front34={L*0.72:.2f},{H*0.95:.2f},{L*0.98:.2f}")
+print(f"rear34={L*0.72:.2f},{H*0.95:.2f},{-L*0.98:.2f}")
 print(f"target=0,{ty:.2f},0")
 PY
 }
@@ -258,7 +260,7 @@ capture_category() {
         if [[ "$k" == "rear34" ]]; then REAR34="$v"; fi
     done < <(cat_json "$(echo "${vid#vehicle.}" | tr '.' '-')")
     local fov=36
-    capture_pose "${key}_01_front" "$FRONT" "$TARGET" $fov
+    capture_pose "${key}_01_front" "$FRONT" "$TARGET" 34
     capture_pose "${key}_02_rear" "$REAR" "$TARGET" $fov
     capture_pose "${key}_03_side" "$SIDE" "$TARGET" $fov
     capture_pose "${key}_04_front_three_quarter" "$FRONT34" "$TARGET" $fov
@@ -278,21 +280,21 @@ capture_category "supercar" "vehicle.supercar.standard"
 CURRENT_STATE="creator_sporty_setup"
 send_scenario "reset;vehicle=vehicle.sedan.standard;creator=vehicle.sedan.standard"
 CURRENT_STATE="creator_sporty"
-send_scenario "creatorparams=wheelbase:2.85,frontOverhang:0.90,rearOverhang:0.92,width:1.88,height:1.42,hoodLength:1.42,cabinPosition:-0.10,roofCurvature:0.05,frontSlope:42,rearSlope:37,fenderShape:0.88,rearBodyArchitecture:0.35,wheelDiameter:0.72,tireWidth:0.25"
-capture_pose "creator_sporty_front_three_quarter" "3.8,1.55,5.2" "0,0.60,0" 36
-capture_pose "creator_sporty_side" "5.3,1.25,0" "0,0.62,0" 36
+send_scenario "creatorparams=wheelbase:2.85,frontOverhang:0.90,rearOverhang:0.92,width:1.90,height:1.36,hoodLength:1.46,cabinPosition:-0.14,roofCurvature:0.055,frontSlope:44,rearSlope:39,fenderShape:0.95,rearBodyArchitecture:0.28,wheelDiameter:0.76,tireWidth:0.26"
+capture_pose "creator_sporty_front_three_quarter" "3.4,1.35,4.7" "0,0.55,0" 36
+capture_pose "creator_sporty_side" "5.2,1.05,0" "0,0.56,0" 36
 CURRENT_STATE="creator_executive_setup"
 send_scenario "reset;vehicle=vehicle.sedan.standard;creator=vehicle.sedan.standard"
 CURRENT_STATE="creator_executive"
-send_scenario "creatorparams=wheelbase:2.95,frontOverhang:0.92,rearOverhang:0.98,width:1.84,height:1.50,hoodLength:1.28,cabinPosition:0.10,roofCurvature:0.06,frontSlope:36,rearSlope:31,fenderShape:0.35,rearBodyArchitecture:0.82,wheelDiameter:0.66,tireWidth:0.235"
-capture_pose "creator_executive_front_three_quarter" "3.8,1.55,5.2" "0,0.60,0" 36
-capture_pose "creator_executive_side" "5.3,1.25,0" "0,0.62,0" 36
+send_scenario "creatorparams=wheelbase:2.95,frontOverhang:0.92,rearOverhang:0.98,width:1.84,height:1.54,hoodLength:1.24,cabinPosition:0.12,roofCurvature:0.065,frontSlope:36,rearSlope:31,fenderShape:0.30,rearBodyArchitecture:0.90,wheelDiameter:0.64,tireWidth:0.225"
+capture_pose "creator_executive_front_three_quarter" "3.6,1.45,5.0" "0,0.62,0" 36
+capture_pose "creator_executive_side" "5.6,1.15,0" "0,0.64,0" 36
 
 # Lineup of all seven categories together (single row on the studio floor).
 CURRENT_STATE="lineup"
 send_scenario "resetdef;reset;vehicle=vehicle.sedan.standard;placement=-4.5,0,0,0;instance=vehicle.hatchback.standard@-6.75,0,0,0;instance=vehicle.sportscoupe.standard@-2.25,0,0,0;instance=vehicle.stationwagon.standard@0,0,0,0;instance=vehicle.suv.standard@2.25,0,0,0;instance=vehicle.pickup.standard@4.5,0,0,0;instance=vehicle.supercar.standard@6.75,0,0,0;inspection=CompleteVehicle"
-capture_pose "lineup_all_categories" "0.0,5.4,11.5" "0.0,0.80,0.0" 56
-capture_pose "lineup_all_categories_rear" "0.0,5.4,-11.5" "0.0,0.80,0.0" 56
+capture_pose "lineup_all_categories" "0.0,5.2,12.5" "0.0,0.78,0.0" 50
+capture_pose "lineup_all_categories_rear" "0.0,5.2,-12.5" "0.0,0.78,0.0" 50
 
 # Validation scan and metadata.
 if grep -nE "validation\((error|warning)|Validation Error|VUID-|VK_ERROR_DEVICE_LOST|device lost|terminate called|Segmentation fault|SIGSEGV" "$SERVER_LOG" >/dev/null; then

@@ -18,10 +18,13 @@ int vehicleComponentCategoryCount();
 class VehicleGeometry {
 public:
     enum class Type { None, Box, RoundedBox, Ellipsoid, Sphere, Cylinder,
-        Capsule, TaperedCapsule, Torus, Prism, Union, SmoothUnion,
-        Intersection, SmoothIntersection, Subtraction, SmoothSubtraction,
-        Transform };
-    struct Node { Type type; glm::vec3 position, rotationDeg, scale; ... };
+        Capsule, TaperedCapsule, Torus, Prism, AutomotiveBody, Union,
+        SmoothUnion, Intersection, SmoothIntersection, Subtraction,
+        SmoothSubtraction, Transform };
+    struct Node { Type type; glm::vec3 position, rotationDeg, scale;
+        AutomotiveBodyDesign automotiveDesign;
+        AutomotiveBodyRegion automotiveRegion = AutomotiveBodyRegion::Shell;
+        ... };
     Node root;
     geojson::Value source;
     bool present() const;
@@ -44,6 +47,75 @@ public:
     void syncSourceFromRoot();
     static geojson::Value nodeToJson(const Node& node);
     static const char* typeName(Type);
+};
+```
+
+## AutomotiveBodyCategory / AutomotiveBodyRegion / AutomotiveBodyDesign / AutomotiveBodyModel
+
+```cpp
+enum class AutomotiveBodyCategory { Hatchback, Sedan, SportsCoupe,
+    StationWagon, Suv, Pickup, Supercar, Count };
+const char* automotiveBodyCategoryName(AutomotiveBodyCategory);
+const char* automotiveBodyCategoryLabel(AutomotiveBodyCategory);
+bool automotiveBodyCategoryFromName(const std::string&, AutomotiveBodyCategory&);
+int automotiveBodyCategoryCount();
+
+enum class AutomotiveBodyRegion { Shell, Windshield, RearWindow,
+    SideFrontLeft, SideFrontRight, SideRearLeft, SideRearRight,
+    QuarterLeft, QuarterRight, Grille, FrontIntake, FrontBumper, RearBumper,
+    HeadlightLeft, HeadlightRight, TaillightLeft, TaillightRight,
+    RearDiffuser, SideSkirts, FrontPlate, RearPlate, DoorFrontLeft,
+    DoorFrontRight, DoorRearLeft, DoorRearRight, HoodPanel, TailgatePanel,
+    BedLiner, Count };
+const char* automotiveBodyRegionName(AutomotiveBodyRegion);
+bool automotiveBodyRegionFromName(const std::string&, AutomotiveBodyRegion&);
+int automotiveBodyRegionCount();
+
+struct AutomotiveBodyDesign {
+    AutomotiveBodyCategory category = AutomotiveBodyCategory::Sedan;
+    float length=4.62f, width=1.82f, height=1.46f;
+    float wheelbase=2.75f, frontOverhang=0.935f, rearOverhang=0.935f;
+    float frontTrack=1.56f, rearTrack=1.56f;
+    float wheelRadius=0.34f, tireWidth=0.235f, groundClearance=0.18f;
+    float hoodLength=1.30f, cabinPosition=0.0f, roofCurvature=0.04f;
+    float frontSlope=38.0f, rearSlope=34.0f;
+    float fenderShape=0.55f, rearBodyArchitecture=0.55f;
+    static AutomotiveBodyDesign categoryDefaults(AutomotiveBodyCategory);
+    static bool validate(const AutomotiveBodyDesign&, std::string* error = nullptr);
+    static bool readJson(const geojson::Value&, AutomotiveBodyDesign&, std::string* error = nullptr);
+    void writeJson(JsonWriter&) const;
+    geojson::Value toJson() const;
+    uint64_t contentHash() const;
+};
+
+class AutomotiveBodyModel {
+public:
+    struct Sample { float bottom, belt, top, halfWidth, topRatio, bottomRatio, crown; };
+    struct RegionBounds { glm::vec3 center; float radius; };
+    explicit AutomotiveBodyModel(const AutomotiveBodyDesign&);
+    bool valid() const; const std::string& validationError() const;
+    const AutomotiveBodyDesign& design() const;
+    Sample sample(float z) const;
+    float outerDistance(const glm::vec3& p) const;
+    float regionDistance(AutomotiveBodyRegion, const glm::vec3& p) const;
+    RegionBounds regionBounds(AutomotiveBodyRegion) const;
+    // layout accessors: halfLength, halfWidth, axleFrontZ, axleRearZ, noseZ,
+    // tailZ, cowlZ, roofFrontZ, roofRearZ, glassBaseZ, deckStartZ, bedStartZ,
+    // cabBaseZ, hoodRearY, beltFrontY, beltRearY, tailTopY, bedRailY,
+    // bedFloorY, cavityFrontZ, cavityRearZ, cavityFloorY, wheelArchRadius,
+    // wheelArchXInner, wheelArchGap, shellThickness, crestAmp,
+    // pillarHalfWidth, bPillarZ, cPillarZ, hasBed, hasQuarterWindow,
+    // hasRearSideWindows, coupeSideWindow, tailDropRear, doorCount,
+    // sectionHalfWidth(z,y), fenderCrestAt(z,x).
+};
+
+class AutomotiveBodyDistanceFunction : public SignedDistanceFunction {
+public:
+    AutomotiveBodyDistanceFunction(std::shared_ptr<const AutomotiveBodyModel>,
+        AutomotiveBodyRegion, const glm::vec3& origin, float bias);
+    float distance(const glm::vec3&) const override;
+    BoundingSphere getSphere(const Transformation&, float bias) const override;
+    bool isFiniteRegion() const;
 };
 ```
 
@@ -299,6 +371,7 @@ Maximum-quality capture harness is
 ```cpp
 struct VehicleOctreeStamper::Options {
     int materialSlotBase = -1;          // automotive table slots (base + material index)
+    const std::vector<uint32_t>* materialSlots = nullptr; // optional deduplicated absolute table
     VehicleStampCache* cache = nullptr;
     VehicleAdaptiveDetail* adaptive = nullptr;
 };
@@ -335,12 +408,18 @@ public:
 
 ```cpp
 struct VehicleParametricRecipe {
-    static constexpr int kVersion = 1;
+    static constexpr int kVersion = 2;
     int version = kVersion;
     float wheelbase = 2.75f, frontOverhang = 0.935f, rearOverhang = 0.935f;
     float width = 1.82f, height = 1.46f;
     float frontTrack = 1.56f, rearTrack = 1.56f;
     float groundClearance = 0.18f, wheelRadius = 0.34f, tireWidth = 0.235f;
+    AutomotiveBodyCategory bodyCategory = AutomotiveBodyCategory::Sedan;
+    float hoodLength = 1.30f, cabinPosition = 0.0f, roofCurvature = 0.04f;
+    float frontSlope = 38.0f, rearSlope = 34.0f;
+    float fenderShape = 0.55f, rearBodyArchitecture = 0.55f;
+    AutomotiveBodyDesign bodyDesign() const;
+    void applyBodyDefaults(AutomotiveBodyCategory);
     float length() const; float frontAxleZ() const; float rearAxleZ() const;
     static bool validate(const VehicleParametricRecipe&, std::string* error = nullptr);
     static bool readJson(const geojson::Value&, VehicleParametricRecipe&, std::string*);

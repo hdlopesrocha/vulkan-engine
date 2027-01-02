@@ -2,7 +2,9 @@
 
 #include <cstdint>
 #include <memory>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -24,6 +26,10 @@ public:
         // materialSlotBase + materialIndex into the reserved automotive table
         // range (compact per-node brush reference + shared PBR values).
         int materialSlotBase = -1;
+        // Optional per-material absolute slot table (deduplicated across
+        // instances). When non-null and sized to the assembly material count,
+        // overrides materialSlotBase + materialIndex for each material.
+        const std::vector<uint32_t>* materialSlots = nullptr;
         // Optional bounded compiled-SDF cache (immutable fields).
         VehicleStampCache* cache = nullptr;
         // Optional adaptive tile/detail policy (bounded hysteresis).

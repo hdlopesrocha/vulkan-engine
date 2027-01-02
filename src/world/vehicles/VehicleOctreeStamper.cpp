@@ -131,7 +131,13 @@ bool VehicleOctreeStamper::stamp(const VehicleAssembly& assembly, Octree& octree
             if (!found)
                 return fail("material '" + material->name +
                             "' index missing in assembly");
-            brush = options.materialSlotBase + static_cast<int>(materialIndex);
+            if (options.materialSlots &&
+                materialIndex < options.materialSlots->size()) {
+                brush = (*options.materialSlots)[materialIndex];
+            } else {
+                brush = options.materialSlotBase +
+                        static_cast<int>(materialIndex);
+            }
             brushHsv = glm::vec3(0.0f, 0.5f, 0.5f);
         }
         SimpleBrush painter(brush, brushHsv);

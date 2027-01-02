@@ -795,8 +795,8 @@ class VehicleBuilder:
                      "Exterior", g, hlPos,
                      geometry=transform(
                          smooth(
-                             rb(hw * 0.175, 0.038, 0.075, pos=(0, 0, 0),
-                                r=0.030),
+                             rb(hw * 0.175, 0.029, 0.080, pos=(0, 0, 0),
+                                r=0.024),
                              rb(hw * 0.115, 0.022, 0.052,
                                 pos=(sx * 0.025, 0, -0.028), r=0.020),
                              k=0.018),
@@ -808,8 +808,8 @@ class VehicleBuilder:
                      f"Tail Light {side.title()}", "Exterior", g, tlPos,
                      geometry=transform(
                          smooth(
-                             rb(hw * 0.185, 0.044, 0.042, pos=(0, 0, 0),
-                                r=0.028),
+                             rb(hw * 0.185, 0.034, 0.046, pos=(0, 0, 0),
+                                r=0.024),
                              rb(hw * 0.13, 0.024, 0.035,
                                 pos=(sx * 0.025, 0.0, 0.014), r=0.018),
                              k=0.016),

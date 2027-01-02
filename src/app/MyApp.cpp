@@ -5883,48 +5883,94 @@ uint64_t MyApp::vehicleLabMaterialHash() const {
     return h;
 }
 
-bool MyApp::uploadVehicleLabMaterials(std::vector<uint32_t>* instanceBaseOut) {
+bool MyApp::uploadVehicleLabMaterials(
+    std::vector<uint32_t>* instanceBaseOut,
+    std::vector<std::vector<uint32_t>>* instanceSlotsOut) {
     if (instanceBaseOut) instanceBaseOut->assign(
         vehicleLabController_.instanceCount(), UINT32_MAX);
+    if (instanceSlotsOut) {
+        instanceSlotsOut->assign(vehicleLabController_.instanceCount(), {});
+    }
     if (materials.size() < static_cast<size_t>(kAutomotiveMaterialLimit)) {
         std::cerr << "[VehicleLab] material table smaller than automotive range ("
                   << materials.size() << " < " << kAutomotiveMaterialLimit << ")\n";
         return false;
     }
+    // Deduplicate identical automotive material records across all vehicle
+    // instances so a seven-vehicle lineup fits the 256-slot dynamic range:
+    // 7 built-ins share 63 unique records instead of 266.
+    auto sameVec3 = [](const glm::vec3& a, const glm::vec3& b) {
+        return a.x == b.x && a.y == b.y && a.z == b.z;
+    };
+    auto sameAutomotive = [&sameVec3](const VehicleMaterial& a,
+                                      const VehicleMaterial& b) {
+        return a.procedural == b.procedural && a.base == b.base &&
+               sameVec3(a.hsv, b.hsv) && a.painterScale == b.painterScale &&
+               sameVec3(a.albedo, b.albedo) && a.roughness == b.roughness &&
+               a.metallic == b.metallic && a.clearcoat == b.clearcoat &&
+               a.clearcoatRoughness == b.clearcoatRoughness &&
+               a.ior == b.ior && a.transmission == b.transmission &&
+               a.thickness == b.thickness &&
+               a.microVariation == b.microVariation &&
+               sameVec3(a.emission, b.emission) &&
+               a.emissionIntensity == b.emissionIntensity &&
+               a.emissive == b.emissive;
+    };
+    std::vector<VehicleMaterial> uniqueMaterials;
     uint32_t nextSlot = 0;
     for (size_t i = 0; i < vehicleLabController_.instanceCount(); ++i) {
         const auto* inst = vehicleLabController_.instance(i);
         if (!inst) continue;
-        const size_t materialCount = inst->assembly.materials().size();
-        if (nextSlot + materialCount > kVehicleMaterialCount) {
-            std::cerr << "[VehicleLab] vehicle material slots exhausted ("
-                      << nextSlot + materialCount << " > "
-                      << kVehicleMaterialCount << ")\n";
-            return false;
+        const auto& instanceMaterials = inst->assembly.materials();
+        if (instanceBaseOut) {
+            (*instanceBaseOut)[i] = nextSlot;
         }
-        if (instanceBaseOut) (*instanceBaseOut)[i] = nextSlot;
-        for (size_t m = 0; m < materialCount; ++m) {
-            const uint32_t slot = static_cast<uint32_t>(kVehicleMaterialBase) +
-                                  nextSlot + static_cast<uint32_t>(m);
-            MaterialProperties props;
-            props.surfaceMappingMode = SurfaceMappingMode::Triplanar;
-            props.mappingMode = false;
-            props.kind = MaterialKind::Texture;
-            props.textureIndex = 7;
-            props.ambientFactor = 0.30f;
-            props.specularStrength = 1.0f;
-            props.shininess = 64.0f;
-            props.roughnessFactor = 1.0f;
-            props.aoFactor = 1.0f;
-            props.useAO = true;
-            props.reflectionStrength = 1.0f;
-            props.surfaceOpacity = 1.0f;
-            props.automotive =
-                inst->assembly.materials()[m].toAutomotiveParams();
-            materials[slot] = props;
-            materialManager.update(slot, props, this);
+        if (instanceSlotsOut) {
+            (*instanceSlotsOut)[i].reserve(instanceMaterials.size());
         }
-        nextSlot += static_cast<uint32_t>(materialCount);
+        for (const VehicleMaterial& material : instanceMaterials) {
+            size_t uniqueIndex = uniqueMaterials.size();
+            for (size_t u = 0; u < uniqueMaterials.size(); ++u) {
+                if (sameAutomotive(uniqueMaterials[u], material)) {
+                    uniqueIndex = u;
+                    break;
+                }
+            }
+            if (uniqueIndex == uniqueMaterials.size()) {
+                if (nextSlot >= kVehicleMaterialCount) {
+                    std::cerr << "[VehicleLab] vehicle material slots exhausted ("
+                              << nextSlot + 1 << " > "
+                              << kVehicleMaterialCount << ")\n";
+                    return false;
+                }
+                uniqueMaterials.push_back(material);
+                const uint32_t slot = static_cast<uint32_t>(kVehicleMaterialBase) +
+                                      nextSlot++;
+                MaterialProperties props;
+                props.surfaceMappingMode = SurfaceMappingMode::Triplanar;
+                props.mappingMode = false;
+                props.kind = MaterialKind::Texture;
+                props.textureIndex = 7;
+                props.ambientFactor = 0.30f;
+                props.specularStrength = 1.0f;
+                props.shininess = 64.0f;
+                props.roughnessFactor = 1.0f;
+                props.aoFactor = 1.0f;
+                props.useAO = true;
+                props.reflectionStrength = 1.0f;
+                props.surfaceOpacity = 1.0f;
+                props.automotive = material.toAutomotiveParams();
+                materials[slot] = props;
+                materialManager.update(slot, props, this);
+            }
+            // Unique material records are packed contiguously from slot 0,
+            // so the unique index is the absolute offset in the table.
+            if (instanceSlotsOut) {
+                (*instanceSlotsOut)[i].push_back(
+                    static_cast<uint32_t>(kVehicleMaterialBase) +
+                    static_cast<uint32_t>(uniqueIndex));
+            }
+        }
     }
     return true;
 }
@@ -5937,7 +5983,10 @@ bool MyApp::stampVehicleLabLayer() {
     const uint64_t materialHash = vehicleLabMaterialHash();
     const float adaptiveOverride = vehicleLabController_.adaptiveDistanceOverride();
     std::vector<uint32_t> instanceMaterialBase;
-    if (!uploadVehicleLabMaterials(&instanceMaterialBase)) return false;
+    std::vector<std::vector<uint32_t>> instanceMaterialSlots;
+    if (!uploadVehicleLabMaterials(&instanceMaterialBase,
+                                   &instanceMaterialSlots))
+        return false;
     if (vehicleLabStampValid_ && geometryHash == vehicleLabStampedGeometryHash_ &&
         adaptiveOverride == vehicleLabStampedAdaptive_) {
         // Material-only edit (paint/roughness/clearcoat/glass): the octree
@@ -6031,6 +6080,10 @@ bool MyApp::stampVehicleLabLayer() {
         VehicleOctreeStamper::Options options;
         options.materialSlotBase = static_cast<int>(kVehicleMaterialBase) +
             static_cast<int>(instanceMaterialBase[i]);
+        if (i < instanceMaterialSlots.size() &&
+            !instanceMaterialSlots[i].empty()) {
+            options.materialSlots = &instanceMaterialSlots[i];
+        }
         options.cache = &vehicleLabStampCache_;
         options.adaptive = &vehicleLabAdaptiveDetail_;
         std::string error;

@@ -2675,10 +2675,10 @@
               ],
               "half": [
                 0.15925,
-                0.038,
-                0.075
+                0.029,
+                0.08
               ],
-              "cornerRadius": 0.027
+              "cornerRadius": 0.0216
             },
             {
               "type": "roundedBox",
@@ -2758,10 +2758,10 @@
               ],
               "half": [
                 0.16835,
-                0.044,
-                0.042
+                0.034,
+                0.046
               ],
-              "cornerRadius": 0.0252
+              "cornerRadius": 0.0216
             },
             {
               "type": "roundedBox",
@@ -2841,10 +2841,10 @@
               ],
               "half": [
                 0.15925,
-                0.038,
-                0.075
+                0.029,
+                0.08
               ],
-              "cornerRadius": 0.027
+              "cornerRadius": 0.0216
             },
             {
               "type": "roundedBox",
@@ -2924,10 +2924,10 @@
               ],
               "half": [
                 0.16835,
-                0.044,
-                0.042
+                0.034,
+                0.046
               ],
-              "cornerRadius": 0.0252
+              "cornerRadius": 0.0216
             },
             {
               "type": "roundedBox",
