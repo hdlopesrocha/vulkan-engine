@@ -601,8 +601,10 @@ objects and programs.
   global map dimensions, Earth LOD cells/radii, visible refinement radius and
   optional `residencyStorePath`; global map builds immediately with zero terrain
   chunks and camera movement drives bounded Earth-local refinement. Framed by
-  `VULKAN_EARTH_VIEW=space|globe|regional|local|surface|ocean|coast`; selected
-  by `VULKAN_EARTH_SCENE=1`.
+  `VULKAN_EARTH_VIEW=space|globe|orbit|limb|upper|entry|clouds|descent|regional|local|surface|ocean|coast`
+  (or `VULKAN_EARTH_ALTITUDE_M` override); selected by `VULKAN_EARTH_SCENE=1`.
+  TASK 04 adds spherical atmosphere/volumetric clouds to the same
+  `earth-global` pass (`docs/specs/earth-atmosphere-volumetric-clouds.md`).
 - `moon-terrain.vkscene` (`sceneKind: "moon-terrain"`): persistent Moon-local
     SDF octree built by `MoonTerrainScene` from `terrainSeed`/crater/relief/LOD
     configuration; select `VULKAN_MOON_VIEW=far|regional|local|surface` for the

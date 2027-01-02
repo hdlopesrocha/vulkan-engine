@@ -1,0 +1,472 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.65cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\DeclareRobustCommand{\code}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\newcommand{\measured}{\textcolor{green!40!black}{\textbf{[M]}}}
+\newcommand{\source}{\textcolor{blue!45!black}{\textbf{[S]}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Earth Spherical Atmosphere, Volumetric Clouds and Continuous Atmospheric Entry\\[0.35em]
+\large TASK 04 --- Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{
+  pdftitle={Earth Spherical Atmosphere, Volumetric Clouds and Continuous Atmospheric Entry --- TASK 04 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope, result and evidence boundary}
+
+This report records TASK 04 on top of the landed TASK 01--03 implementations
+(baseline HEAD \code{0f688189}, isolated worktree
+\fpath{/tmp/opencode/moon-task04-wt}). The task adds a physically motivated
+spherical Earth atmosphere, a layered spherical procedural volumetric cloud
+system, deterministic Earth weather states integrated with the existing
+WeatherSystem/\code{.vkweather} model, coherent surface/cloud/space
+illumination, continuous physical entry from orbit through the atmosphere and
+Animation Lab/\code{.vkanim} controls. It extends the existing
+\code{EarthGlobeRenderer} solid-scope pass and \code{EarthGlobalScene} Earth
+body/representation; no duplicate weather engine, atmosphere renderer,
+camera/controller or terrain/water engine was introduced, and no generated
+cloud volume, GPU buffer or atmospheric cache is serialized.
+
+\paragraph{Achieved.} A sphere-centred atmosphere evaluated analytically in
+the existing full-screen Earth pass from any camera (exterior orbital,
+limb/upper atmosphere and interior), independent of octree terrain chunk
+residency and verified with zero detailed chunks at every capture altitude;
+continuous transitions driven solely by the double camera position relative
+to the Earth body (no scene-switch triggers, planet fade or teleport);
+three planet-fixed spherical volumetric cloud layers (low/mid/high) with
+seamless 3D noise, weather dynamics, wind/time advection, Earth rotation,
+bounded fixed-step ray marching/early termination, sunlight absorption,
+multiple-scattering/ambient lighting and atmospheric extinction; coherent
+sun direction/intensity across surface shading, atmosphere scattering, cloud
+lighting and the lunar disc; deterministic 8-state Earth weather profiles
+layered over live WeatherSystem and \code{.vkweather} blocks; deterministic
+Animation Lab \code{earth.*} properties and optional non-default
+\code{EarthBodyReference.atmosphere} fields preserving old \code{.vkanim}
+documents; CPU/static tests (180 checks, 0 failures) and Maximum-quality
+1280x720 validation-clean captures of journey stages and weather states.
+
+\paragraph{Not claimed.} This is a rendering/integration task, not a new
+planetary engine. Earth geography remains the deterministic procedural
+TASK 03 map, not measured geodata. The complete Moon-to-Earth cinematic
+film, final descent/botanical destination and a full path-traced radiative
+transfer cloud model are out of scope (TASK 05). Local refined octree terrain
+is still shaded by the existing octree pass before the Earth pass and is
+depth-tested on top; it does not receive the spherical Earth atmosphere fog.
+The Earth surface in the atmosphere-only captures is the TASK 03 Level-A
+global representation, so the explicit \code{surface_local} comparison shows
+the local octree terrain on top.
+
+\section{Existing systems reused}
+
+\begin{itemize}
+\item \textbf{Tasks 01--03 planetary foundation:}
+  \code{EarthPlanetaryBody}, \code{EarthGlobalRepresentation},
+  \code{EarthTerrainSdf}, \code{EarthTerrainOctree},
+  \code{EarthChunkResidency}, \code{PlanetaryRenderOrigin},
+  \code{CelestialBodyState}/\code{PlanetaryFrameSystem},
+  \code{PlanetaryCameraTrajectory}, \code{MoonToEarthJourney} and
+  \code{EarthBodyReference}.
+\item \textbf{Rendering:} existing \code{SceneRenderer::earthGlobeRenderer},
+  \code{SolidRenderer} color+D32 depth dynamic-rendering scope, full-screen
+  Vulkan pipeline pattern, \code{EarthGlobeUniform} descriptor/UBO layout
+  (prefix extended from 432\,B to 960\,B), global map texture upload path
+  (2\,MiB 512x256 RGBA32F, revision cached), existing scene light UBO and
+  post-process composite. The Earth pass writes the far depth sentinel just
+  below 1.0 so closer local octree terrain stays visible and post atmosphere
+  does not double-fog.
+\item \textbf{Weather:} \code{WeatherSystem}, \code{WeatherSimulation},
+  \code{WeatherDocument}/\code{.vkweather} profiles,
+  \code{CloudSettings}, \code{CloudDynamicsSettings},
+  \code{AtmosphereSettings}, \code{AtmosphereQuality} and the live weather
+  HUD/env override pipeline. The Earth frame builder reads those live blocks;
+  \code{EarthWeatherProfile} is an additive deterministic state modulation,
+  not a second weather simulation.
+\item \textbf{Shaders/noise:} existing \code{Perlin.glsl} PCG hash/3D Perlin
+  noise, existing \code{weather/Atmosphere.glsl} coefficient conventions and
+  the \code{AtmosphereLut.glsl} sky-exposure/quality policy.
+\item \textbf{Animation Lab:} \code{AnimationPropertyRegistry},
+  \code{AnimationTrack}/\code{AnimationSequence}/\code{AnimationProject},
+  \code{AnimationStudioController} current-value capture and track
+  application, direct-seek/playback evaluation and \code{.vkanim}
+  serialization.
+\item \textbf{Scene/harness:} \code{EarthGlobalScene},
+  \code{SceneDocumentScene} Earth view framing, Maximum-quality headless
+  capture workflow, Xwayland hardware display harness, validation-log scan
+  and benchmark reporting.
+\end{itemize}
+
+\section{Atmospheric model and scattering implementation}
+
+\paragraph{Geometry and density.} The atmosphere is a spherical shell of
+radius $R_E = 6{,}371{,}000$\,m (from the Earth body) and top altitude from
+\code{AtmosphereSettings::atmosphereThicknessKm} (default 100\,km). For
+altitude $h$ above the reference sphere:
+\begin{align}
+  \rho_R(h) &= \exp(-h/H_R),\qquad H_R = \text{atmosphereHeight} \approx 8\,\text{km},\\
+  \rho_M(h) &= \exp(-h/H_M),\qquad H_M = \max(1.2\,\text{km},\,0.15H_R),\\
+  \rho_O(h) &= \exp\left(-\left(\frac{h-25\,\text{km}}{15\,\text{km}}\right)^2\right),\\
+  \sigma(h) &= \beta_R\rho_R(h) + (\beta_M+\beta_{\text{haze}})\rho_M(h) + \beta_O\rho_O(h).
+\end{align}
+$\beta_R = \text{rayleigh}\cdot\text{scatteringScale}\cdot\text{densityScale}$
+is wavelength dependent (default red $5.8{\times}10^{-6}$, green
+$13.5{\times}10^{-6}$, blue $33.1{\times}10^{-6}\,\text{m}^{-1}$);
+$\beta_M = \text{mie}\cdot\text{scatteringScale}\cdot\text{aerosolDensity}
+\cdot\text{densityScale}$ is spectrally neutral;
+$\beta_{\text{haze}} = 0.09\cdot3.912/(1000\,V_{\text{km}})\cdot
+\text{densityScale}\cdot\text{hazeScale}$ encodes horizontal visibility;
+$\beta_O = (0.65,1.0,0.30)\cdot1.4{\times}10^{-6}\cdot\text{absorption}\cdot
+\text{densityScale}$ is ozone/Chappuis absorption. Extinction, transmittance
+$T=\exp(-\int\sigma\,ds)$ and phase functions are evaluated along the exact
+clipped spherical-shell segment (reference-sphere curvature, clipped at the
+rendered terrain surface).
+
+\paragraph{Single and multiple scattering.} The view segment is split at
+closest approach to the planet and sampled with quadratic warping toward that
+point (removing grazing-limb ring aliasing at fixed budgets). Sun
+transmittance is integrated with quadratic sampling toward the densest end
+and blocked when the sun ray intersects the solid planet, making night-side
+scattering vanish and reddening low-sun paths. Radiance sums Rayleigh
+phase $\frac{3}{16\pi}(1+\mu^2)$ and Henyey-Greenstein Mie phase with
+\code{mieAnisotropy}. A bounded isotropic two-stream multiple-scattering lift
+is tied to view optical depth, sun elevation at the first atmosphere sample
+and \code{multiScattering}, scaled by sun colour/intensity and
+\code{skyExposure} with the same $2.2\times$ Earth display exposure as the
+shader/CPU twins. The CPU double model (\code{EarthAtmosphereModel}) mirrors
+the GLSL math for tests.
+
+\paragraph{Shader and precision.} \code{EarthGlobe.frag} reconstructs the
+camera ray from the explicit camera basis (avoiding far-plane inverse-matrix
+cancellation), transforms it to planet-fixed space and uses double-single
+(\code{hi/lo}) camera coordinates with compensated dot products and stable
+sphere roots in \code{EarthAtmosphere.glsl}. No astronomical coordinate is
+sent to the GPU as float32; the CPU builds the camera planet-fixed position in
+double and splits it. Surface shading receives the same transformed sun
+vector, atmospheric sun transmittance, cloud shadow transmittance and an
+analytic night fill, so day/night terminator, ocean specular, clouds and
+atmosphere remain coherent. A deterministic sparse star field and a sun-lit
+lunar disc share the same sun direction for the space background.
+
+\section{Volumetric procedural cloud system}
+
+Three concentric spherical cloud shells use the live \code{CloudSettings}
+low/mid/high base altitudes and thicknesses (defaults 2/4.5/9\,km base,
+400/800/1000\,m thickness), adjusted by profile/override altitude offset.
+Shell intervals are resolved with double-single sphere roots and explicitly
+handle cameras outside, inside and below a shell, clipped to the atmosphere
+and rendered surface. Density is evaluated directly in planet-fixed
+spherical coordinates:
+\begin{itemize}
+\item seamless 3D fBm on the sphere (no flat plane, pole singularity or
+  longitude seam) with PCG-hash Perlin noise; camera closeness blends the
+  base frequency from large planetary weather systems at orbit toward finer
+  detail on descent; grazing ray chords cap octaves/fine detail;
+\item per-layer vertical profile (flatter base, rounded top,
+  \code{verticalDevelopment}), edge erosion, internal density variation,
+  smoothstep coverage mapping and layer extinction (base 0.010/0.007/0.004
+  $\text{m}^{-1}$ at sea-level density);
+\item deterministic wind/time rotation around the spin axis and Earth
+  rotation via the planet-fixed orientation; \code{CloudDynamicsSettings}
+  modulates humidity/development/storm-cell/front coverage and density;
+\item fixed-step front-to-back ray marching per layer with ordered layer
+  compositing, deterministic interleaved-gradient jitter (no temporal
+  history), early termination at transmittance $<0.01$, atmospheric front
+  attenuation from camera to layer midpoint and bounded step increases for
+  grazing chords;
+\item lighting: per-layer atmospheric sun transmittance, analytic cloud
+  self-shadow optical depth (optional extra cheap sample at higher quality),
+  isotropic + Henyey-Greenstein forward scatter, multiple-scattering/sky
+  fill, cloud tint/exposure, night fill, and surface cloud-shadow
+  transmittance with the overlap floor; clouds composite over atmosphere and
+  surface as $L = C + T_{\text{cloud}}(L_{\text{atm}} + T_{\text{atm}}B)$.
+\end{itemize}
+No 3D texture, baked global cloud volume, GPU compute cache or cloud buffer is
+allocated; GPU memory remains the 2\,MiB global map plus three 960\,B UBO
+slots (2,880\,B). The CPU twin \code{EarthCloudModel} mirrors the layer,
+rotation, weather and optical-depth semantics for deterministic tests.
+
+\section{Weather states, lighting integration and continuous entry}
+
+\code{EarthWeatherState} defines eight deterministic profiles: Clear, Thin
+Cloud Cover, Dense Cloud Cover, Storm System, Rain-Bearing Clouds,
+Atmospheric Haze, Sunrise/Sunset Scattering and Night-Side Illumination.
+\code{EarthWeatherProfile} scales cloud coverage/density/altitude, haze,
+storminess, precipitation, wind, sun colour/intensity and ambient; fractional
+\code{earth.weather.state} tracks interpolate adjacent profiles continuously.
+The live WeatherSystem still drives seasons, presets, time-of-day,
+\code{.vkweather} profiles and \code{CloudSettings::dynamics}; the scene
+\code{earth-global} keeps the default climate-profile contract. All state is
+pure per timestamp (no accumulated cache), so weather/animation seek and
+fixed-step playback agree.
+
+Lighting coherence is enforced by one sun vector (scene UBO $\rightarrow$
+planet-fixed) used by surface, atmosphere, cloud and Moon disc; the Moon
+background uses the same direction; existing octree shadows/raymarched
+shadows remain the local terrain shadow path (no cascaded shadow maps were
+reintroduced). Continuous entry is a consequence of physical camera altitude:
+at orbital distance only the thin limb halo appears; as altitude decreases
+the shell optical depth/inscatter grows continuously, clouds become
+resolvable and larger in screen space, surface transmittance changes and the
+camera can pass through each spherical cloud shell without any scene switch,
+fade or teleport. The explicit \code{VULKAN_EARTH_ZERO_TERRAIN=1} isolation
+hook keeps zero octree terrain chunks at every altitude; the separate
+\code{surface_local} capture shows existing local refined terrain rendered on
+top of the complete global Earth/atmosphere.
+
+\section{Animation Lab and renderer integration}
+
+Registered deterministic properties (see \fpath{src/core/animation/API.md}):
+\code{earth.atmosphere.density} [0..4],
+\code{earth.atmosphere.visibilityKm} [0.5..300],
+\code{earth.atmosphere.sunDirection} (vec3 toward sun),
+\code{earth.clouds.coverage} [0..4],
+\code{earth.clouds.altitudeMeters} [0..30000],
+\code{earth.clouds.density} [0..4],
+\code{earth.weather.state} [0..7 continuous], and
+\code{earth.camera.altitudeMeters} [0..40,000,000]. They are read/written in
+\code{AnimationStudioController}; headless env overrides are
+\code{VULKAN_EARTH_DENSITY}, \code{VULKAN_EARTH_VISIBILITY_KM},
+\code{VULKAN_EARTH_CLOUD_COVERAGE}, \code{VULKAN_EARTH_CLOUD_ALTITUDE},
+\code{VULKAN_EARTH_CLOUD_DENSITY} and \code{VULKAN_EARTH_WEATHER}.
+\code{EarthBodyReference} gains optional atmosphere fields written only when
+non-default under an \code{atmosphere} object; old \code{.vkanim} documents
+load unchanged and default documents serialize byte-compatibly. Generated
+cloud volumes/caches/GPU state are rejected on read
+(\code{cloudVolume}, \code{cloudCache}, \code{atmosphereCache},
+\code{atmosphereLut}, \code{cloudBuffer}). \code{SceneDocumentScene} exposes
+Earth views \code{orbit|space|limb|upper|entry|clouds|descent|surface} in
+addition to the existing TASK 03 views and optional
+\code{VULKAN_EARTH_ALTITUDE_M}.
+
+\section{Performance, GPU and RAM consumption}
+
+\paragraph{Sampling budgets.} \code{AtmosphereQuality} selects deterministic
+fixed budgets: Low 6/3 atmosphere view/sun steps and cloud 5/3/2 steps; Medium
+(default) 10/4 and 8/6/5 with 1 light step and 2--3 noise octaves; High 14/6
+and 10/8/6 with 2 light steps; Ultra 16/8 and 12/9/7. The pass uses fixed
+steps with no temporal accumulation/reprojection, so direct seek is exact;
+early termination, grazing LOD, dense-front step capping and per-layer
+atmospheric sun transmittance keep cost bounded. No reduced-resolution cloud
+target was added: measurements below show the single full-resolution pass is
+already in the 17--38\,ms total frame range on the capture hardware at
+1280x720 Maximum preset, with cloud-specific cost scaling with screen coverage
+and altitude.
+
+\paragraph{Measured CPU (host, \code{test_earth_atmosphere_clouds.sh}).}
+Atmosphere single-scattering CPU model (10 view $\times$ 5 sun steps):
+\measured~$2.5\,\mu$s/call; cloud density sample: \measured~$0.1\,\mu$s;
+global map 512x256 build on the capture host: \measured~0.4--0.65\,s
+(deterministic, once at scene load). Earth global test measured map build
+67.5\,ms in the CPU regression run (host-load dependent).
+
+\paragraph{Measured GPU and memory.} Every final Maximum capture log records
+\code{[EarthGlobeRenderer] atmosphere: ... uboBytes=960 gpuMapBytes=2097152}
+and a 4-frame steady \code{[Bench]} report. Results are summarised in
+Table~\ref{tab:perf}. GPU memory attributable to this task: 2,097,152\,B
+global map (pre-existing) + 3 $\times$ 960\,B UBOs = 2,880\,B; 0\,B cloud
+textures/volumes/caches. No new heap allocation is made per frame beyond the
+existing command/UBO path; the CPU models are fixed-size scalar math with no
+persistent caches. RAM: Earth global map pixels 2\,MiB resident, frame POD
+< 4\,KiB, test/benchmark process RSS bounded by existing engine baseline.
+
+\begin{table}[h]
+\centering
+\caption{Maximum-quality 1280x720 steady frame timings (4 frames, all
+validation-clean, 0 terrain chunks except \code{surface_local}). GPU total
+includes the pre-existing solid/post/sky pipeline; weather state is the
+EarthWeatherState index. \code{stage_surface_local} intentionally enables the
+existing TASK 03 local octree refinement (5,122 chunks) for a surface
+comparison and is excluded from the atmosphere-only cost range.}
+\label{tab:perf}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Capture & GPU total mean (ms) & Solid pass mean (ms) & Camera altitude (m) & Weather state \\
+\midrule
+stage\_orbit & 9.7 & 6.5 & 22,000,500 & 1 \\
+stage\_space & 19.8 & 16.8 & 9,000,420 & 1 \\
+stage\_limb & 18.2 & 15.4 & 650,477 & 1 \\
+stage\_upper & 28.2 & 25.4 & 180,394 & 1 \\
+stage\_entry & 36.5 & 33.9 & 83,949 & 1 \\
+stage\_clouds & 39.2 & 36.6 & 17,948 & 1 \\
+stage\_descent & 36.3 & 33.5 & 5,348 & 1 \\
+stage\_surface & 36.9 & 34.1 & 2,368 & 0 \\
+stage\_surface\_local & 1628.6 & 294.1 & 2,368 & 0 \\
+weather\_clear & 18.0 & 15.0 & 9,000,420 & 0 \\
+weather\_thin & 19.0 & 16.0 & 9,000,420 & 1 \\
+weather\_dense & 18.9 & 15.7 & 9,000,420 & 2 \\
+weather\_storm & 16.6 & 13.7 & 9,000,420 & 3 \\
+weather\_rain & 17.4 & 14.2 & 9,000,420 & 4 \\
+weather\_haze & 18.2 & 15.1 & 9,000,420 & 5 \\
+weather\_sunrise & 18.2 & 15.1 & 9,000,420 & 6 \\
+weather\_night & 19.2 & 16.0 & 9,000,420 & 7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Automated tests and validation}
+
+\paragraph{Focused TASK 04 suite.} \fpath{scripts/test_earth_atmosphere_clouds.sh}
+compiles/runs \fpath{tests/earth_atmosphere_clouds_test.cpp}
+(\measured~180 checks, 0 failures): atmospheric density by altitude;
+Rayleigh/Mie/ozone/haze coefficients and phase normalization; optical depth,
+transmittance and curvature (zenith vs horizon/limb, space-to-ground,
+additivity/convergence, sun reddening); exterior/interior scattering,
+night extinction, multiple-scattering monotonicity, exposure/sun scaling and
+top-shell boundary continuity; spherical cloud coordinate round-trip/seam/
+poles, low/mid/high layer presence and bounded shell thickness, spatial
+coherence, Earth-rotation recovery and inertial motion, wind-time evolution,
+same-timestamp determinism and optical depth/sun transmittance bounds; all 8
+Earth weather state names/slugs/parsers/profiles, fractional blending,
+WeatherSystem fixed-step determinism and \code{.vkweather} profile-driven
+frame determinism; camera-relative precision, 1\,cm preservation, double
+split/altitude accuracy, origin-rebase stability and boundary continuity;
+property registry exposure, \code{.vkanim} round-trip/default compatibility,
+forbidden cloud-volume/cache rejection, legacy document loading and direct
+seek vs sequential playback frame-hash equivalence. It also compiles
+\code{EarthGlobe.frag} with \code{glslc} (Vulkan 1.3) and validates the
+SPIR-V with \code{spirv-val}.
+
+\paragraph{Existing regressions.} All green in this worktree:
+\fpath{scripts/test_earth_global.sh} (\measured~174 checks, 0 failures,
+including mandatory zero-chunk complete Earth), \fpath{scripts/test_planetary_atmosphere.sh}
+(\measured~87 checks), \fpath{scripts/test_cloud_lighting.sh}
+(\measured~8,093 checks), \fpath{scripts/test_cloud_morphology.sh}
+(\measured~4,470 checks), \fpath{scripts/test_cloud_weather_evolution.sh}
+(\measured~71 checks), \fpath{scripts/test_scene_documents.sh}
+(436 checks) and \fpath{scripts/test_weather_documents.sh} (907 checks).
+\code{make -j8 debug} completes with zero task warnings; affected shader
+variants compile and pass \code{spirv-val}. Capture logs report zero
+\code{Validation Error}/\code{VUID}/\code{DEVICE_LOST} lines.
+
+\section{Visual regression evidence}
+
+\fpath{scripts/capture_earth_atmosphere_clouds.sh} records Maximum-quality
+(\code{VULKAN_GRAPHICS_QUALITY=maximum}, 1280x720, 4 frames, 0 terrain chunks)
+journey stages \code{orbit, space, limb, upper, entry, clouds, descent,
+surface} plus explicit \code{surface_local} local-terrain comparison and eight
+weather states at \code{space} view (\code{clear, thin, dense, storm, rain,
+haze, sunrise, night}). It rejects validation errors, asserts PNG 1280x720,
+asserts \code{chunks=0 terrainInitialized=0} and no octree initialization for
+all isolation captures, and requires the logged atmosphere state line.
+Evidence is under \fpath{logs/earth-atmosphere-volumetric-clouds/}
+(17 PNG + log pairs, \fpath{shaders/EarthGlobe.frag.spv},
+\fpath{earth_atmosphere_clouds_test.log}); no screenshots were fabricated.
+The contacted-sheet review confirmed: orbital Earth with stars/Moon/limb
+halo; limb blue atmosphere rim; continuous descent/scattering change; layered
+spherical cloud decks and weather states (clear vs thin vs dense/storm/rain
+grey cover, warm sunrise, dark night side with blue limb); global surface
+visible under clear/thin atmosphere; local octree terrain visible in the
+\code{surface_local} comparison. Capture evidence and exact logs are the
+primary artifact; selected frames are embedded here.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.48\linewidth]{figures/earth_atmosphere_volumetric_clouds/journey_space.png}\hfill
+\includegraphics[width=0.48\linewidth]{figures/earth_atmosphere_volumetric_clouds/journey_limb.png}
+\caption{Left: orbital Earth with stars, limb atmosphere and clouds
+(\code{stage\_space}). Right: atmospheric limb and layered cloud deck
+(\code{stage\_limb}). Maximum 1280x720, 0 terrain chunks.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.48\linewidth]{figures/earth_atmosphere_volumetric_clouds/journey_entry.png}\hfill
+\includegraphics[width=0.48\linewidth]{figures/earth_atmosphere_volumetric_clouds/journey_clouds.png}
+\caption{Upper atmosphere entry views (\code{stage\_entry},
+\code{stage\_clouds}): continuous scattering/limb, layered clouds and surface
+visible beneath.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.48\linewidth]{figures/earth_atmosphere_volumetric_clouds/weather_storm.png}\hfill
+\includegraphics[width=0.48\linewidth]{figures/earth_atmosphere_volumetric_clouds/weather_sunrise.png}\\[0.4em]
+\includegraphics[width=0.48\linewidth]{figures/earth_atmosphere_volumetric_clouds/weather_clear.png}\hfill
+\includegraphics[width=0.48\linewidth]{figures/earth_atmosphere_volumetric_clouds/weather_night.png}
+\caption{Deterministic Earth weather states at the orbital view: storm
+(heavy grey cover), sunrise/sunset scattering (warm), clear (surface/cloud
+gaps) and night-side illumination (dark side, stars, lunar disc, blue limb).}
+\end{figure}
+
+\section{Architectural conflicts, limitations and TASK 05 boundary}
+
+\begin{itemize}
+\item \textbf{No architectural conflict} was found with existing Tasks 01--03
+  or weather/Animation Lab systems: the atmosphere/cloud fields extend the
+  existing Earth pass/UBO and read the existing WeatherSystem blocks rather
+  than creating parallel state or a second render stack.
+\item \textbf{Limitations:} the global Earth map is procedural (not measured
+  Earth geography); local octree chunks are depth-tested on top and do not
+  receive spherical atmosphere fog; cloud lighting is a bounded
+  single-scattering + two-stream approximation, not full radiative transfer;
+  cloud shapes are deterministic procedural noise rather than physically
+  simulated convection; cloud decks viewed at grazing altitude appear as
+  layered bands rather than full 3D cumulus curtains; the development/iteration
+  used the host GPU timing in the logs (RADV, 1280x720 Maximum) and does not
+  claim real-time performance on lower-end hardware. Deterministic fixed-step
+  marching was chosen over temporal reprojection so seeking cannot change the
+  result; reduced-resolution cloud targets were not allocated.
+\item \textbf{TASK 05 boundary:} the complete cinematic Moon-to-Earth film,
+  final descent/landing presentation with local terrain/weather polish,
+  vegetation/flowers and final botanical destination are explicitly NOT
+  claimed here.
+\end{itemize}
+
+\section{Deliverables and reproducibility}
+
+\begin{itemize}
+\item Source: \fpath{src/world/planetary/EarthWeatherState.*},
+  \fpath{EarthWeatherProfile.*}, \fpath{EarthAtmosphereOverrides.hpp},
+  \fpath{EarthCloudLayerParameters.hpp}, \fpath{EarthAtmosphereFrame.*},
+  \fpath{EarthAtmosphereModel.*}, \fpath{EarthCloudModel.*};
+  \fpath{src/render/passes/earth/EarthGlobeRenderer.*},
+  \fpath{src/render/gpu/ubo/EarthGlobeUniform.hpp},
+  \fpath{shaders/ubo/EarthGlobeUniform.glsl},
+  \fpath{shaders/includes/weather/EarthAtmosphere.glsl},
+  \fpath{shaders/includes/weather/EarthClouds.glsl},
+  \fpath{shaders/renderer/earth/EarthGlobe.frag};
+  \fpath{src/app/MyApp.hpp},
+  \fpath{src/app/controllers/AnimationStudioController.cpp},
+  \fpath{src/core/animation/AnimationPropertyRegistry.cpp},
+  \fpath{src/core/animation/EarthBodyReference.*},
+  \fpath{src/world/scenes/components/EarthGlobalScene.cpp},
+  \fpath{src/world/scenes/document/SceneDocumentScene.cpp}.
+\item Tests/scripts: \fpath{tests/earth_atmosphere_clouds_test.cpp},
+  \fpath{scripts/test_earth_atmosphere_clouds.sh},
+  \fpath{scripts/capture_earth_atmosphere_clouds.sh}.
+\item Documentation: \fpath{docs/specs/earth-atmosphere-volumetric-clouds.md},
+  updated folder README/API files, handbook chapters, decision register and
+  \fpath{docs/README.md}/\fpath{docs/reports/README.md}.
+\item Evidence: \fpath{logs/earth-atmosphere-volumetric-clouds/} (captures,
+  logs, SPIR-V, CPU test log); compiled report PDF under
+  \fpath{logs/reports/earth-atmosphere-volumetric-clouds/}.
+\end{itemize}
+
+\end{document}

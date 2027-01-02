@@ -22,7 +22,7 @@ Scene & \code{SceneRenderer}, \code{SceneLayerState}, \code{SceneDescriptorLayou
 Octree / terrain & \code{octree/OctreeRaymarchRenderer} & Node/root table revisions, set 2 descriptors, trace + solid/water shade split, telemetry draw, derive compute, hit records and visibility maps. & solid; derive on solid command buffer \\
 Solid & \code{solid/SolidRenderer} & Per-frame solid colour and D32 depth targets; embeds the shared \code{IndirectRenderer}; exposes target views. & solid \\
 Water & \code{water/WaterRenderer}, \code{WaterParamsPacking}, \code{DropletRenderer} & Per-layer extended \code{WaterParams} (69 vec4/1104 B, profile/packing); 1x1 dummy view for the composite; droplet simulation and billboard draw. & water params; droplets in solid command buffer \\
-Earth globe & \code{earth/EarthGlobeRenderer} & Persistent Level-A global Earth map ray-march pass; complete spherical planet with zero terrain chunks, depth-tested under closer local refined octree terrain inside the solid scope. & solid command buffer after local shading \\
+Earth globe & \code{earth/EarthGlobeRenderer} & Persistent Level-A global Earth map ray-march pass plus spherical atmosphere (Rayleigh/Mie/ozone/haze scattering, optical depth/transmittance), three planet-fixed volumetric procedural cloud layers, weather states, coherent sun/cloud surface lighting and star/Moon background; complete spherical planet with zero terrain chunks, depth-tested under closer local refined octree terrain inside the solid scope. & solid command buffer after local shading \\
 Sky & \code{sky/SkyRenderer} & Procedural sky, clouds, atmosphere, stars, Moon, selectable aurora, 2048x1024 equirect probe, IFS aurora compute chain. & sky probe/aurora on sky queue; on-screen sky in solid scope \\
 Post & \code{post/PostProcessRenderer} & Single fullscreen composite, video blend decoding, depth-tested overlays, atmospheric SDF, emitter halo, ground dust, atmosphere, opt-in ACES filmic tone map. & main command buffer \\
 Scene views & \code{sceneview/SceneViewRenderer} & Per-pane private octree renderer, shared immutable table, per-view UBO/descriptors, private targets and sky composite. & graphics queue; waits sky \\
@@ -47,7 +47,7 @@ When the active scene is \code{earth-global}, \code{MyApp} prepares
 \code{EarthGlobeRenderer} on the main thread from the active
 \code{EarthGlobalScene}'s persistent body/global map and the scene light UBO:
 the compact $512\times256$ RGBA32F elevation/class/water/moisture map is
-uploaded only when its revision or dimensions change, and a 432\,B UBO carries
+uploaded only when its revision or dimensions change, and a 960\,B UBO (original 432\,B prefix preserved + atmosphere/cloud/weather fields) carries
 view/inverse-view matrices, camera/planet centre/radius/orientation, relief
 parameters and sun light. Inside the existing solid color+depth scope, after
 local octree solid/water shading, the full-screen \code{EarthGlobe.frag} pass
@@ -55,9 +55,14 @@ raymarches the radial-graph Earth SDF from the map (curved sea-level ocean,
 land elevation, map-gradient normals, 11 material classes) with depth test
 \code{LESS} and depth write: complete Earth renders with zero terrain chunks
 while closer refined local octree chunks stay on top and converge to the same
-exact procedural field. Both the globe and the local octree raymarcher
+exact procedural field. The pass writes a far depth sentinel just below 1.0
+above the post-process sky threshold so closer local terrain stays on top and
+the legacy flat post atmosphere does not double-fog the sphere. The frame
+state is built from the live WeatherSystem \code{AtmosphereSettings}/
+\code{CloudSettings} plus \code{EarthAtmosphereOverrides}; camera planet-fixed
+positions are split into double-single hi/lo floats. Both the globe and the local octree raymarcher
 reconstruct primary rays from the explicit camera basis (the globe from its
-432\,B UBO basis/tan-half-FOV, the octree from the view-projection rotation
+960\,B UBO basis/tan-half-FOV, the octree from the view-projection rotation
 rows/scales in the trace module's local \code{rmTraceCameraRayDirection()}
 helper, and the sky fullscreen vertex uses the same explicit basis), avoiding
 float32 planet-scale inverse-matrix/far-point cancellation; the globe

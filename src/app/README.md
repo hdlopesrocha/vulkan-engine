@@ -343,11 +343,26 @@ raymarcher, SDF shadows and material/lighting path; `scripts/capture_moon_octree
 captures Maximum-quality evidence under `logs/moon-persistent-octree/`.
 
 The `earth-global` scene (`assets/scenes/earth-global.vkscene`, selected by
-`VULKAN_EARTH_SCENE=1`, framed by `VULKAN_EARTH_VIEW=space|globe|regional|local|surface|ocean|coast`)
+`VULKAN_EARTH_SCENE=1`, framed by
+`VULKAN_EARTH_VIEW=space|globe|orbit|limb|upper|entry|clouds|descent|regional|local|surface|ocean|coast`)
 is prepared by `MyApp` through `SceneRenderer::earthGlobeRenderer`: the
 persistent Earth body/global map from `EarthGlobalScene` is uploaded only on
-map revision change, and the globe pass is drawn inside the existing solid
-color+depth scope after local octree shading with depth test `LESS`, keeping
-zero terrain chunks at space/global distances while local refined chunks stay
-on top near the surface. `VULKAN_EARTH_SCENE=1` and `VULKAN_EARTH_VIEW` are
-also accepted scene/UI selection hooks.
+map revision change, and the full-screen pass combines the global globe
+radial-graph surface, a spherical Earth atmosphere (Rayleigh/Mie/ozone/haze,
+curvature, optical depth/transmittance, single + multiple scattering),
+three planet-fixed spherical procedural cloud layers and a coherent
+star/Moon background. It is drawn inside the existing solid color+depth scope
+after local octree shading with a far depth sentinel, keeping zero terrain
+chunks at space/global distances while closer local refined chunks stay on
+top near the surface. The frame state is built from the live
+WeatherSystem-authored `AtmosphereSettings`/`CloudSettings` plus
+`EarthAtmosphereOverrides` (Animation Lab/headless parameters:
+`VULKAN_EARTH_DENSITY`, `VULKAN_EARTH_VISIBILITY_KM`,
+`VULKAN_EARTH_CLOUD_COVERAGE`, `VULKAN_EARTH_CLOUD_ALTITUDE`,
+`VULKAN_EARTH_CLOUD_DENSITY`, `VULKAN_EARTH_WEATHER=clear|thin|dense|storm|rain|haze|sunrise-sunset|night`).
+`VULKAN_EARTH_ZERO_TERRAIN=1` is an explicit capture/isolation hook that
+suppresses Earth octree refinement to prove atmosphere/cloud independence from
+terrain chunk residency. Camera-relative double precision is split into
+hi/lo floats for the GPU; no astronomical coordinate reaches the GPU as
+float32. `VULKAN_EARTH_SCENE=1` and `VULKAN_EARTH_VIEW` are also accepted
+scene/UI selection hooks.

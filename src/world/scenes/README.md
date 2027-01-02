@@ -75,9 +75,13 @@ Every built-in scene is a `.vkscene` file:
   `InfiniteTerrainListener`, `GlobalTrees` and its inherited test catalogue;
 - `earth-global` drives the persistent global Earth planetary representation
   component (`EarthGlobalScene`): complete Level-A spherical globe map with
-  zero terrain chunks, deterministic procedural Earth SDF, bounded
-  priority-ordered regional/local/maximum octree refinement, optional Earth
-  chunk residency and `VULKAN_EARTH_VIEW` framing.
+  zero terrain chunks, deterministic procedural Earth SDF, spherical Earth
+  atmosphere + volumetric procedural clouds + WeatherSystem-driven Earth
+  weather states (TASK 04), bounded priority-ordered regional/local/maximum
+  octree refinement, optional Earth chunk residency and `VULKAN_EARTH_VIEW`
+  framing (`orbit|space|globe|limb|upper|entry|clouds|descent|regional|local|
+  surface|ocean|coast`); `VULKAN_EARTH_ZERO_TERRAIN=1` isolates atmosphere/cloud
+  rendering with zero chunks.
 - `moon-terrain` drives the persistent Moon-local SDF octree component
   (`MoonTerrainScene`, `src/world/planetary/`), camera-dependent progressive
   LOD and optional `VULKAN_MOON_VIEW` framing (`far|regional|local|surface`);

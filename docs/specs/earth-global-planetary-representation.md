@@ -299,12 +299,16 @@ codec (no parallel manager/format):
 
 ## Out of scope / limits
 
-The complete Moon-to-Earth cinematic camera film, atmospheric entry/scattering,
-weather/climate on Earth, measured real-world Earth geodata/coastlines, a
-whole-planet cube-sphere quadtree page forest, GPU-side runtime terrain
-refinement scheduling (refinement planning/residency is CPU-side integrated
-with the existing renderer upload path) and final botanical destination are
-subsequent tasks / out of scope. The GPU globe uses Earth-local float
+Earth spherical atmosphere, volumetric clouds, deterministic Earth weather
+states and continuous atmospheric entry rendering are implemented by TASK 04
+in the same `EarthGlobeRenderer`/`EarthGlobalScene` path (`src/world/planetary/
+EarthAtmosphere*`, `EarthCloud*`, `EarthWeather*`;
+`docs/specs/earth-atmosphere-volumetric-clouds.md`). The complete
+Moon-to-Earth cinematic camera film, measured real-world Earth
+geodata/coastlines, a whole-planet cube-sphere quadtree page forest, GPU-side
+runtime terrain refinement scheduling (refinement planning/residency is
+CPU-side integrated with the existing renderer upload path) and final
+botanical destination are subsequent tasks / out of scope. The GPU globe uses Earth-local float
 coordinates with CPU double physical transforms; the shader's global map is a
 compact 512x256 representation whose gradient-based normals/detail are visual
 fallbacks converging to the exact procedural field only at the octree/map

@@ -1133,3 +1133,25 @@ refines bounded regions on camera events and optionally integrates existing
 Earth chunk paging. See
 \fpath{docs/specs/earth-global-planetary-representation.md} and
 \fpath{docs/reports/earth_global_planetary_representation_implementation.tex}.
+\paragraph{Earth spherical atmosphere, volumetric clouds and continuous entry.}
+The same solid-scope Earth pass now evaluates a spherical Earth atmosphere
+(Rayleigh, Mie, ozone absorption, visibility haze, exponential altitude
+density, curved-shell view/sun optical depth and transmittance, single
+scattering and a bounded multiple-scattering lift) with double-single
+camera-relative geometry, adaptive closest-approach sampling and fixed sun
+steps. Three planet-fixed spherical procedural cloud shells (low/mid/high from
+the live \code{CloudSettings}) use seamless 3D noise, camera-closeness and
+grazing LOD, weather dynamics/front/storm modulation, deterministic wind
+advection and Earth rotation, bounded fixed-step ray marching with early
+termination, sunlight absorption/self-shadow, atmospheric sun transmittance
+and multiple-scattering/ambient fill; there are no cloud volumes, caches or
+extra textures. Eight deterministic Earth weather states (clear, thin, dense,
+storm, rain-bearing, haze, sunrise/sunset, night) modulate the live
+WeatherSystem/\code{.vkweather} blocks. Surface shading shares the scene sun
+direction, atmospheric sun transmittance and cloud shadow transmittance; a
+faint star field and sun-lit lunar disc form the space background. The
+Animation Lab exposes `earth.atmosphere.*`, `earth.clouds.*`,
+`earth.weather.state` and `earth.camera.altitudeMeters` tracks and an optional
+non-default `EarthBodyReference.atmosphere` block; generated caches are never
+serialized. See \fpath{docs/specs/earth-atmosphere-volumetric-clouds.md} and
+\fpath{docs/reports/earth_atmosphere_volumetric_clouds_implementation.tex}.

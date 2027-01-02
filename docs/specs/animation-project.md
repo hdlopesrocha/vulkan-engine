@@ -370,9 +370,20 @@ true: `version` (1), `enabled`, `body` (`"earth"`), `persistentBodyId`
 global/regional/local/maximum LOD cell sizes and region radii,
 `requireCameraVicinityRefinement`, `baseOrientation` (`[w,x,y,z]`),
 `rotationAngleRad`, `rotationRateRadPerSec`, `destinationCoordinate` and
-`startCoordinate` (geodetic lat/lon/elevation/planetRadius). Generated octree
-nodes, SDF corners, global map pixels, chunk payloads, residency records and
-GPU buffers are never serialized; `readJson` rejects such geometry keys.
+`startCoordinate` (geodetic lat/lon/elevation/planetRadius). TASK 04 adds an
+optional `atmosphere` sub-object written only when non-default:
+`density`, `visibilityKm`, `cloudCoverageScale`,
+`cloudAltitudeOffsetMeters`, `cloudDensityScale`, `weatherState` (0..7 Earth
+weather state coordinate). Default documents without it remain byte-compatible
+and old documents without it load unchanged. Generated octree nodes, SDF
+corners, global map pixels, chunk payloads, residency records, GPU buffers and
+generated cloud volumes/caches/atmosphere LUTs are never serialized; `readJson`
+rejects such geometry/volume/cache keys (`cloudVolume`, `cloudCache`,
+`atmosphereCache`, `atmosphereLut`, `cloudBuffer`, ...).
 `EarthBodyReference::orientationAtTime` / `bodyStateAtTime` evaluate the
 rotation state deterministically, and direct seek equals sequential playback
-for the shared `AnimationSequence::planetaryTrajectory`.
+for the shared `AnimationSequence::planetaryTrajectory`. Earth atmosphere,
+cloud and camera-altitude animation properties (`earth.*`) are ordinary
+keyframed tracks; evaluating the same timestamp yields the same
+`EarthAtmosphereOverrides`/`EarthAtmosphereFrame` state and direct frame
+seeking equals sequential playback.
