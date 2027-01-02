@@ -479,6 +479,41 @@ compatible. See \fpath{docs/specs/historical-architectural-component-system.md}
 and
 \fpath{docs/reports/historical_architectural_component_system_implementation.md}.
 
+\paragraph{Settlement site, plot and street-front orchestration (TASK A4).}
+A Vulkan-free bounded planner under \fpath{src/world/civilizations/} consumes the
+existing \code{EnvironmentalField} and resolved \code{LinearFeatureNetwork}
+read-only. \code{SettlementArea} validates explicit simple world-XZ polygons
+without silent repair; \code{SettlementBlock}s come from supplied boundaries or
+open-ended automatic roadside strips; \code{SettlementStreetFront} intervals are
+extracted by deterministic arc-length sampling through the actual network API
+(per-sample width/shoulder/clearance, lateral/outward side, inward land probes,
+stable feature/arc refs; no second road spline or road generation).
+\code{SettlementPlot}s are subdivided along the actual front polyline with
+bounded per-plot named-substream irregularity, front/side/rear setbacks,
+conservative buildable inset polygons, adaptive depth inside block/area,
+unallocated remainder reporting and conservative rejection of invalid curved or
+overlapping parcels. Plot and site terrain suitability samples the frontage,
+centre, footprint corners/edges and intermediate points via
+\code{EnvironmentalField} (elevation range, max/mean slope, normal variation,
+curvature/ridge/valley, rock/soil, water-level and hydrology constraints with
+explicit \code{Buildable}/\code{BuildableWithWarnings}/\code{Rejected} exact
+diagnostics; missing optional hydrology is recorded as a fallback warning, not
+zero risk). Explicit typology distributions build complete A1
+\code{BuildingRequest}s resolved through the existing registry/resolver
+(preserving Supported/Partial/Unsupported and rejecting unsupported/landscape-only
+requests), successes convert through \code{BuildingPlacement::fromGenerationResult}
+with stable seeds/provenance and street-facing yaw inferred from the generated
+plan facade under A2 translation+world-Y-yaw rules (no pitch/roll/terrain
+normal), and accepted placements are grouped deterministically into spatial A2
+\code{BuildingRootGroup}s and preflighted through
+\code{BuildingMultiRootStamper::preflight} (default 512\,m root cap, no
+per-building or city-wide root). The planner owns no \code{Octree}; an opt-in
+\code{sceneConfiguration.settlementLayout} hook in \code{SceneDocumentScene}
+borrows the active component's real terrain/road fields and stamps declared
+root layers only after planning/preflight succeed. See
+\fpath{docs/specs/historical-settlement-site-plot-orchestration.md} and
+\fpath{docs/reports/historical_settlement_site_plot_orchestration_implementation.md}.
+
 The \code{football-stadium} document is the reference large authored SDF scene
 and the reference application of the model-program engine. It has no dedicated
 C++ builder and there is no C++ built-in brush catalog: the scene references

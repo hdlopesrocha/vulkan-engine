@@ -286,3 +286,46 @@ historical constraints.
   dedicated suite `scripts/test_architectural_components.sh`
   (`tests/architectural_components_test.cpp`, 711 checks) and Maximum capture
   harness `scripts/capture_architectural_components.py`.
+
+
+## Settlement site, plot and street-front orchestration (TASK A4)
+
+- `SettlementArea`, `SettlementLayoutConfig`, `SettlementTypologyChoice`,
+  `SettlementLayoutDiagnostic`, `SettlementBuildabilityStatus`,
+  `SettlementStreetFront`, `SettlementBlock`, `SettlementPlot`,
+  `SettlementTerrainSuitability`, `BuildingSite`, `SettlementLayoutRequest`,
+  `SettlementLayoutResult`, `SettlementRootPartitioner`,
+  `SettlementLayoutPlanner`: Vulkan-free bounded settlement orchestration.
+  Areas validate finite/simple/non-degenerate polygons and terrain/road bounds
+  without repair; blocks come from explicit supplied boundaries or open-ended
+  automatic roadside strips (no fake roads/grids); street fronts are extracted
+  from the actual `LinearFeatureNetwork` by deterministic arc-length sampling
+  using `sampleFeature`/width/shoulder/lateral/`closestPoint`; plots are
+  deterministically subdivided along the actual curved front with bounded
+  irregularity, setbacks, conservative buildable insets, unallocated remainder
+  reporting and overlap/containment rejection; `EnvironmentalField` samples
+  frontage/centre/footprint corners/edges for plot and site suitability with
+  explicit `Buildable`/`BuildableWithWarnings`/`Rejected` diagnostics (missing
+  hydrology recorded as fallback warning, never zero-risk); explicit typology
+  distributions dispatch complete A1 `BuildingRequest`s through the existing
+  registry/resolver, preserve Supported/Partial/Unsupported, reject
+  unsupported/landscape-only requests, convert successes via
+  `BuildingPlacement::fromGenerationResult` with provenance/seeds, face the
+  street using actual road tangent/outward under A2 translation+Y-yaw rules
+  (no pitch/roll/terrain normal), and partition placements into deterministic
+  spatial A2 `BuildingRootGroup`s preflighted through
+  `BuildingMultiRootStamper::preflight` (default 512 m root cap, no per-building
+  or city-wide root). A4 creates no second geometry/road/terrain/octree
+  implementation and owns no Octree.
+- `SceneDocumentScene` optional opt-in `sceneConfiguration.settlementLayout`
+  hook borrows the active builder's real `environmentField()` and
+  `linearFeatureNetwork()` after its load, logs the layout/stamp manifests and
+  stamps declared root layers through `BuildingMultiRootStamper`; not part of
+  the normal Open World pipeline.
+- Specification:
+  [docs/specs/historical-settlement-site-plot-orchestration.md](../../../docs/specs/historical-settlement-site-plot-orchestration.md);
+  report:
+  [docs/reports/historical_settlement_site_plot_orchestration_implementation.md](../../../docs/reports/historical_settlement_site_plot_orchestration_implementation.md);
+  CPU suite `scripts/test_settlement_layout.sh`
+  (`tests/settlement_layout_test.cpp`) and Maximum runtime capture harness
+  `scripts/capture_settlement_layout.py`.

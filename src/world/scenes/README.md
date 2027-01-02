@@ -16,7 +16,12 @@ live in `src/app/scenes/`.
 > generic builder interface; `SceneDocumentScene` dispatches document
 > components (`objects`, `program`, `test-shape`, `procedural-texture-lab`,
 > terrain/forest/landmark/plant `.vkscene` configuration) in
-> [document/`SceneDocumentScene`](document/README.md).
+> [document/`SceneDocumentScene`](document/README.md). An optional
+> `sceneConfiguration.settlementLayout` block (TASK A4, default off) runs the
+> bounded settlement planner on the active component's real
+> `environmentField()`/`linearFeatureNetwork()` and stamps preflighted A2 root
+> layers through `BuildingMultiRootStamper`; no terrain/road duplicate is
+> created.
 > Landmark geometry is authored in `assets/models/*.vkmodel` and executed by
 > the generic `ModelDocument` interpreter (`src/world/landmarks/document/`).
 

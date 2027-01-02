@@ -15,6 +15,17 @@ with landmark geometry supplied by `.vkmodel` documents referenced from the
 scene. Application settings/directories are supplied by `.vksettings`
 (`docs/specs/settings-document.md`).
 
+Optional `sceneConfiguration.settlementLayout` (default absent/disabled, TASK
+A4) is an opt-in runtime hook: after the active scene component loads (for
+example real Open World terrain/road fields), `SceneDocumentScene` runs
+`SettlementLayoutPlanner` on the active component's `environmentField()` and
+`linearFeatureNetwork()`, logs a layout manifest/diagnostics and, only when
+planning and root preflight succeed, stamps the resulting spatial root groups
+into the declared dynamic scene layers through `BuildingMultiRootStamper`. It
+does not make settlement generation mandatory in the normal Open World pipeline
+and duplicates no terrain/road data. See
+`docs/specs/historical-settlement-site-plot-orchestration.md`.
+
 The **built-in scene library lives in [`assets/scenes/`](../../assets/scenes/)**,
 one `<scene-type>.vkscene` file per built-in scene (thirty-eight files: `empty`,
 `main`, `open-world`, `dynamic-materials`, `lisbon`, `madeira`, `madeira-river-cinematic`, `desert`,
