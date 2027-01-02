@@ -362,6 +362,56 @@ See `docs/reports/wildlife_anatomy_biomechanics_task04_articulation_gaits.tex`,
 `src/world/wildlife/pose/README.md`/`API.md` and evidence under
 `docs/reports/wildlife_anatomy_biomechanics_task04_assets/`.
 
+## Task 05 terrain-conforming locomotion and full limb-chain contact
+
+`src/world/wildlife/ground/` defines the Vulkan-free read-only
+`WildlifeGroundProvider` boundary (`sampleGround(worldX, worldZ) -> position,
+normal, valid/status`, `revision()`, `surfaceIdentity()`, provider kind/name).
+Failures are explicit invalid statuses; no zero height/normal valid samples
+are fabricated. Shipped adapters: `WildlifeHeightFunctionGroundProvider` over
+the authoritative `HeightFunction` (OpenWorld final terrain surface exposed by
+`SceneContentBuilder::terrainHeightSurface()`, with map bounds and finite
+difference normals), `WildlifeColumnGridGroundProvider` over the shared
+bilinear `TerrainColumnGrid`, `WildlifeSdfOctreeGroundProvider` for arbitrary
+SDF layers (negative inside solid, positive outside, downward root-bounded
+scan, bounded bisection/gradient refinement, per-query shared tree lock,
+ceiling/underside rejection, steep normals returned for pose classification),
+and `WildlifeTerrainPatchProvider`/`WildlifeAnalyticTerrain` for the Task 05
+diagnostic six-patch scene. No provider mutates terrain/octree/simulation or
+reads unrelated scene layers.
+
+`WildlifePoseSolver::solve(..., const WildlifeGroundProvider* = nullptr,
+WildlifePoseSolveStats* = nullptr)` keeps the Task 04 planar support-plane
+fallback when the provider is null. With a grounded Near/Mid provider sample,
+each foot derives its desired target from the explicit gait profile, transforms
+to world, queries actual ground once per foot per accumulated pose mode with a
+per-solve duplicate-query cache, transforms back local, orients the foot to the
+local ground normal plus rest yaw and solves the limb. Stance is planted at
+sampled world contact, swing stays non-contact with confirmed landing validity
+before contact, invalid/steep/unreachable targets are explicit, and support
+adaptation derives bounded restrained pitch/roll/elevation plus head
+stabilisation from valid contacts (one missing sample stays partial without
+destabilising; zero contacts disables adaptation; flight/hop uses existing
+gait state). Four/five-node and insect chains use a bounded deterministic
+FABRIK + joint-limit/rest-bend-plane solver with exact segment lengths and no
+stretching on both terrain and planar fallback targets; three-node vertebrate
+chains keep analytic two-bone solve.
+Near queries per foot, Mid uses one shared root tangent-plane sample per pose
+solve, Far/flight/culled/aggregate issue zero queries. Renderer cache
+signatures include provider identity/revision and effective pose/terrain
+contact state; idle/rest inactive poses stay query-free and byte-identical to
+Task 03. `DynamicSdfBodyGpu` remains 192 B, caps 2048/8192 unchanged, no GPU
+primitive/pipeline/buffer or simulation/ecology change.
+Diagnostic-only scene `assets/scenes/wildlife-terrain-validation.vkscene`
+renders the analytic patches through the existing `HeightMapDistanceFunction`
+SDF and captures all 13 species on flat/uphill/downhill/cross-slope/uneven/step
+plus temporal sequences and Task 04 before/after comparisons at Maximum
+quality. See `docs/reports/wildlife_anatomy_biomechanics_task05_terrain_contact.tex`,
+`docs/reports/wildlife_anatomy_biomechanics_task05_assets/`,
+`src/world/wildlife/ground/README.md`/`API.md`, `src/world/wildlife/pose/README.md`/`API.md`,
+`tests/wildlife_terrain_contact_test.cpp` and
+`scripts/test_wildlife_terrain_contact.sh`.
+
 ## Species profiles
 
 `WildlifeSpeciesProfile` carries identity (`id`, names), ecological category,

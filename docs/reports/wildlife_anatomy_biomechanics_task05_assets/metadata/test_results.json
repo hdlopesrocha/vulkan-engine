@@ -1,0 +1,42 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task05-test-results-v1",
+  "createdUtc": "2027-01-02T12:09:47Z",
+  "tests": [
+    {
+      "log": "metadata/test_logs/insect_ecology_test.log",
+      "checks": 126,
+      "failures": 0,
+      "sha256": "655a615cc61cba2c4b09529301e7a4037b57b3a5879cdecedf096dc0045dee93"
+    },
+    {
+      "log": "metadata/test_logs/scene_document_test.log",
+      "checks": 436,
+      "failures": 0,
+      "sha256": "00656fba222d2f24ef89bf16244e69e079467efd0586f9d8b64257b3c9755b7e"
+    },
+    {
+      "log": "metadata/test_logs/wildlife_anatomy_test.log",
+      "checks": 67,
+      "failures": 0,
+      "sha256": "db7e4a48310e9ba1ebb7d3cbeed3c3e6d4ad096b56d13432b8412a9a898832ea"
+    },
+    {
+      "log": "metadata/test_logs/wildlife_articulation_test.log",
+      "checks": 83,
+      "failures": 0,
+      "sha256": "cd4d648fcbceefd0f4e8929e7321c50547fe42ec36e534d12f90d99701384055"
+    },
+    {
+      "log": "metadata/test_logs/wildlife_ecosystem_test.log",
+      "checks": 239,
+      "failures": 0,
+      "sha256": "967c6a473f57516667068eb63e3bcced8aa18994b94b4b8e8ffa02ab9c333a15"
+    },
+    {
+      "log": "metadata/test_logs/wildlife_terrain_contact_test.log",
+      "checks": 82,
+      "failures": 0,
+      "sha256": "75ecf4120959587e06417b6488d4d30574513a163ab96e642763dc3786acb652"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task05-sha256-verification-v1",
+  "createdUtc": "2027-01-02T12:09:47Z",
+  "shotCount": 171,
+  "verifiedFiles": 342,
+  "failures": [],
+  "cameraConfigSha256": "c43c550188b0b6d823627d62a8ab6663aed83b9931f4226539506fc6efac4c29",
+  "captureMetadataSha256": "479d7bce7955dcf9cdbacbde3d58e2e00b33060ff86ce8c17a8c6b4287364245",
+  "protectedTask01_04EvidenceStatus": "clean"
+}

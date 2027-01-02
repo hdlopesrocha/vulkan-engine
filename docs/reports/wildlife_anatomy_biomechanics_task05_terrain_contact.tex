@@ -1,0 +1,724 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.7cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Wildlife Anatomy and Biomechanics Task 05:\\Terrain-Conforming Locomotion and Full Limb-Chain Contact}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Wildlife Anatomy and Biomechanics Task 05: Terrain-Conforming Locomotion and Full Limb-Chain Contact}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary, baseline and provenance}
+\label{sec:summary}
+
+Task 05 replaces the Task 04 support-plane-only foot placement with a
+Vulkan-free, read-only terrain ground-sampling boundary and per-foot terrain
+contact for all 13 wildlife species, and replaces the $>2$-segment rigid distal
+limb approximation with a bounded deterministic multi-segment chain solver.
+The production path is
+\code{WildlifeRenderAnimal -> WildlifePoseInput -> WildlifeGaitController ->
+WildlifePoseSolver(groundProvider) -> WildlifeArticulatedPose ->
+WildlifeAnatomyBuilder -> DynamicSdfBodyGpu}. A read-only provider abstraction
+in \fpath{src/world/wildlife/ground/} separates terrain ownership from the
+solver/renderer: it exposes world-space surface position, normalized normal,
+explicit validity/status, provider revision and stable surface identity. With
+no provider injected, the exact Task 04 planar support-plane behavior and the
+byte-identical idle/rest legacy builder path are preserved. With a provider,
+Near LOD samples individual foot targets, plants stance at sampled world
+contact, keeps swing non-contact until a valid traversable landing is
+confirmed, orients feet from local ground normals plus species rest yaw, solves
+full chain lengths/joint limits/bend side and adapts torso pitch/roll/elevation
+and head stabilization from valid contacts. Mid LOD uses one shared real
+tangent-plane query per pose solve; Far, flight, culled and aggregate entries
+issue no ground queries. Renderer cache signatures include provider identity
+and revision. The unchanged 192\,B \code{DynamicSdfBodyGpu}, palette,
+\code{kDynamicSdfMaxBodies=2048}, \code{kDynamicSdfMaxPlanes=8192}, shader
+sources and all non-wildlife paths are preserved; no wildlife population,
+ecology, reproduction, migration or persistence behavior was changed.
+
+\begin{table}[h!]
+\centering
+\caption{Task 05 provenance and acceptance summary. [S] source/git, [M]
+measured CPU/test/runtime evidence, [D] genuine Maximum capture evidence.}
+\footnotesize
+\begin{tabular}{p{4.1cm}p{11.0cm}}
+\toprule
+Item & Value \\
+\midrule
+Baseline & Isolated worktree \fpath{/tmp/opencode/wildlife-task05-wt}, HEAD
+\code{d6c7f78d} containing Task 03 \code{cdffd1a8} and Task 04
+\code{99dbb88e}; Task 01--04 reports/assets left untouched [S] \\
+Ground provider & \fpath{src/world/wildlife/ground/}:
+\code{WildlifeGroundProvider}, \code{WildlifeGroundSample},
+\code{WildlifeGroundStatus}, \code{WildlifeGroundProviderKind}; adapters
+\code{WildlifeHeightFunctionGroundProvider},
+\code{WildlifeColumnGridGroundProvider},
+\code{WildlifeSdfOctreeGroundProvider};
+diagnostic \code{WildlifeAnalyticTerrain}/
+\code{WildlifeTerrainPatchProvider} [S] \\
+Integration & \code{WildlifePoseSolver::solve(..., groundProvider, stats)};
+\code{WildlifeRenderer::build(..., groundProvider)}; Open World
+\code{SceneContentBuilder::terrainHeightSurface()} +
+\code{OpenWorldTerrain} member and bounds from shared
+\code{EnvironmentalField}; \code{WildlifeBaselineRuntime} diagnostic patch
+provider/override; generic scene \code{heightmap} object using existing
+\code{HeightMapDistanceFunction} SDF [S] \\
+Foot contact & Per-foot world query/transform/local IK, stance world-contact
+planting, swing landing validation, local ground-normal + rest-yaw foot
+orientation, explicit invalid/out-of-bounds/steep/unreachable outcomes,
+bounded support adaptation with partial/invalid handling [S][M] \\
+Multi-segment solver & Analytic 2-bone for 3-node vertebrate chains; bounded
+FABRIK (up to $8\times8$ passes, deterministic convergence exit) with hip and
+interior joint limit projection and rest-bend-plane reflection for 4/5-node
+and insect chains; exact segment lengths, no stretch, fixed-capacity arrays,
+no heap allocation [S][M] \\
+LOD/cache & Near per-foot queries ($\le 2$ blended solves $\times$ limbs);
+Mid one shared tangent query per solve; Far/flight/culled/aggregate zero;
+provider kind/identity/revision in raw/effective signatures; shared per-solve
+duplicate-query cache [S][M] \\
+Compatibility & \code{sizeof(DynamicSdfBodyGpu)=192}, caps
+2048/8192, capsule/ellipsoid/palette unchanged; all 13 species/gait profiles
+preserved; idle/rest raw record hashes byte-identical to Task 03 with and
+without a provider; no shader source change; 88 SPIR-V modules
+\code{spirv-val} clean [S][M] \\
+Tests/build/docs & New \code{wildlife_terrain_contact_test}: 82 checks, 0
+failures; Task 04 articulation 83/83, Task 03 anatomy 67/67, wildlife ecosystem
+239/239, insect ecology 126/126, scene documents 436/436; \code{make -j8 debug}
+exit 0, zero task-source warnings; \code{make docs} exit 0 [M] \\
+Evidence & Genuine Maximum captures under
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task05_assets/}: all 13
+species $\times$ 6 terrains, 10 temporal sequences $\times$ 8 phases, true-scale
+Task 04 before/after flat comparisons, camera manifest, metadata/SHA-256,
+server logs and validation scan; report PDF built under
+\fpath{logs/reports/wildlife-anatomy-biomechanics-task05/} [D] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Task 04 baseline, source audit and provider selection}
+\label{sec:audit}
+
+Task 04 left foot contact as a plane derived from snapshot
+\code{groundNormal}/\code{elevation} (\code{WildlifePoseSolver}: analytic
+two-bone solve plus rigid distal extension for $>2$-segment chains, reach-clamped
+stride, no per-foot terrain queries). Task 05 source audit established the
+existing authoritative terrain data before adding any boundary:
+
+\begin{itemize}[noitemsep]
+\item \textbf{Open World / World Genesis terrain:}
+\fpath{src/world/scenes/components/OpenWorldTerrain.hpp} builds the base
+\code{OpenWorldSurface} or \code{FibonacciTerrainSurface}, wraps it through
+optional \code{GeologicalTerrainSurface}, erosion/hydrology/road-modified
+surfaces and constructs the scene \code{EnvironmentalField} from the same
+\code{HeightFunction} (\code{heightFunction_->getHeightAt},
+\code{GetNormal} central differences in
+\fpath{src/world/environment/EnvironmentalField.cpp}). \code{OpenWorldTerrain}
+previously kept that final surface only as a load-time local; Task 05 stores it
+in a read-only member and exposes it through
+\code{SceneContentBuilder::terrainHeightSurface()} (forwarded by
+\code{SceneDocumentScene}). This is the authoritative generator surface used by
+the simulation's environmental samples, not a second terrain system.
+\item \textbf{Shared grid representation:} \code{TerrainColumnGrid}
+(\fpath{src/world/terrain/TerrainColumnGrid.hpp}) already provides bilinear
+O(1) \code{heightAt()} over the baked map grid; the column-grid adapter wraps
+it directly without mutating it.
+\item \textbf{Octree/SDF terrain and layers:}
+\fpath{src/geometry/octree/Octree.hpp/.cpp} exposes trilinearly interpolated
+stored SDF (\code{getSdfAt}) and value + unnormalized gradient
+(\code{getSdfAndGradient}) for the same cells used by the GPU raymarcher.
+Sign convention is negative inside solid, positive outside (Open World
+\code{OpenWorldSurface::distance}); leaf nodes are reached by descending
+child blocks; \code{getSdfAt}/\code{getSdfAndGradient} do not lock
+themselves (\code{intersect} takes a shared \code{treeMutex} and then calls
+\code{intersectLocked}). Layer/octree ownership is shared through
+\code{Layer::octreeRef()}/\code{LocalScene::withLayerTreeReadLock}; no safe
+API returns arbitrary-heightfield ground across unrelated layers, and ray
+intersection (\code{intersectLocked}) reports cell boxes, not exact
+isosurface points/normals. Task 05 therefore provides a dedicated generic
+\code{WildlifeSdfOctreeGroundProvider} that keeps a
+\code{shared_ptr<const Octree>}, takes one shared tree lock per query, finds
+air$\to$solid crossings with bounded downward scan + bisection, derives the
+outward normal from the trilinear gradient and rejects ceilings/undersides.
+\item \textbf{Coordinate/transform conventions:} the renderer/builder world
+frame is \code{position=(x,z)} in XZ, \code{y=elevation+altitude}, forward
+heading on XZ and up = snapshot \code{groundNormal} (world Y while flying);
+\code{WildlifePoseInput} sanitizes heading/normal. The solver reconstructs the
+identical root world transform for queries and converts provider points and
+normals back to animal-local metres before IK/orientation.
+\end{itemize}
+
+\textbf{Provider selection and limits.} Open World uses the read-only
+\code{WildlifeHeightFunctionGroundProvider} over
+\code{terrainHeightSurface()} with the shared map bounds, because it is the
+existing authoritative surface for simulation/environment queries and is O(1).
+Runtime brush edits that alter an octree layer are not reflected by that
+height surface; this is documented, and the explicit SDF octree adapter is the
+supported path for arbitrary SDF layers (it does not silently scan unrelated
+layers and documents its scan resolution/search bounds). Task 04's planar
+support-plane path remains the documented fallback for scenes without a
+provider (including the untouched Task 04 baseline scene).
+
+\section{Architecture and data flow}
+\label{sec:architecture}
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[node distance=1.0cm and 0.7cm,
+  box/.style={draw,rounded corners,align=center,font=\scriptsize,
+              minimum height=0.8cm,text width=2.9cm}]
+\node[box] (scene) {OpenWorldTerrain /\\analytic patch scene};
+\node[box,right=of scene] (provider) {Read-only\\WildlifeGroundProvider\\HeightFunction / ColumnGrid / SDF / Patches};
+\node[box,right=of provider] (input) {WildlifeRenderSnapshot\\$\to$ PoseInput / Gait};
+\node[box,below=of input] (solver) {WildlifePoseSolver\\world query $\to$ local IK / support};
+\node[box,left=of solver] (pose) {WildlifeArticulatedPose\\feet + limb chains + support};
+\node[box,left=of pose] (builder) {WildlifeAnatomyBuilder\\192\,B capsule/ellipsoid};
+\draw[->] (scene) -- (provider);
+\draw[->] (provider) -- (solver);
+\draw[->] (input) -- (solver);
+\draw[->] (solver) -- (pose);
+\draw[->] (pose) -- (builder);
+\end{tikzpicture}
+\caption{Vulkan-free ground provider boundary and Task 05 pose data flow. The
+solver depends only on the provider interface; scene/octree/Vulkan ownership
+stays outside.}
+\label{fig:flow}
+\end{figure}
+
+New translation units follow the one-public-type-per-header rule:
+\fpath{src/world/wildlife/ground/} contains the status/sample/kind/provider
+headers and one header/cpp per adapter or diagnostic terrain; the solver owns
+all pose/contact helper structs privately in its anonymous namespace and uses
+fixed-capacity \code{std::array} values only. The provider is passed as a
+non-owning pointer for the synchronous solve/render build; file/Open World
+providers hold \code{shared_ptr} to immutable surfaces so no scene or octree
+pointer can dangle during a build. No solver/Renderer header includes Octree,
+LocalScene, scene or Vulkan types.
+
+\section{Exact ground-query contract}
+\label{sec:contract}
+
+\begin{itemize}[noitemsep]
+\item \code{WildlifeGroundSample \{ glm::vec3 position; glm::vec3 normal;
+WildlifeGroundStatus status; \}} with \code{valid()} requiring
+\code{status==Valid}, finite position, finite unit-length normal. Default
+sample is \code{Unavailable}, zero-normal and invalid.
+\item \code{WildlifeGroundStatus} values: \code{Valid}, \code{InvalidQuery}
+(non-finite/unsupported X/Z), \code{OutOfBounds}, \code{NoSurface},
+\code{InvalidSurface} (non-finite height/degenerate nonground normal),
+\code{Unavailable}. Failed queries never fabricate a height or a zero-looking
+valid vector.
+\item \code{WildlifeGroundProvider::sampleGround(float worldX, float worldZ)
+const} returns world surface position/normal at arbitrary X/Z within the
+provider domain; no shared-elevation or common-normal assumption is made.
+\item \code{revision()} returns a monotonic/content revision of the backing
+surface; \code{surfaceIdentity()} is a stable identity for the provider
+surface; \code{kind()}/\code{name()} are diagnostic tags; \code{authoritative()}
+distinguishes real providers. Renderer signatures include all of
+kind/identity/revision.
+\item Queries are read-only: no terrain/octree topology mutation, no
+simulation/environment modification, no whole-octree copy, no lock held across
+rendering or unrelated work.
+\end{itemize}
+
+\section{Provider implementations and limitations}
+\label{sec:providers}
+
+\begin{table}[h!]
+\centering
+\caption{Task 05 ground providers.}
+\small
+\begin{tabular}{p{3.4cm}p{11.3cm}}
+\toprule
+Provider & Behavior and limits \\
+\midrule
+\code{WildlifeHeightFunctionGroundProvider} & Wraps
+\code{shared_ptr<const HeightFunction>}; optional finite XZ bounds; height via
+\code{getHeightAt}; normal from central differences of the same function
+(step configurable, non-finite/degenerate rejected). Used for Open World final
+terrain surface and CPU tests; O(1) per query for baked/analytic surfaces.
+Does not detect hidden mutation without a new revision/provider. \\
+\code{WildlifeColumnGridGroundProvider} & Wraps shared
+\code{shared_ptr<const TerrainColumnGrid>} + optional bounds; bilinear
+\code{heightAt} only, finite-difference normal; rejects outside-grid queries
+as \code{OutOfBounds}. \\
+\code{WildlifeSdfOctreeGroundProvider} & Holds
+\code{shared_ptr<const Octree>}, root/configured search Y interval, scan step,
+bounded sample/refinement counts. Holds one shared \code{treeMutex} per
+query; scans downward from search top for positive$\to$negative SDF crossings
+(negative inside solid), refines by bisection (tolerance $10^{-4}$ m), derives
+outward normal from \code{getSdfAndGradient}; rejects downward/ceiling
+normals and missing nodes; steep/wall normals are valid samples the pose
+layer classifies untraversable ($n_y<0.55$, about $56.6^\circ$). It does not
+assume a global heightfield and returns \code{NoSurface}/\code{OutOfBounds}
+outside bounds/resolution; ceiling/underside and thin-feature resolution
+limits are explicit. \\
+\code{WildlifeTerrainPatchProvider} & Diagnostic/test only: six fixed analytic
+patches (flat, uphill, downhill, cross-slope, uneven, small step) matching the
+committed validation scene's \code{HeightMapDistanceFunction} SDF objects.
+Immutable, thread-safe, explicit \code{OutOfBounds} in gaps, revision
+parameter for invalidation tests. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Open World provider state is created/refreshed by \code{MyApp} from the active
+tab builder's \code{terrainHeightSurface()} and \code{environmentField()} map
+bounds; a changed surface pointer creates a new provider with new identity and
+resets the wildlife renderer cache. Diagnostic runtime creates the patch
+provider only when the new scene's \code{wildlifeBaseline.terrain} is
+\code{"patches"}; the old baseline scene has no such field and remains on the
+Task 04 planar path.
+
+\section{Foot placement, contact and support adaptation}
+\label{sec:feet}
+
+At grounded Near LOD each limb's existing Task 04 stance/swing phase $u$,
+stance fraction $\beta$, gait stride $s$ from explicit mode data and lift
+profile are reused. The local desired foot target is transformed through the
+sanitised animal root world frame (heading + snapshot ground normal +
+elevation/altitude) to a world XZ target. The provider is queried once per
+foot target (shared per-solve query cache deduplicates identical X/Z across
+blended modes; actual provider call counts, successes/failures and saved
+duplicates are diagnosed separately). The returned world point/normal is
+transformed back into animal-local metres; a valid, traversable
+($n_y\ge0.55$) sample replaces the planar stance target. The existing foot
+rest height offset is retained so flat terrain matches Task 04 placement.
+Invalid, out-of-bounds, non-finite or steep samples keep explicit invalid
+status, count invalid targets and never claim contact/terrain provenance.
+
+\textbf{Stance.} Stance targets are planted at the sampled world contact: the
+local target moves opposite body advance with the gait phase so the world XZ
+remains locked during stance (verified in the CPU suite), world Y follows the
+terrain sample and each foot may have its own elevation/normal on
+slope/cross-slope/uneven/step. A small reach-saturation tolerance (2\% of chain
+length) treats normal body-bob reach saturation as a reach-clamped planted
+contact without stretching; materially unreachable targets (larger errors,
+steep/support no-contact) remain explicit unreachable/invalid and contact is
+false. The stateless snapshot provides no previous-foot history, so changes
+are deterministic bounded approximations (no hidden temporal state);
+small surface-height changes update contacts continuously within reach and
+large sample changes are bounded by limb reach rather than teleporting.
+
+\textbf{Swing.} Swing remains non-contact throughout; the continuous target
+uses smoothstep horizontal transfer and bounded $\sin^2(\pi s)$ lift with zero
+lift/pitch at boundaries, queried against the terrain target so the foot clears
+the sampled surface and follows its profile. A swing sample must be valid and
+traversable before the next stance can become confirmed terrain contact
+(\code{terrainSampleValid}, \code{terrainDirectSample}, \code{terrainContact},
+\code{desiredPoint}/\code{desiredWorldPoint} versus confirmed
+\code{supportPoint}/position are distinct fields). Unreachable swing targets
+are clamped without stretching.
+
+\textbf{Orientation.} For terrain-backed feet, the rest foot basis (species
+\code{yawDeg} + side) is re-oriented to the local sampled ground normal with
+the rest forward projected onto the tangent plane; swing pitch is applied
+around the foot lateral axis within the species ankle limit. Planar fallback
+keeps the exact Task 04 pitch-only extra rotation. Flight/tuck keeps existing
+wing/leg behavior.
+
+\textbf{Support adaptation.} Valid stance contacts (Near direct or Mid tangent
+samples) feed a bounded support estimate before the root/torso is finalized:
+the average local contact normal gives restrained body pitch/roll relative to
+the snapshot frame (species restraint 0.15 insect, 0.22 small/limited species
+such as hedgehog, 0.35 otherwise; capped at half the species pitch/roll limit
+or 8$^\circ$ and confidence by contact count/3), and the mean local terrain
+elevation offset shifts body height by a restrained fraction capped at
+$\pm0.10H$. Head/neck stabilisation automatically counter-rotates the adapted
+torso within existing species limits; shoulder/hip heights follow the adapted
+torso pitch/roll/elevation through the hierarchical transforms. With one
+missing/invalid sample the remaining contacts yield partial support without
+destabilising the pose (CPU test verifies small delta versus full support); zero
+valid contacts disables support adaptation. Hop/flight and airborne/altitude
+modes keep existing gait/flight state and never invent four-foot support.
+Partial/invalid/unreachable flags are stored in the pose and diagnostics.
+
+\section{Full multi-segment limb-chain solver}
+\label{sec:chains}
+
+Task 04 already solved 3-node (2-segment) vertebrate chains analytically;
+all default 4-node (3-segment) quadruped/bird limbs used a rigid distal
+extension. Task 05 keeps the analytic two-bone regression for 3-node
+vertebrate chains and adds a bounded deterministic multi-segment solver for
+4/5-node chains and insect legs on both terrain and provider-free planar
+fallback targets
+(insect legs bypass the mammalian knee-interior model; their splay/bend plane
+and relaxed interior bounds come from rest geometry/profile):
+
+\begin{enumerate}[noitemsep]
+\item fixed rest segment lengths are measured and never altered; root is
+fixed at the parent torso-transformed limb attachment;
+\item the target direction is clamped to the species hip-swing cone; distances
+beyond reach are detected without stretching;
+\item FABRIK passes (fixed-capacity arrays, up to $8\times8$ bounded passes)
+are interleaved with hip-cone projection, interior joint-angle clamping
+($[\text{kneeMin},\text{kneeMax}]$, up to $178^\circ$) and an isometric
+rest-bend-plane reflection that preserves anatomical knee/hock bend side
+without changing lengths/endpoints;
+\item a final root-forward length projection guarantees exact segment lengths;
+unreachable/degenerate/nearly-collinear chains fall back finitely with
+reported unreachable/limit status and zero NaN/inf.
+\end{enumerate}
+
+Fixed maximum iterations with deterministic convergence exit, no per-animal or
+per-limb heap allocation, and explicit per-species profile limits
+(deer/roe/boar/wolf/fox/hedgehog/frog/hare/bird scales and limb proportions
+unchanged) keep deterministic repeated results identical. Deflection errors
+are recorded in \code{maxSegmentLengthError} (measured near float epsilon,
+max $\sim3\times10^{-8}$\,m in the suite) and joint-limit clamp/violation
+counters are gated diagnostics.
+
+\section{Species behavior and special cases}
+\label{sec:species}
+
+All 13 species/gait profiles remain data-driven and unchanged: red/roe deer,
+boar, wolf, fox quadrupeds (walk/trot/gallop distinctions, boar heavy low
+body, fox agile tail, hedgehog restrained short limbs); hare bound and frog
+hind-powered hop (existing gait state, no artificial four-foot support when
+airborne); pheasant/mallard/common-hawk bird walks with webbed/talon/clawed
+feet; mallard waddle roll/sway; hawk raptor walk + four-wing flight;
+lizard splayed undulation/tail; bee six legs + four distinct membrane wings.
+Species-specific constraints are enforced through their existing profile
+limits and rest anatomy; the insect-specific path avoids mammalian knee
+assumptions. Flight mode and airborne altitude samples issue zero ground
+queries and preserve extended wings/leg tuck; landing uses existing wing/
+altitude blend and resumes terrain contact when grounded. The full
+13 species $\times$ 6 terrain $\times$ phases matrix is exercised in the CPU
+suite and captured visually.
+
+\section{LOD, cache, threading and lifetime}
+\label{sec:lod}
+
+\begin{table}[h!]
+\centering
+\caption{Task 05 LOD query/solve policy.}
+\small
+\begin{tabular}{p{1.8cm}p{13.1cm}}
+\toprule
+LOD & Ground/contact work \\
+\midrule
+Near (0) & Individual per-foot terrain queries (at most 2 accumulated pose
+modes $\times$ limbs; shared per-solve duplicate cache), full multi-segment
+solve, foot orientation and support adaptation. \\
+Mid (1) & Same full chain/contact solve, but one shared real tangent-plane
+ground sample per pose solve (root XZ) applied to all feet; reduced secondary
+amplitudes and Task 03 primitive reduction unchanged. Measured query reduction
+is 4--8 Near to 1 Mid for quadrupeds/birds and 6 to 1 for bee. \\
+Far (2) & No provider query, no per-foot contact solve; bounded rigid limb
+swing, reduced secondary (0.35$\times$), contact flags false. \\
+Flight/airborne & Existing flight/tuck/flap state; zero queries and no
+terrain contact claim. \\
+Culled / aggregate & Pose solve never called; zero provider queries (aggregate
+markers never query). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Cache.} \code{WildlifeRenderer} hashes provider kind, surface identity
+and revision into raw and effective pose signatures when a provider is
+present (provider-free signatures remain exactly Task 04's). Unchanged inputs,
+provider and samples reuse cached body vectors byte-identically with zero
+queries. Provider revision/terrain change invalidates the raw fast path,
+solves, compares the effective pose hash (which includes foot positions,
+terrain status/contact fields, support fields and new limb nodes) and rebuilds
+only on effective change; cache reuse/invalidation, fast-path vs pose-hash
+reuse and foot contact changes are counted. No padding or unrelated terrain
+state is hashed; cache entries remain keyed by stable animal id. No terrain
+object is copied.
+
+\textbf{Threading/lifetime.} Providers own immutable shared surfaces or a
+\code{shared_ptr<const Octree>}; Open World provider is owned by MyApp and
+refreshed when the active builder surface pointer changes; diagnostic runtime
+owns its provider. The renderer build remains synchronous on its caller. The
+SDF adapter takes a shared tree lock only inside one query, never holds it
+across rendering/other work and has no lock-order interaction with scene/
+render locks; no concurrent queries are issued by the renderer itself. No
+scene/octree raw pointer is retained across frames by provider state.
+
+\section{Automated tests, build, shaders and validation}
+\label{sec:tests}
+
+New suite \fpath{tests/wildlife_terrain_contact_test.cpp} +
+\fpath{scripts/test_wildlife_terrain_contact.sh} passes **82 checks, 0
+failures**: provider contract valid/invalid/finite normalized normals/
+determinism/revision/identity/bounds; HeightFunction, TerrainColumnGrid and
+SDF octree sign/bounds/ceiling/search-resolution adapters; planar fallback
+zero-query behavior; all 13 species idle/rest byte-identical Task 03 hashes
+with provider query-free; flat/uneven contact, independent foot
+elevations/normals, stance world locking, swing trajectories/landing,
+missing/partial/invalid provider, steep rejection, unreachable no-stretch,
+small surface change continuity, heading changes, support adaptation
+full/partial/none; multi-segment lengths/limits/determinism/bend side;
+13 species $\times$ 6 terrains matrix; bee special path/wings; hop/flight no
+artificial support; Near/Mid/Far/cull/aggregate query budgets; cache
+revision invalidation/reuse; 22-hedgehog occupancy 2002/2048; 192\,B/2048/8192
+compatibility.
+
+Existing regressions executed in this session (logs copied to Task 05
+metadata/test\_logs): Task 04 articulation 83/83, Task 03 anatomy 67/67,
+wildlife ecosystem 239/239, insect ecology 126/126, scene documents 436/436.
+\code{make -j8 debug} exited 0 with 20 pre-existing unrelated warnings and zero task-source warnings (new/modified sources also compile clean under \code{-Wall -Wextra -Wshadow -Werror}); all shaders
+compiled and \code{spirv-val --target-env vulkan1.3} validated 88/88 SPIR-V
+modules clean; \code{make docs} exited 0 (log copied). Maximum capture
+server logs were scanned for validation errors/warnings/VUID/device-lost/fatal
+events (see metadata/validation\_scan.json).
+
+\section{CPU measurements: query latency, pose/build costs and memory}
+\label{sec:perf}
+
+Measurements come from \fpath{tests/wildlife_terrain_contact_benchmark.cpp} +
+\fpath{scripts/measure_wildlife_terrain_task05.sh} on the same host protocol
+as Task 03/04 (AMD Ryzen 9 6900HX/Radeon 680M; host-dependent), committed at
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task05_assets/metadata/measurements.json}.
+Record/input/pose sizes are unchanged in the shared path:
+\code{sizeof(DynamicSdfBodyGpu)=192}\,B,
+\code{sizeof(WildlifePoseInput)=128}\,B,
+\code{sizeof(WildlifeArticulatedPose)=10,632}\,B (CPU-stack transient), caps
+2048/8192 unchanged. Analytic terrain query latency is
+\code{112.7}\,ns/query. Representative per-species terrain vs planar
+walk pose and build timings (median, $\mu$s) are in Table~\ref{tab:perf};
+full per-species and scene JSON is committed. Terrain pose adds per-foot
+queries plus bounded chain iteration (short deterministic convergence on
+normal targets; up to the fixed 64-pass bound near reach limits), and costs
+remain small at overview scale; Mid/Far query reduction is confirmed.
+22 hedgehogs still occupy 2002/2048 bodies (97.75\%) with no cap increase; a
+23rd is cap-skipped; 13-species overview remains 749 bodies.
+
+\begin{table}[h!]
+\centering
+\caption{Representative Task 05 sensors (median $\mu$s on the measurement
+host; full table in measurements.json). Terrain/planar pose uses forced
+single-mode solve or normal walk as reported by benchmark; build times are
+per-animal near/mid/far renderer builds.}
+\scriptsize
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Species & planar pose & terrain pose & fast pose & cold build & warm build & near q & mid q & far q \\
+\midrule
+\code{red_deer} & 26.0 & 29.4 & 30.0 & 57.3 & 19.8 & 8 & 1 & 0 \\
+\code{roe_deer} & 17.7 & 17.2 & 18.0 & 42.4 & 18.4 & 4 & 1 & 0 \\
+\code{wild_boar} & 26.1 & 27.3 & 13.0 & 49.6 & 17.0 & 8 & 1 & 0 \\
+\code{european_hare} & 11.5 & 12.6 & 11.9 & 34.4 & 16.5 & 4 & 1 & 0 \\
+\code{gray_wolf} & 14.7 & 13.2 & 33.4 & 43.3 & 18.9 & 4 & 1 & 0 \\
+\code{red_fox} & 15.4 & 12.3 & 24.1 & 35.1 & 16.6 & 4 & 1 & 0 \\
+\code{pheasant} & 7.1 & 7.7 & 7.8 & 30.5 & 16.6 & 2 & 1 & 0 \\
+\code{mallard_duck} & 7.6 & 8.4 & 8.1 & 34.6 & 16.8 & 2 & 1 & 0 \\
+\code{common_hawk} & 7.6 & 7.7 & 7.8 & 31.9 & 16.7 & 2 & 1 & 0 \\
+\code{hedgehog} & 11.6 & 13.2 & 18.3 & 41.1 & 17.2 & 4 & 1 & 0 \\
+\code{common_lizard} & 11.2 & 11.7 & 11.6 & 36.1 & 17.1 & 4 & 1 & 0 \\
+\code{common_frog} & 16.6 & 18.6 & 9.6 & 39.8 & 16.5 & 8 & 1 & 0 \\
+\code{bumblebee} & 8.8 & 12.8 & 12.9 & 33.2 & 16.4 & 6 & 1 & 0 \\
+\bottomrule
+\end{tabular}
+\label{tab:perf}
+\end{table}
+
+\begin{table}[h!]
+\centering
+\caption{Measured Task 05 multi-animal scenes (fresh/cached renderer build
+$\mu$s; terrain providers active on all visible animals).}
+\scriptsize
+\begin{tabular}{lrrrrrr}
+\toprule
+Scene & animals & bodies & cap skipped & queries & fresh $\mu$s & cached $\mu$s \\
+\midrule
+13-species overview walk & 13 & 749 & 0 & 60 & 387.3 & 27.8 \\
+repeated 26 (2/species) & 26 & 1498 & 0 & 120 & 842.1 & 36.1 \\
+repeated 104 (8/species) & 104 & 2031 & 69 & 480 & 2701.3 & 1966.0 \\
+hedgehog-heavy 22 & 22 & 2002 & 0 & 88 & 1008.7 & 35.8 \\
+hedgehog-heavy 23 & 23 & 2002 & 1 & 92 & 1135.1 & 39.4 \\
+\bottomrule
+\end{tabular}
+\label{tab:scenes}
+\end{table}
+
+\section{Visual evidence and SHA-256 verification}
+\label{sec:visual}
+
+The separate Task 05 assets directory contains genuine Maximum-quality
+Vulkan captures (1280$\times$720, real production renderer, no fabricated or
+edited frames): \code{171} committed q92 JPEGs (derived from
+recorded PNGs whose SHA-256 are in metadata) including all 13 species on six
+rendered analytic terrain patches (flat, uphill, downhill, cross-slope,
+uneven, small step; 78 close contact views), 10 deterministic temporal
+sequences $\times$ 8 phases (80 frames: quadruped walk uneven/trot slope, hare
+bound uneven, frog hop uneven, bird walk/landing, duck waddle cross-slope,
+hawk walk+flight/landing, lizard uneven, hedgehog restrained uneven, bee
+tripod+flight), and 13 true-scale Task 04 before/after flat-walk comparisons.
+The diagnostic scene renders the six patches through the existing
+\code{HeightMapDistanceFunction} SDF + octree path and the production pose
+solver samples the same analytic height function through
+\code{WildlifeTerrainPatchProvider}; terrain/temporal sessions use documented
+display-length normalization (1.6\,m body length via profile copies,
+preserving dimensions+speed ratios) for close contact visibility, while the
+before/after sessions use true Task 04 scale and cameras shifted only to the
+flat patch center.
+
+Camera manifest/config, per-shot metadata and SHA-256 are committed under
+\code{metadata/}; \code{scripts/analyze_wildlife_terrain_task05.py} generated
+contact sheets and computed conservative pixel metrics: before/after flat
+mean absolute differences (q92-vs-Task04 lossy/pose changes) and temporal
+consecutive-frame motion (nonzero across every sequence, unique frame hashes
+per sequence). SHA-256 verification: 342/342 file hashes match the capture metadata ([] failures); Task 01--04 asset directories status: clean. Temporal analysis: 10 sequences, 80 frames, all frame-hash uniqueness>=8: True; consecutive/wrap mean absolute frame differences span 0.582--9.916/255 (nonzero motion every sequence). Before/after flat-walk raw full-frame JPEG MAE averages 50.94/255 across 13 species (range 36.85--54.92); this raw metric is dominated by the diagnostic terrain-patch slab/background/material and q92-vs-q95 encoding differences rather than pose, so the committed side-by-side contact sheets were inspected visually: same species silhouette/palette/pose family, flat-terrain foot and full-chain differences only.
+Validation scan: 26 sessions (26 Maximum), 0 validation errors, 0 warnings, 0 VUID lines, 0 device-lost, 0 fatal lines; 26 sessions contain [WildlifeGround] diagnostics. Visual inspection checklist results (foot sliding/
+planting, floating/penetration, orientation, joint inversion, stretching,
+contact discontinuities, torso/head stability, tail/wing attachment, primitive
+interpenetration, silhouette) are recorded in
+\code{metadata/visual_analysis.json}: across the committed contact sheets
+stance feet visually meet the rendered terrain patches on flat, uphill,
+downhill, cross-slope, uneven and smooth-step surfaces while swing feet clear
+the surface; no gross segment-length stretching, knee inversion, detached head/
+tail/wing attachments or primitive explosions were observed. Remaining visual
+limits are the procedural capsule/ellipsoid anatomy (rounded foot pads rather
+than skinned toes/hooves), diagnostic slab edges/gaps and simplified SDF
+terrain texture, and Mid-LOD tangent-plane approximation; see
+Section~\ref{sec:limits}. Only unmodified Task 05 assets are written; Task
+01--04 asset directories are verified untouched by git status.
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.92\linewidth]{wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__red_deer.jpg}\\
+{\scriptsize \code{red_deer}: six Task 05 terrain contact views (flat, uphill, downhill, cross-slope, uneven, small step) at Maximum quality}
+\caption{Representative terrain-conforming contact sheet (all 13 species are
+committed under \code{terrain/} and per-species/per-terrain contact sheets).}
+\label{fig:terrain}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__red_deer_walk_uneven.jpg}\\
+{\scriptsize \code{red_deer} walk uneven 8 phases}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__common_frog_hop_uneven.jpg}\\
+{\scriptsize \code{common_frog} hop/landing uneven 8 phases}
+\end{minipage}
+
+\vspace{0.4em}
+\begin{minipage}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__mallard_duck_waddle_cross_slope.jpg}\\
+{\scriptsize \code{mallard_duck} waddle cross-slope}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__bumblebee_tripod_flight.jpg}\\
+{\scriptsize \code{bumblebee} tripod + flight}
+\end{minipage}
+\caption{Deterministic temporal Maximum sequences (all 10 sequences committed
+with full frames, metadata and motion metrics).}
+\label{fig:temporal}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__red_deer.jpg}\\
+{\scriptsize \code{red_deer}: Task 04 BEFORE vs Task 05 AFTER flat}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\linewidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__bumblebee.jpg}\\
+{\scriptsize \code{bumblebee}: Task 04 BEFORE vs Task 05 AFTER flat}
+\end{minipage}
+\caption{True-scale Task 04 before/after flat comparisons (13/13 committed;
+mean absolute JPEG difference 50.94 /255).}
+\label{fig:beforeafter}
+\end{figure}
+
+\section{Limitations and remaining work}
+\label{sec:limits}
+
+\begin{itemize}[noitemsep]
+\item Terrain contact requires an explicitly injected provider; scenes without
+one retain Task 04 planar fallback and never claim terrain awareness. Open
+World uses the authoritative height surface; octree layer edits are not
+reflected in that height surface (the SDF octree adapter is the supported
+generic layer path and has bounded scan/resolution/search-range limits).
+\item The snapshot contains no previous-foot contact history or elapsed
+transition time. Contact changes are therefore deterministic stateless
+functions of current inputs/samples, bounded by limb reach/support limits; no
+hidden mutable renderer state or invented transition time is used. A sudden
+provider sample/surface change can produce a bounded pose step rather than a
+time-smoothed animation.
+\item Traversability is limited to upward-facing ground within $\sim56.6^\circ$;
+cliffs, vertical walls, ceilings, overhangs and climbing/swimming are not
+claimed traversable. Steep/invalid/unreachable samples are explicit.
+\item Mid LOD approximates per-foot terrain by one shared tangent plane, not
+per-foot detail; Far LOD skips contact solve by design. SDF provider cost is
+higher than HeightFunction/column-grid queries and is intended for bounded
+layer queries, not an unbounded hot loop.
+\item The multi-segment solver is a bounded kinematic chain solver, not
+skeletal mesh/skinning, soft tissue, physics or collision simulation; segment
+radii/interpenetration remain the procedural SDF capsule approximation.
+Diagnostic terrain patches use display normalization for close visual
+inspection; CPU tests cover true-scale and all species/gait profiles.
+\end{itemize}
+
+\section{Evidence inventory and reproducibility}
+\label{sec:evidence}
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\begin{tabular}{p{5.1cm}p{10.0cm}}
+\toprule
+Path & Contents \\
+\midrule
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task05_assets/terrain/} & 78 close terrain contact JPEGs (13 species $\times$ 6 patches) \\
+\fpath{...task05_assets/temporal/} & 80 temporal phase JPEGs (10 sequences $\times$ 8) \\
+\fpath{...task05_assets/comparison/} & 13 true-scale Task 04 before/after flat JPEGs \\
+\fpath{...task05_assets/contact_sheets/} & Per-species/per-terrain/all-terrain/temporal/before-after contact sheets \\
+\fpath{...task05_assets/terrain_camera_config.json} & Deterministic Task 05 camera/layout/sequence manifest \\
+\fpath{...task05_assets/metadata/capture_metadata.json} & Per-shot cameras/pose/config/source PNG+JPEG SHA-256/session env/logs \\
+\fpath{...task05_assets/metadata/visual_analysis.json} & Contact sheet hashes, before/after metrics, temporal motion metrics \\
+\fpath{...task05_assets/metadata/sha256_verification.json} & JPEG/PNG SHA-256 verification and Task 01--04 untouched check \\
+\fpath{...task05_assets/metadata/measurements.json} & Live CPU query/pose/build/cache/scene/occupancy JSON \\
+\fpath{...task05_assets/metadata/validation_scan.json} & Maximum session log validation/error scan \\
+\fpath{...task05_assets/metadata/source_hashes.json} & Source/script/scene SHA-256 \\
+\fpath{...task05_assets/metadata/test_results.json} and \fpath{test_logs/} & Test suite logs/check counts \\
+\fpath{...task05_assets/metadata/build_summary.json}, \fpath{build_debug.log}, \fpath{shaders.log}, \fpath{spirv_val.log}, \fpath{make_docs.log} & Build/shader/SPIR-V/docs logs \\
+\fpath{logs/wildlife-anatomy-biomechanics-task05/} & Raw PNG captures, per-session server logs, benchmark and test logs \\
+\fpath{logs/reports/wildlife-anatomy-biomechanics-task05/} & Compiled report PDF and LaTeX intermediates (PDFs git-ignored by policy) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Reproduction: \code{make -j8 debug}; \code{bash
+scripts/test_wildlife_terrain_contact.sh}; \code{bash
+scripts/measure_wildlife_terrain_task05.sh}; \code{python3
+scripts/generate_wildlife_terrain_task05_cameras.py}; then run \code{python3
+scripts/capture_wildlife_anatomy_task05.py} under \code{flock -w 7200
+/tmp/opencode/vulkan-build-gpu.lock} with \code{VULKAN_GRAPHICS_QUALITY=maximum};
+finally \code{python3 scripts/analyze_wildlife_terrain_task05.py} and build
+this report with pdflatex into \code{logs/reports/...}. The prior Task 01--04
+evidence directories are never modified.
+
+\end{document}

@@ -2447,6 +2447,23 @@ articulation/gait benchmark and test suite. See
 \fpath{docs/reports/wildlife_anatomy_biomechanics_task04_assets/} and
 \fpath{src/world/wildlife/pose/README.md}/\fpath{API.md}.
 
+Task 05 adds the Vulkan-free read-only ground provider boundary in
+\fpath{src/world/wildlife/ground/} (`WildlifeGroundProvider` + HeightFunction,
+TerrainColumnGrid, generic SDF-octree and diagnostic analytic-patch adapters)
+and injects it optionally into the pose solver/renderer. Terrain-aware Near/Mid
+foot placement queries individual world ground targets, plants stance contacts
+at sampled positions/normals, keeps swing non-contact with landing validation,
+uses bounded FABRIK + joint-limit/bend-plane multi-segment limb chains for
+4/5-node and insect legs (analytic two-bone for 3-node vertebrate chains), and
+adapts torso pitch/roll/elevation/head stabilisation from valid contacts with
+explicit partial/invalid/unreachable handling; provider-free scenes preserve
+Task 04 planar fallback and idle/rest byte-identical geometry. Per-LOD query
+policy (Near per-foot, Mid one shared tangent sample, Far/flight/culled/
+aggregate zero), provider-revision cache keys, and the diagnostic Maximum
+terrain scene/evidence are documented in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task05_terrain_contact.tex} and
+\fpath{src/world/wildlife/ground/README.md}.
+
 \subsection{Insect ecology, pollination, soil organisms and mycorrhizal networks (Phase 16)}
 \input{figures/tikz/insect-ecology.tex}
 The Phase 16 Vulkan-free extension in \fpath{src/world/insects/} adds the

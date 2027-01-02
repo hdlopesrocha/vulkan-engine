@@ -1,0 +1,24 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task05-source-hashes-v1",
+  "createdUtc": "2027-01-02T12:09:47Z",
+  "files": {
+    "src/world/wildlife/ground/WildlifeGroundProvider.hpp": "32eb6be598dee6f2bdc2e72ce4c7c51b1a3620281f3811a08245e7adb31c45b1",
+    "src/world/wildlife/ground/WildlifeGroundStatus.hpp": "b806ef0576d4f099ce18651b424e4683403cee73229a78c277bb3ff72c5bcded",
+    "src/world/wildlife/ground/WildlifeGroundSample.hpp": "6bce24e3c44bcbd60586e6ad0d7d7d48d59116d4c56c4c4f25fdc9138d788cb4",
+    "src/world/wildlife/ground/WildlifeHeightFunctionGroundProvider.cpp": "a9a5a8137c8f706285af253d950f27d2a62daf9807580108bba4ff134292c1f2",
+    "src/world/wildlife/ground/WildlifeSdfOctreeGroundProvider.cpp": "b71f923dd87dace9dc9c3f3f82038c4f14f7b782cf12c6c1714579b87d37fdfa",
+    "src/world/wildlife/ground/WildlifeColumnGridGroundProvider.cpp": "d540bce859d31dbb1c291d406f93374f477c87ded1542366015bd934528a2e98",
+    "src/world/wildlife/ground/WildlifeAnalyticTerrain.cpp": "1fbb7d73428c100adaa6768df8dc27ac1ed52242e55c0ba6743d2ef3bf0497fb",
+    "src/world/wildlife/ground/WildlifeTerrainPatchProvider.cpp": "10658c8faa222875f5a3fb9814c79505e72c35f410fe1865191ced296874e5ef",
+    "src/world/wildlife/pose/WildlifePoseSolver.cpp": "4323dbe30311e2a60cbe0dcff784c181c2309f00e9f81931444f7c7e68a641c8",
+    "src/render/passes/wildlife/WildlifeRenderer.cpp": "96f7944f03e52104c92e4976dc3431871aff5124139ad16d9291354ef5ce8168",
+    "src/app/controllers/WildlifeBaselineRuntime.cpp": "774634014d0416f394797942b1e7f9c3c8c5f8d1c27becfec9c95bf203e0fa4b",
+    "src/app/MyApp.cpp": "7451e4fc0bece8d5b81c492bf3953536e5e04ea1c39a614105c70315efd223e1",
+    "src/world/scenes/components/OpenWorldTerrain.hpp": "93bef7c136075730d9639123586111b506b326681842f0981d7529cd0d5bac0f",
+    "src/world/scenes/document/SceneDocumentScene.cpp": "13c41f9aa1646ad2fb531fa9f6f0acdf80c4ae55e5baccc0f034c130de662bf1",
+    "assets/scenes/wildlife-terrain-validation.vkscene": "ab0005a57cbcbb156d82fdd4d3f93620f91495f26537b81a54005a840147914c",
+    "tests/wildlife_terrain_contact_test.cpp": "7e015e5e42989628a80a25bf9e723314f67bc3ee092a913bd3c9af8449a96e49",
+    "tests/wildlife_terrain_contact_benchmark.cpp": "baa7a68b20324c5783aa20d51c26d585bbb3d5d47105327c730f3834bb361eeb",
+    "scripts/analyze_wildlife_terrain_task05.py": "86ba02b93ca7728495a9670bbdb45a1e38192038fd7421f655fc452c2ef9d979"
+  }
+}

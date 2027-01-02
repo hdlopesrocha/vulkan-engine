@@ -1,0 +1,1025 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task05-visual-analysis-v1",
+  "createdUtc": "2027-01-02T12:09:42Z",
+  "contactSheets": [
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__red_deer.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__roe_deer.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__wild_boar.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__european_hare.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__gray_wolf.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__red_fox.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__pheasant.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__mallard_duck.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__common_hawk.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__hedgehog.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__common_lizard.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__common_frog.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__bumblebee.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain_all__flat.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain_all__uphill.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain_all__downhill.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain_all__cross_slope.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain_all__uneven.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain_all__step.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__red_deer.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__roe_deer.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__wild_boar.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__european_hare.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__gray_wolf.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__red_fox.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__pheasant.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__mallard_duck.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__common_hawk.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__hedgehog.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__common_lizard.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__common_frog.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__bumblebee.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__bumblebee_tripod_flight.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__common_frog_hop_uneven.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__common_hawk_walk_flight_landing.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__common_lizard_undulation_uneven.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__european_hare_bound_uneven.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__hedgehog_restrained_uneven.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__mallard_duck_waddle_cross_slope.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__pheasant_walk_landing.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__red_deer_trot_uphill.jpg",
+    "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__red_deer_walk_uneven.jpg"
+  ],
+  "terrainSheets": {
+    "red_deer": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__red_deer.jpg",
+      "sha256": "92581a55bf3f3589f9ef86e9e4dff8c433f5149c5cf791669907c1757c3aafea"
+    },
+    "roe_deer": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__roe_deer.jpg",
+      "sha256": "fe88a8069346682f4deacf5cedc7223f523e7cd5592f97013c3df21a6ef61cf2"
+    },
+    "wild_boar": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__wild_boar.jpg",
+      "sha256": "8c787872365ebbcca93a914183a471084f46bdef523d4be840b9043995d2ef9a"
+    },
+    "european_hare": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__european_hare.jpg",
+      "sha256": "e0630f6197cf584cdc918b04659b2f451e2715e4a4e4cd2bb2a93ef13e567ef5"
+    },
+    "gray_wolf": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__gray_wolf.jpg",
+      "sha256": "e8da5204abba27763dfdc013616c34afe48532551d115d1355c20bc52534dfdd"
+    },
+    "red_fox": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__red_fox.jpg",
+      "sha256": "5f5e48d509bf4518336012088ab884766685c398dc0d6b9cd6afd86f63dca2d9"
+    },
+    "pheasant": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__pheasant.jpg",
+      "sha256": "1eafd42b39c44b4e422f80958e439ba08d758e1d7dab61f1a07aab6d8b75c296"
+    },
+    "mallard_duck": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__mallard_duck.jpg",
+      "sha256": "e3756dc56dd3628a266bba15866cd2b210658fec462e666c28d80d310554c0c4"
+    },
+    "common_hawk": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__common_hawk.jpg",
+      "sha256": "0ad5affdd2432c1d6b4c74fd73675fb8399713d8fadc467ea2e922455cfa5903"
+    },
+    "hedgehog": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__hedgehog.jpg",
+      "sha256": "eda7798839b7116eb9c3d84dbc6317c9170666b7b7c4d64d5f262e49cbb8d7b3"
+    },
+    "common_lizard": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__common_lizard.jpg",
+      "sha256": "210416e0925566623d06c21040963691999865c87fcb64a76ea2c411d48ae438"
+    },
+    "common_frog": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__common_frog.jpg",
+      "sha256": "96f8b9ce39a21854e20227314e2f28c6746b0bdd16967d245ff96293e7de8aa3"
+    },
+    "bumblebee": {
+      "file": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/terrain__bumblebee.jpg",
+      "sha256": "a4070b3a42147c716b04b055d4ed6a4b0bfd3ae226f646215853614582b6be16"
+    }
+  },
+  "beforeAfter": [
+    {
+      "species": "red_deer",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/red_deer__walk.jpg",
+      "beforeSha256": "868a6040dbca31adba01713a78a2aa641ef850510ce1eb0493c08028c28c4226",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__red_deer.jpg",
+      "afterSha256": "e77708cd1dac5408cf92507f0f2b2b2fda43042a20e13961f20e9cb5114b916e",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__red_deer.jpg",
+      "contactSheetSha256": "bc12c4b7c7add165e48031387074b1ad41481f95cb90d5abf8a4e20210014e97",
+      "meanAbsDiff": 54.9206,
+      "changedPixelFraction": 0.68139,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "roe_deer",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/roe_deer__walk.jpg",
+      "beforeSha256": "73c0784ab6ff2fbf3cce2ec448da53be3ced9810d2e86c6a9586d7f869565359",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__roe_deer.jpg",
+      "afterSha256": "28eb65f334c65596a7b0d553165475e12d93a0b42eb30f95e6a84045b00e7280",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__roe_deer.jpg",
+      "contactSheetSha256": "76a4f01b4eea7195f533db36bd1162b4c93b8e80c2b5637046eae8540608bdc0",
+      "meanAbsDiff": 53.7391,
+      "changedPixelFraction": 0.82369,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "wild_boar",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/wild_boar__walk.jpg",
+      "beforeSha256": "0e3d69ae4fe11aec93491a3fe3bbc20f988017ddde423dd8378ca8c94ff0c640",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__wild_boar.jpg",
+      "afterSha256": "54a26e1134e0355bb6022254744ad4325d6174fbe57ff7ad7bd9e269831865a8",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__wild_boar.jpg",
+      "contactSheetSha256": "18ce953823a35cb9e8476df88df578303c970246b82e3bf6141c46d08db7a392",
+      "meanAbsDiff": 50.6218,
+      "changedPixelFraction": 0.8099,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "european_hare",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/european_hare__walk.jpg",
+      "beforeSha256": "ac34ca964aca680d6926c810d37e21114c299de44f7147c5c55f3de9d23d475d",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__european_hare.jpg",
+      "afterSha256": "745e23b3fb592de5389825b0d6680318ab79fccca77e3224bd3f555cc1b7127c",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__european_hare.jpg",
+      "contactSheetSha256": "e1b8effd07447a5fd74216c68a18d8b0d3eadc436b2dbec79d3130fb37c4deb2",
+      "meanAbsDiff": 53.3718,
+      "changedPixelFraction": 0.90316,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "gray_wolf",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/gray_wolf__walk.jpg",
+      "beforeSha256": "f39a1c1bf798437fc9ab678cb3ac876a902b273587e9f527c6be1fab17a9405a",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__gray_wolf.jpg",
+      "afterSha256": "ad4cc291794dd90878bbd6686e50a313534734fbc22d07a169fbd3c137fc8271",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__gray_wolf.jpg",
+      "contactSheetSha256": "b7c9ad3b5f2a9f29faa593ade4ab688fd4bef3117a9fc320615f762919fa7e9f",
+      "meanAbsDiff": 51.9454,
+      "changedPixelFraction": 0.75973,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "red_fox",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/red_fox__walk.jpg",
+      "beforeSha256": "b572609b1783fe0806fcfa0c80cdf2b3b11bd2f8ead80c56c300e040db2e05a8",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__red_fox.jpg",
+      "afterSha256": "4bdd20c0bf0180ce2409880c6bd5a946d64a945e0e6ab768963a92a96dddea1e",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__red_fox.jpg",
+      "contactSheetSha256": "ce4eef49524a2b24922dab400f27669188b3e5d61a21eaa566e871a874f5e9e0",
+      "meanAbsDiff": 53.9173,
+      "changedPixelFraction": 0.85956,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "pheasant",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/pheasant__walk.jpg",
+      "beforeSha256": "d8fa305d9aa8b7bc2f7cffaf6fb7acbcb0865673b21cdf8e8a19330fad911ed5",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__pheasant.jpg",
+      "afterSha256": "0f98ba1a15858a272369d2b56e6a6a50c4fc442c0611db37810416235ee799e1",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__pheasant.jpg",
+      "contactSheetSha256": "f9ed5c08b337a0bec42952e2955dac9ecbf627d77402a2ddf48646e1236cc706",
+      "meanAbsDiff": 54.2167,
+      "changedPixelFraction": 0.79332,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "mallard_duck",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/mallard_duck__walk.jpg",
+      "beforeSha256": "868ac1f1085c2db50ab414bd218014f24b8482e7db1bac94a5cc217e70eca979",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__mallard_duck.jpg",
+      "afterSha256": "fe67b26fd65201607dc017a4e593af5a18e100b6e7c7dc796ea5d2fd4f1e91c4",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__mallard_duck.jpg",
+      "contactSheetSha256": "fa29fbc829718adaa29bebd80d0c78b4e2962a117beb7abe0bc5ddae02942d61",
+      "meanAbsDiff": 54.5902,
+      "changedPixelFraction": 0.81671,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "common_hawk",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/common_hawk__walk.jpg",
+      "beforeSha256": "d370bb080b17b3a6714302a7bf952a75c193f15d6baab30326c25c25077c6d0e",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__common_hawk.jpg",
+      "afterSha256": "881f986f5cf51e14d24a016617a64ee6f56d9f561b64f9d13daaf3398ca68715",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__common_hawk.jpg",
+      "contactSheetSha256": "82b35454855baaa0770ef99b68974b69c66e5ba74b0064018fd63043e6642332",
+      "meanAbsDiff": 54.6745,
+      "changedPixelFraction": 0.79316,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "hedgehog",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/hedgehog__walk.jpg",
+      "beforeSha256": "b0da31fe74eafcc3b373cc4ff76dd5e6ad981073a932c83ead5b4d0132a7d452",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__hedgehog.jpg",
+      "afterSha256": "cf57e72a453ea3631845f3cc49f6ab8810d6870338d8237e64296fc41e127bed",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__hedgehog.jpg",
+      "contactSheetSha256": "40707d3faa41b8c7d7ca04a3ba0acc1cfb894ed26d5224c73a11e691f65f79a9",
+      "meanAbsDiff": 48.1635,
+      "changedPixelFraction": 0.93467,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "common_lizard",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/common_lizard__walk.jpg",
+      "beforeSha256": "ba5812d0beb9e91c2645355d39ca1b2033b41e2583796866db6161f9247e1151",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__common_lizard.jpg",
+      "afterSha256": "a8465eac752b1c6d43f4b16254252e61b02cf77d36378d018d9bd046ef3576cc",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__common_lizard.jpg",
+      "contactSheetSha256": "30a6b77d0b2c5ecdcd4c0ccb27e43fb5a834ef1dc8c3dd00a337ab5ce6ec0fe5",
+      "meanAbsDiff": 40.8093,
+      "changedPixelFraction": 0.92541,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "common_frog",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/common_frog__walk.jpg",
+      "beforeSha256": "a7af07804008e53a8e3e8705a5c41e1db69702071ca44ec6da542c48bdb16006",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__common_frog.jpg",
+      "afterSha256": "50acae2571439cdcf1bc91ed09744a7d03c76e111efcade560f941db600bc834",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__common_frog.jpg",
+      "contactSheetSha256": "b921e0b46ad291c1219989a0d1a0d9a11df91c1cae9364971e466899c34e2325",
+      "meanAbsDiff": 36.8479,
+      "changedPixelFraction": 0.9194,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    },
+    {
+      "species": "bumblebee",
+      "beforeJpeg": "docs/reports/wildlife_anatomy_biomechanics_task04_assets/animation/bumblebee__walk.jpg",
+      "beforeSha256": "689e750bce760a34ea8e304b83cd402ee902868aa2d116c4267fddbf024cf7a8",
+      "afterJpeg": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/comparison/after_flat__bumblebee.jpg",
+      "afterSha256": "b01be5827be22f348f6e66026eb6eacb2831db735d15494db66c56c6feb8df9f",
+      "contactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/before_after__bumblebee.jpg",
+      "contactSheetSha256": "097fdfc13db9807a8185d99b78eba35a2504a5ed34931c54f712825de83c4d24",
+      "meanAbsDiff": 54.4125,
+      "changedPixelFraction": 0.91794,
+      "note": "Same true-scale Task04 camera shifted to flat terrain patch; flat patch surface y=0 matches Task04 slab top y=0."
+    }
+  ],
+  "temporalSequences": [
+    {
+      "sequenceId": "bumblebee_tripod_flight",
+      "species": "bumblebee",
+      "gait": "insect_tripod_plus_four_wing_flight",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__bumblebee_tripod_flight.jpg",
+      "contactSheetSha256": "1c395110af711264e232c2d3292700228b3aee5bdcbfc52c6abae79ff6c37de9",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 0.6324,
+          "changedPixelFraction": 0.01592
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 0.8347,
+          "changedPixelFraction": 0.02151
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 0.6523,
+          "changedPixelFraction": 0.01656
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 9.9165,
+          "changedPixelFraction": 0.16958
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 2.7983,
+          "changedPixelFraction": 0.05322
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 2.7476,
+          "changedPixelFraction": 0.05428
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 2.4508,
+          "changedPixelFraction": 0.04702
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 8.9298,
+          "changedPixelFraction": 0.1659
+        }
+      ]
+    },
+    {
+      "sequenceId": "common_frog_hop_uneven",
+      "species": "common_frog",
+      "gait": "frog_hop_landing_uneven",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__common_frog_hop_uneven.jpg",
+      "contactSheetSha256": "d9b44eeebc06d37cb676770e2fe15fef27b4dff4d0b51fbbeb0dfff0da2d35c7",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 1.7543,
+          "changedPixelFraction": 0.03827
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 0.9742,
+          "changedPixelFraction": 0.02226
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 1.7098,
+          "changedPixelFraction": 0.03698
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 2.4671,
+          "changedPixelFraction": 0.04769
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 1.7157,
+          "changedPixelFraction": 0.03648
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 1.185,
+          "changedPixelFraction": 0.02524
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 1.8047,
+          "changedPixelFraction": 0.03826
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 3.355,
+          "changedPixelFraction": 0.05799
+        }
+      ]
+    },
+    {
+      "sequenceId": "common_hawk_walk_flight_landing",
+      "species": "common_hawk",
+      "gait": "raptor_walk_flight_landing",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__common_hawk_walk_flight_landing.jpg",
+      "contactSheetSha256": "5cf5dd067120f467019c04d5ff0b210f90d613a42d8e2cbc1459bad1951da60b",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 0.5817,
+          "changedPixelFraction": 0.01428
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 0.7939,
+          "changedPixelFraction": 0.01834
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 7.8923,
+          "changedPixelFraction": 0.09914
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 5.2881,
+          "changedPixelFraction": 0.0732
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 6.8098,
+          "changedPixelFraction": 0.08767
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 8.1418,
+          "changedPixelFraction": 0.09263
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 4.1588,
+          "changedPixelFraction": 0.0614
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 0.635,
+          "changedPixelFraction": 0.0147
+        }
+      ]
+    },
+    {
+      "sequenceId": "common_lizard_undulation_uneven",
+      "species": "common_lizard",
+      "gait": "reptile_undulation_uneven",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__common_lizard_undulation_uneven.jpg",
+      "contactSheetSha256": "70def371ede64fa37affcaeeb84247bf5c1cb5ac831057d9b749370ed6cf7184",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 2.0585,
+          "changedPixelFraction": 0.05346
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 2.2737,
+          "changedPixelFraction": 0.06139
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 1.796,
+          "changedPixelFraction": 0.05247
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 1.8392,
+          "changedPixelFraction": 0.05421
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 2.3921,
+          "changedPixelFraction": 0.06833
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 2.3352,
+          "changedPixelFraction": 0.06924
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 1.6773,
+          "changedPixelFraction": 0.04672
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 2.959,
+          "changedPixelFraction": 0.08592
+        }
+      ]
+    },
+    {
+      "sequenceId": "european_hare_bound_uneven",
+      "species": "european_hare",
+      "gait": "hare_bound_landing_uneven",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__european_hare_bound_uneven.jpg",
+      "contactSheetSha256": "520e9924f90560ccedffed86ea9c87f30eb580eab84da05e488ec70a008ca102",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 1.7727,
+          "changedPixelFraction": 0.04074
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 1.1783,
+          "changedPixelFraction": 0.02623
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 1.8599,
+          "changedPixelFraction": 0.04173
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 2.3013,
+          "changedPixelFraction": 0.04734
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 1.9779,
+          "changedPixelFraction": 0.0421
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 1.4216,
+          "changedPixelFraction": 0.03038
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 1.6823,
+          "changedPixelFraction": 0.03753
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 3.3457,
+          "changedPixelFraction": 0.05993
+        }
+      ]
+    },
+    {
+      "sequenceId": "hedgehog_restrained_uneven",
+      "species": "hedgehog",
+      "gait": "hedgehog_restrained_uneven",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__hedgehog_restrained_uneven.jpg",
+      "contactSheetSha256": "3ce3de0f62757f7240fdb89d90447d9e3c641e76c0cc77e47b610d427a35e57e",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 2.6182,
+          "changedPixelFraction": 0.04233
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 2.6833,
+          "changedPixelFraction": 0.04438
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 2.7974,
+          "changedPixelFraction": 0.04527
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 2.9715,
+          "changedPixelFraction": 0.04594
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 2.9243,
+          "changedPixelFraction": 0.04455
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 2.8911,
+          "changedPixelFraction": 0.04505
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 3.0853,
+          "changedPixelFraction": 0.04775
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 5.9075,
+          "changedPixelFraction": 0.08205
+        }
+      ]
+    },
+    {
+      "sequenceId": "mallard_duck_waddle_cross_slope",
+      "species": "mallard_duck",
+      "gait": "duck_waddle_cross_slope",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__mallard_duck_waddle_cross_slope.jpg",
+      "contactSheetSha256": "b2d7e9c3c19860145f93a7d09ac07974c1c1eb2063d2b25d1ec08011735e7cd7",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 1.2265,
+          "changedPixelFraction": 0.02627
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 0.646,
+          "changedPixelFraction": 0.01584
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 0.754,
+          "changedPixelFraction": 0.01971
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 1.306,
+          "changedPixelFraction": 0.02823
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 1.3118,
+          "changedPixelFraction": 0.02867
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 0.7825,
+          "changedPixelFraction": 0.02049
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 0.6694,
+          "changedPixelFraction": 0.01714
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 1.7303,
+          "changedPixelFraction": 0.03566
+        }
+      ]
+    },
+    {
+      "sequenceId": "pheasant_walk_landing",
+      "species": "pheasant",
+      "gait": "bird_walk_landing",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__pheasant_walk_landing.jpg",
+      "contactSheetSha256": "7d1ae5316176f28fd795bcacb23928c37206bb60e5ad02f0ccc7bf34127c83dd",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 5.941,
+          "changedPixelFraction": 0.08314
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 6.2097,
+          "changedPixelFraction": 0.0853
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 4.6526,
+          "changedPixelFraction": 0.06655
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 2.7121,
+          "changedPixelFraction": 0.04631
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 0.9767,
+          "changedPixelFraction": 0.02367
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 0.7867,
+          "changedPixelFraction": 0.02015
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 0.8561,
+          "changedPixelFraction": 0.02136
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 6.7901,
+          "changedPixelFraction": 0.0881
+        }
+      ]
+    },
+    {
+      "sequenceId": "red_deer_trot_uphill",
+      "species": "red_deer",
+      "gait": "quadruped_trot_slope",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__red_deer_trot_uphill.jpg",
+      "contactSheetSha256": "5798d1107abb572df5c9e08b2b208e2fa6c8134c373d88bac152978ea663f071",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 2.6551,
+          "changedPixelFraction": 0.05471
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 2.6294,
+          "changedPixelFraction": 0.05373
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 2.7189,
+          "changedPixelFraction": 0.05691
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 2.1389,
+          "changedPixelFraction": 0.0446
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 2.3782,
+          "changedPixelFraction": 0.04757
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 2.6263,
+          "changedPixelFraction": 0.05215
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 2.2307,
+          "changedPixelFraction": 0.04782
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 6.1792,
+          "changedPixelFraction": 0.095
+        }
+      ]
+    },
+    {
+      "sequenceId": "red_deer_walk_uneven",
+      "species": "red_deer",
+      "gait": "quadruped_walk_uneven",
+      "frameCount": 8,
+      "committedContactSheet": "docs/reports/wildlife_anatomy_biomechanics_task05_assets/contact_sheets/temporal__red_deer_walk_uneven.jpg",
+      "contactSheetSha256": "543394e83de17160bd0f961f2c9219c58381e3b52203cc6fbbe30ffa70bad0e8",
+      "uniqueFrameHashes": 8,
+      "frameDiffs": [
+        {
+          "pair": [
+            0,
+            1
+          ],
+          "meanAbsDiff": 1.9004,
+          "changedPixelFraction": 0.04183
+        },
+        {
+          "pair": [
+            1,
+            2
+          ],
+          "meanAbsDiff": 2.496,
+          "changedPixelFraction": 0.04816
+        },
+        {
+          "pair": [
+            2,
+            3
+          ],
+          "meanAbsDiff": 2.3733,
+          "changedPixelFraction": 0.04814
+        },
+        {
+          "pair": [
+            3,
+            4
+          ],
+          "meanAbsDiff": 2.3353,
+          "changedPixelFraction": 0.04781
+        },
+        {
+          "pair": [
+            4,
+            5
+          ],
+          "meanAbsDiff": 2.1984,
+          "changedPixelFraction": 0.0449
+        },
+        {
+          "pair": [
+            5,
+            6
+          ],
+          "meanAbsDiff": 3.0461,
+          "changedPixelFraction": 0.05586
+        },
+        {
+          "pair": [
+            6,
+            7
+          ],
+          "meanAbsDiff": 2.5707,
+          "changedPixelFraction": 0.05154
+        },
+        {
+          "pair": [
+            7,
+            0
+          ],
+          "meanAbsDiff": 5.9621,
+          "changedPixelFraction": 0.09031
+        }
+      ]
+    }
+  ],
+  "visualInspectionChecklist": [
+    "foot sliding / planted stance stability",
+    "floating or penetration relative to terrain",
+    "incorrect foot orientation vs local ground normal + rest yaw",
+    "knee/elbow inversion or joint limit violation",
+    "unnatural stretching / segment length drift",
+    "contact discontinuities at stance/swing or terrain sample changes",
+    "torso pitch/roll instability or snapping",
+    "head/neck instability",
+    "tail/wing attachment",
+    "SDF primitive interpenetration",
+    "silhouette degradation vs Task 04"
+  ]
+}

@@ -1182,6 +1182,31 @@ approximation, deterministic snapshot-derived transitions/wing phase) are in
 \fpath{docs/reports/wildlife_anatomy_biomechanics_task04_articulation_gaits.tex}.
 
 
+\paragraph{Task 05 wildlife terrain-conforming locomotion and full limb-chain contact evidence.}
+The dedicated terrain-contact suite
+(\fpath{tests/wildlife_terrain_contact_test.cpp},
+\code{scripts/test_wildlife_terrain_contact.sh}) passes 82 checks with zero
+failures, covering the read-only ground-provider contract and adapters
+(HeightFunction, ColumnGrid, SDF octree sign/bounds/ceilings/resolution,
+analytic patches), explicit invalid queries, Task 04 planar fallback and
+idle/rest byte regression, per-foot terrain stance/swing/landing/independent
+normals, uneven/partial/unreachable/steep/heading cases, bounded
+multi-segment chains, support adaptation, all 13 species $\times$ 6 terrains,
+hop/flight, LOD query budgets, cache revision invalidation/reuse and unchanged
+192\,B/2048/8192 budgets. Genuine Maximum captures under
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task05_assets/} exercise the
+committed six-patch analytic HeightMapDistanceFunction SDF scene
+(\fpath{assets/scenes/wildlife-terrain-validation.vkscene}) with all 13
+species on flat/uphill/downhill/cross-slope/uneven/step, deterministic
+temporal sequences, and true-scale Task 04 before/after flat comparisons,
+with camera manifest, metadata/SHA-256 and server logs. Benchmark JSON
+(\fpath{...task05_assets/metadata/measurements.json}) records query latency,
+planar-vs-terrain pose/build timings, per-LOD query counts, cache reuse and
+multi-animal/hedgehog occupancy. Full architecture, query contract, provider
+limitations, threading/lifetime guarantees and remaining limits are in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task05_terrain_contact.tex}.
+
+
 \paragraph{Phase 16 insect ecology validation and runtime evidence.}
 \fpath{scripts/test_insect_ecology.sh} passes 126 checks with zero failures.
 The pollinator-removal scenario (1-year establishment + 7-year coupled

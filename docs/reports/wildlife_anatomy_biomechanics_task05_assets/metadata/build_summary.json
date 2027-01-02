@@ -1,0 +1,12 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task05-build-summary-v1",
+  "recordedUtc": "2027-01-02T12:09:47Z",
+  "debugBuild": "make -j8 debug exit 0 (logs/build.log copied to metadata/build_debug.log)",
+  "buildLogWarnings": 20,
+  "taskSourceWarnings": 0,
+  "shaderCompileLog": "metadata/shaders.log",
+  "spirvValSummary": "spirv_val_total=88 failures=0",
+  "spirvValLog": "metadata/spirv_val.log",
+  "makeDocs": "make docs exit 0; handbook built to logs/handbook/main.pdf (log metadata/make_docs.log)",
+  "reportPdf": "logs/reports/wildlife-anatomy-biomechanics-task05/wildlife_anatomy_biomechanics_task05_terrain_contact.pdf"
+}
