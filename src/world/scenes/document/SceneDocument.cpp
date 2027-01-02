@@ -231,7 +231,10 @@ bool SceneDocument::validate(std::string* error,
         return fail("weatherSimulation: " + weatherError);
     if (sceneType.empty()) return fail("scene type is empty");
     if (sceneName.empty()) return fail("scene name is empty");
-    if (!std::isfinite(worldSize) || worldSize <= 0.0f || worldSize > 1.0e7f)
+    // Planetary scenes use a 2^24 m (16,777,216 m) Earth root cube; keep a
+    // bounded sanity ceiling while allowing that scale.
+    if (!std::isfinite(worldSize) || worldSize <= 0.0f ||
+        worldSize > 3.0e7f)
         return fail("scene worldSize invalid");
     if (!std::isfinite(chunkSize) || chunkSize <= 0.0f || chunkSize > worldSize)
         return fail("scene chunkSize invalid");

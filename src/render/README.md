@@ -48,3 +48,16 @@ Layout transitions and memory visibility use `vkCmdPipelineBarrier2` with
 explicit stage/access masks. `vkDeviceWaitIdle` / `vkQueueWaitIdle` are not used
 in the render loop; resources retire through `deferDestroyUntilFence()` and
 `SubmissionTracker`.
+
+## Global Earth globe pass (TASK 03)
+
+`src/render/passes/earth/EarthGlobeRenderer` renders the persistent Level-A
+global Earth representation (`EarthGlobalRepresentation` map + exact
+`EarthTerrainSdf` field) through `shaders/renderer/earth/EarthGlobe.frag` inside
+the existing solid color+depth scope. `MyApp` prepares it from the active
+`earth-global` scene (`EarthPlanetaryBody`/global map/lighting UBO) and draws
+it after local octree shading with depth test `LESS` + depth write, so complete
+Earth is visible with zero terrain chunks while closer refined Earth octree
+chunks stay on top. No separate terrain/water engine or render pass stack is
+added. See `src/render/passes/earth/README.md` and
+`docs/specs/earth-global-planetary-representation.md`.

@@ -26,6 +26,11 @@
 // behind a hit costs only its AABB test. Exact: the caller only passes a hit
 // distance produced by the same field, and a first crossing at or beyond it can
 // never be the nearest.
+// Primary-active trace budget ceiling (Trace.frag / telemetry). The legacy
+// 1024 clamp exhausted rays crossing a dense 32 m Earth maximum-tier patch; the
+// shading modules keep their own continuation clamp unchanged.
+const int RM_PRIMARY_MAX_STEPS = 16384;
+
 bool rmMarchRoot(uint root, vec3 ro, vec3 rd, vec3 invRd,
                  float tMax, bool haveRootInterval, float rootT0, float rootT1,
                  float tStart,
@@ -760,7 +765,7 @@ bool rmTraversePrimaryFrom(vec3 ro, vec3 rd, float tStart,
     // above the knob, so lowering the budget also bounds displaced roots.
     // Shadow rays read their own budget (solidShadowTrace) and are unaffected.
     const int primaryBudget =
-        clamp(int(pc.primarySteps), RM_PRIMARY_MIN_STEPS, RM_MAX_STEPS);
+        clamp(int(pc.primarySteps), RM_PRIMARY_MIN_STEPS, RM_PRIMARY_MAX_STEPS);
     const int displacedBudget = min(RM_DISPLACEMENT_STEPS, primaryBudget);
 
     RmRootInterval iv[RM_MAX_ROOTS];

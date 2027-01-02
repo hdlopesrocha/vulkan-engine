@@ -24,6 +24,7 @@
 #include "src/render/passes/post/PostProcessSurfaceResources.hpp"
 #include "src/render/passes/volumetric/VolumetricSunlightRenderer.hpp"
 #include "src/render/passes/matrix/MatrixSphereRenderer.hpp"
+#include "src/render/passes/earth/EarthGlobeRenderer.hpp"
 #include "src/render/passes/sky/SkyRenderer.hpp"
 #include "src/render/passes/debug/DebugCubeRenderer.hpp"
 #include "src/render/passes/debug/DebugSDFRenderer.hpp"
@@ -145,6 +146,9 @@ void SceneRenderer::cleanup(VulkanApp* app) {
     }
     if (matrixSphereRenderer) {
         matrixSphereRenderer->cleanup(app);
+    }
+    if (earthGlobeRenderer) {
+        earthGlobeRenderer->cleanup(app);
     }
     if (waterRenderer && app) {
         waterRenderer->cleanup(app);
@@ -451,6 +455,7 @@ SceneRenderer::SceneRenderer() :
     postProcessRenderer(std::make_unique<PostProcessRenderer>()),
     volumetricSunlightRenderer(std::make_unique<VolumetricSunlightRenderer>()),
     matrixSphereRenderer(std::make_unique<MatrixSphereRenderer>()),
+    earthGlobeRenderer(std::make_unique<EarthGlobeRenderer>()),
     solidRenderer(std::make_unique<SolidRenderer>()),
     waterRenderer(std::make_unique<WaterRenderer>()),
     videoRenderer(std::make_unique<VideoRenderer>()),

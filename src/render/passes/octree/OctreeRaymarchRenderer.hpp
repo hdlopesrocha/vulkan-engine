@@ -138,8 +138,8 @@ public:
     // 1024 reproduces the historical march bit for bit; the shadow budget has
     // its own constants and is not affected.
     static constexpr uint32_t kPrimaryStepsMin = 64;
-    static constexpr uint32_t kPrimaryStepsMax = 1024;
-    static constexpr uint32_t kPrimaryStepsDefault = 1024;
+    static constexpr uint32_t kPrimaryStepsMax = 16384;
+    static constexpr uint32_t kPrimaryStepsDefault = 16384;
 
     // PushConstants::flags bits (shared with RaymarchPrelude.glsl RM_FLAG_*).
     // Exact optimizations are on by default and can be disabled together for

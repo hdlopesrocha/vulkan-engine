@@ -118,7 +118,8 @@ stages the directory to `bin/assets/scenes/`.
   `human-character`, `human-anatomy-validation`, `tree-lab-validation`, `brush-showcase` and `matrix-sphere`).
 - `sceneName` is the scene's authored name; `metadata.name` is the document
   name. `worldSize`/`chunkSize` are positive recipe bounds with
-  `chunkSize <= worldSize`; `seed` is a decimal string (a non-negative JSON
+  `chunkSize <= worldSize` (world size up to 30,000,000 m supports planetary
+  root cubes such as Earth's 2^24 m); `seed` is a decimal string (a non-negative JSON
   number is also accepted on read).
 - `sceneConfiguration`, `terrainConfiguration`, `initialEnvironment`,
   `proceduralSeeds`, `materials` and `dependencyVersions` are JSON objects.
@@ -584,6 +585,13 @@ objects and programs.
     edits on the opaque terrain. No georeference fields or model geometry remain
     in the scene documents or C++ loaders.
   - **Madeira River Cinematic** (`madeira-river-cinematic`):
+- `earth-global.vkscene` (`sceneKind: "earth-global"`): persistent global
+  Earth representation (`EarthGlobalScene`): terrain seed/relief scales,
+  global map dimensions, Earth LOD cells/radii, visible refinement radius and
+  optional `residencyStorePath`; global map builds immediately with zero terrain
+  chunks and camera movement drives bounded Earth-local refinement. Framed by
+  `VULKAN_EARTH_VIEW=space|globe|regional|local|surface|ocean|coast`; selected
+  by `VULKAN_EARTH_SCENE=1`.
 - `moon-terrain.vkscene` (`sceneKind: "moon-terrain"`): persistent Moon-local
     SDF octree built by `MoonTerrainScene` from `terrainSeed`/crater/relief/LOD
     configuration; select `VULKAN_MOON_VIEW=far|regional|local|surface` for the

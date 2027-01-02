@@ -187,6 +187,8 @@
 #include "src/app/controllers/BrickTextRuntime.hpp"
 #include "src/app/controllers/MatrixSphereRuntime.hpp"
 #include "src/render/passes/matrix/MatrixSphereRenderer.hpp"
+#include "src/render/passes/earth/EarthGlobeRenderer.hpp"
+#include "src/world/scenes/components/EarthGlobalScene.hpp"
 #include "src/app/controllers/HumanCharacterStudioController.hpp"
 #include "src/app/controllers/ClothesLabController.hpp"
 #include "src/core/character/CharacterAnatomyProfile.hpp"
@@ -4548,6 +4550,9 @@ public:
                    std::getenv("VULKAN_MOON_SURFACE_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kMoonTerrainType, {});
             std::cout << "[MyApp::setup] Lunar terrain scene selected\n";
+        } else if (std::getenv("VULKAN_EARTH_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(scene::kEarthGlobalType, {});
+            std::cout << "[MyApp::setup] Earth global planetary scene selected\n";
         } else {
             // Empty scene is a valid ready state; the manager's initial tab
             // is already marked ready and the renderer presents an empty world.
@@ -4620,6 +4625,8 @@ public:
     bool activeSceneIsOpenWorld() const;
     bool activeSceneIsBrickText() const;
     bool activeSceneIsMatrixSphere() const;
+    bool activeSceneIsEarthGlobal() const;
+    const EarthGlobalScene* activeEarthGlobalScene() const;
     bool activeSceneIsHumanCharacter() const;
     bool activeSceneIsClothesLab() const;
     bool activeSceneIsClothesLabShowcase() const;
@@ -6350,6 +6357,88 @@ public:
                     solidW, solidH);
             }
         }
+        // Persistent global Earth globe pass: prepare the compact map
+        // upload + UBO on the main thread before the async solid task. Only
+        // active while the earth-global scene is loaded.
+        if (sceneRenderer && sceneRenderer->earthGlobeRenderer &&
+            activeSceneIsEarthGlobal()) {
+            const EarthGlobalScene* earthScene = activeEarthGlobalScene();
+            if (earthScene && earthScene->earthBody() &&
+                earthScene->globalRepresentation() &&
+                earthScene->globalRepresentation()->mapBuilt() &&
+                sceneRenderer->solidRenderer) {
+                EarthGlobeRenderer* globe =
+                    sceneRenderer->earthGlobeRenderer.get();
+                if (!globe->ready()) globe->init(this);
+                if (globe->ready()) {
+                    const EarthGlobalRepresentation& global =
+                        *earthScene->globalRepresentation();
+                    EarthGlobeRenderer::FrameParams params;
+                    params.mapPixels = &global.mapPixels();
+                    params.mapWidth = global.mapWidth();
+                    params.mapHeight = global.mapHeight();
+                    params.dataRevision = global.dataRevision();
+                    params.planetCentreLocal = glm::vec3(0.0f);
+                    params.referenceRadiusMeters = static_cast<float>(
+                        earthScene->earthBody()->radiusMeters());
+                    params.maxReliefMeters =
+                        global.terrain().maxReliefMeters();
+                    params.seaLevelMeters =
+                        global.parameters().seaLevelMeters;
+                    params.planetFixedToLocal =
+                        glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+                    glm::vec3 sunDir = -uboStatic.lightDirection;
+                    if (glm::length(sunDir) < 1.0e-5f) {
+                        const glm::vec3 camDir = glm::length(
+                            uboStatic.viewPosition) > 1.0e-5f
+                            ? glm::normalize(uboStatic.viewPosition)
+                            : glm::vec3(0.0f, 0.0f, 1.0f);
+                        sunDir = glm::normalize(
+                            camDir + glm::vec3(0.25f, 0.35f, 0.2f));
+                    }
+                    params.sunDirectionTowardSun = glm::normalize(sunDir);
+                    params.sunColor = uboStatic.lightColor;
+                    params.sunIntensity = 1.0f;
+                    params.ambientStrength = 0.08f;
+                    params.viewProjection = uboStatic.viewProjection;
+                    params.invViewProjection = uboStatic.invViewProjection;
+                    params.cameraPosition = uboStatic.viewPosition;
+                    params.cameraForward = camera.getForward();
+                    params.cameraRight = camera.getRight();
+                    params.cameraUp = camera.getUp();
+                    const float tanHalfFovY = std::tan(glm::radians(
+                        std::clamp(camera.getFovYDegrees(), 1.0f, 179.0f) *
+                        0.5f));
+                    const uint32_t solidW =
+                        sceneRenderer->solidRenderer->getRenderWidth();
+                    const uint32_t solidH =
+                        sceneRenderer->solidRenderer->getRenderHeight();
+                    params.tanHalfFovY = tanHalfFovY;
+                    params.tanHalfFovX = tanHalfFovY *
+                        (static_cast<float>(solidW) /
+                         static_cast<float>(std::max(solidH, 1u)));
+                    if (earthScene->terrainInitialized() &&
+                        earthScene->terrainOctree()) {
+                        const auto regions =
+                            earthScene->terrainOctree()->activeRefinedRegions();
+                        params.refinedRegionCount = static_cast<int>(
+                            std::min<std::size_t>(regions.size(), 8u));
+                        for (int ri = 0; ri < params.refinedRegionCount; ++ri) {
+                            const EarthRefinementRegion& r =
+                                regions[static_cast<std::size_t>(ri)];
+                            params.refinedTerrainRegions[
+                                static_cast<std::size_t>(ri)] = glm::vec4(
+                                r.centerPlanetFixed.x, r.centerPlanetFixed.y,
+                                r.centerPlanetFixed.z, r.regionRadiusMeters);
+                        }
+                    }
+                    params.timeSeconds = mainTime;
+                    params.width = solidW;
+                    params.height = solidH;
+                    globe->prepareFrame(this, frameIdx, params);
+                }
+            }
+        }
         // T6 ubo bucket: projection rebuild + uboStatic field build + upload +
         // per-window UBO/table refresh above.
         profiler_.times().cpuRecordUbo = cpuRecordMsSince(cpuRecordT0);
@@ -7207,6 +7296,17 @@ public:
                         // Telemetry/skip frames: interval 0/1 owns the whole
                         // march (or the skipped terrain draw).
                         profiler_.markBottom(shadeCmd, frameIdx, 1);
+                    }
+
+                    // Persistent global Earth sphere: drawn after local
+                    // solid/water shading with depth test LESS so refined
+                    // octree chunks closer than the global fallback stay and
+                    // every pixel without local chunks shows complete Earth.
+                    if (this->activeSceneIsEarthGlobal() &&
+                        this->sceneRenderer->earthGlobeRenderer &&
+                        this->sceneRenderer->earthGlobeRenderer->ready()) {
+                        this->sceneRenderer->earthGlobeRenderer->draw(
+                            shadeCmd, frameIdx, solidW, solidH);
                     }
 
                     // Tree impostor billboards: opaque cutout quads in the

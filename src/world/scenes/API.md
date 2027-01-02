@@ -50,7 +50,7 @@ and scene helpers. Include the owning header directly.
 - `SceneCameraPose` (`SceneCameraPose.hpp`): `valid`, `position`,
   `orientation`, `farPlane`; `makeSceneCameraPose(position, yawDeg, pitchDeg,
   rollDeg)`.
-- `SceneType` (`SceneType.hpp`): id/display/category/presentation flags (including `kVolumetricSunlightType = "volumetric-sunlight"`, `kWallDestructionType = "wall-destruction"`, `kRealBrickWallDestructionType = "real-brick-wall-destruction"`, `kMadeiraRiverCinematicType = "madeira-river-cinematic"`, `kBrushShowcaseType = "brush-showcase"`, `kTreeLabValidationType = "tree-lab-validation"`, `kArchitectureLabType = "architecture-lab"`, `kReligiousArchitectureLabType = "religious-architecture-lab"`, `kGardenLabType = "garden-lab"`, `kAgricultureLabType = "agriculture-lab"` and `kMoonTerrainType = "moon-terrain"`),
+- `SceneType` (`SceneType.hpp`): id/display/category/presentation flags (including `kVolumetricSunlightType = "volumetric-sunlight"`, `kWallDestructionType = "wall-destruction"`, `kRealBrickWallDestructionType = "real-brick-wall-destruction"`, `kMadeiraRiverCinematicType = "madeira-river-cinematic"`, `kBrushShowcaseType = "brush-showcase"`, `kTreeLabValidationType = "tree-lab-validation"`, `kArchitectureLabType = "architecture-lab"`, `kReligiousArchitectureLabType = "religious-architecture-lab"`, `kGardenLabType = "garden-lab"`, `kAgricultureLabType = "agriculture-lab"` and `kMoonTerrainType = "moon-terrain"` and `kEarthGlobalType = "earth-global"`),
   `makeBuilder(const LoadOptions&)`, `cameraPose(const LoadOptions&)`,
   authoritative `SceneDocument`.
 - `SceneEnvironment` (`SceneEnvironment.hpp`): per-scene sky/cloud/atmosphere/

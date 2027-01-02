@@ -4213,6 +4213,18 @@ bool MyApp::activeSceneIsMatrixSphere() const {
     return type != nullptr && type->id == scene::kMatrixSphereType;
 }
 
+bool MyApp::activeSceneIsEarthGlobal() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
+    const scene::SceneType* type = sceneManager_->activeType();
+    return type != nullptr && type->id == scene::kEarthGlobalType;
+}
+
+const EarthGlobalScene* MyApp::activeEarthGlobalScene() const {
+    if (!sceneManager_ || sceneManager_->tabCount() == 0) return nullptr;
+    SceneContentBuilder* builder = sceneManager_->activeTab().builder();
+    return builder ? builder->earthGlobalScene() : nullptr;
+}
+
 bool MyApp::activeSceneIsHumanCharacter() const {
     if (!sceneManager_ || sceneManager_->tabCount() == 0) return false;
     const scene::SceneType* type = sceneManager_->activeType();

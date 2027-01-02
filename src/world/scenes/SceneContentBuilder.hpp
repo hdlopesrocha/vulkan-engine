@@ -35,6 +35,7 @@ class HydrologyEvolutionField;
 class HydrologyEvolvedTerrainSurface;
 class IEventHandler;
 class SceneDocument;
+class EarthGlobalScene;
 
 class SceneContentBuilder {
 public:
@@ -103,6 +104,10 @@ public:
     virtual std::vector<LayerFoliageBinding> layerFoliage() const {
         return {};
     }
+
+    // Optional Earth global planetary runtime (non-null only for the
+    // "earth-global" scene component). Read-only; owned by the builder.
+    virtual const EarthGlobalScene* earthGlobalScene() const { return nullptr; }
 
     // Preferred view for the scene this loader produces. Called on the main
     // thread before the background build starts; an explicit VULKAN_CAMERA

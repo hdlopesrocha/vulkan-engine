@@ -15,6 +15,7 @@
 // a `program`, terrain/forest/landmark/plant recipe parameters or a runtime
 // view such as the Test shape picker / Procedural Texture Lab viewer). This
 // class dispatches those generic components in deterministic order.
+class EarthGlobalScene;
 class WildlifeWorld;
 class WildlifeRenderSnapshot;
 class InsectEcologyWorld;
@@ -83,6 +84,11 @@ public:
     std::vector<size_t> processPendingEvents() override;
     std::shared_ptr<sceneforest::SceneForestBuild> takePendingSceneForest()
         override;
+
+    // Earth scene component accessor (null unless the active scene kind is
+    // "earth-global"). Exposes the persistent Earth body, global representation
+    // and terrain residency to the renderer/animation host.
+    const EarthGlobalScene* earthGlobalScene() const override;
 
     const std::string& error() const;
 

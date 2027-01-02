@@ -50,6 +50,32 @@ layout(location = 0) out vec4 outHitPosT;      // xyz = world position, w = t
 layout(location = 1) out vec4 outHitNormalNode; // xyz = geometric normal, w = node index
 layout(location = 2) out vec4 outHitMeta;      // x = root, y = material, z = flags, w = march iterations
 
+// Reconstruct the primary camera ray from the view-projection rotation rows
+// and projection scales. The historical inverse(viewProjection) * far-plane
+// form cancels planet-scale translations (millions of metres) in float32 and
+// returns zero/NaN beyond the far-plane precision limit, which rotates local
+// terrain rays in planet-fixed scenes. Rows 0/1 of viewProjection contain only
+// the camera right/up axes scaled by the projection, so this reconstruction is
+// exact at any camera distance. The engine builds every projection with a
+// Vulkan Y flip (proj[1][1] *= -1): row1 = -sy * camera-up and ndc.y grows
+// downward in framebuffer space.
+vec3 rmTraceCameraRayDirection(vec2 ndc) {
+    vec3 row0 = vec3(ubo.viewProjection[0][0], ubo.viewProjection[1][0],
+                     ubo.viewProjection[2][0]);
+    vec3 row1 = vec3(ubo.viewProjection[0][1], ubo.viewProjection[1][1],
+                     ubo.viewProjection[2][1]);
+    float sx = length(row0);
+    float sy = length(row1);
+    vec3 right = sx > 1.0e-8 ? row0 / sx : vec3(1.0, 0.0, 0.0);
+    vec3 up = sy > 1.0e-8 ? -row1 / sy : vec3(0.0, 1.0, 0.0);
+    right = normalize(right - up * dot(right, up));
+    vec3 forward = normalize(cross(up, right));
+    float tanX = sx > 1.0e-8 ? 1.0 / sx : 1.0;
+    float tanY = sy > 1.0e-8 ? 1.0 / sy : 1.0;
+    return normalize(forward + right * (ndc.x * tanX) -
+                     up * (ndc.y * tanY));
+}
+
 const float RM_HIT_RECORD_FLAG_HIT = 1.0;
 const float RM_HIT_RECORD_FLAG_DYNAMIC_HIT = 3.0;
 
@@ -57,11 +83,8 @@ void main() {
     vec2 extent = max(pc.viewport.xy, vec2(1.0));
     vec2 ndc = gl_FragCoord.xy / extent * 2.0 - 1.0;
 
-    vec4 farPoint = ubo.invViewProjection * vec4(ndc, 1.0, 1.0);
-    if (abs(farPoint.w) < 1e-8) discard;
-
     vec3 ro = ubo.viewPosition;
-    vec3 rd = normalize(farPoint.xyz / farPoint.w - ro);
+    vec3 rd = rmTraceCameraRayDirection(ndc);
 
     float nearestT = 1.0e30;
     uint nearestNode = 0u;

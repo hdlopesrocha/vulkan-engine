@@ -889,9 +889,10 @@ void OctreeRaymarchRenderer::init(VulkanApp* app) {
     // at run time, so 1024/512/256/128 can be compared without editing the
     // shader (a shader edit invalidates the RADV pipeline cache and can cost
     // minutes of recompilation). Read once here; the value travels in
-    // PushConstants::primarySteps. The compiled-in default is 1024, which is
-    // the shader's RM_MAX_STEPS, so an unset environment marches exactly like
-    // the historical build. Shadow rays keep their separate budget.
+    // PushConstants::primarySteps. The compiled-in default is 16384, matching the
+    // primary trace ceiling RM_PRIMARY_MAX_STEPS so dense Earth maximum-tier
+    // 32 m patches do not exhaust primary rays; the shading continuation keeps
+    // its own RM_MAX_STEPS clamp. Shadow rays keep their separate budget.
     if (const char* stepsEnv = std::getenv("VULKAN_PRIMARY_STEPS")) {
         char* end = nullptr;
         const long requested = std::strtol(stepsEnv, &end, 10);

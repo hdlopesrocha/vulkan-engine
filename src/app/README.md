@@ -341,3 +341,13 @@ selects the initial framing tier (`far`, `regional`, `local`, `surface`); an
 explicit `VULKAN_CAMERA` still overrides it. The scene uses the existing octree
 raymarcher, SDF shadows and material/lighting path; `scripts/capture_moon_octree.sh`
 captures Maximum-quality evidence under `logs/moon-persistent-octree/`.
+
+The `earth-global` scene (`assets/scenes/earth-global.vkscene`, selected by
+`VULKAN_EARTH_SCENE=1`, framed by `VULKAN_EARTH_VIEW=space|globe|regional|local|surface|ocean|coast`)
+is prepared by `MyApp` through `SceneRenderer::earthGlobeRenderer`: the
+persistent Earth body/global map from `EarthGlobalScene` is uploaded only on
+map revision change, and the globe pass is drawn inside the existing solid
+color+depth scope after local octree shading with depth test `LESS`, keeping
+zero terrain chunks at space/global distances while local refined chunks stay
+on top near the surface. `VULKAN_EARTH_SCENE=1` and `VULKAN_EARTH_VIEW` are
+also accepted scene/UI selection hooks.

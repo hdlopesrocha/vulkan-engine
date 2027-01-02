@@ -72,7 +72,10 @@
 #include "src/world/scenes/components/MadeiraTerrain.hpp"
 #include "src/world/scenes/components/TreeLabValidationScene.hpp"
 #include "src/world/scenes/components/MoonTerrainScene.hpp"
+#include "src/world/scenes/components/EarthGlobalScene.hpp"
 #include "src/world/planetary/MoonTerrainSdf.hpp"
+#include "src/world/planetary/EarthTerrainSdf.hpp"
+#include "src/core/animation/PlanetaryTrajectoryKey.hpp"
 #include "src/world/scenes/components/OpenWorldTerrain.hpp"
 #include "src/world/scenes/document/SceneDocumentCamera.hpp"
 #include "src/core/io/DocumentJson.hpp"
@@ -189,6 +192,7 @@ struct SceneDocumentScene::Impl {
     std::unique_ptr<AgricultureLabScene> agricultureLab;
     std::unique_ptr<BuildingPlacementScene> buildingPlacement;
     std::unique_ptr<MoonTerrainScene> moonTerrain;
+    std::unique_ptr<EarthGlobalScene> earthGlobalScene;
     SceneContentBuilder* activeComponent = nullptr;
 
     // Test scene foliage binding.
@@ -202,7 +206,7 @@ struct SceneDocumentScene::Impl {
                                 madeira || madeiraCinematic ||
                                 treeLabValidation || desert || architectureLab ||
                                 religiousLab || gardenLab || agricultureLab ||
-                                buildingPlacement || moonTerrain))
+                                buildingPlacement || moonTerrain || earthGlobalScene))
             return;
         document = doc;
         program.reset();
@@ -219,6 +223,7 @@ struct SceneDocumentScene::Impl {
         agricultureLab.reset();
         buildingPlacement.reset();
         moonTerrain.reset();
+        earthGlobalScene.reset();
         activeComponent = nullptr;
         if (!doc) return;
         if (doc->configObject("program") ||
@@ -321,6 +326,10 @@ struct SceneDocumentScene::Impl {
             moonTerrain = std::make_unique<MoonTerrainScene>(options);
             if (sharedDoc) moonTerrain->setSceneDocument(sharedDoc);
             activeComponent = moonTerrain.get();
+        } else if (kind == "earth-global") {
+            earthGlobalScene = std::make_unique<EarthGlobalScene>(options);
+            if (sharedDoc) earthGlobalScene->setSceneDocument(sharedDoc);
+            activeComponent = earthGlobalScene.get();
         }
     }
 
@@ -1175,6 +1184,85 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
     std::string sceneKind;
     documentJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
     const auto& opt = impl_->options;
+    if (sceneKind == "earth-global") {
+        const char* viewEnv = std::getenv("VULKAN_EARTH_VIEW");
+        const std::string view = viewEnv != nullptr ? viewEnv : "space";
+        EarthTerrainParameters params;
+        if (const auto* seedNode = doc->configMember("terrainSeed")) {
+            if (seedNode->type == geojson::Value::Type::Number &&
+                std::isfinite(seedNode->number) && seedNode->number >= 0.0)
+                params.seed = static_cast<std::uint64_t>(
+                    std::llround(seedNode->number));
+        }
+        EarthTerrainSdf terrain(params);
+        auto latLonDirection = [](float latitudeDeg, float longitudeDeg) {
+            const float lat = glm::radians(latitudeDeg);
+            const float lon = glm::radians(longitudeDeg);
+            const float cosLat = std::cos(lat);
+            return glm::normalize(glm::vec3(cosLat * std::cos(lon),
+                                            std::sin(lat),
+                                            cosLat * std::sin(lon)));
+        };
+        auto lookPose = [&](const glm::vec3& position, const glm::vec3& target,
+                            const glm::vec3& up, float farPlane) {
+            PlanetaryTrajectoryKey key = PlanetaryTrajectoryKey::fromLookAt(
+                0.0, PlanetaryReferenceFrame::AstronomicalInertial,
+                glm::dvec3(position), glm::dvec3(target), glm::dvec3(up),
+                55.0, 0.0);
+            SceneCameraPose pose;
+            pose.valid = true;
+            pose.position = position;
+            pose.orientation = glm::normalize(glm::quat(
+                static_cast<float>(key.orientation.w),
+                static_cast<float>(key.orientation.x),
+                static_cast<float>(key.orientation.y),
+                static_cast<float>(key.orientation.z)));
+            pose.farPlane = farPlane;
+            return pose;
+        };
+        if (view == "space" || view == "globe") {
+            const glm::vec3 dir = latLonDirection(20.0f, 5.0f);
+            const float surfaceRadius = terrain.surfaceRadiusAtDirection(dir);
+            const float altitude = 9000000.0f;
+            return lookPose(dir * (surfaceRadius + altitude), glm::vec3(0.0f),
+                            glm::vec3(0.0f, 1.0f, 0.0f), 32000000.0f);
+        }
+        float latitude = 48.0f;
+        float longitude = -100.0f;
+        float altitude = 300000.0f;
+        float farPlane = 6000000.0f;
+        bool oblique = false;
+        if (view == "regional") {
+            latitude = 10.0f; longitude = 20.0f; altitude = 300000.0f;
+            farPlane = 6000000.0f;
+        } else if (view == "local") {
+            latitude = 48.0f; longitude = -100.0f; altitude = 20000.0f;
+            farPlane = 500000.0f; oblique = true;
+        } else if (view == "surface" || view == "maximum") {
+            latitude = 48.0f; longitude = -100.0f; altitude = 420.0f;
+            farPlane = 90000.0f; oblique = true;
+        } else if (view == "ocean") {
+            latitude = 0.0f; longitude = -30.0f; altitude = 25000.0f;
+            farPlane = 500000.0f; oblique = true;
+        } else if (view == "coast") {
+            latitude = 40.0f; longitude = -78.0f; altitude = 6000.0f;
+            farPlane = 200000.0f; oblique = true;
+        }
+        const glm::vec3 dir = latLonDirection(latitude, longitude);
+        const glm::vec3 surfacePoint = terrain.surfacePointAtDirection(dir);
+        const float surfaceRadius = terrain.surfaceRadiusAtDirection(dir);
+        const glm::vec3 up = dir;
+        const glm::vec3 position = dir * (surfaceRadius + altitude);
+        glm::vec3 target = surfacePoint;
+        if (oblique) {
+            const glm::vec3 reference =
+                std::fabs(dir.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f)
+                                        : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 east = glm::normalize(glm::cross(dir, reference));
+            target = surfacePoint + east * std::max(altitude * 2.5f, 300.0f);
+        }
+        return lookPose(position, target, up, farPlane);
+    }
     if (sceneKind == "moon-terrain") {
         const char* viewEnv = std::getenv("VULKAN_MOON_VIEW");
         const std::string view = viewEnv != nullptr ? viewEnv : "far";
@@ -1530,5 +1618,8 @@ SceneDocumentScene::takePendingSceneForest() {
             impl_->activeComponent))
         return late->takePendingSceneForest();
     return nullptr;
+}
+const EarthGlobalScene* SceneDocumentScene::earthGlobalScene() const {
+    return impl_->earthGlobalScene.get();
 }
 const std::string& SceneDocumentScene::error() const { return impl_->error; }

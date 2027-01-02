@@ -48,6 +48,7 @@ class DebugSDFRenderer;
 class IndirectRenderer;
 class MaterialManager;
 class MaterialMixManager;
+class EarthGlobeRenderer;
 class MatrixSphereRenderer;
 class Octree;
 class OctreeRaymarchRenderer;
@@ -115,6 +116,9 @@ public:
     // Matrix Digital Rain Sphere scene renderer (lazily initialized by MyApp
     // only while the matrix-sphere scene is active).
     std::unique_ptr<MatrixSphereRenderer> matrixSphereRenderer;
+    // Persistent Level-A global Earth spherical representation pass (lazily
+    // initialized by MyApp only while the earth-global scene is active).
+    std::unique_ptr<EarthGlobeRenderer> earthGlobeRenderer;
     std::unique_ptr<SolidRenderer> solidRenderer;
     std::unique_ptr<WaterRenderer> waterRenderer;
     // Video layer (MaterialKind::Video geometry): rendered after solid/water

@@ -68,6 +68,11 @@ Every built-in scene is a `.vkscene` file:
   metre, matching `OpenWorldTerrainConfig::kTextureUvScale`); Main keeps its
   historical `0.01` (100 m cycle) implicit in `HeightmapIslandTerrain`,
   `InfiniteTerrainListener`, `GlobalTrees` and its inherited test catalogue;
+- `earth-global` drives the persistent global Earth planetary representation
+  component (`EarthGlobalScene`): complete Level-A spherical globe map with
+  zero terrain chunks, deterministic procedural Earth SDF, bounded
+  priority-ordered regional/local/maximum octree refinement, optional Earth
+  chunk residency and `VULKAN_EARTH_VIEW` framing.
 - `moon-terrain` drives the persistent Moon-local SDF octree component
   (`MoonTerrainScene`, `src/world/planetary/`), camera-dependent progressive
   LOD and optional `VULKAN_MOON_VIEW` framing (`far|regional|local|surface`);

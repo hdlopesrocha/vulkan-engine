@@ -1,0 +1,86 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Earth Global",
+    "description": "Persistent global Earth representation with deterministic procedural geography, land/ocean classification and camera-driven regional/local octree refinement.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2027-01-02T00:00:00Z"
+  },
+  "sceneType": "earth-global",
+  "sceneName": "Earth Global",
+  "worldSize": 16777216,
+  "chunkSize": 524288,
+  "seed": "1",
+  "presentation": {
+    "displayName": "Earth Global",
+    "category": "Planetary",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": false,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": false,
+    "position": [
+      0,
+      0,
+      15371000
+    ],
+    "yawDeg": 0,
+    "pitchDeg": 0,
+    "rollDeg": 0,
+    "farPlane": 32000000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Earth Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.97,
+        0.92
+      ],
+      "intensity": 1.8,
+      "direction": [
+        -0.72,
+        -0.55,
+        0.42
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "earth-global",
+    "painterScale": 1.0,
+    "terrainSeed": 1,
+    "continentReliefScale": 1.0,
+    "mountainReliefScale": 1.0,
+    "detailReliefScale": 1.0,
+    "oceanDepthScale": 1.0,
+    "globalMapWidth": 512,
+    "globalMapHeight": 256,
+    "globalCellSizeMeters": 131072,
+    "regionalCellSizeMeters": 32768,
+    "localCellSizeMeters": 2048,
+    "maximumCellSizeMeters": 32,
+    "regionalRegionRadiusMeters": 131072,
+    "localRegionRadiusMeters": 16384,
+    "maximumRegionRadiusMeters": 1024,
+    "visibleRegionRadiusMeters": 131072
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1"
+  ],
+  "dependencyVersions": {}
+}
