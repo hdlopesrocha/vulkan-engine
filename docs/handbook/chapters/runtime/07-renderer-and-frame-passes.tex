@@ -638,8 +638,9 @@ without adding new frame-pass stages or descriptor bindings:
   visualization modes include seven skin inspection views (\code{skin-albedo}
   through \code{skin-regions}, shader ids 1--7) and 13 appended
   skeletal/dental/brain modes shaded through \code{RaymarchDynamicShade.glsl};
-  no new pipeline is introduced, and the frozen water branch remains
-  byte-identical.
+  no new pipeline is introduced, and the compact water branch retains the
+  legacy human material structure (Task 02 adds only the O(1) wildlife palette
+  marker branch; human/insect outcomes unchanged).
   Procedural locomotion feeds the same pose/anatomy/body path: the Studio
   controller samples \code{CharacterLocomotionRuntime} into
   \code{SkeletonPose}, maps 24 grouped activations to the existing muscle

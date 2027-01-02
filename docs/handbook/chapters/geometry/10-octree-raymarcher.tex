@@ -824,6 +824,19 @@ wall algorithm, brick hash and chip/mortar formulas are kept in sync in
 \fpath{src/geometry/physics/SdfBrickWallSdf.cpp} and
 \fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl}.
 
+Wildlife capsule/ellipsoid records reuse the same 192\,B record without
+reinterpreting any other type: \code{home.xyz} holds the resolved linear RGB
+palette albedo, \code{home.w = 1} is the marker, \code{meta.y} carries the
+\code{WildlifePaletteSlot} (0 body, 1 secondary, 2 accent) and \code{meta.z}
+is the neutral wildlife style 63 (unmatched by human shading branches). Full
+\code{rmDynamicAlbedoAt()} uses branchless
+\code{mix(rmCharacterStyleAlbedo(style), home.xyz, home.w)} and the compact
+water path checks the marker; human character and insect records keep
+\code{home.w = 0}, \code{meta.y = region} and \code{meta.z =
+CharacterMaterialStyle}, and the redundant skin-0/19 style branch was removed
+(identical default colour) to retain RADV flat-compile headroom. No pass/pipeline/binding or per-animal GPU resource is
+added.
+
 The combined character field (\code{kCharacterField = 12}) uses one 192-byte
 body record (counts in \code{shape}, word offsets in \code{cutMin}, group
 BVH/max-blend in \code{cutMax}) and the binding-7 word buffer: 112-byte
@@ -833,11 +846,12 @@ polynomial smooth union inside each \code{(layer, style, surfaceGroup)} domain
 and hard minimum across domains with nearest-first BVH traversal, conservative
 sphere/box pruning, regularized IQ ellipsoid distance, exact baked swept
 segments and material-style attribution reused by shading/GI/albedo. The
-water-only secondary pipeline compiles a frozen pre-combined-field dynamic
-module (byte-identical SPIR-V to the baseline pipeline-cache entry) and
-character records carry benign far-away brick parameters so water reflections,
-refractions and secondary shadows safely miss character bodies while retaining
-all other dynamic bodies.
+water-only secondary pipeline compiles the compact pre-combined-field dynamic
+module (Task 02 adds only the wildlife palette marker branch to its
+\code{rmDynamicAlbedoAt}, preserving legacy human/insect style outcomes and
+measured at +180\,B SPIR-V; flat solid +20\,B) and character records carry benign far-away
+brick parameters so water reflections, refractions and secondary shadows
+safely miss character bodies while retaining all other dynamic bodies.
 The dedicated \code{wall-destruction} scene stamps a procedural brick floor
 (procedural brush 57, 2 m leaf cells, top at y=0) into the static opaque
 octree and leaves the wall/sphere/fragments to the dynamic SDF list. It keeps

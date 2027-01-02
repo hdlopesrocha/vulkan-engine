@@ -1311,6 +1311,9 @@ Host wall times are host-dependent; counts/memory are in the report tables.}
 \label{fig:wildlife-ecosystem-benchmark}
 \end{figure}
 
+\paragraph{Task 02 wildlife material/numerical foundation measurements.}
+The Task 02 foundation preserves the Phase 15 shared GPU budget: 192\,B \code{DynamicSdfBodyGpu} records, 2048-body/393,216\,B fixed per-slot capacity and identical per-species primitive counts (7--12 near bodies; 120 near bodies = 23,040\,B for the 13-species overview, 91 mid = 17,472\,B, 22 far = 4,224\,B). A local CPU harness on the AMD Ryzen 9 6900HX measured the 13-species near overview fresh rebuild at 8.47\,$\mu$s/frame versus 1.064\,$\mu$s/frame reused cache over 300 iterations (host-dependent). SPIR-V size changes are +20\,B solid full/flat (1,859,540$\to$1,859,560\,B; 1,596,368$\to$1,596,388\,B), +180\,B water full/flat (1,665,100$\to$1,665,280\,B; 1,361,832$\to$1,362,012\,B) and 0\,B trace (initial larger branch crossed the RADV flat ACO cliff; branchless mix plus redundant skin-default removal recovered headroom); no new pass, binding, uniform or per-animal GPU allocation is introduced. Evidence lives in \fpath{docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/} and the Task 02 report.
+
 \section{Insect ecology measurements (Phase 16)}
 
 \fpath{scripts/bench_insect_ecology.sh} writes

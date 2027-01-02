@@ -23,6 +23,10 @@ public:
                const glm::vec3& cameraPosition,
                std::vector<DynamicSdfBodyGpu>& outBodies);
 
+    // Resolves profile RGB palette slot with finite [0,1] sanitization.
+    static glm::vec3 resolvePaletteColor(const WildlifeSpeciesProfile& profile,
+                                         WildlifePaletteSlot slot);
+
     const Stats& stats() const;
     void reset();
 };
@@ -34,5 +38,12 @@ public:
   `DynamicSdfBodyGpu` primitive bodies, respects `snapshot.maxRenderBodies()`
   and updates `stats()`.
 - Bodies use `DynamicSdfBodyGpu::kCapsule`/`kEllipsoid` with finite
-  position/rotation/bounds/shape/meta records.
+  position/rotation/bounds/shape/meta records. Wildlife palette records set
+  `home = (rgb, 1.0)`, `meta.y = WildlifePaletteSlot`, and keep the profile
+  neutral wildlife palette style `DynamicSdfBodyGpu::kWildlifePaletteStyle`
+  (63) in `meta.z`; `hasWildlifePalette()` identifies them.
+- Wing geometry is generated from `hasWings`; flight pose/flap additionally
+  requires `canFly` and altitude/escape state. Geometry uses species-relative
+  dimensions and only the `1e-4` numerical SDF floor; AABBs include a 5%
+  relative safety pad plus a small numerical pad.
 - `reset()` clears the pose cache and statistics.

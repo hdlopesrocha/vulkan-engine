@@ -839,8 +839,10 @@ pre-framed 64\,B swept segments use the conservative 1-Lipschitz metric
 hits refine to \code{eps = max(3.5e-5, t*2e-6)} with \code{0.85*d} steps and
 an \code{8e-5} gradient epsilon so eyelashes, lid margins and nails stay crisp;
 the water
-secondary pass compiles the frozen pre-combined-field dynamic module (byte
-compatible with the baseline water pipeline cache) and skips character bodies;
+secondary pass compiles the compact pre-combined-field dynamic module (Task 02
+adds only the wildlife palette marker branch to its albedo lookup, measured at
++180 B SPIR-V; flat solid +20 B, preserving legacy human/insect style outcomes) and skips
+character bodies;
 the combined field is used by primary trace, solid shading and shadows; GI
 keeps static octree bounce rays while skipping combined character self-bounce.
 \code{CharacterAnatomyDeformer} caches deformed primitives per granular region

@@ -35,8 +35,9 @@ per-animal GPU allocations are created by this module.
 | `WildlifeDisturbanceRecord.hpp` | Compact persistent disturbance history record (type, time, center/radius, intensity, affected count, killed biomass). |
 | `WildlifeProgress.hpp` | Cooperative progress/cancellation/pause snapshot for accelerated simulation. |
 | `WildlifeCheckpoint.hpp` | Named bounded checkpoint record with versioned serialized state, time and step. |
-| `WildlifeSpeciesProfile.hpp/.cpp` | Data-driven immutable species traits: body/lifespan/growth/maturity/gestation/offspring/cooldown, diet fractions/requirements, climate/moisture/elevation/slope/cover/water tolerances, locomotion/swim/climb/flight, perception ranges/interval, social/flocking/defence, predator/prey ids and hunt traits, home range/territory/dispersal/migration, seed dispersal/pollination/rooting/nutrient traits, density, visual flags/styles/colours; `sanitize()` repairs ranges, enums, diet normalisation and invalid ids/values. |
-| `WildlifeSpeciesCatalog.hpp/.cpp` | Representative extensible catalogue of 13 sanitized profiles covering all ecological categories (`red_deer`, `roe_deer`, `wild_boar`, `european_hare`, `gray_wolf`, `red_fox`, `pheasant`, `mallard_duck`, `common_hawk`, `hedgehog`, `common_lizard`, `common_frog`, `bumblebee`) and lookup by id. |
+| `WildlifePaletteSlot.hpp` | Semantic wildlife palette slots (`Body=0`, `Secondary=1`, `Accent=2`) and names; resolved RGB values plus stamped slot ids are carried in the shared dynamic-SDF record. |
+| `WildlifeSpeciesProfile.hpp/.cpp` | Data-driven immutable species traits: body/lifespan/growth/maturity/gestation/offspring/cooldown, diet fractions/requirements, climate/moisture/elevation/slope/cover/water tolerances, locomotion/swim/climb/flight, perception ranges/interval, social/flocking/defence, predator/prey ids and hunt traits, home range/territory/dispersal/migration, seed dispersal/pollination/rooting/nutrient traits, density, explicit visual/anatomy flags (`hasWings` wing anatomy, `hasTail`, `hasEars`, mutually exclusive `hasAntlers`/`hasHorns`, separate `canFly` flight capability) and RGB palette (`bodyColor`, `secondaryColor`, `accentColor`; profile legacy style ids remain serialized fields but are not used as human style lookups for wildlife shading); `sanitize()` repairs ranges, enums, diet normalisation, invalid ids/values, sets `hasWings` when `canFly` is asserted and clears horns when antlers are present. |
+| `WildlifeSpeciesCatalog.hpp/.cpp` | Representative extensible catalogue of 13 sanitized profiles covering all ecological categories (`red_deer`, `roe_deer`, `wild_boar`, `european_hare`, `gray_wolf`, `red_fox`, `pheasant`, `mallard_duck`, `common_hawk`, `hedgehog`, `common_lizard`, `common_frog`, `bumblebee`) and lookup by id. Every profile sets all five visual flags and `canFly` explicitly; no default-catalogue species carries horns (deer carry antlers, boar tusks are not modelled as horns). |
 | `WildlifeConfig.hpp/.cpp` | Default-disabled scene-local config (`terrainConfiguration.wildlife`): seed, resolution/region size, time step/initial warm-up/runtime scale/speed, density/individual/cohort/group caps, hierarchy radii/focus, movement/reproduction/predator-prey/migration toggles, perception/render quality/LOD/body cap, climate forcing, species mask and per-species population scales; JSON codec and sanitize. |
 | `WildlifeAnimal.hpp` | Persistent individual state: stable id/species/region, position/elevation/ground normal/heading/velocity/speed/altitude/locomotion phase, age/mass/stage/sex, health/energy/hydration/hunger/stress/fear/reproductive maturity/cooldown/gestation/pregnancy, mother/group/route/home range, behaviour/activity/timers/targets, gut seed load, waste, pollination timer, offspring fathered and kills. |
 | `WildlifeCohort.hpp` | Aggregate population state for distant/unloaded regions: stable id/species/region/center/elevation, count/dead count, total biomass, four-bin age distribution, mean age/health/energy/hydration/hunger/stress, reproduction/migration state and representation. |
@@ -52,7 +53,7 @@ per-animal GPU allocations are created by this module.
 | `WildlifeSpatialGrid.hpp/.cpp` | Uniform spatial hash/grid for bounded local perception, group and avoidance neighbourhood queries. |
 | `WildlifeDebugChannel.hpp` | 12 CPU diagnostic channels: animal positions, movement directions, home ranges, herd/flock boundaries, migration routes, perception ranges, food availability, habitat suitability, predator-prey relationships, population density, health/energy and water availability. |
 | `WildlifeDebugMap.hpp/.cpp` | CPU PPM/preview renderer over real persistent wildlife/environment state for all 12 channels. |
-| `WildlifeWorld.hpp/.cpp` | Persistent deterministic simulation owner: initialization from existing environment/ecology and profiles, cached environment/forage/habitat queries, needs-driven deterministic utility/hierarchical decisions with hysteresis, terrain-aware movement/traversability, groups/cohesion/separation/alignment/alarm/defence, predator-prey detection/stalking/pursuit/escape/kills/carcasses/scavenging, bounded per-cell ecological impacts (grazing/browsing/fruit/seed/insect/aquatic, seed dispersal/pollination/rooting/nutrients/litter), reproduction/gestation/birth/parental care/ageing/growth/starvation/dehydration/disease/injury/age mortality, density-dependent carrying regulation, migration/routes/region-boundary transfers, hierarchical detailed/cohort/statistical conversions preserving count/biomass/age distributions, climate/disturbance response, cached metrics, samples/inspection, snapshots, versioned serialization/deserialization, checkpoints/reset/replay/pause/resume/cancel/progress and memory accounting. |
+| `WildlifeWorld.hpp/.cpp` | Persistent deterministic simulation owner: initialization from existing environment/ecology and profiles, cached environment/forage/habitat queries, needs-driven deterministic utility/hierarchical decisions with hysteresis, terrain-aware movement/traversability, groups/cohesion/separation/alignment/alarm/defence, predator-prey detection/stalking/pursuit/escape/kills/carcasses/scavenging, bounded per-cell ecological impacts (grazing/browsing/fruit/seed/insect/aquatic, seed dispersal/pollination/rooting/nutrients/litter), reproduction/gestation/birth/parental care/ageing/growth/starvation/dehydration/disease/injury/age mortality, density-dependent carrying regulation, migration/routes/region-boundary transfers, hierarchical detailed/cohort/statistical conversions preserving count/biomass/age distributions, climate/disturbance response, cached metrics, samples/inspection, snapshots, versioned serialization/deserialization, checkpoints/reset/replay/pause/resume/cancel/progress and memory accounting. `renderScaleForMass(bodyMassKg, adultReferenceMassKg)` computes the independent renderer growth scale as `clamp(cbrt(bodyMass / adultReferenceMass), 1e-3, 16)` with a finite adult reference mapping to 1.0 and no biological 0.02 kg floor. |
 
 ## Integration points
 
@@ -76,8 +77,10 @@ per-animal GPU allocations are created by this module.
   far procedural animal primitives and aggregate markers into the existing
   shared `DynamicSdfBodyGpu` override (`OctreeRaymarchRenderer`), with
   species/representation grouping, frustum culling, distance/quality LOD,
-  stable-id pose caching and shared body cap. No new pass, pipeline, binding or
-  per-animal GPU allocation.
+  stable-id pose caching (signature includes aggregate flag/count and
+  material/anatomy profile inputs), shared body cap and wildlife-specific RGB
+  palette resolution (body/secondary/accent slots encoded in the existing
+  192 B record). No new pass, pipeline, binding or per-animal GPU allocation.
 - **Open World widget:** `OpenWorldTerrainWidget` exposes enable/seed warm-up,
   runtime time scale/speed, population density and caps, movement/reproduction/
   predator-prey/migration toggles, perception/render quality, LOD distances,
@@ -141,7 +144,10 @@ per-animal GPU allocations are created by this module.
   reconstruct individual identities/positions stochastically when expanding.
 - Rendering uses procedural dynamic-SDF primitive bodies (capsule/ellipsoid
   torso, limbs, head, ears/antlers/horns/tail/wings) with near/mid/far LOD and
-  no skeletal skinning meshes; visual detail is intentionally simplified.
+  no skeletal skinning meshes; visual detail is intentionally simplified. The
+  Task 02 foundation restores profile RGB palettes, species-relative growth
+  scales, body-scale-relative small-species dimensions, complete cache keys
+  and consistent visual flags without adding Task 03 anatomy/skeleton schema.
 - Phase 7 geological material formation remains absent and is not fabricated.
 
 

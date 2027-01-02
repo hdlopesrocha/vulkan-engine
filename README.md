@@ -386,7 +386,9 @@ Phase 15 adds an optional persistent wildlife and animal ecosystem simulation
 (`src/world/wildlife/` + `src/render/passes/wildlife/`) integrated with Open
 World/World Genesis and existing ecological/environmental fields; see
 `docs/specs/wildlife-ecosystem-simulation.md` and
-`docs/reports/wildlife_ecosystem_simulation.tex`.
+`docs/reports/wildlife_ecosystem_simulation.tex`; Task 02's material/numerical
+correctness foundation is documented in
+`docs/reports/wildlife_anatomy_biomechanics_task02_material_correctness.tex`.
 
 Phase 16 adds an optional persistent insect, pollination, soil-organism and
 mycorrhizal-network ecology (`src/world/insects/` +

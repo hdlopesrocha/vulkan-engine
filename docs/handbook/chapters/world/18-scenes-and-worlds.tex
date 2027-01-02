@@ -2196,6 +2196,37 @@ dynamics, profile data or renderer geometry; captures are driven by
 \fpath{scripts/capture_wildlife_anatomy_baseline.py} and archived with the audit
 in \fpath{docs/reports/wildlife_anatomy_biomechanics_baseline_audit.tex}.
 
+\paragraph{Task 02 material and numerical correctness foundation.}
+The Phase 1 wildlife foundation lays corrections under the same renderer and
+192\,B shared record without adding a pass, pipeline, binding, texture or
+per-animal GPU allocation. \code{WildlifePaletteSlot} resolves profile
+\code{bodyColor}/\code{secondaryColor}/\code{accentColor} for torso/neck/legs,
+head/tail/wings and ears/antlers/horns respectively; wildlife capsule/ellipsoid
+records encode resolved RGB in \code{home.xyz}, marker \code{home.w=1}, slot in
+\code{meta.y} and neutral wildlife style 63 in \code{meta.z}. Human/insect
+records keep \code{home.w=0} and their region/CharacterMaterialStyle
+semantics; full albedo uses branchless
+\code{mix(rmCharacterStyleAlbedo(style), home.xyz, home.w)} and the compact
+water path checks the marker, preserving human paths and neutral matte
+defaults (the redundant skin-0/19 branch was removed because it duplicated the
+default colour, keeping the flat solid shader at +20\,B). \code{WildlifeWorld::renderScaleForMass()} replaces the
+0.02\,kg/0.25/1.35 snapshot floor with
+$\mathrm{clamp}(\sqrt[3]{m/m_{\rm adult}},10^{-3},16)$ (adult reference = 1.0,
+simulation mass unchanged). All absolute geometry minimums are replaced by
+species body-length/height-relative dimensions plus a shader-matched
+$10^{-4}$\,m SDF numerical epsilon (no visible inflation of bumblebee/frog/
+lizard; deer/bird proportions retained; conservative AABBs). The pose cache
+signature includes aggregate flag/identity/count and profile material/anatomy
+inputs (count changes resize the marker monotonically). Visual flags have
+explicit semantics: \code{hasWings} is wing anatomy (folded unless flight
+capable), \code{canFly} is simulation flight capability, \code{hasTail}/
+\code{hasEars} external anatomy and antlers/horns are mutually exclusive;
+all 13 profiles assign them explicitly and \code{sanitize()} repairs
+contradictions. Details, before/after captures and measurements are in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task02_material_correctness.tex}
+with evidence under
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task02_assets/}.
+
 \subsection{Insect ecology, pollination, soil organisms and mycorrhizal networks (Phase 16)}
 \input{figures/tikz/insect-ecology.tex}
 The Phase 16 Vulkan-free extension in \fpath{src/world/insects/} adds the

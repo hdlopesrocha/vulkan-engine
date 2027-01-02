@@ -17,6 +17,11 @@ CPU-only and renderer-independent.
 - Name helpers: `wildlifeSpeciesCategoryName`, `wildlifeDietClassName`, `wildlifeActivityPatternName`, `wildlifeSocialStructureName`, `wildlifeBehaviorName`, `wildlifeActivityName`, `wildlifeDevelopmentalStageName`, `wildlifeSexName`, `wildlifeRepresentationName`.
 - `kWildlifeSpeciesCategoryCount`; `kWildlifeDebugChannelCount`.
 
+## `WildlifePaletteSlot.hpp`
+
+- `enum class WildlifePaletteSlot : uint32_t { Body=0, Secondary=1, Accent=2, Count=3 }`
+- `constexpr uint32_t kWildlifePaletteSlotCount`; `wildlifePaletteSlotName(WildlifePaletteSlot)`.
+
 ## `WildlifeSpeciesProfile.hpp/.cpp`
 
 ```cpp
@@ -69,6 +74,14 @@ struct WildlifeSpeciesProfile {
     void sanitize();
 };
 ```
+
+- Visual/anatomy flags are explicit: `hasWings` controls wing geometry (folded
+  if `canFly` is false), `hasTail`, `hasEars`, mutually exclusive
+  `hasAntlers`/`hasHorns` (antlers win in `sanitize()`), and `canFly` is the
+  separate simulation flight capability; `sanitize()` sets `hasWings=true`
+  when `canFly=true` and preserves valid winged-flightless profiles. Legacy
+  `*MaterialStyle` ids stay as metadata; the renderer resolves
+  `bodyColor`/`secondaryColor`/`accentColor` via `WildlifePaletteSlot`.
 
 - `const std::vector<WildlifeSpeciesProfile>& defaultWildlifeSpeciesProfiles();`
 - `std::size_t wildlifeSpeciesIndexById(const char* id);`
@@ -192,6 +205,14 @@ public:
     const WildlifeSpeciesProfile* profileAt(std::size_t index) const;
     bool profileEnabled(std::size_t index) const;
     std::size_t enabledProfileCount() const;
+
+    // Independent renderer growth scale (cube-root mass ratio relative to
+    // species adult reference mass; 1.0 at reference, finite positive at
+    // numerical bounds [kMinRenderScale, kMaxRenderScale]).
+    static constexpr float kMinRenderScale = 1.0e-3f;
+    static constexpr float kMaxRenderScale = 16.0f;
+    static float renderScaleForMass(float bodyMassKg,
+                                    float adultReferenceMassKg);
 
     double currentTimeYears() const;
     int currentStep() const;

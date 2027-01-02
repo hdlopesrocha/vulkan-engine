@@ -96,6 +96,57 @@ the baseline evidence lives under
 `docs/reports/wildlife_anatomy_biomechanics_baseline_assets/` and the audit
 report at `docs/reports/wildlife_anatomy_biomechanics_baseline_audit.tex`.
 
+## Task 02 material and numerical correctness foundation
+
+- **WILD-02 wildlife material palette.** `WildlifePaletteSlot` (`Body`,
+  `Secondary`, `Accent`) resolves the profile `bodyColor`/`secondaryColor`/
+  `accentColor` (sanitized finite `[0,1]`) into every generated primitive:
+  torso/neck/legs -> body, head/tail/wings -> secondary, ears/antlers/horns ->
+  accent, aggregate markers -> body. The existing 192 B
+  `DynamicSdfBodyGpu` record is unchanged: wildlife `kCapsule`/`kEllipsoid`
+  records store RGB in `home.xyz`, marker `home.w = 1.0`, palette slot in
+  `meta.y` and neutral wildlife style `DynamicSdfBodyGpu::kWildlifePaletteStyle`
+  (63, unmatched by human style branches) in `meta.z`. Human character and
+  insect records keep `home.w = 0`, `meta.y = region`, `meta.z =
+  CharacterMaterialStyle`; the full `rmDynamicAlbedoAt()` path uses branchless
+  `mix(rmCharacterStyleAlbedo(style), home.xyz, home.w)` (with the redundant
+  skin branch removed because it duplicated the default exactly) and the
+  compact water path checks the marker; human styles, GI/shadows/water
+  secondary albedo are preserved and no per-animal GPU allocation, pass or
+  pipeline is added.
+- **WILD-05 species-aware growth scale.** `WildlifeWorld::renderScaleForMass(
+  bodyMassKg, adultReferenceMassKg)` computes
+  `clamp(cbrt(bodyMassKg / adultReferenceMassKg), 1e-3, 16)` in double
+  intermediate precision with finite positive fallbacks; the old universal
+  0.02 kg mass floor and 0.25/1.35 clamps are removed. Adult reference mass
+  maps exactly to 1.0; bumblebee adult 0.0002 kg and 10% juvenile
+  (scale 0.4642) remain representable; simulation mass is unchanged and
+  conceptually separate from renderer scale.
+- **WILD-07 scale-relative geometry.** All absolute anatomical minimums
+  (body radius 0.025 m, leg length 0.03 m, leg radius 0.012 m, wing radius
+  0.015 m, neck radii 0.02/0.018 m, antler/tail/wing minima, 0.03 m foot
+  height, 0.02 m bounds pad, aggregate 0.2/0.15 m floors) are replaced by
+  species body-length/height-relative dimensions plus a shader-matched
+  `1e-4 m` numerical SDF epsilon. Bumblebee/frog/lizard proportions are
+  corrected; large deer/bird proportions remain; primitive AABBs conservatively
+  contain the analytic SDF geometry.
+- **WILD-09 aggregate pose-cache correctness.** `poseSignature()` now hashes
+  aggregate identity/flag/count, every geometry-affecting snapshot field and
+  profile material/anatomy inputs (dimensions, mass, category, visual flags,
+  styles, RGB palette). Aggregate count changes rebuild/resize the marker
+  monotonically; unchanged animals reuse cached bodies.
+- **WILD-10 visual flag consistency.** Explicit semantics: `hasWings` is
+  anatomical wing geometry (independent of flight), `canFly` is simulation
+  flight capability (requires wings; flight pose/flap requires both and
+  altitude/escape), `hasTail`/`hasEars` are external anatomy, `hasAntlers` and
+  `hasHorns` are mutually exclusive (antlers win in `sanitize()`). All 13
+  catalogue profiles assign every flag explicitly and pass consistency tests;
+  serialization/profile fields remain unchanged.
+
+See `docs/reports/wildlife_anatomy_biomechanics_task02_material_correctness.tex`
+and committed evidence under
+`docs/reports/wildlife_anatomy_biomechanics_task02_assets/`.
+
 ## Species profiles
 
 `WildlifeSpeciesProfile` carries identity (`id`, names), ecological category,
@@ -312,7 +363,7 @@ by a wildlife checkpoint; regenerate ecology for exact coupled replay.
 ## Verification and evidence
 
 `tests/wildlife_ecosystem_test.cpp` + `scripts/test_wildlife_ecosystem.sh`
-cover 197 checks: config/profile sanitize/JSON/Open World/World Genesis
+cover 239 checks (197 Phase 15 plus 42 Task 02 foundation checks): config/profile sanitize/JSON/Open World/World Genesis
 integration; deterministic init/concurrent equality; serialization/checkpoint/
 replay; needs/growth/behavior transitions (22/22 behaviors exercised);
 terrain cliff ramp/lake water traversability (walk/climb/fly/swim); group
@@ -323,7 +374,9 @@ migration/routes/boundary identity/teleport checks; hierarchical region
 representation/conversions/unloaded persistence/focus; renderer snapshot/LOD/
 frustum/cache/cap/aggregate batching; all 12 debug maps; climate/drought/
 seasonal/disturbance response; herbivore carrying-capacity and predator-prey
-coexistence scenarios; runtime pause/reset/accelerated progress/cancel.
+coexistence scenarios; runtime pause/reset/accelerated progress/cancel; and
+Task 02 palette/encoding, growth scale, small-species geometry/bounds,
+aggregate cache signature and visual-flag consistency checks.
 
 Benchmark `tests/wildlife_ecosystem_benchmark.cpp` writes
 `logs/wildlife-ecosystem/measurement/wildlife_ecosystem_benchmark.json`;
@@ -347,7 +400,11 @@ tables and limitations are in
 - Aggregate cohorts preserve count/biomass/age distribution/mean needs but
   reconstruct individual identity/position deterministically on expansion.
 - Procedural primitive rendering (no skeletal meshes/skinning); simplified far
-  LOD and aggregate markers.
+  LOD and aggregate markers. Task 02 corrects material palettes, growth scale,
+  small-species dimensional distortion, cache signatures and flag semantics,
+  but deliberately leaves Task 03 species anatomy schemas/builders (beaks,
+  claws, six insect legs, sprawling lizard/crouched frog body plans, branched
+  antlers, etc.) for the next phase.
 - Phase 7 geological material formation remains absent.
 - Future: richer species/catalogue editing, seasonal vegetation regrowth
   feedback tuning, multi-region migration routing over real hydrology/roads,
