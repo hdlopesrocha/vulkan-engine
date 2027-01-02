@@ -16,6 +16,10 @@
 #include "src/core/animation/AnimationProject.hpp"
 #include "src/core/animation/AnimationPropertyRegistry.hpp"
 #include "src/core/animation/CameraPresetFactory.hpp"
+#include "src/core/animation/PlanetaryCameraTrajectory.hpp"
+#include "src/core/animation/PlanetaryTrajectoryKey.hpp"
+#include "src/core/planetary/PlanetaryFrameSystem.hpp"
+#include "src/core/planetary/PlanetaryRenderOrigin.hpp"
 
 namespace {
 
@@ -1188,6 +1192,10 @@ void testSceneReferenceAndProjectPaths() {
             check(src && src->isObject() && animationJsonMember(*src, "path") &&
                   animationJsonMember(*src, "path")->string == ref,
                   "tracked .vkanim sourceScene matches scene.path");
+            check(tracked.sequences.front().planetaryTrajectory.empty() &&
+                      tracked.serialize().find("\"planetaryTrajectory\"") ==
+                          std::string::npos,
+                  "legacy tracked .vkanim has empty planetary trajectory and gains no field");
             if (std::string(name) != "brick_text_v050.vkanim") {
                 // Legacy v0.5.0 brick project remains preserved as-is; every
                 // other tracked animation uses the single 480 px transparent
@@ -1213,6 +1221,168 @@ void testSceneReferenceAndProjectPaths() {
         }
     }
 }
+
+void testPlanetaryTrajectoryProject() {
+    PlanetaryFrameSystem frames;
+    frames.setEarth(CelestialBodyState::earth(glm::dvec3(0.0)));
+    frames.setMoon(CelestialBodyState::moon(glm::dvec3(0.0, 0.0, 384400000.0)));
+    const PlanetaryTangentAnchor earthAnchor(
+        PlanetaryBodyId::Earth,
+        PlanetaryGeodeticCoordinate(38.7, -9.1, 120.0,
+                                    kEarthPhysicalRadiusMeters));
+    frames.setLocalTangentAnchor(earthAnchor);
+
+    AnimationProject project;
+    project.name = "Planetary trajectory project";
+    project.setFrameRate(30.0);
+    project.durationSeconds = 6.0;
+    AnimationSequence& sequence = project.addSequence("Moon to Earth");
+    sequence.durationSeconds = 6.0;
+    const uint64_t emptyHash = project.contentHash();
+    const std::string emptySerialized = project.serialize();
+    check(emptySerialized.find("\"planetaryTrajectory\"") == std::string::npos,
+          "empty planetary trajectory is omitted from .vkanim JSON");
+    check(sequence.planetaryTrajectory.enabled &&
+              sequence.planetaryTrajectory.empty(),
+          "sequence default planetary trajectory is enabled and empty");
+    PlanetaryCameraPose unusedPose;
+    check(!sequence.evaluatePlanetaryTrajectory(0.0, frames, unusedPose),
+          "empty sequence trajectory does not evaluate");
+
+    PlanetaryTrajectoryKey keyA = PlanetaryTrajectoryKey::fromLookAt(
+        0.0, PlanetaryReferenceFrame::MoonFixed,
+        glm::dvec3(0.0, 0.0, -kMoonPhysicalRadiusMeters),
+        glm::dvec3(0.0, 0.0, -10.0), glm::dvec3(0.0, 1.0, 0.0),
+        55.0, 0.0);
+    keyA.interpolation = InterpolationMode::EaseInOut;
+    PlanetaryTrajectoryKey keyC = PlanetaryTrajectoryKey::fromLookAt(
+        2.0, PlanetaryReferenceFrame::AstronomicalInertial,
+        glm::dvec3(0.0, 0.0, 192200000.0), glm::dvec3(0.0, 0.0, 0.0),
+        glm::dvec3(0.0, 1.0, 0.0), 50.0, 1200.0);
+    keyC.interpolation = InterpolationMode::EaseInOut;
+    PlanetaryTrajectoryKey keyD = PlanetaryTrajectoryKey::fromLookAt(
+        4.0, PlanetaryReferenceFrame::EarthFixed,
+        earthAnchor.coordinate.toPlanetFixed() +
+            earthAnchor.coordinate.tangentBasis() * glm::dvec3(0.0, 400000.0, 0.0),
+        earthAnchor.coordinate.toPlanetFixed(), glm::dvec3(0.0, 1.0, 0.0),
+        50.0, 500.0, &earthAnchor);
+    keyD.interpolation = InterpolationMode::EaseInOut;
+    PlanetaryTrajectoryKey keyE = PlanetaryTrajectoryKey::fromLookAt(
+        6.0, PlanetaryReferenceFrame::LocalTangent,
+        glm::dvec3(0.0, 10000.0, 0.0), glm::dvec3(0.0),
+        glm::dvec3(0.0, 0.0, 1.0), 55.0, 20.0, &earthAnchor);
+    keyE.interpolation = InterpolationMode::EaseInOut;
+    sequence.planetaryTrajectory.addKey(keyA);
+    sequence.planetaryTrajectory.addKey(keyC);
+    sequence.planetaryTrajectory.addKey(keyD);
+    sequence.planetaryTrajectory.addKey(keyE);
+
+    std::string error;
+    check(project.validate(&error), "project with planetary trajectory validates");
+    check(project.contentHash() != emptyHash,
+          "planetary trajectory participates in project content hash");
+    const std::string serialized = project.serialize();
+    check(serialized.find("\"planetaryTrajectory\"") != std::string::npos &&
+              serialized.find("\"moon-fixed\"") != std::string::npos &&
+              serialized.find("\"astronomical-inertial\"") != std::string::npos &&
+              serialized.find("\"earth-fixed\"") != std::string::npos &&
+              serialized.find("\"local-tangent\"") != std::string::npos &&
+              serialized.find("\"planetRadiusMeters\"") != std::string::npos,
+          ".vkanim JSON stores explicit trajectory frame and anchor data");
+    check(serialized.find("\"octree\"") == std::string::npos &&
+              serialized.find("\"gpuBuffer\"") == std::string::npos &&
+              serialized.find("\"terrainCache\"") == std::string::npos,
+          "planetary trajectory does not introduce octree/GPU/terrain payloads");
+
+    PlanetaryRenderOrigin renderOrigin;
+    PlanetaryCameraPose physical;
+    check(sequence.evaluatePlanetaryTrajectory(3.0, frames, physical),
+          "sequence planetary trajectory evaluates");
+    check(renderOrigin.updateForCamera(physical.astronomicalPosition, frames),
+          "render origin configures for planetary trajectory");
+    PlanetaryCameraPose pose;
+    check(sequence.evaluatePlanetaryTrajectory(3.0, frames, pose,
+                                               &renderOrigin),
+          "sequence planetary trajectory evaluates with render origin");
+    PlanetaryCameraPose direct;
+    check(sequence.planetaryTrajectory.evaluate(3.0, frames, direct,
+                                                &renderOrigin),
+          "direct trajectory evaluation succeeds");
+    check(pose.valid && pose.astronomicalPosition == direct.astronomicalPosition &&
+              pose.astronomicalOrientation == direct.astronomicalOrientation &&
+              pose.hasRenderRelativePosition &&
+              pose.renderRelativePosition == direct.renderRelativePosition,
+          "AnimationSequence trajectory evaluation delegates exactly");
+
+    AnimationProject loaded;
+    check(loaded.deserialize(serialized, &error),
+          "project with planetary trajectory deserializes");
+    check(loaded.validate(&error),
+          "deserialized planetary trajectory project validates");
+    const AnimationSequence& loadedSequence = loaded.sequences.front();
+    check(loadedSequence.planetaryTrajectory.keys.size() == 4 &&
+              loadedSequence.planetaryTrajectory.keys[0].frame ==
+                  PlanetaryReferenceFrame::MoonFixed &&
+              loadedSequence.planetaryTrajectory.keys[1].frame ==
+                  PlanetaryReferenceFrame::AstronomicalInertial &&
+              loadedSequence.planetaryTrajectory.keys[2].frame ==
+                  PlanetaryReferenceFrame::EarthFixed &&
+              loadedSequence.planetaryTrajectory.keys[3].frame ==
+                  PlanetaryReferenceFrame::LocalTangent &&
+              loadedSequence.planetaryTrajectory.keys[3].hasAnchor,
+          "deserialized project preserves trajectory frames and anchor");
+    for (double time : {0.0, 0.75, 2.0, 3.0, 4.0, 5.5, 6.0}) {
+        PlanetaryCameraPose originalPose;
+        PlanetaryCameraPose loadedPose;
+        check(sequence.planetaryTrajectory.evaluate(time, frames, originalPose) &&
+                  loadedSequence.planetaryTrajectory.evaluate(time, frames,
+                                                              loadedPose) &&
+                  originalPose.astronomicalPosition ==
+                      loadedPose.astronomicalPosition &&
+                  originalPose.astronomicalOrientation ==
+                      loadedPose.astronomicalOrientation &&
+                  originalPose.frame == loadedPose.frame &&
+                  originalPose.framePosition == loadedPose.framePosition,
+              "deserialized trajectory evaluates identically at arbitrary times");
+    }
+    check(loaded.contentHash() == project.contentHash(),
+          "planetary trajectory project content hash survives JSON round-trip");
+    const std::string reserialized = loaded.serialize();
+    check(reserialized.find("\"planetaryTrajectory\"") != std::string::npos,
+          "reserialized project keeps planetary trajectory field");
+    loaded.sequences.front().planetaryTrajectory.keys[1].position.x += 1.0;
+    check(loaded.contentHash() != project.contentHash(),
+          "trajectory key edits change project content hash");
+
+    // Validation failures surface through AnimationProject::validate.
+    AnimationProject invalidProject = project;
+    invalidProject.sequences.front().planetaryTrajectory.keys[1].timeSeconds =
+        invalidProject.sequences.front().planetaryTrajectory.keys[0].timeSeconds;
+    std::string validationError;
+    check(!invalidProject.validate(&validationError) &&
+              validationError.find("planetary trajectory") != std::string::npos,
+          "project validation rejects duplicate trajectory key times");
+    invalidProject = project;
+    invalidProject.sequences.front().planetaryTrajectory.keys[3].hasAnchor = false;
+    validationError.clear();
+    check(!invalidProject.validate(&validationError) &&
+              validationError.find("planetary trajectory") != std::string::npos,
+          "project validation rejects local-tangent key without anchor");
+
+    // Disabled empty trajectory state is preserved explicitly for round-trip.
+    AnimationProject disabledProject;
+    disabledProject.addSequence("Disabled trajectory");
+    disabledProject.sequences.front().planetaryTrajectory.enabled = false;
+    const std::string disabledJson = disabledProject.serialize();
+    check(disabledJson.find("\"planetaryTrajectory\"") != std::string::npos &&
+              disabledJson.find("\"enabled\": false") != std::string::npos,
+          "disabled empty trajectory serializes explicit disabled state");
+    AnimationProject disabledLoaded;
+    check(disabledLoaded.deserialize(disabledJson, &error) &&
+              !disabledLoaded.sequences.front().planetaryTrajectory.enabled &&
+              disabledLoaded.sequences.front().planetaryTrajectory.empty(),
+          "disabled trajectory state round-trips");
+}
 }  // namespace
 
 int main() {
@@ -1225,6 +1395,7 @@ int main() {
     testCrossfadeTimelineAndEvaluation();
     testOverlayLayers();
     testSceneReferenceAndProjectPaths();
+    testPlanetaryTrajectoryProject();
     std::printf("animation project test: %d checks, %d failure(s)\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

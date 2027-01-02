@@ -21,6 +21,11 @@ struct MoonRuntime {
     float elevationDeg = 0.0f;
     float apparentElevationDeg = 0.0f;
     float currentDistanceKm = kMoonMeanDistanceKm;
+    // Double-precision Earth->Moon orbital state derived from the same
+    // sanitized MoonSettings orbit phase/distance fields above; used by the
+    // multi-scale planetary coordinate layer without re-deriving the orbit.
+    double physicalDistanceMeters = static_cast<double>(kMoonMeanDistanceKm) * 1000.0;
+    glm::dvec3 relativeEarthCentredMeters{0.0};
     float physicalAngularRadiusRad = 0.0f;
     float physicalAngularDiameterDeg = 0.0f;
     float apparentMagnification = 1.0f;

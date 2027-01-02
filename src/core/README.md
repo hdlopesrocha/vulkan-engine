@@ -8,7 +8,8 @@ Tier 0 foundation modules with no project dependencies outside core: types, sett
 
 | File / folder | Purpose |
 |---|---|
-| `animation/` | Animation Studio deterministic clock, keyframes/interpolation, modifiers, property registry, camera presets, project JSON model. |
+| `animation/` | Animation Studio deterministic clock, keyframes/interpolation, modifiers, property registry, camera presets, project JSON model, planetary camera trajectory. |
+| `planetary/` | Multi-scale planetary coordinate/reference-frame foundation: stable Earth/Moon body state, seven frames, double rigid transforms, spherical geodetic/tangent model, local-origin float rebasing ([README](planetary/README.md), [API](planetary/API.md)). |
 | `audio/` | Submodule. |
 | `voice/` | Submodule: provider-independent voice profiles, normalization/pronunciation, phoneme/viseme mapping and coarticulation, formant/mock/external speech synthesis with cache, WAV codec, playback/recognition/microphone/capture contracts, dialogue, vocalization synthesis and audio fallback ([README](voice/README.md)). |
 | `commands/` | CommandManager/Command/ICommandHandler framework. |

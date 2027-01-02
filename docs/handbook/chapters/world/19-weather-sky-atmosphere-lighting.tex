@@ -342,6 +342,15 @@ magnifies or distorts them.
 
 \subsection{Physical Moon, apparent Moon and Moonlight}
 
+The Moon's \code{MoonRuntime} record additionally carries double-precision
+\code{physicalDistanceMeters} and \code{relativeEarthCentredMeters} derived from
+the same sanitized \code{MoonSettings} orbital direction/distance equations; the
+float sky/Moonlight fields are unchanged. The planetary coordinate/navigation
+layer (\fpath{src/core/planetary/}, \fpath{src/world/planetary/}) consumes that
+twin as the single physical Moon position source rather than inventing an
+ephemeris (see \fpath{docs/specs/planetary-coordinate-navigation.md}); it does
+not turn the current sky disc into a navigable lunar surface.
+
 The Moon is a sphere at the authored azimuth/elevation, with physical angular
 radius $\alpha_{\text{phys}}=\arcsin(R_{\text{Moon}}/d)$ where
 $R_{\text{Moon}}=1737.4$ km and the mean distance is 384,400 km, giving the real

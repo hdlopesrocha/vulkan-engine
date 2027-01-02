@@ -10,6 +10,7 @@ echo "=== building botanical planetary test ==="
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/botanical_planetary_test.cpp \
     src/world/botanical/BotanicalPlanetaryCoordinate.cpp \
+    src/core/planetary/PlanetaryGeodeticCoordinate.cpp \
     src/world/botanical/BotanicalPlanetaryClimate.cpp \
     src/world/botanical/BotanicalPlanetaryVegetation.cpp \
     src/world/botanical/BotanicalCanopyBuilder.cpp \

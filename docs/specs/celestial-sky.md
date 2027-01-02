@@ -46,6 +46,15 @@ keeps the physical direction, current distance, physical angular diameter,
 apparent refraction-lifted direction, apparent diameter and atmospheric
 transmission as separate fields.
 
+* **Physical body state for planetary navigation** — `MoonRuntime` now also
+  carries double-precision `physicalDistanceMeters` and
+  `relativeEarthCentredMeters`, computed from the same sanitized
+  `MoonSettings` azimuth/elevation/orbit-phase/distance/eccentricity equations
+  as the float appearance fields; the legacy float sky/Moonlight values are
+  unchanged. This is consumed by the planetary coordinate/navigation layer
+  (`src/world/planetary/`, `docs/specs/planetary-coordinate-navigation.md`) so
+  the Moon has one physical position source and no independent ephemeris. It
+  does not make the current sky disc a navigable lunar surface.
 * **Direction** — `SkySphere::fillSkyUniform` consumes the CPU `MoonRuntime`
   built from the active scene's `MoonSettings`, live Sun direction and
   `AtmosphereSettings`. `moonDirection` is the authoritative physical unit

@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 // Double-precision planetary surface coordinate with local-origin rebasing for
 // stable float rendering at arbitrarily large distances.
@@ -25,6 +26,12 @@ public:
         const BotanicalPlanetaryCoordinate& origin) const;
     glm::dvec3 tangentFrameX() const;
     glm::dvec3 tangentFrameZ() const;
+    // Extended multi-scale frame helpers; delegate to the shared core
+    // geodetic implementation so there is one spherical surface model.
+    glm::dmat3 tangentBasis() const;
+    glm::dquat tangentOrientation() const;
+    glm::dvec3 planetFixedFromTangent(const glm::dvec3& tangentOffset) const;
+    glm::dvec3 tangentFromPlanetFixed(const glm::dvec3& planetFixed) const;
     double greatCircleDistanceMeters(
         const BotanicalPlanetaryCoordinate& other) const;
     std::uint64_t tileKey(int level) const;

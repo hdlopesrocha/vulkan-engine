@@ -76,6 +76,31 @@ default (`VULKAN_ANIMATION_PROJECT_OUTPUT=<dir>` redirects them) while
    shutter angle, frame range, output/manifest/video paths, queue/ring/resume/
    cache and encoder options; validated with the rest of the project.
 
+## Planetary camera trajectory
+
+An `AnimationSequence` may carry an optional double-precision physical camera
+trajectory (`planetaryTrajectory`) for continuous Moon-to-Earth navigation.
+Keys store time, explicit `PlanetaryReferenceFrame` (`astronomical-inertial`,
+`earth-centred`, `earth-fixed`, `moon-centred`, `moon-fixed`, `local-tangent`,
+`camera-relative`), optional tangent anchor (`body`, latitude/longitude,
+elevation, radius), double position, `[w,x,y,z]` quaternion orientation (camera
+axes to frame axes; forward = local `-Z`), FOV, speed and interpolation mode
+(`constant/linear/smoothstep/ease_in/ease_out/ease_in_out/hermite/catmull_rom`).
+Mixed-frame segments interpolate continuously in astronomical double space;
+exact key timestamps retain their key frame; evaluation is a pure function of
+time (`evaluate`/`evaluateAtFrame`, direct seek equals sequential playback) and
+allocates no heap memory. The field is serialized under `"planetaryTrajectory"`
+(version 1) only when it has keys or is explicitly disabled, so existing
+`.vkanim` files keep their bytes and load with an empty trajectory; it stores
+only physical coordinates/frames/camera parameters and never octree, terrain,
+GPU or cached geometry payloads. `AnimationProject::normalize()` sorts keys,
+`validate()` rejects malformed/duplicate keys and local-tangent keys without
+anchors, `contentHash()` covers the serialized trajectory, and
+`AnimationSequence::evaluatePlanetaryTrajectory()` evaluates against a
+`PlanetaryFrameSystem` (with optional `PlanetaryRenderOrigin` for local float
+render-relative poses). The core frame architecture is specified in
+[`planetary-coordinate-navigation.md`](planetary-coordinate-navigation.md).
+
 ## Resumable exports
 
 Non-streaming exports maintain an atomic `manifest.json` v2 beside the

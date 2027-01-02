@@ -52,6 +52,15 @@ CORE_SRCS=(
     src/core/animation/OverlayLayerType.cpp
     src/core/animation/CameraPresetFactory.cpp
     src/core/animation/AnimationProject.cpp
+    src/core/animation/PlanetaryCameraTrajectory.cpp
+    src/core/animation/PlanetaryTrajectoryKey.cpp
+    src/core/planetary/CelestialBodyState.cpp
+    src/core/planetary/PlanetaryBodyId.cpp
+    src/core/planetary/PlanetaryFrameSystem.cpp
+    src/core/planetary/PlanetaryGeodeticCoordinate.cpp
+    src/core/planetary/PlanetaryReferenceFrame.cpp
+    src/core/planetary/PlanetaryRenderOrigin.cpp
+    src/core/planetary/PlanetaryRigidTransform.cpp
     src/core/animation/AnimationJson.cpp
     src/core/animation/AnimationCommandStatus.cpp
     src/core/animation/AnimationRecordingMode.cpp

@@ -100,6 +100,7 @@ locomotion/balance/IK/posture/gesture runtime, analytic ground surfaces,
 opt-in deterministic human-environment interaction/contact/grasp/manipulation
 controller and runtime, 12-demo four-view validation project, Studio Human
 Interaction section and live \code{Character.Interaction.*} channels. \\
+\fpath{src/core/planetary/}, \fpath{src/world/planetary/} & Multi-scale planetary coordinate/navigation foundation: seven reference frames, stable Earth/Moon body states, double rigid transforms, spherical geodetic/tangent model shared with botanical coordinates, local-origin float rebasing, deterministic double/quaternion camera trajectory and the six-stage Moon-to-Earth journey fixture (\fpath{docs/specs/planetary-coordinate-navigation.md}). \\
 \fpath{src/world/weather/}, \fpath{src/world/lighting/} & Weather/season/time-of-day model, presets,
 snow, Moon/sky/atmosphere/cloud settings, 14 water environment profiles and 23
 sub-profiles (\code{WaterProfiles}); light collection and per-scene light presets. \\
@@ -151,9 +152,15 @@ boundary, resets/replays deterministically for backward/forward seeks, advances
 fixed-step simulation, rebuilds for undo/redo and captures logical-only
 checkpoints. Project format 2 (\code{.vkanim}, \code{vulkan-animation})
 preserves version-1 \code{vulkan-engine-animation-project} reads through
-migration and supports referenced and portable asset export. The architecture
-report is \fpath{docs/animation_lab_command_architecture.tex}; the
-specification is \fpath{docs/specs/animation-project.md}.
+migration and supports referenced and portable asset export. Each sequence
+can also carry an optional double-precision physical \code{planetaryTrajectory}
+(explicit frame/tangent-anchor keys, mixed-frame interpolation in astronomical
+space, pure deterministic evaluation/seek) under \code{planetaryTrajectory}; it is
+omitted when empty so existing projects stay byte-compatible and never stores
+terrain, octree or GPU payloads. The architecture report is
+\fpath{docs/animation_lab_command_architecture.tex}; the specifications are
+\fpath{docs/specs/animation-project.md} and
+\fpath{docs/specs/planetary-coordinate-navigation.md}.
 
 \section{Ownership and invariants}
 

@@ -46,6 +46,27 @@ MoonRuntime computeMoonRuntime(const MoonSettings& rawMoon,
         moon.distanceKm - moon.distanceVariationKm * std::cos(phase),
         minDistance);
     out.currentDistanceKm = distance;
+    {
+        // Double-precision twin of the same orbital direction/distance
+        // equations, used only for the physical body state (never for the
+        // legacy float sky/runtime appearance values).
+        const double phaseD = glm::radians(static_cast<double>(moon.orbitPhaseDeg));
+        const double orbitElD = glm::radians(static_cast<double>(moon.orbitInclinationDeg)) *
+                                std::sin(phaseD);
+        const double azD = glm::radians(static_cast<double>(moon.azimuthDeg)) + phaseD;
+        const double elD = glm::radians(static_cast<double>(moon.elevationDeg)) + orbitElD;
+        glm::dvec3 directionD(std::cos(elD) * std::sin(azD), std::sin(elD),
+                              std::cos(elD) * std::cos(azD));
+        const double lengthD = glm::length(directionD);
+        if (lengthD > 1e-12) directionD /= lengthD;
+        else directionD = glm::dvec3(0.0, 0.0, 1.0);
+        const double distanceD = std::max(
+            static_cast<double>(moon.distanceKm) -
+                static_cast<double>(moon.distanceVariationKm) * std::cos(phaseD),
+            static_cast<double>(kMoonRadiusKm) * 1.01);
+        out.physicalDistanceMeters = distanceD * 1000.0;
+        out.relativeEarthCentredMeters = directionD * out.physicalDistanceMeters;
+    }
     out.physicalAngularRadiusRad = std::clamp(
         std::asin(std::clamp(kMoonRadiusKm / distance, 0.0f, 1.0f)),
         0.0005f, 0.1f);

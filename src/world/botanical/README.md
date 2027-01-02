@@ -354,7 +354,10 @@ variation data instead of duplicating it.
 - `BotanicalPlanetaryCoordinate.hpp/.cpp` provides double-precision spherical
   coordinates, ECEF conversion, tangent frames, great-circle distance,
   antimeridian-safe normalization, deterministic tile keys and local-origin
-  rebasing for camera-relative float rendering.
+  rebasing for camera-relative float rendering. Its ECEF/tangent basis now
+  delegates to the shared core `PlanetaryGeodeticCoordinate` model (extended
+  with `tangentBasis`, `tangentOrientation`, `planetFixedFromTangent`,
+  `tangentFromPlanetFixed`) so there is one spherical surface convention.
 - `BotanicalPlanetaryClimate.hpp/.cpp` samples seamless spherical
   temperature/precipitation/moisture/soil/slope/elevation/water-proximity
   habitat fields using 3D unit-sphere trig (no longitude seam or polar

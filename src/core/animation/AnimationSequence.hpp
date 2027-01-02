@@ -7,6 +7,7 @@
 #include "src/core/animation/AnimationCameraConfig.hpp"
 #include "src/core/animation/AnimationTrack.hpp"
 #include "src/core/animation/OverlayLayer.hpp"
+#include "src/core/animation/PlanetaryCameraTrajectory.hpp"
 #include "src/core/animation/RenderSettings.hpp"
 #include "src/core/animation/SequenceTransition.hpp"
 #include "src/core/settings/SdfWallDestructionSettings.hpp"
@@ -33,6 +34,10 @@ public:
     // rain, glyph shadows, lens flare, camera controls); only logical values
     // and seeds are stored, never generated GPU payloads.
     MatrixSphereSettings matrixSphere;
+    // Optional double-precision continuous physical camera trajectory with
+    // explicit reference frames (serialized only when it has keys). Empty by
+    // default so existing .vkanim projects stay byte-compatible.
+    PlanetaryCameraTrajectory planetaryTrajectory;
     // Per-sequence editable 2D image/text overlay layers composited over the
     // final exported frames (default: bottom-left logo + two-line credit).
     std::vector<OverlayLayer> overlayLayers;
@@ -51,4 +56,10 @@ public:
                   std::unordered_map<std::string, AnimationValue>& out) const;
     bool evaluateTrack(const std::string& propertyId, double localTimeSeconds,
                        AnimationValue& out) const;
+    // Evaluates the optional double-precision planetary trajectory in the
+    // supplied Earth/Moon frame context (pure function of local sequence time).
+    bool evaluatePlanetaryTrajectory(
+        double localTimeSeconds, const PlanetaryFrameSystem& frames,
+        PlanetaryCameraPose& out,
+        const PlanetaryRenderOrigin* renderOrigin = nullptr) const;
 };

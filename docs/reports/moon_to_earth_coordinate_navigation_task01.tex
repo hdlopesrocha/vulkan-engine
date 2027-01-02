@@ -1,0 +1,458 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.7cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}p{8cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\newcommand{\measured}{\textcolor{green!40!black}{\textbf{[M]}}}
+\newcommand{\source}{\textcolor{blue!45!black}{\textbf{[S]}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Multi-Scale Planetary Coordinate Frames and Camera Navigation for the Moon-to-Earth Journey\\[0.35em]
+\large TASK 01 --- Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{
+  pdftitle={Multi-Scale Planetary Coordinate Frames and Camera Navigation for the Moon-to-Earth Journey --- TASK 01 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope, result and evidence boundary}
+
+This report records the TASK 01 implementation of the continuous multi-scale
+coordinate and camera-navigation foundation required for a Moon-surface to
+precise Earth-location cinematic journey. The work adds a Vulkan-free tier-0
+planetary coordinate/reference-frame layer, a deterministic six-stage
+Moon-to-Earth journey fixture, and an optional double-precision physical
+camera trajectory integrated into the existing Animation Lab \texttt{.vkanim}
+project document. It does \emph{not} implement a lunar octree, Earth terrain,
+planetary chunks, an atmospheric descent, a botanical destination, a new
+animation engine, a new renderer or a cinematic UI.
+
+Repository baseline at task start was \code{cdd0ff58} on \code{master}; two
+concurrent Stadium commits (\code{212f8f00}, \code{cc237f39}) and the
+anatomy audit commit \code{846753a6} landed while this task ran in the shared
+worktree. Task-owned files were staged selectively and no unrelated change was
+staged, reverted or overwritten. \source{} and \measured{} tags follow the
+repository report evidence convention; every measured number below comes from
+the commands actually run in this task and recorded under
+\fpath{logs/moon-to-earth-coordinate-navigation/}.
+
+\paragraph{Verdict.} The coordinate/navigation foundation is implemented and
+CPU-verified: 7 reference frames, double-precision Earth/Moon body states,
+explicit rigid composition/inversion, shared spherical geodetic/tangent
+model, local-origin float rebasing, deterministic mixed-frame trajectory,
+\texttt{.vkanim} compatibility, and an A--F journey path with measured errors
+within stated tolerances. Automated tests passed (32{,}827 dedicated checks
+plus 36 Botanical, 426 lighting/Moon, and 1{,}018 Animation Studio CPU
+checks), the debug build completed with zero warnings/errors, and the
+handbook/docs build was run. No GPU/Vulkan execution, rendered journey frame,
+or Maximum-quality runtime capture was performed or claimed.
+
+\section{Existing implementation reused}
+
+\begin{itemize}
+\item \textbf{Botanical planetary coordinate} (\fpath{src/world/botanical/BotanicalPlanetaryCoordinate.hpp/.cpp}):
+  existing double latitude/longitude/elevation, ECEF conversion, tangent
+  frames, great-circle distance and tile keys. It now delegates its ECEF and
+  tangent math to the shared core model and exposes four additive helpers
+  (\code{tangentBasis}, \code{tangentOrientation},
+  \code{planetFixedFromTangent}, \code{tangentFromPlanetFixed}) without
+  changing its existing API semantics or callers.
+\item \textbf{Moon physical parameters and orbital state}
+  (\fpath{src/world/weather/MoonSettings.hpp}, \code{MoonRuntime}):
+  \code{kMoonRadiusKm = 1737.4f} (1{,}737.4 km) and the sanitized
+  azimuth/elevation/orbit-phase/orbit-inclination/distance/eccentricity
+  equations remain the single source. \code{MoonRuntime} gained a
+  double-precision twin (\code{physicalDistanceMeters},
+  \code{relativeEarthCentredMeters}) computed from the same sanitized fields;
+  the existing float appearance/sky/Moonlight fields are unchanged. No
+  independent ephemeris was introduced.
+\item \textbf{Animation Lab} (\fpath{src/core/animation/}):
+  \code{AnimationSequence} already owns per-sequence serializable settings
+  (\code{wallDestruction}, \code{realBrickDestruction}, \code{matrixSphere},
+  overlays, tracks). The new optional \code{planetaryTrajectory} follows that
+  pattern; existing tracks, interpolation names, fixed-step simulation,
+  command log, export/resume and deterministic JSON writer/parser are reused.
+\item \textbf{Planetary roadmap and Moon audit}:
+  \fpath{docs/planetary_engine_architecture_roadmap.tex} and
+  \fpath{docs/reports/moon_distance_representation_architecture_audit.tex}
+  established the frame/precision/persistent-body direction; this task
+  implements the coordinate/navigation portion only.
+\end{itemize}
+
+\section{New reference-frame architecture}
+
+\code{src/core/planetary/} contains one public type per header and matching
+implementation files where behaviour is non-trivial:
+
+\begin{longtable}{@{}L{4.1cm}Y@{}}
+\toprule
+Type & Responsibility \\
+\midrule
+\endhead
+\code{PlanetaryBodyId} & Stable \code{Earth=0}, \code{Moon=1} identities and radii (\code{6371000 m}, \code{1737400 m}); name/parse helpers. \\
+\code{PlanetaryReferenceFrame} & Seven frames: \code{AstronomicalInertial}, \code{EarthCentred}, \code{EarthFixed}, \code{MoonCentred}, \code{MoonFixed}, \code{LocalTangent}, \code{CameraRelative}; stable names and tolerant parser. \\
+\code{PlanetaryRigidTransform} & Double-precision \code{p' = t + q*p} rigid transform with validation, normalization, inverse, composition, point/direction/orientation transforms; no float conversion. \\
+\code{PlanetaryGeodeticCoordinate} & Spherical double geodetic coordinate, planet-fixed conversion, \code{[east, up, north]} tangent basis/orientation, tangent/planet-fixed round-trips, normalization/wrap. \\
+\code{PlanetaryTangentAnchor} & Body id + surface geodetic origin for \code{LocalTangent}. \\
+\code{CelestialBodyState} & Per-body id, radius, double centre, body-fixed-to-astronomical quaternion; body-centred/body-fixed/geodetic point and orientation conversions. \\
+\code{PlanetaryFrameSystem} & Complete Earth/Moon frame graph: explicit frame$\leftrightarrow$astronomical transforms, position/orientation/rigid transforms, frame validation, local-anchor override. \\
+\code{PlanetaryRenderOrigin} & Adaptive power-of-two local render origin (256 m base, 16{,}384 m cap), 0.75-cell hysteresis, double/float camera-relative conversion and batch visible-position transform. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Transform equations.} A rigid transform maps
+$p_{\text{parent}} = t + q\,p_{\text{local}}$ in double precision; composition
+is $T_1T_2=(t_1+q_1t_2,\ q_1q_2)$ and inverse is
+$(T^{-1})=(-q^{-1}t,\ q^{-1})$. Every frame conversion resolves through the
+common astronomical frame:
+$T_{B\leftarrow A}=T_{\text{astro}\leftarrow B}^{-1}
+T_{\text{astro}\leftarrow A}$; changing frame never moves a physical object
+and no incremental translation is accumulated. Earth/Moon centred frames use
+inertial-parallel axes with the body centre translation; fixed frames compose
+the body orientation; local tangent composes the body transform with the
+anchor's $[\text{east},\text{up},\text{north}]$ basis; camera-relative is a
+translation-only render frame at the active \code{PlanetaryRenderOrigin}.
+Degenerate/non-finite inputs, zero quaternions, invalid anchors, unknown
+frames and missing render origins return false. Body states are stored as
+supplied; \code{validate()} rejects degenerate manual states rather than
+silently repairing them (\code{normalized()} is explicit).
+
+\section{Earth and Moon physical state}
+
+\paragraph{Moon.} \code{CelestialBodyState::moon} uses the existing physical
+radius (1{,}737.4 km) and accepts the double centre from
+\code{MoonRuntime::relativeEarthCentredMeters}. \code{MoonRuntime} keeps its
+legacy float fields and adds \code{physicalDistanceMeters} and
+\code{relativeEarthCentredMeters} computed by the identical orbital equations
+in double precision from sanitized \code{MoonSettings}
+(\code{azimuthDeg}, \code{elevationDeg}, \code{orbitPhaseDeg},
+\code{orbitInclinationDeg}, \code{distanceKm}, \code{distanceVariationKm}) with
+the existing \code{kMoonRadiusKm * 1.01} minimum distance. Body-fixed
+orientation is an explicit input (no independent lunar ephemeris or
+libration model is invented).
+
+\paragraph{Earth.} \code{CelestialBodyState::earth} starts with the spherical
+reference radius 6{,}371 km. Its body-fixed orientation, centre, geodetic
+surface conversion and astronomical transforms are explicit and extensible to
+a later ellipsoid/geoid model; no ellipsoid is claimed now.
+
+\section{Transform composition, geodetic and tangent model}
+
+The spherical geodetic model uses body-fixed $+Y$ spin axis, $+X$ longitude 0
+and $+Z$ longitude $+90^\circ$, matching the existing botanical convention:
+\begin{equation}
+p_{\text{fixed}}=(R+h)(\cos\varphi\cos\lambda,\ \sin\varphi,\ \cos\varphi\sin\lambda),
+\end{equation}
+with local tangent columns east $(-\sin\lambda,0,\cos\lambda)$, up
+$(\cos\varphi\cos\lambda,\sin\varphi,\cos\varphi\sin\lambda)$ and north
+$(-\sin\varphi\sin\lambda,\cos\varphi,-\sin\varphi\sin\lambda)$. The basis is
+right-handed (\code{east x up = north}, determinant $+1$), orthonormal and
+aligns up with the radial normal at both poles and the antimeridian.
+\code{PlanetaryTrajectoryKey::fromLookAt} builds camera orientation from a
+right/up/forward basis with the camera \code{-Z} forward convention and a
+stable fallback for looking along the up vector.
+
+\section{Local-origin rebasing}
+
+The CPU retains authoritative double-precision astronomical positions.
+\code{PlanetaryRenderOrigin::selectCellSizeMeters} uses the nearest Earth/Moon
+surface altitude to choose a power-of-two cell in $[256,16384]$\,m; the
+upper cap intentionally keeps the camera within $\sim 8$\,km of the snapped
+origin even between bodies, bounding local float32 error below about 1\,mm
+instead of allowing 67\,Mm cells and metre-scale rounding. \code{updateForCamera}
+snaps to the nearest cell and only rebases when a camera axis moves more than
+$0.75$ cell from the current origin (hysteresis). \code{toCameraRelativeDouble}
+subtracts the origin in double; \code{toCameraRelativeFloat} casts only that
+small local offset to \code{glm::vec3}; \code{transformVisiblePositions}
+batches visible objects. Updating the origin is a pure translation: no
+physical position or orientation changes and all objects share the same
+origin shift.
+
+\section{Camera trajectory representation}
+
+\code{src/core/animation/PlanetaryCameraPose.hpp},
+\code{PlanetaryTrajectoryKey.*} and \code{PlanetaryCameraTrajectory.*} add a
+double-precision physical camera trajectory as a pure function of time:
+
+\begin{itemize}
+\item Each key stores \code{timeSeconds}, an explicit
+  \code{PlanetaryReferenceFrame}, an optional \code{PlanetaryTangentAnchor}
+  (required for \code{LocalTangent}), double \code{position}, double unit
+  quaternion \code{orientation} (camera axes to frame axes; forward = local
+  \code{-Z}), FOV in $[1,179]$ degrees, non-negative movement speed and a
+  per-segment interpolation mode (\code{Constant/Linear/Smoothstep/EaseIn/
+  EaseOut/EaseInOut/Hermite/CatmullRom}).
+\item Evaluation resolves keys to the common astronomical double frame.
+  Same-frame and mixed-frame segments interpolate continuously in that space;
+  mixed segments report \code{AstronomicalInertial}, exact key timestamps
+  retain the key's explicit frame, and orientation uses shortest-arc
+  normalized quaternion slerp (including antipodal sign handling).
+  \code{Constant} holds position, orientation, FOV and speed; FOV/speed are
+  clamped/validated.
+\item \code{evaluateAtFrame(frame, fpsNumerator, fpsDenominator, ...)} uses
+  the rational frame time; direct seek equals sequential playback bit-for-bit.
+  Evaluation/transform/rebasing hot paths perform no heap allocation and keep
+  no accumulated state. Optional \code{PlanetaryRenderOrigin} adds the local
+  float \code{renderRelativePosition} to the pose.
+\end{itemize}
+
+\section{Animation Lab integration and \texttt{.vkanim} compatibility}
+
+\code{AnimationSequence} owns an optional \code{PlanetaryCameraTrajectory
+planetaryTrajectory}. It is serialized under \code{"planetaryTrajectory"}
+(version 1: enabled + keys with time, frame name, position, [w,x,y,z]
+orientation, FOV, speed, interpolation and optional anchor body/lat/lon/elev/
+radius) only when non-empty or explicitly disabled. Existing projects without
+the field load with an empty enabled trajectory and \code{writeSequence}
+omits it, preserving byte compatibility; tracked projects load and reserialize
+without gaining the field. \code{AnimationProject::normalize()} sorts keys,
+\code{validate()} rejects malformed/duplicate keys and local-tangent keys
+without anchors with a sequence diagnostic, and content hashes include the
+serialized trajectory. \code{AnimationSequence::evaluatePlanetaryTrajectory}
+delegates to trajectory evaluation with a frame system and optional render
+origin. No octree, topology, terrain, GPU buffer or generated geometry is
+stored; tests assert the absence of such keys.
+
+\section{Journey test scenario A--F}
+
+\code{src/world/planetary/MoonToEarthJourney.hpp/.cpp} constructs a
+deterministic six-stage continuous path from a \code{weather::MoonRuntime} and
+explicit configuration (lunar start geodetic coordinate using Moon radius,
+Earth-fixed geodetic destination using Earth radius, body centres/orientations,
+six strictly increasing stage times, liftoff/cruise/approach/local altitudes,
+local surface offset, base FOV):
+\begin{description}[leftmargin=1.4em,style=nextline]
+\item[A] camera on a Moon-fixed surface coordinate (frame \code{MoonFixed},
+  surface radius $R_{\text{Moon}}+h$).
+\item[B] climbs to the configured lunar liftoff altitude retaining
+  \code{MoonFixed} and the same radial surface reference.
+\item[C] cruises in \code{AstronomicalInertial} on the Moon$\to$Earth line at
+  the configured distance from the Moon surface, looking toward Earth.
+\item[D] approaches the specified Earth-fixed geodetic destination at the
+  configured Earth approach altitude, looking toward the destination.
+\item[E] enters the destination's \code{LocalTangent} frame above the surface
+  at the configured local approach altitude, looking down at the destination.
+\item[F] reaches the explicit local surface position in the same tangent frame.
+\end{description}
+All six keys use \code{EaseInOut} interpolation in astronomical double space.
+Validation rejects non-increasing/negative/non-finite times, non-positive or
+non-finite altitudes/distances, invalid body state/orientations, wrong body
+radii, non-finite local surface positions and degenerate coincident body
+centres, returning empty keys and a diagnostic. The fixture is a coordinate
+test scenario, not a claim that the current Moon sky disc is a navigable lunar
+surface or that Moon/Earth renderers exist.
+
+\section{Numerical validation, tolerances and measured errors}
+
+Runner: \fpath{scripts/test_planetary_coordinate_navigation.sh} (CPU only,
+\code{g++ -std=c++23 -O2 -Wall -Wextra -Wshadow}), source
+\fpath{tests/planetary_coordinate_navigation_test.cpp}. The test establishes
+tolerances per operation rather than a single loose tolerance:
+
+\begin{longtable}{@{}L{5.2cm}L{3.5cm}Y@{}}
+\toprule
+Operation / check & Tolerance & Measured error / result \\
+\midrule
+\endhead
+Geodetic$\leftrightarrow$planet-fixed latitude/longitude & $10^{-11}$ deg & Passed (Earth/Moon, canonical points/poles/antimeridian) \\
+Geodetic elevation round-trip & $10^{-7}$ m & Passed \\
+Pole tangent orthonormality/right-handedness & $10^{-12}$ & Passed (both poles, multiple longitudes) \\
+Antimeridian position/tangent continuity & finite physical distance + $10^{-4}$ basis & Passed \\
+Botanical ECEF/tangent delegation & $10^{-6}$ m / $10^{-12}$ rad & Passed \\
+Rigid inverse/composition point round-trip & $10^{-6}$ m at Earth--Moon scale & Passed \\
+Body-fixed point round-trip & $10^{-8}$ m & Passed \\
+Frame-graph position round-trip & $10^{-6}$ m & \measured{} max $3.0\times10^{-8}$ m \\
+All frame-pair physical invariance round-trip & $10^{-6}$ m & \measured{} max $5.97\times10^{-8}$ m \\
+Frame orientation round-trip & $10^{-12}$ rad & \measured{} max 0 rad \\
+1 AU double large-distance offset & $2\times10^{-5}$ m (1 AU double spacing) & Passed; raw float32 collapses 1 cm \\
+Camera-relative float 1 cm at 1 AU & $10^{-7}$ m after explicit origin & Passed \\
+Local float rebasing error (six regimes) & $10^{-4}$ m surfaces, $2\times10^{-3}$ m space & \measured{} max $3.11\times10^{-4}$ m (between bodies), $3.6\times10^{-6}$ m Earth surface, $3.89\times10^{-6}$ m Moon surface \\
+Rebase double round-trip & $10^{-6}$ m & \measured{} 0 m \\
+1 cm companion offset at six regimes & $2\times10^{-3}+5\times10^{-4}$ m & \measured{} max $2.34\times10^{-4}$ m \\
+Hysteresis/monotonic sweep & physical invariance $10^{-9}$ m; float error $<10^{-4}$ m & \measured{} 78 rebases over 400 steps; max float error $3.89\times10^{-6}$ m \\
+Trajectory endpoints/continuity & $10^{-9}$ m / $10^{-5}$ m near keys & Passed; direct seek equals sequential bit-for-bit \\
+Trajectory orientation unit/slerp & $10^{-12}$; antipodal angle $10^{-6}$ rad & Passed \\
+Journey dense 30\,FPS sampling & no teleport $<10^6$ m/frame; angle $<0.25$ rad; bodies not penetrated & \measured{} 6{,}001 frames; max step $4.60\times10^5$ m; max angle $0.00524$ rad; min Moon distance $1.74\times10^6$ m; min Earth distance $6.37\times10^6$ m \\
+Journey stage assertions & geodetic $10^{-9}$ deg / altitude $10^{-5}$ m / position $10^{-7}$ m & Passed for A--F incl. nontrivial Earth/Moon orientations \\
+Hot-path allocation test & zero allocations over 2{,}000 mixed eval/transform/rebase steps & \measured{} 0 allocations \\
+Invalid inputs/degenerate transforms & reject with diagnostic & Passed (NaN/Inf, zero quat, invalid anchor/frame/body/render origin, wrong radii, coincident centres, malformed JSON, duplicate keys) \\
+\bottomrule
+\end{longtable}
+
+Representative measured log lines (\fpath{logs/moon-to-earth-coordinate-navigation/test.log}):
+\begin{lstlisting}
+MEASURED frame_graph max_position_roundtrip_m=3e-08 max_pair_roundtrip_m=5.97e-08 max_orientation_roundtrip_rad=0
+MEASURED rebase regime=lunar-surface cell_m=256 local_float_err_m=3.89e-06 twin_err_m=2.14e-06 reconstruct_err_m=0
+MEASURED rebase regime=between-bodies cell_m=16384 local_float_err_m=0.000311 twin_err_m=0.000234 reconstruct_err_m=0
+MEASURED rebase regime=earth-surface cell_m=256 local_float_err_m=3.6e-06 twin_err_m=4.03e-10 reconstruct_err_m=0
+MEASURED rebase max_local_float_err_m=0.000311 max_twin_err_m=0.000234 max_reconstruct_err_m=0
+MEASURED rebase sweep rebases=78 max_float_err_m=3.89e-06
+MEASURED hot_path heap_allocations=0
+MEASURED trajectory_eval_us=0.393 transform_us=0.196
+MEASURED journey frames=6001 max_step_m=4.6e+05 max_angle_step_rad=0.00524 min_moon_dist_m=1.74e+06 min_earth_dist_m=6.37e+06
+planetary_coordinate_navigation_test: 32827 checks, 0 failures
+\end{lstlisting}
+The last two timing values are host-dependent shared-host measurements (single
+run, -O2 standalone test), reported as order-of-magnitude evidence only; no
+GPU/frame timing claim is made. Evaluation performs zero heap allocations
+(\measured{}), uses pure time functions and binary-searches sorted keys.
+
+\section{Performance and memory}
+
+The new types are small value objects: a trajectory key is ~136 bytes and a
+pose ~168 bytes; converting a pose/transforming a position is a handful of
+double arithmetic operations, measured at ~0.2--0.4\,\textmu s per call on the
+task host. The hot path allocates no heap memory; the only vector storage is
+the key list authored in the animation project. No new renderer, GPU
+resource, worker thread, file cache or global state is introduced. The
+existing shared-memory 32\,GB host requirement is unaffected.
+
+\section{Files changed}
+
+\paragraph{New source/test files.}
+\begin{itemize}
+\item \fpath{src/core/planetary/}: \code{PlanetaryBodyId.*},
+  \code{PlanetaryReferenceFrame.*}, \code{PlanetaryRigidTransform.*},
+  \code{PlanetaryGeodeticCoordinate.*}, \code{PlanetaryTangentAnchor.hpp},
+  \code{CelestialBodyState.*}, \code{PlanetaryFrameSystem.*},
+  \code{PlanetaryRenderOrigin.*}, plus \code{README.md}, \code{API.md}.
+\item \fpath{src/world/planetary/}: \code{MoonToEarthJourney.hpp/.cpp},
+  \code{README.md}, \code{API.md}.
+\item \fpath{src/core/animation/}: \code{PlanetaryCameraPose.hpp},
+  \code{PlanetaryTrajectoryKey.hpp/.cpp},
+  \code{PlanetaryCameraTrajectory.hpp/.cpp}.
+\item \fpath{tests/planetary_coordinate_navigation_test.cpp} and
+  \fpath{scripts/test_planetary_coordinate_navigation.sh}.
+\item \fpath{docs/specs/planetary-coordinate-navigation.md} and this report.
+\end{itemize}
+
+\paragraph{Modified source/scripts.}
+\fpath{src/world/botanical/BotanicalPlanetaryCoordinate.hpp/.cpp} (shared
+core delegation + additive tangent helpers); \fpath{src/world/weather/MoonRuntime.hpp/.cpp}
+(double physical orbital twin); \fpath{src/core/animation/AnimationProject.cpp}
+(optional field read/write/normalize/validate); \fpath{src/core/animation/AnimationSequence.hpp/.cpp}
+(sequence member + evaluation helper); \fpath{tests/animation_project_test.cpp}
+(planetary trajectory/`.vkanim` checks); ten existing Animation/character test
+runner scripts (added the new core/animation+planetary source files to their
+hand-maintained compile lists because \code{AnimationSequence} now owns the
+trajectory value); \fpath{scripts/test_botanical_planetary.sh} (core geodetic
+source); folder README/API files under core, world, animation, botanical and
+weather; \fpath{docs/specs/animation-project.md}, \fpath{docs/specs/celestial-sky.md},
+\fpath{docs/README.md}, \fpath{docs/reports/README.md}, \fpath{README.md},
+\fpath{tests/README.md}; handbook chapters
+\fpath{docs/handbook/chapters/foundations/02-architecture.tex},
+\fpath{04-mathematical-foundations.tex},
+\fpath{chapters/world/19-weather-sky-atmosphere-lighting.tex},
+\fpath{chapters/quality/24-validation-and-testing.tex} and the deterministic
+chart generator/tool outputs for the architecture map.
+
+\section{Tests actually executed and results}
+
+All commands below were run in the shared worktree on 2 January 2027; logs are
+preserved locally under \fpath{logs/moon-to-earth-coordinate-navigation/} or
+the owning test log folder (all are git-ignored runtime evidence).
+
+\begin{longtable}{@{}L{5.5cm}L{2.3cm}Y@{}}
+\toprule
+Command / runner & Result & Checks / notes \\
+\midrule
+\endhead
+\code{scripts/test_planetary_coordinate_navigation.sh} & PASS & 32{,}827 checks, 0 failures; measured errors above \\
+\code{scripts/test_animation_studio.sh --cpu} & PASS & 1{,}018 total checks, 0 failures: clock 31, project 365 (incl.\ 39 new trajectory/`.vkanim` checks), command 367, weather 15, offline 173, overlay 67 \\
+\code{scripts/test_botanical_planetary.sh} & PASS & 36 checks, 0 failures (delegated ECEF/tangent contract) \\
+\code{scripts/test_scene_lights.sh} & PASS & 426 checks, 0 failures (existing Moon/MoonRuntime/serialization regression) \\
+\code{scripts/test_animation_graph_editor.sh} & PASS & 549 editor API checks + 13 Node tests, 0 failures \\
+\code{scripts/test_brush_showcase.sh} & PASS & 101 checks, 0 failures \\
+\code{scripts/test_madeira_cinematic.sh} & PASS & 124 checks, 0 failures \\
+\code{scripts/test_stadium_human_walk.sh} & PASS & 91 checks, 0 failures \\
+\code{scripts/test_clothes_lab_showcase.sh} & PASS & 88 checks, 0 failures \\
+\code{scripts/test_human_character.sh} & PASS & 2{,}050 checks, 0 failures \\
+\code{scripts/test_human_interaction.sh} & PASS after clearing stale /tmp object cache & 251 + 26 checks, 0 failures \\
+\code{scripts/test_human_social.sh} & PASS after clearing stale /tmp object cache & 320 + 73 checks, 0 failures \\
+\code{scripts/test_human_voice.sh} & PASS after clearing stale /tmp object cache & 246 + 79 checks, 0 failures \\
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock make -j8 debug} & PASS & 0 warnings, 0 errors in \code{logs/build.log}; full app + server link succeeded (no app/GPU run) \\
+\code{make docs} & PASS & Handbook built to \fpath{logs/handbook/main.pdf}; architecture chart regenerated \\
+\code{pdflatex} (this report, two passes) & PASS & PDF under \fpath{logs/reports/moon-to-earth-coordinate-navigation/} \\
+\bottomrule
+\end{longtable}
+
+The three cached human test runners initially segfaulted because their
+\path{/tmp/*_test_build} object caches did not have header dependency
+tracking and retained pre-change \code{AnimationSequence} layout; removing
+those temporary build directories and recompiling fixed all three with zero
+failures. This is a test-runner cache artifact, not a source failure, and it
+is recorded here for reproducibility. Docker/CI-style fresh builds are
+unaffected.
+
+\section{Remaining limitations and blockers}
+
+\begin{itemize}
+\item \textbf{No visual planetary renderer:} the task provides coordinates,
+  rebasing and trajectory only. No lunar octree/surface pages, Earth terrain,
+  atmospheric descent, botanical destination, planetary chunk streaming or
+  GPU rendering of the Moon/Earth from these frames exists yet (subsequent
+  tasks). The existing Moon sky disc is not treated as a navigable surface.
+\item \textbf{Static bodies in this foundation:} Earth/Moon centres and
+  body-fixed orientations are supplied per configuration; the foundation has
+  no time-dependent orbital motion, libration, ephemeris precision or
+  ellipsoidal Earth geoid yet. \code{MoonRuntime}'s orbital position is
+  derived at the current phase, not sampled at arbitrary trajectory time.
+\item \textbf{Trajectory scope:} interpolation is defined on double physical
+  positions/orientations with the existing Animation Lab interpolation mode
+  set; \code{Inherit}/\code{CubicBezier} key modes are rejected for trajectory
+  keys, and no full cinematic UI/export integration or time-varying frame
+  edit tools are added. The journey fixture uses explicit fixed stage times
+  and configured altitudes rather than solving an orbital/atmospheric path.
+\item \textbf{Render integration:} \code{PlanetaryRenderOrigin} and
+  \code{PlanetaryCameraPose::renderRelativePosition} expose the local-float
+  handoff, but no scene pass consumes them yet; renderer integration and
+  Maximum-quality GPU/capture verification belong to later Moon/Earth tasks.
+  No GPU test or Maximum-quality runtime capture was run here, and this
+  report does not claim GPU validation.
+\item \textbf{Precision boundary:} local float32 precision is bounded by the
+  16{,}384\,m cell cap for nearby objects; distant objects (e.g.\ Earth
+  surface viewed from 400\,km) still have float32 spacing proportional to
+  their distance from the active origin, as expected for a camera-relative
+  render frame. Earth is spherical (not WGS84) in this task.
+\end{itemize}
+
+\section{Reproducibility and evidence paths}
+
+\begin{itemize}
+\item Dedicated test log: \fpath{logs/moon-to-earth-coordinate-navigation/test.log}
+  (runner \code{scripts/test_planetary_coordinate_navigation.sh}).
+\item Build log: \fpath{logs/build.log} (zero warnings/errors from
+  \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock make -j8 debug}).
+\item Report PDF and LaTeX log:
+  \fpath{logs/reports/moon-to-earth-coordinate-navigation/moon_to_earth_coordinate_navigation_task01.pdf}
+  and \fpath{.log}.
+\item Handbook build output: \fpath{logs/handbook/main.pdf}.
+\item Source-level contract: \fpath{docs/specs/planetary-coordinate-navigation.md}.
+\end{itemize}
+
+\end{document}

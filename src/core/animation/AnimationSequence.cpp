@@ -56,3 +56,10 @@ bool AnimationSequence::evaluateTrack(const std::string& propertyId,
     if (!track) return false;
     return track->evaluate(localTimeSeconds, out);
 }
+
+bool AnimationSequence::evaluatePlanetaryTrajectory(
+    double localTimeSeconds, const PlanetaryFrameSystem& frames,
+    PlanetaryCameraPose& out, const PlanetaryRenderOrigin* renderOrigin) const {
+    return planetaryTrajectory.evaluate(localTimeSeconds, frames, out,
+                                        renderOrigin);
+}

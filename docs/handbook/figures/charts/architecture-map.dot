@@ -21,6 +21,7 @@ digraph G {
     scenes [label="src/world/scenes/\nScene · LocalScene · RemoteScene\nMain · OpenWorld · Lisbon · Madeira\nDesert · Stadium · Cinematics · Validation\nTest · Lab · SurfaceMapping · Lighting · Music", fillcolor="#eaf6ef", color="#1c784a"];
     weather [label="src/world/weather/ + src/world/lighting/\nWeatherSystem · Sky · Clouds\nAtmosphere · Water · Wind · Lights", fillcolor="#eaf6ef", color="#1c784a"];
     models [label="src/world/ + terrain/vegetation/\ntrees · plants · OSM masks\nmaterial rules · biome forest", fillcolor="#eaf6ef", color="#1c784a"];
+    planetary [label="src/core/planetary/ + src/world/planetary/\n7 frames · Earth/Moon body state\ngeodetic/tangent · local-origin rebase\ndeterministic camera trajectory", fillcolor="#e7f0fa"];
   }
   subgraph cluster_algorithms { label="Geometry & materials"; style="rounded,dashed"; color="#8a97aa";
     octree [label="src/geometry/octree/\nOctree · Surface Nets\nLOD · simplification · serialization"];
@@ -44,6 +45,8 @@ digraph G {
   vkapp -> renderers;
   app -> scenes;
   app -> weather;
+  app -> planetary;
+  renderers -> planetary;
   app -> models;
   scenes -> octree;
   scenes -> weather;

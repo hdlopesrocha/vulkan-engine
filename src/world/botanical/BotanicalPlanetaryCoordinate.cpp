@@ -1,12 +1,13 @@
 #include "src/world/botanical/BotanicalPlanetaryCoordinate.hpp"
 
+#include "src/core/planetary/PlanetaryGeodeticCoordinate.hpp"
+
 #include <algorithm>
 #include <cmath>
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 double radians(double deg) { return deg * kPi / 180.0; }
-double degrees(double rad) { return rad * 180.0 / kPi; }
 double wrapLongitude(double lon) {
     lon = std::fmod(lon + 180.0, 360.0);
     if (lon < 0.0) lon += 360.0;
@@ -38,24 +39,22 @@ void BotanicalPlanetaryCoordinate::normalize() {
 }
 
 glm::dvec3 BotanicalPlanetaryCoordinate::toEcef() const {
-    const double lat = radians(latitudeDeg);
-    const double lon = radians(longitudeDeg);
-    const double r = planetRadiusMeters + elevationMeters;
-    const double cl = std::cos(lat);
-    return glm::dvec3(r * cl * std::cos(lon), r * std::sin(lat),
-                      r * cl * std::sin(lon));
+    // Shared core geodetic implementation; body-fixed axes +Y spin axis,
+    // +X prime meridian, +Z longitude +90 degrees.
+    return PlanetaryGeodeticCoordinate(latitudeDeg, longitudeDeg,
+                                       elevationMeters, planetRadiusMeters)
+        .toPlanetFixed();
 }
 
 BotanicalPlanetaryCoordinate BotanicalPlanetaryCoordinate::fromEcef(
     const glm::dvec3& ecef, double planetRadius) {
-    const double radius = std::max(1.0, planetRadius);
-    const double r = glm::length(ecef);
+    const PlanetaryGeodeticCoordinate geodetic =
+        PlanetaryGeodeticCoordinate::fromPlanetFixed(ecef, planetRadius);
     BotanicalPlanetaryCoordinate c;
-    if (r <= 1e-9) return c;
-    c.latitudeDeg = degrees(std::asin(std::clamp(ecef.y / r, -1.0, 1.0)));
-    c.longitudeDeg = degrees(std::atan2(ecef.z, ecef.x));
-    c.elevationMeters = r - radius;
-    c.planetRadiusMeters = radius;
+    c.latitudeDeg = geodetic.latitudeDeg;
+    c.longitudeDeg = geodetic.longitudeDeg;
+    c.elevationMeters = geodetic.elevationMeters;
+    c.planetRadiusMeters = geodetic.planetRadiusMeters;
     c.normalize();
     return c;
 }
@@ -69,15 +68,37 @@ glm::dvec3 BotanicalPlanetaryCoordinate::localOffsetFrom(
 }
 
 glm::dvec3 BotanicalPlanetaryCoordinate::tangentFrameX() const {
-    const double lon = radians(longitudeDeg);
-    return glm::dvec3(-std::sin(lon), 0.0, std::cos(lon));
+    return tangentBasis() * glm::dvec3(1.0, 0.0, 0.0);
 }
 
 glm::dvec3 BotanicalPlanetaryCoordinate::tangentFrameZ() const {
-    const double lat = radians(latitudeDeg);
-    const double lon = radians(longitudeDeg);
-    return glm::dvec3(-std::sin(lat) * std::cos(lon), std::cos(lat),
-                      -std::sin(lat) * std::sin(lon));
+    return tangentBasis() * glm::dvec3(0.0, 0.0, 1.0);
+}
+
+glm::dmat3 BotanicalPlanetaryCoordinate::tangentBasis() const {
+    return PlanetaryGeodeticCoordinate(latitudeDeg, longitudeDeg,
+                                       elevationMeters, planetRadiusMeters)
+        .tangentBasis();
+}
+
+glm::dquat BotanicalPlanetaryCoordinate::tangentOrientation() const {
+    return PlanetaryGeodeticCoordinate(latitudeDeg, longitudeDeg,
+                                       elevationMeters, planetRadiusMeters)
+        .tangentOrientation();
+}
+
+glm::dvec3 BotanicalPlanetaryCoordinate::planetFixedFromTangent(
+    const glm::dvec3& tangentOffset) const {
+    return PlanetaryGeodeticCoordinate(latitudeDeg, longitudeDeg,
+                                       elevationMeters, planetRadiusMeters)
+        .planetFixedFromTangent(tangentOffset);
+}
+
+glm::dvec3 BotanicalPlanetaryCoordinate::tangentFromPlanetFixed(
+    const glm::dvec3& planetFixed) const {
+    return PlanetaryGeodeticCoordinate(latitudeDeg, longitudeDeg,
+                                       elevationMeters, planetRadiusMeters)
+        .tangentFromPlanetFixed(planetFixed);
 }
 
 double BotanicalPlanetaryCoordinate::greatCircleDistanceMeters(

@@ -766,6 +766,10 @@ void writeSequence(JsonWriter& w, const AnimationSequence& s) {
     s.realBrickDestruction.writeJson(w);
     w.key("matrixSphere");
     s.matrixSphere.writeJson(w);
+    if (!s.planetaryTrajectory.empty() || !s.planetaryTrajectory.enabled) {
+        w.key("planetaryTrajectory");
+        s.planetaryTrajectory.writeJson(w);
+    }
     w.key("overlayLayers");
     writeOverlayLayers(w, s.overlayLayers);
     w.key("tracks");
@@ -812,6 +816,13 @@ bool readSequence(const geojson::Value& node, AnimationSequence& s, std::string*
         std::string matrixError;
         if (!MatrixSphereSettings::readJson(*ms, s.matrixSphere, &matrixError))
             return false;
+    }
+    if (const auto* trajectory = node.find("planetaryTrajectory")) {
+        std::string trajectoryError;
+        if (!s.planetaryTrajectory.readJson(*trajectory, &trajectoryError)) {
+            if (error) *error = "planetaryTrajectory: " + trajectoryError;
+            return false;
+        }
     }
     // Older documents have no overlayLayers member: keep the constructor's
     // default branding overlay so every animation gets the logo + credit.
@@ -1441,6 +1452,7 @@ void AnimationProject::normalize() {
             track.sortKeyframes();
             if (!track.keyframes.empty()) track.inferValueType();
         }
+        seq.planetaryTrajectory.sortKeys();
     }
     if (sequences.empty()) ensureDefaultSequence();
     activeSequenceIndex = std::clamp(activeSequenceIndex, 0, static_cast<int>(sequences.size()) - 1);
@@ -1517,6 +1529,14 @@ bool AnimationProject::validate(std::string* error,
             if (!seq.matrixSphere.validate(&matrixError)) {
                 if (error) *error = "sequence '" + seq.name +
                     "' matrix sphere invalid: " + matrixError;
+                return false;
+            }
+        }
+        {
+            std::string trajectoryError;
+            if (!seq.planetaryTrajectory.validate(&trajectoryError)) {
+                if (error) *error = "sequence '" + seq.name +
+                    "' planetary trajectory invalid: " + trajectoryError;
                 return false;
             }
         }

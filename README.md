@@ -162,6 +162,17 @@ subtraction; see
   [src/render/gpu/pipeline/README.md](src/render/gpu/pipeline/README.md) and the handbook
   chapter on pipeline management
   ([docs/handbook/chapters/runtime/06-pipeline-management.tex](docs/handbook/chapters/runtime/06-pipeline-management.tex)).
+- **Multi-scale planetary navigation foundation** — Vulkan-free tier-0
+  planetary coordinate/reference-frame layer (`src/core/planetary/`): stable
+  Earth/Moon body identities and double-precision physical state, seven
+  reference frames (astronomical inertial, Earth/Moon centred/fixed, local
+  tangent, camera-relative), explicit rigid composition/inversion, spherical
+  geodetic/tangent model shared with `BotanicalPlanetaryCoordinate`, Moon
+  physical state derived from the existing `MoonRuntime` orbital equations,
+  local-origin float rebasing and a deterministic double/quaternion camera
+  trajectory stored in `.vkanim`; `src/world/planetary/MoonToEarthJourney`
+  provides a six-stage Moon-surface to Earth-surface validation fixture. See
+  [docs/specs/planetary-coordinate-navigation.md](docs/specs/planetary-coordinate-navigation.md).
 - **Editor and tools** — ImGui panels (release builds), Blender export,
   video textures with a configurable Albedo-derived bump/carving pipeline and a
   multi-scene workspace.
@@ -261,6 +272,7 @@ top-level API index are in [API.md](API.md); project specifications live under
 | Scene-owned lighting and weather | [docs/specs/scene-lighting.md](docs/specs/scene-lighting.md) |
 | Physically based atmosphere, sky and volumetric weather | [docs/specs/physical-atmosphere-sky-volumetrics.md](docs/specs/physical-atmosphere-sky-volumetrics.md), [report](docs/reports/physical_atmosphere_sky_volumetrics.tex) |
 | Moon rendering, Moon Illusion and Moonlight | [docs/specs/celestial-sky.md](docs/specs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
+| Multi-scale planetary coordinate frames and Moon→Earth navigation | [docs/specs/planetary-coordinate-navigation.md](docs/specs/planetary-coordinate-navigation.md), [report](docs/reports/moon_to_earth_coordinate_navigation_task01.tex), [handbook ch. 4](docs/handbook/chapters/foundations/04-mathematical-foundations.tex) |
 | GPU SDF Surface Effects System | [docs/specs/surface_effects.md](docs/specs/surface_effects.md), [report](docs/sdf_surface_effects_and_raymarch.tex), [handbook ch. 16](docs/handbook/chapters/materials/16-material-mixing-and-shading.tex) |
 | Surface texture mapping algorithms and diagnostics | [docs/specs/surface_texture_mapping.md](docs/specs/surface_texture_mapping.md), [handbook ch. 15](docs/handbook/chapters/materials/15-surface-mapping.tex) |
 | Vulkan setup, frame loop, synchronization | [src/render/README.md](src/render/README.md), [handbook ch. 5](docs/handbook/chapters/runtime/05-vulkan-runtime.tex) |

@@ -158,3 +158,57 @@ mapping scale; that transform is part of the Lab GPU revision and cache key.
   uses the analytic surface normal plus wave detail. Normal orientation is
   corrected to face the ray at shading time.
 \end{itemize}
+
+
+\section{Planetary coordinate frames and multi-scale precision}
+
+The Moon-to-Earth navigation foundation in \fpath{src/core/planetary/} keeps
+all physical positions, translations and rigid transforms in double precision
+and converts only small camera-relative offsets to float for the GPU. A body
+state $\mathcal{B}$ carries a stable identity, radius $R$, centre
+$\vect{c}_{\mathcal{B}}$ in the common astronomical inertial frame and a unit
+quaternion $q_{\mathcal{B}}$ mapping body-fixed axes to inertial axes. A
+body-fixed point is $\vect{p}_{\text{astro}} =
+\vect{c}_{\mathcal{B}} + q_{\mathcal{B}}\vect{p}_{\text{body}}$. The seven
+frames resolve through explicit rigid transforms:
+\begin{equation}
+  T_{\text{astro}\leftarrow A} =
+  \begin{cases}
+    I, & A=\text{astronomical inertial},\\
+    (\vect{c}_{E}, 1), & A=\text{Earth-centred},\\
+    (\vect{c}_{E}, q_{E}), & A=\text{Earth-fixed},\\
+    (\vect{c}_{M}, q_{M}), & A=\text{Moon-fixed},\\
+    T_{E}\cdot(\vect{p}_{\text{anchor}}, q_{\text{tangent}}), &
+      A=\text{local tangent},\\
+    (\vect{o}_{\text{render}}, 1), & A=\text{camera-relative},
+  \end{cases}
+\end{equation}
+with the corresponding Moon-centred translation. Composition and inversion are
+explicit ($T_{B\leftarrow A}=T_{\text{astro}\leftarrow B}^{-1}
+T_{\text{astro}\leftarrow A}$), so changing frame cannot move an object and
+no incremental translations accumulate over the animation.
+
+Spherical geodetic coordinates $(\varphi,\lambda,h)$ on a body of radius $R$
+map to body-fixed axes (+Y spin axis, +X longitude 0, +Z longitude +90
+degrees) by
+\begin{equation}
+  \vect{p}_{\text{body}}=(R+h)
+  \bigl(\cos\varphi\cos\lambda,\ \sin\varphi,\ \cos\varphi\sin\lambda\bigr),
+\end{equation}
+with longitude wrapped to $[-180,180]$ degrees. The local tangent basis
+columns are east $(-\sin\lambda,0,\cos\lambda)$, up
+$(\cos\varphi\cos\lambda,\sin\varphi,\cos\varphi\sin\lambda)$ and north
+$(-\sin\varphi\cos\lambda,\cos\varphi,-\sin\varphi\sin\lambda)$.
+
+For GPU rendering, the CPU retains the authoritative double-precision camera
+position $\vect{c}$ and selects an origin $\vect{o}$ on a power-of-two grid
+cell scaled from the distance to the nearest body surface (256\,m base,
+capped at 16\,384\,m to bound local float magnitude below roughly 1\,mm in
+deep space). Visible positions are uploaded as
+$\operatorname{float32}(\vect{p}-\vect{o})$; moving $\vect{o}$ only translates
+the render frame with 0.75-cell hysteresis and preserves every physical
+position and orientation. A camera trajectory is a pure function of time:
+keys with explicit frames are resolved to astronomical double coordinates,
+interpolated continuously (including quaternion slerp and exact key-frame
+association), and never accumulate state, so direct frame seek equals
+sequential playback bit-for-bit and the hot path performs no heap allocations.

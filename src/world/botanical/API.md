@@ -460,8 +460,10 @@
 
 - `class BotanicalPlanetaryCoordinate` — latitudeDeg, longitudeDeg,
   elevationMeters, planetRadiusMeters; `toEcef`, `fromEcef`,
-  `localOffsetFrom`, `tangentFrameX/Z`, `greatCircleDistanceMeters`,
-  `tileKey(level)`, `normalize`.
+  `localOffsetFrom`, `tangentFrameX/Z`, `tangentBasis`,
+  `tangentOrientation`, `planetFixedFromTangent`, `tangentFromPlanetFixed`,
+  `greatCircleDistanceMeters`, `tileKey(level)`, `normalize` (ECEF/tangent
+  math delegates to `src/core/planetary/PlanetaryGeodeticCoordinate`).
 - `class BotanicalPlanetaryClimate` — planetRadiusMeters, baseTemperatureC,
   latitudeLapseC, elevationLapseCPerKm, seaLevelMeters, basePrecipitationMm,
   precipitationLatitudeDrop, orographicStrength, rotationPhaseDeg;
