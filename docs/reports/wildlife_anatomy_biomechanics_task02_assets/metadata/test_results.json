@@ -1,0 +1,103 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task02-results-v1",
+  "baselineCommit": "5c83915d",
+  "build": {
+    "command": "flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -c 'cd /tmp/opencode/wildlife-task02-wt && ALERT_MODE=off make -j8 debug'",
+    "exitCode": "0",
+    "compilerWarnings": 15,
+    "warningFiles": [
+      "src/core/animation/AnimationCommand.cpp",
+      "src/core/clothing/GarmentDefinition.cpp",
+      "src/core/clothing/GarmentFabricProfile.cpp",
+      "src/geometry/octree/compression/SdfFourierCompressor.cpp",
+      "src/world/architecture/ArchitectureValidator.cpp",
+      "src/world/botanical/BotanicalSpeciesDefinition.cpp",
+      "src/world/civilizations/ArchitecturalPrimitive.cpp",
+      "src/world/civilizations/GardenGenerator.cpp",
+      "src/world/trees/document/TreeAssetBindingMigration.cpp"
+    ],
+    "taskTouchedSourceWarnings": 0,
+    "taskWarningLines": [],
+    "cleanBuildObjectFiles": 1255,
+    "shaderCommand": "flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -c 'cd /tmp/opencode/wildlife-task02-wt && ALERT_MODE=off make -j8 shaders'",
+    "shaderExitCode": 0,
+    "shaderCompileLines": 87,
+    "shaderCompileSuccess": true,
+    "shaderLog": "logs/wildlife-anatomy-biomechanics-task02/shaders_final.log"
+  },
+  "makeDocs": {
+    "command": "ALERT_MODE=off make docs",
+    "log": "logs/wildlife-anatomy-biomechanics-task02/make_docs.log",
+    "outputPresent": true
+  },
+  "tests": [
+    {
+      "command": "bash scripts/test_wildlife_ecosystem.sh",
+      "checks": 239,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task02/tests/wildlife_ecosystem_test.log",
+      "extra": "behavior coverage observed 22/22",
+      "consoleTail": "behavior coverage observed: 22/22\nchecks=239 failures=0"
+    },
+    {
+      "command": "bash scripts/test_insect_ecology.sh",
+      "checks": 126,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task02/tests/insect_ecology_test.log",
+      "extra": "pollinator scenario visits 917 vs 0; pollinationSuccess 0.0462314 vs 0.0378933; seedBank 74.263 vs 72.2284",
+      "consoleTail": "Pollinator scenario: visits with=917 without=0 | pollinationSuccess with=0.0462314 without=0.0378933 | seedBank with=74.263 without=72.2284 | meadow biomass with=550.353 without=550.948 | ecology biomass with=891.219 without=891.516 | regeneration with=7 without=7\nInsect ecology checks: 126 failures: 0"
+    },
+    {
+      "command": "bash scripts/test_scene_documents.sh",
+      "checks": 436,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task02/tests/scene_document_test.log",
+      "consoleTail": "436 checks, 0 failures"
+    },
+    {
+      "command": "bash scripts/test_human_character.sh",
+      "checks": 2050,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task02/tests/human_character_test.log",
+      "consoleTail": "human_character_test: 2050 checks, 0 failures"
+    },
+    {
+      "command": "bash scripts/test_human_anatomy.sh",
+      "checks": 3165,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task02/tests/human_anatomy_test.log",
+      "consoleTail": "human_anatomy_test: 3165 checks, 0 failures"
+    },
+    {
+      "command": "bash scripts/test_human_anatomy_persistence.sh",
+      "checks": 458,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task02/tests/human_anatomy_persistence_test.log",
+      "consoleTail": "DEFAULT_ANATOMY_HASH=18077150524138107350\nhuman_anatomy_persistence_test: 458 checks, 0 failures"
+    },
+    {
+      "command": "bash scripts/test_clothes_lab.sh phase7",
+      "checks": 358,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task02/tests/clothes_lab_interface_test.log",
+      "consoleTail": "PASS: 358 checks, 0 failures"
+    }
+  ],
+  "capture": {
+    "runs": 15,
+    "captured": 15,
+    "failed": 0,
+    "views": 34
+  },
+  "validation": {
+    "runs": 15,
+    "completed": 15,
+    "configured_lines": 15,
+    "build_lines": 17,
+    "maximum_preset_lines": 15,
+    "validation_error_or_warning_lines": 0,
+    "vuid_lines": 0,
+    "device_lost_lines": 0,
+    "fatal_error_lines": 0
+  }
+}

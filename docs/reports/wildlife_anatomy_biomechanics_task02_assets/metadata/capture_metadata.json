@@ -1,0 +1,1777 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task02-capture-v1",
+  "createdUtc": "2027-01-02T04:54:31Z",
+  "gitHead": "5c83915dd9453c83558bd7d1e43bb83e78bfcd29",
+  "app": "bin/app",
+  "scene": "assets/scenes/wildlife-anatomy-baseline.vkscene",
+  "renderer": "production WildlifeRenderer (Task 02 material/scale/geometry/cache foundation) into shared DynamicSdfBodyGpu override via WildlifeBaselineRuntime diagnostic snapshot",
+  "qualityPreset": "maximum",
+  "resolution": [
+    1280,
+    720
+  ],
+  "cameraConfig": "docs/reports/wildlife_anatomy_biomechanics_baseline_assets/camera_config.json",
+  "runs": [
+    {
+      "kind": "isolated_species",
+      "speciesId": "red_deer",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "red_deer",
+      "port": 8154,
+      "command": [
+        "./app",
+        "--serve=8154",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8154",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "red_deer",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "red_deer__three_quarter.png",
+          "camera": {
+            "position": [
+              2.7219,
+              2.2979,
+              3.9035
+            ],
+            "target": [
+              -0.0114,
+              0.7496,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1855822,
+          "sha256": "e7d209d6414960767cd6514f44c832ee22d92269ce29de47e4854b0bbd0d78d8",
+          "capturedUtc": "2027-01-02T04:54:56Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/red_deer__three_quarter.png",
+          "sourcePngSha256": "e7d209d6414960767cd6514f44c832ee22d92269ce29de47e4854b0bbd0d78d8",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/red_deer__three_quarter.jpg",
+          "committedBytes": 314775,
+          "committedSha256": "4ff87157f06a5e9a192a5c84b876a53a36d59ee5e21e349662d144cceb6a9eae"
+        },
+        {
+          "view": "side",
+          "file": "red_deer__side.png",
+          "camera": {
+            "position": [
+              -0.0114,
+              1.4161,
+              3.7799
+            ],
+            "target": [
+              -0.0114,
+              0.7496,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1462248,
+          "sha256": "9e340f164d58fdaed5e417be4ebc68646fb037c8176d895a9f8f92e1c2081a84",
+          "capturedUtc": "2027-01-02T04:54:58Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/red_deer__side.png",
+          "sourcePngSha256": "9e340f164d58fdaed5e417be4ebc68646fb037c8176d895a9f8f92e1c2081a84",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/red_deer__side.jpg",
+          "committedBytes": 268310,
+          "committedSha256": "4378fb4b4856b2a742128e2c04dfaa904779b4903410dea1dd7564d4992f4c55"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=red_deer [Red Deer / Cervus elaphus] category=Herbivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.9 bodyHeightMeters=1.35 bodyMassKg=110 flags[ears=1 tail=1 antlers=1 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]",
+        "[WildlifeBaseline] build bodies=12 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-1.04851,-0.0324386,-0.67831) boundsMax=(0.99941,1.56931,0.67831)",
+        "[raymarch] published revision 1: 957 nodes, build 1.7517 ms (full), publish 336.665 ms (upload 336.65 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/red_deer/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/red_deer/server.log",
+      "committedLogSha256": "908f95df1aedbed9065b73e52a72372656b506d85577953dd204a460b603429d"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "roe_deer",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "roe_deer",
+      "port": 8220,
+      "command": [
+        "./app",
+        "--serve=8220",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8220",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "roe_deer",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "roe_deer__three_quarter.png",
+          "camera": {
+            "position": [
+              1.514,
+              1.289,
+              2.1717
+            ],
+            "target": [
+              -0.0066,
+              0.4276,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2101611,
+          "sha256": "a99a989f28f80ff9828b7f553cbffd6d5848a14d20395178ac686b816b0a57bc",
+          "capturedUtc": "2027-01-02T04:55:27Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/roe_deer__three_quarter.png",
+          "sourcePngSha256": "a99a989f28f80ff9828b7f553cbffd6d5848a14d20395178ac686b816b0a57bc",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/roe_deer__three_quarter.jpg",
+          "committedBytes": 363133,
+          "committedSha256": "15ce512a951bd95b029bfd80620a68fa18acb92cd19a507bf7256d22c4fab1f1"
+        },
+        {
+          "view": "side",
+          "file": "roe_deer__side.png",
+          "camera": {
+            "position": [
+              -0.0066,
+              0.7924,
+              2.0687
+            ],
+            "target": [
+              -0.0066,
+              0.4276,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1586099,
+          "sha256": "0643d7d7d17b0112f03c92570fdb8d34f8b1b34be8bf455d34b428264bed54b4",
+          "capturedUtc": "2027-01-02T04:55:30Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/roe_deer__side.png",
+          "sourcePngSha256": "0643d7d7d17b0112f03c92570fdb8d34f8b1b34be8bf455d34b428264bed54b4",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/roe_deer__side.jpg",
+          "committedBytes": 290807,
+          "committedSha256": "3e14b7562d9b3849a9e5d010c34d0e4f151133a2b61955d5c73952582606f057"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=roe_deer [Roe Deer / Capreolus capreolus] category=Small Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.1 bodyHeightMeters=0.75 bodyMassKg=25 flags[ears=1 tail=1 antlers=1 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]",
+        "[WildlifeBaseline] build bodies=12 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.606563,-0.00515832,-0.39271) boundsMax=(0.57861,0.874285,0.39271)",
+        "[raymarch] published revision 1: 957 nodes, build 2.88733 ms (full), publish 208.202 ms (upload 208.193 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/roe_deer/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/roe_deer/server.log",
+      "committedLogSha256": "4b4994f26792af35ed4bdcb5e1b80827fd2f33f22b0c458663b1efc2cf6448d6"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "wild_boar",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "wild_boar",
+      "port": 8226,
+      "command": [
+        "./app",
+        "--serve=8226",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8226",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "wild_boar",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "wild_boar__three_quarter.png",
+          "camera": {
+            "position": [
+              1.6801,
+              1.3894,
+              2.4114
+            ],
+            "target": [
+              -0.0084,
+              0.433,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2042299,
+          "sha256": "a2f8aabcc12d8590e66cec35c40d88a4ff4c217332e728ff222ec0f4d3f19987",
+          "capturedUtc": "2027-01-02T04:56:13Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/wild_boar__three_quarter.png",
+          "sourcePngSha256": "a2f8aabcc12d8590e66cec35c40d88a4ff4c217332e728ff222ec0f4d3f19987",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/wild_boar__three_quarter.jpg",
+          "committedBytes": 349700,
+          "committedSha256": "95a292b51e1c4d6392a56d412f44a29019ffacdec8c7c5eba744992812f49516"
+        },
+        {
+          "view": "side",
+          "file": "wild_boar__side.png",
+          "camera": {
+            "position": [
+              -0.0084,
+              0.8147,
+              2.1652
+            ],
+            "target": [
+              -0.0084,
+              0.433,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1548754,
+          "sha256": "8690f9821181bc8dfe065264b6375f0167ec6e9b11d4a7799cd704248944a139",
+          "capturedUtc": "2027-01-02T04:56:16Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/wild_boar__side.png",
+          "sourcePngSha256": "8690f9821181bc8dfe065264b6375f0167ec6e9b11d4a7799cd704248944a139",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/wild_boar__side.jpg",
+          "committedBytes": 280316,
+          "committedSha256": "48c36311c49e20079f2b249cc7a691bf528279f2f295e08d6cbc6abf5305206b"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=wild_boar [Wild Boar / Sus scrofa] category=Large Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.4 bodyHeightMeters=0.9 bodyMassKg=72 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=4 secondary=0 accent=6]",
+        "[WildlifeBaseline] build bodies=10 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.7712,-0.0164094,-0.49981) boundsMax=(0.73641,1.04881,0.49981)",
+        "[raymarch] published revision 1: 957 nodes, build 1.64576 ms (full), publish 626.649 ms (upload 626.62 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/wild_boar/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/wild_boar/server.log",
+      "committedLogSha256": "ab3aaa4d1960e5006f1acc71a37a8cd9c46dd96692e92dec2cb4300b308c1b04"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "european_hare",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "european_hare",
+      "port": 8219,
+      "command": [
+        "./app",
+        "--serve=8219",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8219",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "european_hare",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "european_hare__three_quarter.png",
+          "camera": {
+            "position": [
+              0.642,
+              0.539,
+              0.9226
+            ],
+            "target": [
+              -0.004,
+              0.173,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2259265,
+          "sha256": "db8518a3300cd3720fcc9828fdb6f83fd19595907d7fc0a5580b4836b6b2fdeb",
+          "capturedUtc": "2027-01-02T04:57:08Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/european_hare__three_quarter.png",
+          "sourcePngSha256": "db8518a3300cd3720fcc9828fdb6f83fd19595907d7fc0a5580b4836b6b2fdeb",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/european_hare__three_quarter.jpg",
+          "committedBytes": 408305,
+          "committedSha256": "0c0a2137d3ec7617d34341d1771d1205e9ab55c5f84ab590a106fe545d1dfbce"
+        },
+        {
+          "view": "side",
+          "file": "european_hare__side.png",
+          "camera": {
+            "position": [
+              -0.004,
+              0.3269,
+              0.8728
+            ],
+            "target": [
+              -0.004,
+              0.173,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1614166,
+          "sha256": "60640c3ea216977c754c69be30078520aa26c21569623344fe7510dde2b4bfcf",
+          "capturedUtc": "2027-01-02T04:57:11Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/european_hare__side.png",
+          "sourcePngSha256": "60640c3ea216977c754c69be30078520aa26c21569623344fe7510dde2b4bfcf",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/european_hare__side.jpg",
+          "committedBytes": 306902,
+          "committedSha256": "7027ceaa0caf75f4c81654952ee3a649c4dcedb9b8bf582dc14e08c5b539776c"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=european_hare [European Hare / Lepus europaeus] category=Small Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.58 bodyHeightMeters=0.34 bodyMassKg=3.6 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]",
+        "[WildlifeBaseline] build bodies=10 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.319061,0.000330001,-0.20707) boundsMax=(0.30509,0.41447,0.20707)",
+        "[raymarch] published revision 1: 957 nodes, build 1.62127 ms (full), publish 380.299 ms (upload 380.275 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/european_hare/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/european_hare/server.log",
+      "committedLogSha256": "ea8ece95586caa5f5985e77dedbc54cc6c5c31048416f969b7f185d8c46554e3"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "gray_wolf",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "gray_wolf",
+      "port": 8187,
+      "command": [
+        "./app",
+        "--serve=8187",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8187",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "gray_wolf",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "gray_wolf__three_quarter.png",
+          "camera": {
+            "position": [
+              1.6772,
+              1.3671,
+              2.4081
+            ],
+            "target": [
+              -0.009,
+              0.4119,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2049977,
+          "sha256": "18c0af4ed2169991c6e4467dcba42a5d0d66bdc232ef5d370a3c777286443eac",
+          "capturedUtc": "2027-01-02T04:57:59Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/gray_wolf__three_quarter.png",
+          "sourcePngSha256": "18c0af4ed2169991c6e4467dcba42a5d0d66bdc232ef5d370a3c777286443eac",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/gray_wolf__three_quarter.jpg",
+          "committedBytes": 351033,
+          "committedSha256": "ea45f12ed0cc9385ce4cb38e4dd0c2aef9eb61219f84bfc5759d8eb976e35bff"
+        },
+        {
+          "view": "side",
+          "file": "gray_wolf__side.png",
+          "camera": {
+            "position": [
+              -0.009,
+              0.8095,
+              2.2553
+            ],
+            "target": [
+              -0.009,
+              0.4119,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1553231,
+          "sha256": "7596ef3687b1637e238c0f507104eb7777ac5b738a75cf8a8c2c9a968ea3a67b",
+          "capturedUtc": "2027-01-02T04:58:02Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/gray_wolf__side.png",
+          "sourcePngSha256": "7596ef3687b1637e238c0f507104eb7777ac5b738a75cf8a8c2c9a968ea3a67b",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/gray_wolf__side.jpg",
+          "committedBytes": 280337,
+          "committedSha256": "d519340eede4fbd74a666b8c60ecefeb7bb8e43bcfb34a116218a41118bb31cf"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=gray_wolf [Gray Wolf / Canis lupus] category=Carnivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.5 bodyHeightMeters=0.85 bodyMassKg=38 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=4 secondary=0 accent=6]",
+        "[WildlifeBaseline] build bodies=10 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.824771,-0.01701,-0.53551) boundsMax=(0.78901,1.05401,0.53551)",
+        "[raymarch] published revision 1: 957 nodes, build 1.8859 ms (full), publish 367.367 ms (upload 367.342 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/gray_wolf/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/gray_wolf/server.log",
+      "committedLogSha256": "ad2e4f52ccd0ca53018f8f8d11f42d61b118990bdb302cc9653da9c0b11133dc"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "red_fox",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "red_fox",
+      "port": 8161,
+      "command": [
+        "./app",
+        "--serve=8161",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8161",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "red_fox",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "red_fox__three_quarter.png",
+          "camera": {
+            "position": [
+              0.9403,
+              0.7614,
+              1.3508
+            ],
+            "target": [
+              -0.0055,
+              0.2256,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2201408,
+          "sha256": "c6e1af802634b4e7fd79a428440ae5b2d205da87cb68cd47db0cd3d27f36f321",
+          "capturedUtc": "2027-01-02T04:58:49Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/red_fox__three_quarter.png",
+          "sourcePngSha256": "c6e1af802634b4e7fd79a428440ae5b2d205da87cb68cd47db0cd3d27f36f321",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/red_fox__three_quarter.jpg",
+          "committedBytes": 397473,
+          "committedSha256": "be6b03a6e0636c75e00af547f7ac9288f01ba000d8640477a76bbbdb2c4f25be"
+        },
+        {
+          "view": "side",
+          "file": "red_fox__side.png",
+          "camera": {
+            "position": [
+              -0.0055,
+              0.4682,
+              1.3762
+            ],
+            "target": [
+              -0.0055,
+              0.2256,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1643265,
+          "sha256": "aa5fa61dd09b25c8dbc5c6b23c593ce18545e857bbf83d5b6c448e5c221fc6d0",
+          "capturedUtc": "2027-01-02T04:58:52Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/red_fox__side.png",
+          "sourcePngSha256": "aa5fa61dd09b25c8dbc5c6b23c593ce18545e857bbf83d5b6c448e5c221fc6d0",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/red_fox__side.jpg",
+          "committedBytes": 312455,
+          "committedSha256": "330f7b832a6e7891cc1ef48b2fc10956c4db99fddcc6674fd48ae88db788fc9c"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=red_fox [Red Fox / Vulpes vulpes] category=Omnivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.92 bodyHeightMeters=0.45 bodyMassKg=7 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]",
+        "[WildlifeBaseline] build bodies=10 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.505031,-0.05395,-0.32845) boundsMax=(0.48393,0.60295,0.32845)",
+        "[raymarch] published revision 1: 957 nodes, build 1.76172 ms (full), publish 355.34 ms (upload 355.312 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/red_fox/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/red_fox/server.log",
+      "committedLogSha256": "089efaf2de53d7cc5410427454e25a149c2480e87b6c8d1078b2df2efcb02757"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "pheasant",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "pheasant",
+      "port": 8214,
+      "command": [
+        "./app",
+        "--serve=8214",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8214",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "pheasant",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "pheasant__three_quarter.png",
+          "camera": {
+            "position": [
+              1.1026,
+              0.7941,
+              1.5804
+            ],
+            "target": [
+              -0.004,
+              0.1673,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2243475,
+          "sha256": "7f208cc09865d51a8ee041257a0330e5188e66bf1af5ee83f69afb617f97c659",
+          "capturedUtc": "2027-01-02T04:59:40Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/pheasant__three_quarter.png",
+          "sourcePngSha256": "7f208cc09865d51a8ee041257a0330e5188e66bf1af5ee83f69afb617f97c659",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/pheasant__three_quarter.jpg",
+          "committedBytes": 404381,
+          "committedSha256": "1fc1af2970b836936f0dbb666d8409f6fadea246b88fa984db15782c1e9ad979"
+        },
+        {
+          "view": "side",
+          "file": "pheasant__side.png",
+          "camera": {
+            "position": [
+              -0.004,
+              0.4371,
+              1.5304
+            ],
+            "target": [
+              -0.004,
+              0.1673,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1750337,
+          "sha256": "7993ff55e47503193212719490b93f43256426a3d5120d5abc658de0f21c1a41",
+          "capturedUtc": "2027-01-02T04:59:43Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/pheasant__side.png",
+          "sourcePngSha256": "7993ff55e47503193212719490b93f43256426a3d5120d5abc658de0f21c1a41",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/pheasant__side.jpg",
+          "committedBytes": 329878,
+          "committedSha256": "3fbc0416eeef67b2565e702359675bd91207b8484367c499955ca7720a3e4644"
+        },
+        {
+          "view": "front_three_quarter",
+          "file": "pheasant__front_three_quarter.png",
+          "camera": {
+            "position": [
+              1.5586,
+              0.7725,
+              0.5687
+            ],
+            "target": [
+              -0.004,
+              0.1673,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2329276,
+          "sha256": "de5d1c689a4d0daccdea175ad299c80a251603c728cf78cf5ccc353ccdb1f1f5",
+          "capturedUtc": "2027-01-02T04:59:46Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/pheasant__front_three_quarter.png",
+          "sourcePngSha256": "de5d1c689a4d0daccdea175ad299c80a251603c728cf78cf5ccc353ccdb1f1f5",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/pheasant__front_three_quarter.jpg",
+          "committedBytes": 417262,
+          "committedSha256": "d02adc8acc9ad6e4390eb01f42b7208e51652238d6dafedb37399f926bc0a2ca"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=pheasant [Common Pheasant / Phasianus colchicus] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.62 bodyHeightMeters=0.36 bodyMassKg=1.2 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=0 secondary=1 accent=6]",
+        "[WildlifeBaseline] build bodies=8 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.34102,-0.00175001,-0.560095) boundsMax=(0.32613,0.544708,0.560095)",
+        "[raymarch] published revision 1: 957 nodes, build 1.76802 ms (full), publish 624.486 ms (upload 624.47 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/pheasant/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/pheasant/server.log",
+      "committedLogSha256": "3030c93e8204b75c4a50c45e929d5e3e3a614a27dfe7a2ab717c32c3e2df82d7"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "mallard_duck",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "mallard_duck",
+      "port": 8206,
+      "command": [
+        "./app",
+        "--serve=8206",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8206",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "mallard_duck",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "mallard_duck__three_quarter.png",
+          "camera": {
+            "position": [
+              0.97,
+              0.6929,
+              1.3911
+            ],
+            "target": [
+              -0.004,
+              0.1412,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2266198,
+          "sha256": "7b5697aaf091b0caa3ed649cbe07618b93ebe766512ab3d5a9327dcdab242462",
+          "capturedUtc": "2027-01-02T05:00:29Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/mallard_duck__three_quarter.png",
+          "sourcePngSha256": "7b5697aaf091b0caa3ed649cbe07618b93ebe766512ab3d5a9327dcdab242462",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/mallard_duck__three_quarter.jpg",
+          "committedBytes": 410330,
+          "committedSha256": "467e0de8049f4bcb1048f3dda7a0d4cd4d43ccbd1c01cb012b13b6abfd4dcb0b"
+        },
+        {
+          "view": "side",
+          "file": "mallard_duck__side.png",
+          "camera": {
+            "position": [
+              -0.004,
+              0.3761,
+              1.3324
+            ],
+            "target": [
+              -0.004,
+              0.1412,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1748294,
+          "sha256": "15db28cd13d80766829f5e984906b34df9bd681e588ca148a51c23b8e2fa7891",
+          "capturedUtc": "2027-01-02T05:00:33Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/mallard_duck__side.png",
+          "sourcePngSha256": "15db28cd13d80766829f5e984906b34df9bd681e588ca148a51c23b8e2fa7891",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/mallard_duck__side.jpg",
+          "committedBytes": 328498,
+          "committedSha256": "8213b4bf461ab8c87223d905c474323bbfb85edd78fff6537310231478e51ca3"
+        },
+        {
+          "view": "front_three_quarter",
+          "file": "mallard_duck__front_three_quarter.png",
+          "camera": {
+            "position": [
+              1.3673,
+              0.6723,
+              0.4991
+            ],
+            "target": [
+              -0.004,
+              0.1412,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2329006,
+          "sha256": "a3fa50e6f1e7f2fe1f24ef32d963220f95ca6664ea37d25cd4bb44a911acfda0",
+          "capturedUtc": "2027-01-02T05:00:36Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/mallard_duck__front_three_quarter.png",
+          "sourcePngSha256": "a3fa50e6f1e7f2fe1f24ef32d963220f95ca6664ea37d25cd4bb44a911acfda0",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/mallard_duck__front_three_quarter.jpg",
+          "committedBytes": 418934,
+          "committedSha256": "7601a2c8957b7149f0fa11da2b53deebdafd45a1e0b4d99c754b8ee580ab199e"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=mallard_duck [Mallard / Anas platyrhynchos] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.56 bodyHeightMeters=0.3 bodyMassKg=1.2 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=4 secondary=0 accent=6]",
+        "[WildlifeBaseline] build bodies=8 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.30771,-0.0169679,-0.505893) boundsMax=(0.29457,0.474018,0.505893)",
+        "[raymarch] published revision 1: 957 nodes, build 1.59743 ms (full), publish 598.08 ms (upload 598.063 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/mallard_duck/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/mallard_duck/server.log",
+      "committedLogSha256": "c8460f294812ff676b31e6a0c20e2694c6c8ca6d49331ca97985cf3bb2ad9d24"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "common_hawk",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "common_hawk",
+      "port": 8193,
+      "command": [
+        "./app",
+        "--serve=8193",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8193",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "common_hawk",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "common_hawk__three_quarter.png",
+          "camera": {
+            "position": [
+              1.0075,
+              0.7315,
+              1.4445
+            ],
+            "target": [
+              -0.004,
+              0.1586,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2258405,
+          "sha256": "42cf6784cb08bacdb8642aa3b028fe8d29ee114b1e7f5d131359540c056c61b8",
+          "capturedUtc": "2027-01-02T05:01:14Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/common_hawk__three_quarter.png",
+          "sourcePngSha256": "42cf6784cb08bacdb8642aa3b028fe8d29ee114b1e7f5d131359540c056c61b8",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/common_hawk__three_quarter.jpg",
+          "committedBytes": 409045,
+          "committedSha256": "c3e77e7a87bf11cd6b5be072124a227c2dd1bb24d0a620548bccf15414e4576b"
+        },
+        {
+          "view": "side",
+          "file": "common_hawk__side.png",
+          "camera": {
+            "position": [
+              -0.004,
+              0.4063,
+              1.4049
+            ],
+            "target": [
+              -0.004,
+              0.1586,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1743956,
+          "sha256": "ffc1e687f9f9018cd6bd2557b7e03a9df5e91be1c1371a28e25614c22af10db1",
+          "capturedUtc": "2027-01-02T05:01:18Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/common_hawk__side.png",
+          "sourcePngSha256": "ffc1e687f9f9018cd6bd2557b7e03a9df5e91be1c1371a28e25614c22af10db1",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/common_hawk__side.jpg",
+          "committedBytes": 325861,
+          "committedSha256": "9ce560582520e8aa99a03bf943c9439ee7593b18b6cbc04ad3b224ccc765fbea"
+        },
+        {
+          "view": "front_three_quarter",
+          "file": "common_hawk__front_three_quarter.png",
+          "camera": {
+            "position": [
+              1.4266,
+              0.7127,
+              0.5207
+            ],
+            "target": [
+              -0.004,
+              0.1586,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2333700,
+          "sha256": "84d8067ae61b2b6923056b4d457a1902842bacb9c2f10a7a2c4f4c9a4260d90a",
+          "capturedUtc": "2027-01-02T05:01:21Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/common_hawk__front_three_quarter.png",
+          "sourcePngSha256": "84d8067ae61b2b6923056b4d457a1902842bacb9c2f10a7a2c4f4c9a4260d90a",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/common_hawk__front_three_quarter.jpg",
+          "committedBytes": 419115,
+          "committedSha256": "92d204d37227b560fd1bd321c745a91ae45ae82046751ec2b3496df1af9dc80f"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=common_hawk [Common Buzzard / Buteo buteo] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.56 bodyHeightMeters=0.34 bodyMassKg=1.1 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=4 secondary=0 accent=6]",
+        "[WildlifeBaseline] build bodies=8 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.308213,0.00277375,-0.505893) boundsMax=(0.29457,0.502598,0.505893)",
+        "[raymarch] published revision 1: 957 nodes, build 1.14247 ms (full), publish 410.632 ms (upload 410.617 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/common_hawk/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/common_hawk/server.log",
+      "committedLogSha256": "5d15978d7126ddeac4f6700b2d964753386ce356bd50c305d4b3fb5afa06cdb8"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "hedgehog",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "hedgehog",
+      "port": 8188,
+      "command": [
+        "./app",
+        "--serve=8188",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8188",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "hedgehog",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "hedgehog__three_quarter.png",
+          "camera": {
+            "position": [
+              0.3138,
+              0.2767,
+              0.4539
+            ],
+            "target": [
+              -0.004,
+              0.0966,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2194428,
+          "sha256": "f96e817f42e1df38295751623d0d05b1e567ef5b02f1eb60eba32e3c47543fe5",
+          "capturedUtc": "2027-01-02T05:01:52Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/hedgehog__three_quarter.png",
+          "sourcePngSha256": "f96e817f42e1df38295751623d0d05b1e567ef5b02f1eb60eba32e3c47543fe5",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/hedgehog__three_quarter.jpg",
+          "committedBytes": 386759,
+          "committedSha256": "8e4ab72232e449e8c452df979cd053b2d1e4586de378c5e62b416c1a8bf67228"
+        },
+        {
+          "view": "side",
+          "file": "hedgehog__side.png",
+          "camera": {
+            "position": [
+              -0.004,
+              0.1719,
+              0.4268
+            ],
+            "target": [
+              -0.004,
+              0.0966,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1526219,
+          "sha256": "19d71b0ea6da4bd18170aa37fa4c22ca800a1c74368bf5493411952c024d484b",
+          "capturedUtc": "2027-01-02T05:01:55Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/hedgehog__side.png",
+          "sourcePngSha256": "19d71b0ea6da4bd18170aa37fa4c22ca800a1c74368bf5493411952c024d484b",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/hedgehog__side.jpg",
+          "committedBytes": 283260,
+          "committedSha256": "c1e7b8fed624d1ce23fcd71fa149c833f31bfd7965a1db8805bd0a74c056910c"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=hedgehog [European Hedgehog / Erinaceus europaeus] category=Small Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.28 bodyHeightMeters=0.18 bodyMassKg=0.85 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=4 secondary=0 accent=6]",
+        "[WildlifeBaseline] build bodies=10 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.154248,0.000613254,-0.09997) boundsMax=(0.14729,0.20977,0.09997)",
+        "[raymarch] published revision 1: 957 nodes, build 2.64748 ms (full), publish 356.608 ms (upload 356.588 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/hedgehog/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/hedgehog/server.log",
+      "committedLogSha256": "d89eee158a3d3603b1b5bbf16d20c560c6fe45aadbffc6aacca43a869a1dbe8c"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "common_lizard",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "common_lizard",
+      "port": 8174,
+      "command": [
+        "./app",
+        "--serve=8174",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8174",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "common_lizard",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "common_lizard__three_quarter.png",
+          "camera": {
+            "position": [
+              0.1923,
+              0.1666,
+              0.2803
+            ],
+            "target": [
+              -0.004,
+              0.0554,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2026735,
+          "sha256": "f9017885a49ed7c77fe51e205f7b40f381b2fbb4e28bed962175883069e576bc",
+          "capturedUtc": "2027-01-02T05:02:25Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/common_lizard__three_quarter.png",
+          "sourcePngSha256": "f9017885a49ed7c77fe51e205f7b40f381b2fbb4e28bed962175883069e576bc",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/common_lizard__three_quarter.jpg",
+          "committedBytes": 356986,
+          "committedSha256": "45b83d7e47e351f92fc3b29354e14f0039469dc9b073bfaac39d2afe6923cf27"
+        },
+        {
+          "view": "side",
+          "file": "common_lizard__side.png",
+          "camera": {
+            "position": [
+              -0.004,
+              0.1141,
+              0.3332
+            ],
+            "target": [
+              -0.004,
+              0.0554,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1510438,
+          "sha256": "0ba1405b1ee8b14e9d74f9531a8235431b5d847815a3f6278dfbfdf43f07479f",
+          "capturedUtc": "2027-01-02T05:02:27Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/common_lizard__side.png",
+          "sourcePngSha256": "0ba1405b1ee8b14e9d74f9531a8235431b5d847815a3f6278dfbfdf43f07479f",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/common_lizard__side.jpg",
+          "committedBytes": 282100,
+          "committedSha256": "d8a06a083129927d27eb5eda581d57bd55368b8df8a3fec9d6659b21bd965337"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=common_lizard [Common Lizard / Zootoca vivipara] category=Reptile/Amphibian behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.22 bodyHeightMeters=0.08 bodyMassKg=0.08 flags[ears=0 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=1 secondary=4 accent=6]",
+        "[WildlifeBaseline] build bodies=8 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.120513,-0.02975,-0.07855) boundsMax=(0.11573,0.12735,0.07855)",
+        "[raymarch] published revision 1: 957 nodes, build 2.69787 ms (full), publish 374.388 ms (upload 374.378 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/common_lizard/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/common_lizard/server.log",
+      "committedLogSha256": "9ef77ec43a18180c9a13121239d4433d3cfe7a682a5db8e94132dadeb27451ef"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "common_frog",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "common_frog",
+      "port": 8203,
+      "command": [
+        "./app",
+        "--serve=8203",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8203",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "common_frog",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "common_frog__three_quarter.png",
+          "camera": {
+            "position": [
+              0.1442,
+              0.1273,
+              0.1879
+            ],
+            "target": [
+              0.0126,
+              0.0528,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1941963,
+          "sha256": "a532ea9406138240468eb116279f83dca0f8828974591fac79a31b13e8490211",
+          "capturedUtc": "2027-01-02T05:02:57Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/common_frog__three_quarter.png",
+          "sourcePngSha256": "a532ea9406138240468eb116279f83dca0f8828974591fac79a31b13e8490211",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/common_frog__three_quarter.jpg",
+          "committedBytes": 338333,
+          "committedSha256": "e8a6dc6e24aec7ee4490a18515e3d53cd04642cfbea69b63d77efc14fb283647"
+        },
+        {
+          "view": "side",
+          "file": "common_frog__side.png",
+          "camera": {
+            "position": [
+              0.0126,
+              0.0832,
+              0.1725
+            ],
+            "target": [
+              0.0126,
+              0.0528,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1340950,
+          "sha256": "ad9a15013dde25ad4b933d0da64735573adcfe4f11478a5065b4692b998e7669",
+          "capturedUtc": "2027-01-02T05:02:59Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/common_frog__side.png",
+          "sourcePngSha256": "ad9a15013dde25ad4b933d0da64735573adcfe4f11478a5065b4692b998e7669",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/common_frog__side.jpg",
+          "committedBytes": 254776,
+          "committedSha256": "7ae0a0aba580a6811d7c4f561be5b579265b1313f0a52a9eaed278090fa6e227"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=common_frog [Common Frog / Rana temporaria] category=Reptile/Amphibian behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.12 bodyHeightMeters=0.07 bodyMassKg=0.05 flags[ears=0 tail=0 antlers=0 horns=0 wings=0 canFly=0] styles[body=1 secondary=0 accent=6]",
+        "[WildlifeBaseline] build bodies=7 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.0462951,-0.000149995,-0.04285) boundsMax=(0.06313,0.08555,0.04285)",
+        "[raymarch] published revision 1: 957 nodes, build 2.58725 ms (full), publish 207.627 ms (upload 207.603 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/common_frog/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/common_frog/server.log",
+      "committedLogSha256": "a9b4a481f5ecfbf6bd20702f4fe3e0ae64857e1ff6d09bf143a7ba430070dab6"
+    },
+    {
+      "kind": "isolated_species",
+      "speciesId": "bumblebee",
+      "behavior": "idle",
+      "scale": 1.0,
+      "heading": [
+        1.0,
+        0.0
+      ],
+      "positionsNote": "single animal at world origin, elevation 0, groundNormal +Y",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0",
+      "runId": "bumblebee",
+      "port": 8170,
+      "command": [
+        "./app",
+        "--serve=8170",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8170",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "single",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "bumblebee",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "three_quarter",
+          "file": "bumblebee__three_quarter.png",
+          "camera": {
+            "position": [
+              0.1174,
+              0.1154,
+              0.1584
+            ],
+            "target": [
+              0.0065,
+              0.0526,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1947087,
+          "sha256": "f32e88952f5bf6828298ca5bdf8aa12a4c9973964e6b06f4b599669a4b5af9f7",
+          "capturedUtc": "2027-01-02T05:03:28Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/bumblebee__three_quarter.png",
+          "sourcePngSha256": "f32e88952f5bf6828298ca5bdf8aa12a4c9973964e6b06f4b599669a4b5af9f7",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/bumblebee__three_quarter.jpg",
+          "committedBytes": 330064,
+          "committedSha256": "e016081060beebd361c44b8223698d24079181c9b51ed3ced04f5f7b323d4610"
+        },
+        {
+          "view": "side",
+          "file": "bumblebee__side.png",
+          "camera": {
+            "position": [
+              0.0065,
+              0.0837,
+              0.1768
+            ],
+            "target": [
+              0.0065,
+              0.0526,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1490444,
+          "sha256": "acb8f289dd1afe155f9865fdd44ab8864651086c5ccf81c3121645a866bd69c2",
+          "capturedUtc": "2027-01-02T05:03:31Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/bumblebee__side.png",
+          "sourcePngSha256": "acb8f289dd1afe155f9865fdd44ab8864651086c5ccf81c3121645a866bd69c2",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/bumblebee__side.jpg",
+          "committedBytes": 271617,
+          "committedSha256": "b87bd2304ece0ba3a263bf593119ce927cff23f1754e46b37284b5c7ae3ce62b"
+        },
+        {
+          "view": "front_three_quarter",
+          "file": "bumblebee__front_three_quarter.png",
+          "camera": {
+            "position": [
+              0.177,
+              0.1186,
+              0.0621
+            ],
+            "target": [
+              0.0065,
+              0.0526,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 1914450,
+          "sha256": "00dd999a21a9e4e0436717214e0940384ffddc6c4d35ae58c8c0346b8c3b3e83",
+          "capturedUtc": "2027-01-02T05:03:33Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/bumblebee__front_three_quarter.png",
+          "sourcePngSha256": "00dd999a21a9e4e0436717214e0940384ffddc6c4d35ae58c8c0346b8c3b3e83",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/bumblebee__front_three_quarter.jpg",
+          "committedBytes": 325122,
+          "committedSha256": "91000b7907e1192750e723fd57f50f95b496e6ef4f18362d74d9e1275fc0e397"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=single species=bumblebee [Bumblebee / Bombus terrestris] category=Insectivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.025 bodyHeightMeters=0.02 bodyMassKg=0.0002 flags[ears=0 tail=0 antlers=0 horns=0 wings=1 canFly=1] styles[body=1 secondary=4 accent=6]",
+        "[WildlifeBaseline] build bodies=7 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.0124691,0.00015375,-0.0225941) boundsMax=(0.01316,0.0258919,0.0225941)",
+        "[raymarch] published revision 1: 957 nodes, build 2.6692 ms (full), publish 373.087 ms (upload 373.078 ms), samples pending"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/bumblebee/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/bumblebee/server.log",
+      "committedLogSha256": "ff54c2e0ea0f43523f46a3c45c89cf51e3a447d2aa70ccebb6578f7cde2712f3"
+    },
+    {
+      "kind": "catalogue_overview",
+      "speciesId": "*",
+      "speciesOrder": [
+        "red_deer",
+        "roe_deer",
+        "wild_boar",
+        "european_hare",
+        "gray_wolf",
+        "red_fox",
+        "pheasant",
+        "mallard_duck",
+        "common_hawk",
+        "hedgehog",
+        "common_lizard",
+        "common_frog",
+        "bumblebee"
+      ],
+      "layout": "overview_true_scale",
+      "layoutNote": "All 13 species at scale 1.0 in SI metres; two rows 7+6, row separation max(0.8, 0.7*maxHeight) m.",
+      "behavior": "idle",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "runId": "overview_true_scale",
+      "port": 8176,
+      "command": [
+        "./app",
+        "--serve=8176",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8176",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "overview_true_scale",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "*",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "overview_three_quarter",
+          "file": "overview_true_scale__overview_three_quarter.png",
+          "camera": {
+            "position": [
+              4.95,
+              8.9484,
+              10.6378
+            ],
+            "target": [
+              0.0015,
+              0.7496,
+              0.0257
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2016633,
+          "sha256": "013e47e1672ce1ebf93a64fb4760888eb942e4ec0f12a42139746cde8af39d3c",
+          "capturedUtc": "2027-01-02T05:04:03Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/overview_true_scale__overview_three_quarter.png",
+          "sourcePngSha256": "013e47e1672ce1ebf93a64fb4760888eb942e4ec0f12a42139746cde8af39d3c",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/overview_true_scale__overview_three_quarter.jpg",
+          "committedBytes": 340652,
+          "committedSha256": "1ba1845604edd2f19a5115431afbbd553a6210456d9c64786b17d316c857a824"
+        },
+        {
+          "view": "overview_high",
+          "file": "overview_true_scale__overview_high.png",
+          "camera": {
+            "position": [
+              0.0015,
+              11.987,
+              7.8943
+            ],
+            "target": [
+              0.0015,
+              0.7496,
+              0.0257
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2325310,
+          "sha256": "66d7e8cc8caae5e4b6593a8307a4e1dd22cccd22fffbf9c9cd0e2e9218ecb1af",
+          "capturedUtc": "2027-01-02T05:04:05Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/overview_true_scale__overview_high.png",
+          "sourcePngSha256": "66d7e8cc8caae5e4b6593a8307a4e1dd22cccd22fffbf9c9cd0e2e9218ecb1af",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/overview_true_scale__overview_high.jpg",
+          "committedBytes": 400797,
+          "committedSha256": "0d99570524f29da15e2aca41ad089321321cdbf93da73db6bf6fdce93b626ab9"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=overview_true_scale species=* animals=13 behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 note=\"overview_true_scale: every species at scale 1.0 in SI metres (two rows, 7+6)\"",
+        "[WildlifeBaseline] build bodies=102 visible=11 updated=11 reused=0 near=11 mid=0 far=0 capped=0 boundsMin=(-4.98201,-0.0324386,-1.68714) boundsMax=(2.83051,1.56931,1.85956)",
+        "[raymarch] published revision 1: 957 nodes, build 2.42861 ms (full), publish 376.267 ms (upload 376.256 ms), samples pending",
+        "[WildlifeBaseline] build bodies=120 visible=13 updated=2 reused=11 near=13 mid=0 far=0 capped=0 boundsMin=(-4.98201,-0.05395,-1.68714) boundsMax=(4.95113,1.56931,1.85956)"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/overview_true_scale/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/overview_true_scale/server.log",
+      "committedLogSha256": "da912c7fcc9a341240be2e9290928eabd8d802d10f01e49bfe8c8539e10c64b2"
+    },
+    {
+      "kind": "catalogue_overview",
+      "speciesId": "*",
+      "speciesOrder": [
+        "red_deer",
+        "roe_deer",
+        "wild_boar",
+        "european_hare",
+        "gray_wolf",
+        "red_fox",
+        "pheasant",
+        "mallard_duck",
+        "common_hawk",
+        "hedgehog",
+        "common_lizard",
+        "common_frog",
+        "bumblebee"
+      ],
+      "layout": "overview_normalized",
+      "layoutNote": "Display-only normalization to 1.0 m body length per species; two rows 7+6; NOT for anatomical scale measurements.",
+      "behavior": "idle",
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "runId": "overview_normalized",
+      "port": 8191,
+      "command": [
+        "./app",
+        "--serve=8191",
+        "--local",
+        "--scene",
+        "assets/scenes/wildlife-anatomy-baseline.vkscene"
+      ],
+      "env": {
+        "VULKAN_GRAPHICS_QUALITY": "maximum",
+        "VULKAN_HIDE_UI": "1",
+        "VULKAN_HIDE_WINDOW": "1",
+        "VULKAN_NO_AUDIO": "1",
+        "VULKAN_SERVE_PORT": "8191",
+        "VULKAN_SIM_PAUSED": "1",
+        "VULKAN_TIME": "Noon",
+        "VULKAN_WILDLIFE_BASELINE_BEHAVIOR": "idle",
+        "VULKAN_WILDLIFE_BASELINE_FAR_LOD": "4000",
+        "VULKAN_WILDLIFE_BASELINE_LAYOUT": "overview_normalized",
+        "VULKAN_WILDLIFE_BASELINE_MAX_BODIES": "2048",
+        "VULKAN_WILDLIFE_BASELINE_NEAR_LOD": "1000",
+        "VULKAN_WILDLIFE_BASELINE_RENDER_QUALITY": "2",
+        "VULKAN_WILDLIFE_BASELINE_SPECIES": "*",
+        "VULKAN_WINDOW_HEIGHT": "720",
+        "VULKAN_WINDOW_WIDTH": "1280"
+      },
+      "views": [
+        {
+          "view": "overview_three_quarter",
+          "file": "overview_normalized__overview_three_quarter.png",
+          "camera": {
+            "position": [
+              4.4977,
+              7.8339,
+              9.6199
+            ],
+            "target": [
+              0.0119,
+              0.4016,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2172154,
+          "sha256": "5f086da702cd7079e291139abb620e7e32bee97b16de5cc9bf9b9bc9559a6055",
+          "capturedUtc": "2027-01-02T05:04:35Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/overview_normalized__overview_three_quarter.png",
+          "sourcePngSha256": "5f086da702cd7079e291139abb620e7e32bee97b16de5cc9bf9b9bc9559a6055",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/overview_normalized__overview_three_quarter.jpg",
+          "committedBytes": 371946,
+          "committedSha256": "a18e80cb8c2166801a12c220852d136a85a70f6cd15b0c801d53b3f08b758324"
+        },
+        {
+          "view": "overview_high",
+          "file": "overview_normalized__overview_high.png",
+          "camera": {
+            "position": [
+              0.0119,
+              10.5926,
+              7.1358
+            ],
+            "target": [
+              0.0119,
+              0.4016,
+              0.0
+            ],
+            "fovDeg": 32.0
+          },
+          "width": 1280,
+          "height": 720,
+          "bytes": 2395898,
+          "sha256": "2a2b82dcb3ee41efa2322723583fd619ef118ee66a82c9ec79d0d6be9e4b20e5",
+          "capturedUtc": "2027-01-02T05:04:38Z",
+          "sourcePngFile": "logs/wildlife-anatomy-biomechanics-task02/captures/overview_normalized__overview_high.png",
+          "sourcePngSha256": "2a2b82dcb3ee41efa2322723583fd619ef118ee66a82c9ec79d0d6be9e4b20e5",
+          "committedFile": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/captures/overview_normalized__overview_high.jpg",
+          "committedBytes": 427513,
+          "committedSha256": "afa2c69e757b99c538f189b56a23ecb065e6aedc6dfadf05afb606141e5b08de"
+        }
+      ],
+      "status": "captured",
+      "diagnosticLines": [
+        "[WildlifeBaseline] configured layout=overview_normalized species=* animals=13 behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 note=\"overview_normalized: display-normalized to 1.0 m body length per species (two rows, 7+6); not for anatomical scale measurement\"",
+        "[WildlifeBaseline] build bodies=112 visible=12 updated=12 reused=0 near=12 mid=0 far=0 capped=0 boundsMin=(-4.52737,-0.135192,-1.85337) boundsMax=(3.7775,1.03528,1.30701)",
+        "[raymarch] published revision 1: 957 nodes, build 2.90627 ms (full), publish 365.37 ms (upload 365.362 ms), samples pending",
+        "[WildlifeBaseline] build bodies=120 visible=13 updated=1 reused=12 near=13 mid=0 far=0 capped=0 boundsMin=(-4.52737,-0.135192,-1.85337) boundsMax=(4.53724,1.03528,1.85337)"
+      ],
+      "serverLog": "logs/wildlife-anatomy-biomechanics-task02/captures/runs/overview_normalized/server.log",
+      "committedLog": "docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/capture_logs/overview_normalized/server.log",
+      "committedLogSha256": "79e23abadadd39d6e3237d061087d37fc2315702ea181135360a33bad46aa158"
+    }
+  ],
+  "baselineCameraConfig": "docs/reports/wildlife_anatomy_biomechanics_baseline_assets/camera_config.json",
+  "baselineCameraConfigSha256": "91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081",
+  "committedEvidenceDirectory": "docs/reports/wildlife_anatomy_biomechanics_task02_assets",
+  "conversion": "genuine 1280x720 RGBA PNG readback converted to RGB JPEG q95 subsampling=1 optimize=True for committed evidence; lossless PNG retained in gitignored logs; source and committed SHA-256 recorded",
+  "captureStatus": {
+    "runs": 15,
+    "captured": 15,
+    "failed": 0,
+    "views": 34
+  },
+  "baselineEvidenceDirectory": "docs/reports/wildlife_anatomy_biomechanics_baseline_assets"
+}

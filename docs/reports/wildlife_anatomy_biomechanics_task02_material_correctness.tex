@@ -1,0 +1,1021 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.7cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Wildlife Anatomy and Biomechanics Task 02:\\Material and Numerical Correctness Foundation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Wildlife Anatomy and Biomechanics Task 02: Material and Numerical Correctness Foundation}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary, source baseline and provenance}
+\label{sec:summary}
+
+This implementation closes the five Phase~1 correctness findings from the
+Task~01 wildlife anatomy and biomechanics audit without replacing the
+procedural dynamic-SDF architecture: WILD-02 (wildlife material/colour
+handling), WILD-05 (species-aware growth scale), WILD-07 (removal of absolute
+geometry clamps distorting small species), WILD-09 (aggregate pose-cache
+signature) and WILD-10 (visual flag consistency). The authoritative simulation
+owner, immutable render snapshot, CPU renderer/batcher, shared 192\,B
+\code{DynamicSdfBodyGpu} record, \code{OctreeRaymarchRenderer} integration,
+culling/LOD/stable-ID cache/body budget and all wildlife simulation,
+population, reproduction, migration, predation and ecological interactions are
+preserved. No new pass, pipeline, binding, texture, per-animal GPU allocation,
+triangle mesh or skeletal mesh was introduced, and no species-specific
+if/else anatomy tree was added.
+
+The implementation baseline is repository commit \code{5c83915d} (Task~01
+baseline audit commit ``wildlife: audit anatomy baseline and capture all 13
+species'') in isolated worktree \fpath{/tmp/opencode/wildlife-task02-wt}. The
+Task~01 report and committed BEFORE evidence
+(\fpath{docs/reports/wildlife_anatomy_biomechanics_baseline_audit.tex},
+\fpath{docs/reports/wildlife_anatomy_biomechanics_baseline_assets/}) were read
+in full and left untouched. AFTER evidence lives separately under
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task02_assets/}; the frozen
+scene, snapshot factory, capture script, camera manifest, camera poses,
+projection/framing, lights, background, origin/heading/scale policy and
+quality preset are unchanged.
+
+\begin{table}[h!]
+\centering
+\caption{Task 02 provenance and acceptance summary. Evidence tags follow the
+report archive contract.}
+\small
+\begin{tabular}{p{4.2cm}p{10.9cm}}
+\toprule
+Item & Value \\
+\midrule
+Implementation baseline & \code{5c83915d} (isolated worktree
+\fpath{/tmp/opencode/wildlife-task02-wt}); Task~01 BEFORE assets unchanged \\
+Issues implemented & WILD-02, WILD-05, WILD-07, WILD-09, WILD-10 \\
+Record/ABI & 192\,B \code{DynamicSdfBodyGpu} unchanged; backwards-compatible
+type-dispatched palette encoding in \code{home}/\code{meta};
+\code{sizeof} static assertion unchanged [S][M] \\
+Material path & Per-profile RGB palette through body/secondary/accent slots
+into \code{home.xyz}; branchless full-module mix and water marker check;
+human/insect styles unchanged [S][M] \\
+Growth scale & \code{WildlifeWorld::renderScaleForMass()}:
+$\mathrm{clamp}(\sqrt[3]{m/m_{\rm adult}},10^{-3},16)$, adult reference 1.0,
+no 0.02\,kg floor; simulation mass unchanged [S][M] \\
+Small-species geometry & Species-relative dimensions with a single
+$10^{-4}$\,m numerical SDF epsilon; bumblebee/frog/lizard proportions
+corrected; deer/bird proportions retained; conservative AABBs tested [S][M] \\
+Aggregate cache & Signature includes aggregate identity/state/count and
+profile material/anatomy inputs; count change monotonically resizes marker;
+unchanged state reuses bodies [S][M] \\
+Visual flags & Explicit semantics and catalogue assignments for all 13
+species; \code{hasWings} controls wing geometry, \code{canFly} flight pose,
+antlers/horns mutually exclusive; \code{sanitize()} repairs contradictions [S][M] \\
+Captures & 15 Maximum-quality runs / 34 views: 13 isolated species
+(26 three-quarter/side + 4 winged front-three-quarter) and 2 overviews
+(4 views), identical Task~01 frozen cameras/scene [M][D] \\
+Tests & Wildlife suite 239/239 checks (197 previous + 42 Task~02); insect
+ecology 126/126; scene documents 436/436; human character 2,050/2,050;
+human anatomy 3,165/3,165; human anatomy persistence 458/458; Clothes Lab
+phase 7 dynamic-SDF interface 358/358 [M] \\
+Build/shaders/validation & \code{make -j8 debug} exit 0, zero new task-source
+warnings; shader compilation success; Vulkan validation errors/VUIDs/device
+loss 0 across all 15 capture runs [M] \\
+Report PDF & \fpath{logs/reports/wildlife-anatomy-biomechanics-task02/},
+author metadata \code{Henrique Lopes Rocha} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{WILD-02 --- Wildlife material and colour handling}
+\label{sec:wild02}
+
+\subsection{Profile palette and per-part mapping}
+
+\code{WildlifePaletteSlot.hpp} adds the semantic slots \code{Body=0},
+\code{Secondary=1}, \code{Accent=2}. \code{WildlifeRenderer::resolvePaletteColor()}
+maps each slot to the sanitized finite profile colour
+(\code{bodyColor}/\code{secondaryColor}/\code{accentColor}, clamped to
+$[0,1]$ with finite fallbacks). The existing part layout is preserved and
+each generated primitive now carries the resolved colour:
+
+\begin{table}[h!]
+\centering
+\caption{Wildlife part-to-palette mapping (all 13 species use the same generic
+mapping; no species-specific material branches).}
+\small
+\begin{tabular}{p{5.1cm}p{2.1cm}p{7.4cm}}
+\toprule
+Generated part & Palette slot & Metadata / notes \\
+\midrule
+Torso ellipsoid, neck capsule, four/two leg capsules & Body & torso + neck + limbs; far-LOD body; aggregate marker uses body colour \\
+Head ellipsoid; tail capsule; two wing capsules & Secondary & head/face colour; tail/wing colour; wing geometry controlled by \code{hasWings} \\
+Two ear ellipsoids; antler/horn capsules & Accent & ears/antlers/horns (when corresponding flag is true) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All 13 catalogue colours are finite and in range (measured from
+\code{defaultWildlifeSpeciesProfiles()} in
+\fpath{wildlife_anatomy_biomechanics_task02_assets/metadata/species_profiles_after.json}):
+
+\begin{table}[h!]
+\centering
+\caption{Catalogue palette RGB (linear albedo input) and explicit legacy
+style-id metadata.}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{p{1.55cm}p{1.8cm}p{1.9cm}p{1.9cm}p{1.2cm}}
+\toprule
+id & body RGB & secondary RGB & accent RGB & styles b/s/a \\
+\midrule
+red\_deer & 0.42,0.28,0.16 & 0.68,0.58,0.44 & 0.25,0.18,0.12 & 0/4/6 \\
+roe\_deer & 0.50,0.33,0.18 & 0.76,0.68,0.55 & 0.22,0.17,0.12 & 0/4/6 \\
+wild\_boar & 0.25,0.22,0.19 & 0.44,0.37,0.30 & 0.75,0.72,0.62 & 4/0/6 \\
+european\_hare & 0.52,0.43,0.31 & 0.82,0.77,0.68 & 0.20,0.16,0.13 & 0/4/6 \\
+gray\_wolf & 0.34,0.34,0.36 & 0.62,0.60,0.56 & 0.12,0.12,0.13 & 4/0/6 \\
+red\_fox & 0.58,0.25,0.10 & 0.80,0.68,0.50 & 0.16,0.12,0.10 & 0/4/6 \\
+pheasant & 0.55,0.38,0.20 & 0.28,0.42,0.30 & 0.72,0.20,0.12 & 0/1/6 \\
+mallard\_duck & 0.42,0.42,0.36 & 0.24,0.36,0.22 & 0.72,0.58,0.18 & 4/0/6 \\
+common\_hawk & 0.30,0.22,0.15 & 0.68,0.60,0.48 & 0.72,0.55,0.16 & 4/0/6 \\
+hedgehog & 0.30,0.25,0.20 & 0.68,0.58,0.46 & 0.12,0.10,0.09 & 4/0/6 \\
+common\_lizard & 0.28,0.42,0.20 & 0.48,0.52,0.26 & 0.16,0.18,0.10 & 1/4/6 \\
+common\_frog & 0.24,0.44,0.22 & 0.62,0.68,0.42 & 0.14,0.18,0.10 & 1/0/6 \\
+bumblebee & 0.78,0.58,0.12 & 0.16,0.14,0.12 & 0.82,0.74,0.40 & 1/4/6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Wildlife palette RGB is stored exactly in the record \code{home.xyz} (profile
+RGB reaches the renderer bit-exact); the shader uses those floats directly.
+The visual result replaces the misleading human-shirt blue (0.12,0.29,0.42)
+on bumblebee/frog/lizard and pheasant head/wings/tail with yellow/black,
+green/brown and iridescent-green/brown profile colours respectively; deer ear
+accents use the profile dark brown rather than bone white. Flat palette colours
+remain flat (no species texture/pattern generator in this phase).
+
+\subsection{C++/GLSL record compatibility analysis}
+
+Before changing anything the exact producers and consumers of
+\code{DynamicSdfBodyGpu} were audited: \code{WildlifeRenderer},
+\code{InsectRenderer}, \code{HumanCharacterStudioController} (non-field
+props/combined field), \code{ClothesLabRenderPacker}, \code{BrickTextRuntime},
+\code{OctreeRaymarchRenderer} (simulation/masonry/upload) and tests. The record
+is 12 vec4/uvec4 words = 192\,B and the static assertion/size is unchanged;
+upload uses one \code{std::memcpy} of \code{count * 192} bytes per frame slot
+(capacity \code{kDynamicSdfMaxBodies=2048}); set-2 bindings 3/4/5/7 and the
+GLSL \code{std430} struct layout are unchanged. No record growth or
+shader descriptor change was necessary: for \code{kCapsule}/\code{kEllipsoid}
+the \code{home} word and \code{meta.y} were unused by existing human/insect
+producers, while brick wall/fragment types use \code{home} for fragment
+centre/carve radius and \code{kCharacterField} uses \code{cutMin}/\code{cutMax}
+and keeps \code{home.w=0}. The encoding is explicitly type-dispatched:
+
+\begin{table}[h!]
+\centering
+\caption{Wildlife palette encoding and collision audit (192\,B record, no
+layout change).}
+\scriptsize
+\begin{tabular}{p{3.1cm}p{2.6cm}p{4.2cm}p{5.0cm}}
+\toprule
+Producer/type & \code{home} & \code{meta} fields & Collision/behaviour \\
+\midrule
+Wildlife \code{kCapsule}/\code{kEllipsoid} & \code{xyz}=RGB albedo, \code{w=1.0} marker & \code{x}=seed, \code{y}=slot 0..2, \code{z}=63 neutral style, \code{w}=type & Detected by \code{DynamicSdfBodyGpu::hasWildlifePalette()} and GLSL \code{home.w > 0.5} / branchless mix \\
+Human character/insect \code{kCapsule}/\code{kEllipsoid} & \code{w=0} (studio props benign \code{x=1000}) & \code{x}=seed, \code{y}=region, \code{z}=CharacterMaterialStyle, \code{w}=type & Marker test false; existing human shading/albedo preserved exactly \\
+Human \code{kRoundedBox} and \code{kCharacterField} & benign/field metadata & existing meaning unchanged & Marker type test false; combined field unaffected \\
+Brick wall/fragment/chip/dust/mortar lattice & existing fragment COM/carve radius & existing plane/row/col fields & Type test false; brick shading unaffected \\
+Aggregate wildlife marker & \code{xyz}=bodyColor RGB, \code{w=1} & \code{y}=0 body slot, \code{z}=63 neutral style, \code{w}=9 & Palette body colour and count-scaled size \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The GLSL changes are confined to \code{RaymarchDynamicSdf.glsl}:
+\code{rmDynamicAlbedoAt} full-module character branch returns a branchless
+\code{mix(rmCharacterStyleAlbedo(style), b.home.xyz, b.home.w)} (wildlife
+\code{home.w=1} selects RGB, human/insect \code{home.w=0} returns exact legacy
+style colour), the compact water-module branch returns \code{b.home.xyz} for
+\code{home.w>0.5}, and the redundant explicit skin-0/19 if-branch in
+\code{rmCharacterStyleAlbedo} was removed because it returned the same
+\code{(0.44,0.30,0.245)} as the default (all 35 palette values unchanged).
+\code{RaymarchDynamicShade.glsl} is untouched: wildlife records carry
+\code{meta.z=63}, unmatched by human style branches, so existing neutral matte
+defaults (albedo unchanged, roughness 0.82, spec 0.05, env 0.04) apply. The
+branchless + redundant-branch removal was necessary because the initial
+branching implementation (+1,352\,B flat solid shade) reproducibly SIGSEGVed
+RADV ACO cold compilation; the final flat shader is only +20\,B over baseline
+and compiles/captures cleanly. Lighting, shadows, GI bounce albedo, water
+secondary-lobe albedo and material detail all consume the same dynamic-SDF
+path; no pass/pipeline/binding/uniform was added. Human style identifiers
+0..63 remain unchanged (\code{Skin=0}, \code{Shirt=1}, \code{Hair=4},
+\code{Eye=5}, \code{Bone=6}, \code{Count=64}); legacy 0..34 shader style
+mapping is identity; tests verify non-marker records never enter the wildlife
+path.
+
+\section{WILD-05 --- Species-aware growth scale}
+\label{sec:wild05}
+
+\code{WildlifeWorld::createRenderSnapshot()} previously used
+$\mathrm{clamp}(\sqrt[3]{\max(0.02,m)/\max(0.02,m_{\rm adult})},0.25,1.35)$,
+which collapsed every animal below 20\,g (bumblebee, frog, lizard) to scale
+1.0 regardless of age/mass. The new implementation separates renderer scale
+from simulation mass (simulation mass and all behaviour/ecology code are
+unchanged):
+
+\begin{equation}
+s_{\rm render} = \mathrm{clamp}\!\left(
+  \sqrt[3]{\frac{m_{\rm sim}}{m_{\rm adult}}},\;
+  k_{\min}, k_{\max}\right),
+\qquad k_{\min}=10^{-3},\; k_{\max}=16,
+\end{equation}
+computed with a double-precision ratio/cube root, finite-positive fallback
+rules, and no biological minimum-mass floor. A finite valid mass equal to the
+species adult reference \code{profile.bodyMassKg} maps exactly to 1.0.
+Non-finite or non-positive animal mass maps to $k_{\min}$ (finite positive);
+non-finite/non-positive adult reference returns 1.0; huge/NaN ratios clamp to
+finite bounds. Individuals and aggregate cohorts both call the same
+\code{renderScaleForMass()} helper.
+
+\begin{table}[h!]
+\centering
+\caption{Measured species-aware renderer scales for representative
+developmental stages (juvenile = 10\% adult mass, subadult = 55\%, adult =
+100\%, senior = 105\% for mass-growth testing; all 13 species share the
+cube-root relation and adult reference scale 1.0).}
+\small
+\begin{tabular}{p{2.1cm}rrrrr}
+\toprule
+id & adult ref (kg) & juvenile & subadult & adult & senior \\
+\midrule
+red\_deer & 110 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+roe\_deer & 25 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+wild\_boar & 72 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+european\_hare & 3.6 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+gray\_wolf & 38 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+red\_fox & 7.0 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+pheasant & 1.2 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+mallard\_duck & 1.2 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+common\_hawk & 1.1 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+hedgehog & 0.85 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+common\_lizard & 0.08 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+common\_frog & 0.05 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+bumblebee & 0.0002 & 0.4642 & 0.8193 & 1.0000 & 1.0164 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Bumblebee adult mass remains exactly 0.0002\,kg (no artificial large mass);
+its 10\% juvenile mass 0.00002\,kg now produces scale 0.4642 instead of the
+old 1.0, and its 50\% intermediate mass 0.0001\,kg produces 0.7937 instead of
+the old 1.0. All species juveniles/subadults/adults/seniors are finite,
+positive, continuous and monotonic; tests cover frog, lizard, hare, roe deer,
+red deer, all remaining catalogue species, defensive zero/negative/NaN/Inf
+inputs and a real bumblebee \code{WildlifeWorld} snapshot whose animal scales
+equal the helper output.
+
+\section{WILD-07 --- Scale-relative geometry and numerical bounds}
+\label{sec:wild07}
+
+The renderer's absolute anatomical clamps were replaced by species
+body-scale-relative dimensions. Only a shader-matched numerical SDF guard
+$10^{-4}$\,m bounds radii/half-lengths; anatomical ratios are computed from
+\code{L}, \code{H} and snapshot scale, and no epsilon inflates normal or small
+species. Nominal formulas (standing, scale $s$, $L_s=L s$, $H_s=H s$):
+\begin{align*}
+r_y &= 0.19 H_s, & \ell_{\rm leg} &= 0.42 H_s,\\
+y_{\rm body} &= \ell_{\rm leg}+r_y, &
+r_{\rm leg} &= H_s\,k_{\rm leg}\,
+  \mathrm{clamp}\!\left(0.25\sqrt[3]{m_{\rm species}},0.45,1.3\right),\\
+\text{torso} &= (0.34L_s,\;r_y,\;0.16L_s), &
+\text{head} &= (0.12L_s,\;0.10H_s,\;0.095L_s),\\
+\text{neck radii} &= (0.45r_y,\;0.055H_s), &
+y_{\rm foot} &= 0.02 H_s,
+\end{align*}
+with $k_{\rm leg}=0.025$ for biped categories, $0.035$ otherwise; ears
+$(0.025L_s,0.075H_s,0.022L_s)$, antlers radii $(0.015L_s,0.006L_s)$, horns
+$(0.014L_s,0.005L_s)$, tail radii $(0.025L_s,0.012L_s)$, wings radii
+$(0.055L_s,0.018L_s)$, spans $0.75L_s$ grounded/$1.35L_s$ flying. Primitive
+AABBs use a conservative $5\%$ radius pad plus $10^{-5}$\,m numerical pad;
+all support points of rotated ellipsoids/capsules are verified contained.
+
+\begin{table}[h!]
+\centering
+\caption{Small-species geometry BEFORE (Task~01 absolute clamps) vs AFTER
+(Task~02 scale-relative), metres; records ordered torso, head, neck,
+ears/tail, legs, wings.}
+\scriptsize
+\begin{tabular}{p{2.3cm}p{2.2cm}rrp{2.3cm}}
+\toprule
+Species/part & quantity & BEFORE & AFTER & note \\
+\midrule
+bumblebee & torso radii (x,y,z) & .0085,.025,.004 & .0085,.0038,.004 & y clamp removed \\
+ & leg length / radius & .030 / .0120 & .0084 / .000225 & 133$\times$ thinner \\
+ & neck base / tip radius & .020 / .018 & .00171 / .00110 & no head engulf \\
+ & wing root / tip radius & .015 / .006 & .001375 / .00045 & wing preserved \\
+ & foot ground height & .030 & .00040 & body-relative \\
+ & overall AABB x/y/z extents & .0964 / .1159 / .1123 & .0256 / .0257 / .0452 & near body scale \\
+\midrule
+common\_frog & torso y radius & .0250 & .0133 & depth clamp removed \\
+ & torso radii (x,y,z) & .0408,.025,.0192 & .0408,.0133,.0192 & \\
+ & neck base / tip radius & .020 / .018 & .00599 / .00385 & head visible \\
+ & head radii (x,y,z) & .0144,.007,.0114 & unchanged & no inflation \\
+ & leg radius & .0120 & .00110 & \\
+ & overall AABB extents & .1537 / .1257 / .1257 & .1094 / .0857 / .0857 & \\
+\midrule
+common\_lizard & torso y radius & .0250 & .0152 & depth corrected \\
+ & neck base / tip radius & .020 / .018 & .00684 / .00440 & \\
+ & leg radius & .0120 & .00126 & \\
+ & tail base / tip radius & .0120 / .0080 & .00550 / .00264 & \\
+ & overall AABB extents & .2825 / .1971 / .1971 & .2362 / .1571 / .1571 & \\
+\midrule
+european\_hare & leg radius & .0120 & .00536 & \\
+ & tail tip radius & .0080 & .00696 & \\
+ & foot ground height & .030 & .0068 & \\
+ & overall AABB extents & .6634 / .4541 / .4541 & .6242 / .4141 / .4141 & \\
+\midrule
+pheasant & leg radius & .0120 & .00405 & bird legs retained \\
+ & wing root/tip radius & .0341 / .0112 & unchanged & L$>$clamp \\
+ & foot ground height & .030 & .0072 & \\
+ & overall AABB extents & .7064 / .5847 / 1.1568 & .6672 / .5465 / 1.1202 & \\
+\midrule
+red\_deer & torso y radius & .2565 & .2565 & large species preserved \\
+ & leg radius & .0566 & .0566 & \\
+ & antler base/tip radius & .0285 / .0114 & unchanged & \\
+ & tail base/tip radius & .0475 / .0228 & unchanged & \\
+ & foot ground height & .030 & .027 & 0.02$H$ \\
+ & overall AABB extents & 2.0855 / 1.6345 / 1.3966 & 2.0479 / 1.6017 / 1.3566 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Frog head is no longer swallowed by a 0.02\,m neck; lizard body depth and limb
+radii are no longer dominated by the old 0.025/0.012\,m floors; bumblebee
+torso/neck/head/legs/wings are proportional at 25\,mm body length; large deer
+and bird dimensions are essentially retained. Aggregate markers likewise lost
+absolute 0.2/0.15\,m floors: size factor is
+$0.8+0.35(\sqrt{\max(1,\mathrm{count})}-1)$ relative to species dimensions.
+Tests validate all primitive dimensions finite/positive, normalized
+rotations, non-inverted bounds, conservative support-point containment for all
+13 species, and stable primitive counts (no uncontrolled body growth).
+
+\section{WILD-09 --- Aggregate pose-cache signature}
+\label{sec:wild09}
+
+\code{WildlifeRenderer::poseSignature()} now hashes every geometry-affecting
+input: animal id, position/elevation, speed/phase/scale/altitude,
+ground-normal/heading, behaviour/activity/developmental stage, aggregate flag
+and aggregate count, LOD, species index, and profile geometry/material inputs
+(\code{bodyLengthMeters}, \code{bodyHeightMeters}, \code{bodyMassKg},
+\code{category}, six visual/flight flags, three legacy style ids and all nine
+RGB palette components; wildlife records carry neutral style 63 and no longer
+store the profile legacy style ids in the record). Cache keys remain stable animal ids; deterministic
+hash combine is unchanged. Aggregate marker sizing is strictly increasing in
+aggregate count and uses body palette RGB.
+
+Regression evidence from the wildlife suite: an aggregate marker (id
+\code{0x9001}, red deer, count 1) builds with 1 updated animal/1 body; an
+unchanged rebuild reports 1 reused/0 updated and byte-identical body record;
+changing only \code{aggregateCount} from 1 to 2 reports 1 updated/0 reused and
+changes marker shape/bounds (half-extent factor $0.80\to0.945$); flipping only
+\code{aggregate} to false rebuilds the multi-body detailed animal; editing only
+the profile body colour rebuilds the marker with the new RGB then reuses it on
+the next unchanged build. No stale count/identity/material cache was observed.
+
+\section{WILD-10 --- Visual flag consistency}
+\label{sec:wild10}
+
+Explicit semantics (documented in \code{WildlifeSpeciesProfile.hpp}, API and
+spec): \code{hasWings} declares wing anatomy and drives wing geometry (folded
+when not flying); \code{canFly} declares simulation flight capability and,
+together with \code{hasWings} and altitude/escape state, drives flight pose and
+wing flap; \code{hasTail}/\code{hasEars} declare external tail/pinna anatomy;
+\code{hasAntlers}/\code{hasHorns} declare mutually exclusive cranial
+appendages. \code{sanitize()} sets \code{hasWings=true} whenever
+\code{canFly=true}, preserves valid winged-flightless profiles and clears
+\code{hasHorns} when antlers are present. All 13 profiles assign every flag
+explicitly (no accidental default inheritance); no default-species carries
+horns (deer have antlers; boar tusks are not modelled as horns), and the
+renderer horn branch remains supported/tested for future horned profiles.
+Serialization/profile layout is unchanged.
+
+\begin{table}[h!]
+\centering
+\caption{Catalogue visual flag consistency after Task~02 (13/13 tested;
+\code{W}=hasWings, \code{T}=hasTail, \code{E}=hasEars, \code{A}=hasAntlers,
+\code{H}=hasHorns, \code{F}=canFly; renderer wing geometry follows W only).}
+\scriptsize
+\begin{tabular}{p{2.2cm}cccccc p{3.4cm}}
+\toprule
+id & W & T & E & A & H & F & notes \\
+\midrule
+red\_deer & 0 & 1 & 1 & 1 & 0 & 0 & antlers, no horns \\
+roe\_deer & 0 & 1 & 1 & 1 & 0 & 0 & antlers, no horns \\
+wild\_boar & 0 & 1 & 1 & 0 & 0 & 0 & ears/tail; no horn geometry \\
+european\_hare & 0 & 1 & 1 & 0 & 0 & 0 & long ears preserved \\
+gray\_wolf & 0 & 1 & 1 & 0 & 0 & 0 & \\
+red\_fox & 0 & 1 & 1 & 0 & 0 & 0 & \\
+pheasant & 1 & 1 & 0 & 0 & 0 & 1 & wings/flight, bird tail, no ears \\
+mallard\_duck & 1 & 1 & 0 & 0 & 0 & 1 & wings/flight + swim \\
+common\_hawk & 1 & 1 & 0 & 0 & 0 & 1 & wings/flight \\
+hedgehog & 0 & 1 & 1 & 0 & 0 & 0 & \\
+common\_lizard & 0 & 1 & 0 & 0 & 0 & 0 & tail, no ears \\
+common\_frog & 0 & 0 & 0 & 0 & 0 & 0 & tailless, eared false \\
+bumblebee & 1 & 0 & 0 & 0 & 0 & 1 & wings/flight, no tail/ears \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Tests verify the whole table, no contradictory combinations, \code{sanitize()}
+repairs, wing construction independent of \code{canFly} (a winged flightless
+profile still generates 9 near bodies vs 7 without wings; an unsanitized
+\code{canFly=true,hasWings=false} profile generates no wings), flight pose
+changing lateral wing span at altitude while retaining wing geometry, and
+independent ear/tail/horn/antler consumption.
+
+\section{Frozen Maximum visual validation and BEFORE/AFTER pairs}
+\label{sec:visual}
+
+All AFTER captures use the exact Task~01 frozen protocol:
+\fpath{assets/scenes/wildlife-anatomy-baseline.vkscene},
+\fpath{scripts/capture_wildlife_anatomy_baseline.py},
+\fpath{docs/reports/wildlife_anatomy_biomechanics_baseline_assets/camera_config.json}
+(unchanged SHA-256 recorded in metadata), \code{VULKAN_GRAPHICS_QUALITY=maximum},
+1280$\times$720, hidden GPU window, agent \code{/render}, identical studio
+lights/sky/ground, specimen at origin, heading +X, scale 1.0, idle behaviour,
+same camera positions/targets/FOV and same 13 species order. No camera was
+altered to flatter models. Quick facts: 15 runs, 34 views (26 isolated
+three-quarter/side + 4 front-three-quarter for pheasant, mallard\_duck,
+common\_hawk, bumblebee + 4 overview views), 0 failed runs, all PNG readbacks
+verified 1280$\times$720 and SHA-256 locked; committed JPEG q95 copies have
+their source PNG and committed SHA-256 recorded in
+\fpath{metadata/capture_metadata.json}. Task~01 BEFORE images were not
+overwritten.
+
+Each pair below is genuine Maximum renderer evidence: BEFORE left (Task~01
+assets) and AFTER right (Task~02 assets), same camera. The primary visible
+change is corrected species palette colour (yellow/black bumblebee,
+green/brown frog/lizard, proper bird/deer colours) plus corrected small-species
+proportions and framing; body plans/appendages remain the generic Task~02
+foundation, with full species anatomy deferred to Task~03.
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/overview_true_scale__overview_three_quarter.jpg}\\
+{\scriptsize BEFORE \code{overview_three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/overview_true_scale__overview_three_quarter.jpg}\\
+{\scriptsize AFTER \code{overview_three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/overview_true_scale__overview_high.jpg}\\
+{\scriptsize BEFORE \code{overview_high}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/overview_true_scale__overview_high.jpg}\\
+{\scriptsize AFTER \code{overview_high}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{True-scale 13-species overview (all species scale 1.0 SI, two rows 7+6): BEFORE (Task 01) and AFTER (Task 02) at the frozen cameras. Tiny species remain tiny by design; palette correction is visible on the legible birds/mammals and small species in the normalized overview.}
+\label{fig:overview_true_scale}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/overview_normalized__overview_three_quarter.jpg}\\
+{\scriptsize BEFORE \code{overview_three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/overview_normalized__overview_three_quarter.jpg}\\
+{\scriptsize AFTER \code{overview_three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/overview_normalized__overview_high.jpg}\\
+{\scriptsize BEFORE \code{overview_high}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/overview_normalized__overview_high.jpg}\\
+{\scriptsize AFTER \code{overview_high}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{Display-normalized 13-species overview (diagnostic 1.0 m body-length lineup, not for scale measurement): BEFORE (Task 01) and AFTER (Task 02) at the frozen cameras; all 13 species inspectable.}
+\label{fig:overview_normalized}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/red_deer__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/red_deer__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/red_deer__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/red_deer__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{red_deer}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:red_deer}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/roe_deer__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/roe_deer__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/roe_deer__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/roe_deer__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{roe_deer}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:roe_deer}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/wild_boar__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/wild_boar__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/wild_boar__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/wild_boar__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{wild_boar}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:wild_boar}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/european_hare__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/european_hare__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/european_hare__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/european_hare__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{european_hare}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:european_hare}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/gray_wolf__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/gray_wolf__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/gray_wolf__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/gray_wolf__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{gray_wolf}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:gray_wolf}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/red_fox__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/red_fox__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/red_fox__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/red_fox__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{red_fox}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:red_fox}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/pheasant__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/pheasant__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/pheasant__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/pheasant__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/pheasant__front_three_quarter.jpg}\\
+{\scriptsize BEFORE \code{front_three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/pheasant__front_three_quarter.jpg}\\
+{\scriptsize AFTER \code{front_three_quarter}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{pheasant}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}, \code{front_three_quarter}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:pheasant}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/mallard_duck__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/mallard_duck__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/mallard_duck__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/mallard_duck__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/mallard_duck__front_three_quarter.jpg}\\
+{\scriptsize BEFORE \code{front_three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/mallard_duck__front_three_quarter.jpg}\\
+{\scriptsize AFTER \code{front_three_quarter}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{mallard_duck}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}, \code{front_three_quarter}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:mallard_duck}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/common_hawk__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_hawk__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/common_hawk__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_hawk__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/common_hawk__front_three_quarter.jpg}\\
+{\scriptsize BEFORE \code{front_three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_hawk__front_three_quarter.jpg}\\
+{\scriptsize AFTER \code{front_three_quarter}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{common_hawk}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}, \code{front_three_quarter}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:common_hawk}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/hedgehog__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/hedgehog__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/hedgehog__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/hedgehog__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{hedgehog}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:hedgehog}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/common_lizard__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_lizard__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/common_lizard__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_lizard__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{common_lizard}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:common_lizard}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/common_frog__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_frog__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/common_frog__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_frog__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{common_frog}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:common_frog}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/bumblebee__three_quarter.jpg}\\
+{\scriptsize BEFORE \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/bumblebee__three_quarter.jpg}\\
+{\scriptsize AFTER \code{three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/bumblebee__side.jpg}\\
+{\scriptsize BEFORE \code{side}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/bumblebee__side.jpg}\\
+{\scriptsize AFTER \code{side}}
+\end{minipage}\hfill
+\\[2pt]
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_baseline_assets/captures/bumblebee__front_three_quarter.jpg}\\
+{\scriptsize BEFORE \code{front_three_quarter}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.245\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/bumblebee__front_three_quarter.jpg}\\
+{\scriptsize AFTER \code{front_three_quarter}}
+\end{minipage}\hfill
+\\[2pt]
+\caption{\textbf{\code{bumblebee}} isolated specimen, idle, scale 1.0, heading +X, neutral studio, Maximum 1280$\times$720. Paired BEFORE (Task 01) / AFTER (Task 02) views: \code{three_quarter}, \code{side}, \code{front_three_quarter}. Same frozen camera manifest; visible changes are species palette colour and corrected small-species proportions, not camera framing.}
+\label{fig:bumblebee}
+\end{figure}
+
+
+
+\section{Primitive budgets, GPU record budget and shader cost}
+\label{sec:budgets}
+
+Task~02 keeps per-species primitive counts identical to Task~01 (no
+uncontrolled growth) and keeps the fixed shared GPU envelope unchanged:
+record size 192\,B (12 vec4/uvec4, \code{static_assert} unchanged), capacity
+2048 bodies/frame-slot = 393,216\,B body buffer (unchanged), no new GPU
+allocation/binding/pass. The 13-species true-scale/normalized overview has
+120 near-LOD bodies = 23,040\,B (91 mid = 17,472\,B; 22 far = 4,224\,B);
+average near bodies/species = 9.23, max 12, min 7.
+
+\begin{table}[h!]
+\centering
+\caption{Measured per-species primitive counts and near-LOD body budgets
+(single animal, scale 1, quality 2; identical BEFORE/AFTER counts; E/C =
+ellipsoid/capsule records in the E and C columns; bytes = count$\times$192\,B).}
+\small
+\begin{tabular}{p{2.0cm}rrrrrr}
+\toprule
+id & near & E & C & mid & far & near bytes \\
+\midrule
+red\_deer & 12 & 4 & 8 & 7 & 2 & 2304 \\
+roe\_deer & 12 & 4 & 8 & 7 & 2 & 2304 \\
+wild\_boar & 10 & 4 & 6 & 7 & 2 & 1920 \\
+european\_hare & 10 & 4 & 6 & 7 & 2 & 1920 \\
+gray\_wolf & 10 & 4 & 6 & 7 & 2 & 1920 \\
+red\_fox & 10 & 4 & 6 & 7 & 2 & 1920 \\
+pheasant & 8 & 2 & 6 & 7 & 1 & 1536 \\
+mallard\_duck & 8 & 2 & 6 & 7 & 1 & 1536 \\
+common\_hawk & 8 & 2 & 6 & 7 & 1 & 1536 \\
+hedgehog & 10 & 4 & 6 & 7 & 2 & 1920 \\
+common\_lizard & 8 & 2 & 6 & 7 & 2 & 1536 \\
+common\_frog & 7 & 2 & 5 & 7 & 2 & 1344 \\
+bumblebee & 7 & 2 & 5 & 7 & 1 & 1344 \\
+\midrule
+total & 120 & 36 & 84 & 91 & 22 & 23040 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Cache/build behaviour: unchanged animals reuse cached bodies (wildlife
+regression tests report full reuse on repeated builds); changed aggregate
+count/flag or profile palette rebuilds only affected entries. On the local
+host (AMD Ryzen 9 6900HX) a 300-iteration CPU measurement of the 13-species
+near overview (120 bodies) averaged 8.47\,$\mu$s/frame fresh rebuild
+(\code{renderer.reset()} each iteration) versus 1.064\,$\mu$s/frame reused
+cache (13/13 animals reused, 0 updated); wall times are host-dependent. Shader cost is
+bounded and local: the full-module character albedo uses one branchless
+\code{mix(styleAlbedo, home.xyz, home.w)}, the compact water module uses one
+marker check, and no descriptor/pass/uniform changes were made. Measured
+SPIR-V deltas compiled with identical flags from baseline \code{5c83915d} and
+Task~02 sources: solid full 1,859,540 $\to$ 1,859,560\,B ($+20$\,B), solid
+flat 1,596,368 $\to$ 1,596,388\,B ($+20$\,B), water full 1,665,100 $\to$
+1,665,280\,B ($+180$\,B), water flat 1,361,832 $\to$ 1,362,012\,B
+($+180$\,B), trace 740,088\,B unchanged ($0$\,B). Keeping the flat solid
+shader at +20\,B was essential: the initial implementation (a branch in
+Shade and +1,352\,B flat growth) reproducibly crashed RADV ACO flat cold
+compilation with SIGSEGV; branchless mix plus removal of the redundant
+skin-0/19 branch (identical to default) restored flat compilation and all 15
+Maximum captures succeeded. The palette lookup is per-shaded-hit/O(1); no
+additional descriptor or buffer traffic is introduced and the record/upload
+budget is unchanged (23,040\,B for the 13-species near overview; fixed
+393,216\,B capacity is not increased).
+
+\section{Tests, build, shaders, Vulkan validation and captures}
+\label{sec:evidence}
+
+\subsection{Build, documentation and shader compilation}
+\textbf{Command:} \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -c 'cd /tmp/opencode/wildlife-task02-wt && ALERT_MODE=off make -j8 debug'}. \textbf{Result:} exit 0; total compiler warnings 15 (pre-existing unrelated sources), Task-02-touched source warnings \textbf{0}; shader compilation lines 87 and success \textbf{True}. Full build log copied to \fpath{logs/wildlife-anatomy-biomechanics-task02/build.log} from the target's automatic \fpath{logs/build.log}; no release build was used. \code{make docs} built \fpath{logs/handbook/main.pdf} successfully (True); log under \fpath{logs/wildlife-anatomy-biomechanics-task02/make_docs.log}. Direct SPIR-V probes compiled with the same \code{--target-env=vulkan1.3 -DOCTREE_NO_LEGACY_PROCEDURAL=1} flags confirmed solid full/flat 1,859,560/1,596,388 B (+20 B), water full/flat 1,665,280/1,362,012 B (+180 B), trace 740,088 B (0 B) versus baseline \code{5c83915d}.
+
+\subsection{CPU test suites}
+\begin{table}[h!]
+\centering
+\caption{Executed Task 02 CPU regression suites (all exit 0; logs under \fpath{logs/wildlife-anatomy-biomechanics-task02/tests/}).}
+\small
+\begin{tabular}{p{5.4cm}rrp{6.7cm}}
+\toprule
+Command & checks & failures & notes \\
+\midrule
+\fpath{bash scripts/test_wildlife_ecosystem.sh} & 239 & 0 & behavior coverage observed 22/22 \\
+\fpath{bash scripts/test_insect_ecology.sh} & 126 & 0 & pollinator scenario visits 917 vs 0; pollinationSuccess 0.0462314 vs 0.0378933; seedBank 74.263 vs 72.2284 \\
+\fpath{bash scripts/test_scene_documents.sh} & 436 & 0 &  \\
+\fpath{bash scripts/test_human_character.sh} & 2050 & 0 &  \\
+\fpath{bash scripts/test_human_anatomy.sh} & 3165 & 0 &  \\
+\fpath{bash scripts/test_human_anatomy_persistence.sh} & 458 & 0 &  \\
+\fpath{bash scripts/test_clothes_lab.sh phase7} & 358 & 0 &  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The new wildlife foundation checks cover all five issues: WILD-02 marker/RGB/slot reach and human material identifiers; WILD-05 adult reference, bumblebee/frog/lizard/hare/deer stage scales, defensive inputs and snapshot integration; WILD-07 finite primitives, support point AABB containment and corrected small-species/large-species dimensions; WILD-09 aggregate count/flag/material cache invalidation and reuse; WILD-10 all-13 flag table, sanitize repairs and hasWings/canFly renderer separation.
+
+\subsection{Capture, validation and hashes}
+\textbf{Capture result:} 15/15 runs captured, 0 failed; 34 views total (30 isolated specimen views + 4 overview views). All runs used the debug build, Maximum preset (True), 1280$\times$720 hidden GPU window and frozen Task~01 cameras. Committed JPEG q95 copies and source PNG/committed SHA-256 are in \fpath{metadata/capture_metadata.json}; unmodified camera manifest copy has SHA-256 \code{91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081}. Raw PNGs/runs remain under \fpath{logs/wildlife-anatomy-biomechanics-task02/captures/}. During development, two probe capture batches (single-species and full) failed with SIGSEGV during RADV ACO cold compilation of the flat solid shader (initial +1,352 B implementation); those probe logs remain local under the gitignored logs directory and were not used as evidence. After the branchless-mix/+20 B fix, the final shader and final app were rebuilt and the complete 15-run capture was executed fresh: 15/15 captured, 0 failed, with the logs and PNGs/hashes recorded here.
+
+\textbf{Validation scan:} 15 runs, 15 completed; validation error/warning lines \textbf{0}, VUID lines \textbf{0}, device-lost lines \textbf{0}, fatal errors \textbf{0}. Per-run logs are copied under \fpath{metadata/capture_logs/} and the scan is recorded in \fpath{metadata/validation_scan.json}.
+
+\subsection{Measurement provenance}
+Per-species geometry/budget values come from the real renderer harness output committed at \fpath{metadata/renderer_measurements_after.json} and \fpath{metadata/renderer_body_budget_after.json}; CPU timing is from \fpath{metadata/timing_measurements.json} (host-dependent); profiles/flags/palettes from \fpath{metadata/species_profiles_after.json}; growth scales from \fpath{metadata/growth_scale_after.json}. All numbers reported in this document are measured or source-verified; no capture or test was fabricated, and failed/missing evidence is explicitly absent (none occurred).
+
+\section{Limitations and Task 03 hand-off}
+\label{sec:handoff}
+
+Limitations: Task~02 is a material/numerical correctness foundation, not a
+species anatomy implementation. The generic torso/head/neck/tail/ear/antler/
+horn/leg/wing constructor remains (so bumblebee still uses the shared
+one-leg-pair biped rule, lizard/frog still use quadruped leg capsules rather
+than sprawl/crouch, birds still use generic tail/head capsules, and there are
+no beaks/snouts/tusks/claws/hooves/spines/feathers/six-leg anatomy); flat
+palette colours replace profile colour defects but do not add fur/feather/
+scale/band patterns; far LOD still simplifies flyers to a torso; aggregate
+markers remain single ellipsoids; no new animation/IK exists. Task~02 does
+not change simulation population/ecology and deliberately leaves Task~03's
+anatomy schema/builders for a separate task.
+
+Task~03 hand-off requirements: add a data-driven species anatomy schema
+(body plan, tagmata, limb count/joint chains, appendages, palette slots per
+part, LOD parts) in immutable profile/render data without hard-coding all 13
+species in one if/else tree; extend the shared dynamic-SDF record only if
+source-proven necessary (update every C++/GLSL declaration/upload/alignment/
+test together; the wildlife palette slot/RGB encoding here is the extension
+point for additional slots); include every new anatomy/material input in
+\code{poseSignature()}; keep the existing human/insect styles and water/
+GI/shadow paths intact; reuse species-relative dimension formulas/numerical
+epsilon and monotonic aggregate sizing; preserve the frozen capture protocol
+and extend flag semantics if new anatomy flags are introduced; add per-part
+catalogue/bounds/containment/budget tests, Maximum validation, and honest
+limitations without claiming non-implemented anatomy. Task~03 must preserve
+Task~02 tests and the 13-species compatibility contract.
+
+\section{Reproducibility and evidence index}
+\label{sec:index}
+
+\begin{itemize}[noitemsep]
+\item Task~02 report source/PDF: \fpath{docs/reports/wildlife_anatomy_biomechanics_task02_material_correctness.tex};
+built under \fpath{logs/reports/wildlife-anatomy-biomechanics-task02/}.
+\item AFTER captures/metadata/logs/hashes: \fpath{docs/reports/wildlife_anatomy_biomechanics_task02_assets/}
+(\fpath{captures/}, \fpath{metadata/capture_metadata.json},
+\fpath{metadata/validation_scan.json}, \fpath{metadata/capture_logs/}).
+\item BEFORE evidence (untouched): \fpath{docs/reports/wildlife_anatomy_biomechanics_baseline_assets/}
+and \fpath{docs/reports/wildlife_anatomy_biomechanics_baseline_audit.tex}.
+\item Raw run logs/PNG captures/tests/build: \fpath{logs/wildlife-anatomy-biomechanics-task02/}
+(gitignored local evidence per repository policy; committed copies/hashes are
+under the assets directory).
+\item Code: \fpath{src/world/wildlife/WildlifePaletteSlot.hpp},
+\fpath{WildlifeSpeciesProfile.*}, \fpath{WildlifeSpeciesCatalog.cpp},
+\fpath{WildlifeWorld.*}, \fpath{src/render/passes/wildlife/WildlifeRenderer.*},
+\fpath{src/render/passes/octree/DynamicSdfRecord.hpp},
+\fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl},
+\fpath{shaders/includes/octree/RaymarchDynamicShade.glsl},
+\fpath{tests/wildlife_ecosystem_test.cpp},
+\fpath{scripts/test_wildlife_ecosystem.sh}.
+\end{itemize}
+
+\end{document}

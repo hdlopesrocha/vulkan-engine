@@ -1,0 +1,8 @@
+{
+  "iterations": 300,
+  "overviewAnimals": 13,
+  "overviewBodies": 120,
+  "freshBuildUsPerFrame": 8.470,
+  "cachedBuildUsPerFrame": 1.064,
+  "cachedStats": {"visible": 13, "updated": 0, "reused": 13, "bodyCount": 120, "near": 13}
+}

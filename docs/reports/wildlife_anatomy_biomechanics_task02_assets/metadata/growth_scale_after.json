@@ -1,0 +1,112 @@
+{
+  "formula": "clamp(cbrt(bodyMass/adultReferenceMass),1e-3,16) in double intermediates",
+  "bumblebeeAdultKg": 0.0002,
+  "bumblebeeJuvenileScale": 0.46415888336127786,
+  "bumblebeeIntermediateScale": 0.7937005259840998,
+  "species": [
+    {
+      "id": "red_deer",
+      "adultMassKg": 110,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "roe_deer",
+      "adultMassKg": 25,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "wild_boar",
+      "adultMassKg": 72,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "european_hare",
+      "adultMassKg": 3.5999999,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "gray_wolf",
+      "adultMassKg": 38,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "red_fox",
+      "adultMassKg": 7,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "pheasant",
+      "adultMassKg": 1.20000005,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "mallard_duck",
+      "adultMassKg": 1.20000005,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "common_hawk",
+      "adultMassKg": 1.10000002,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "hedgehog",
+      "adultMassKg": 0.850000024,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "common_lizard",
+      "adultMassKg": 0.0799999982,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "common_frog",
+      "adultMassKg": 0.0500000007,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    },
+    {
+      "id": "bumblebee",
+      "adultMassKg": 0.000199999995,
+      "juvenile": 0.46415888336127786,
+      "subadult": 0.8193212706006459,
+      "adult": 1.0,
+      "senior": 1.0163963568148535
+    }
+  ]
+}

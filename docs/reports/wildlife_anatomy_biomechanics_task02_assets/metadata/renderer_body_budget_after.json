@@ -1,0 +1,259 @@
+{
+  "note": "measured WildlifeRenderer::build on default catalogue, single animal scale 1 quality 2; identical to Task 01 counts; record = sizeof(DynamicSdfBodyGpu)",
+  "recordBytes": 192,
+  "capacityBodies": 2048,
+  "capacityBytes": 393216,
+  "overviewNearBodies": 120,
+  "overviewMidBodies": 91,
+  "overviewFarBodies": 22,
+  "overviewNearBytes": 23040,
+  "species": [
+    {
+      "id": "red_deer",
+      "near": 12,
+      "ellipsoids": 4,
+      "capsules": 8,
+      "mid": 7,
+      "far": 2,
+      "nearBytes": 2304,
+      "boundsMin": [
+        -1.04851,
+        -0.0324386,
+        -0.67831
+      ],
+      "boundsMax": [
+        0.99941,
+        1.56931,
+        0.67831
+      ]
+    },
+    {
+      "id": "roe_deer",
+      "near": 12,
+      "ellipsoids": 4,
+      "capsules": 8,
+      "mid": 7,
+      "far": 2,
+      "nearBytes": 2304,
+      "boundsMin": [
+        -0.606563,
+        -0.00515832,
+        -0.39271
+      ],
+      "boundsMax": [
+        0.57861,
+        0.874285,
+        0.39271
+      ]
+    },
+    {
+      "id": "wild_boar",
+      "near": 10,
+      "ellipsoids": 4,
+      "capsules": 6,
+      "mid": 7,
+      "far": 2,
+      "nearBytes": 1920,
+      "boundsMin": [
+        -0.7712,
+        -0.0164094,
+        -0.49981
+      ],
+      "boundsMax": [
+        0.73641,
+        1.04881,
+        0.49981
+      ]
+    },
+    {
+      "id": "european_hare",
+      "near": 10,
+      "ellipsoids": 4,
+      "capsules": 6,
+      "mid": 7,
+      "far": 2,
+      "nearBytes": 1920,
+      "boundsMin": [
+        -0.319061,
+        0.000330001,
+        -0.20707
+      ],
+      "boundsMax": [
+        0.30509,
+        0.41447,
+        0.20707
+      ]
+    },
+    {
+      "id": "gray_wolf",
+      "near": 10,
+      "ellipsoids": 4,
+      "capsules": 6,
+      "mid": 7,
+      "far": 2,
+      "nearBytes": 1920,
+      "boundsMin": [
+        -0.824771,
+        -0.01701,
+        -0.53551
+      ],
+      "boundsMax": [
+        0.78901,
+        1.05401,
+        0.53551
+      ]
+    },
+    {
+      "id": "red_fox",
+      "near": 10,
+      "ellipsoids": 4,
+      "capsules": 6,
+      "mid": 7,
+      "far": 2,
+      "nearBytes": 1920,
+      "boundsMin": [
+        -0.505031,
+        -0.05395,
+        -0.32845
+      ],
+      "boundsMax": [
+        0.48393,
+        0.60295,
+        0.32845
+      ]
+    },
+    {
+      "id": "pheasant",
+      "near": 8,
+      "ellipsoids": 2,
+      "capsules": 6,
+      "mid": 7,
+      "far": 1,
+      "nearBytes": 1536,
+      "boundsMin": [
+        -0.34102,
+        -0.00175001,
+        -0.560095
+      ],
+      "boundsMax": [
+        0.32613,
+        0.544708,
+        0.560095
+      ]
+    },
+    {
+      "id": "mallard_duck",
+      "near": 8,
+      "ellipsoids": 2,
+      "capsules": 6,
+      "mid": 7,
+      "far": 1,
+      "nearBytes": 1536,
+      "boundsMin": [
+        -0.30771,
+        -0.0169679,
+        -0.505893
+      ],
+      "boundsMax": [
+        0.29457,
+        0.474018,
+        0.505893
+      ]
+    },
+    {
+      "id": "common_hawk",
+      "near": 8,
+      "ellipsoids": 2,
+      "capsules": 6,
+      "mid": 7,
+      "far": 1,
+      "nearBytes": 1536,
+      "boundsMin": [
+        -0.308213,
+        0.00277375,
+        -0.505893
+      ],
+      "boundsMax": [
+        0.29457,
+        0.502598,
+        0.505893
+      ]
+    },
+    {
+      "id": "hedgehog",
+      "near": 10,
+      "ellipsoids": 4,
+      "capsules": 6,
+      "mid": 7,
+      "far": 2,
+      "nearBytes": 1920,
+      "boundsMin": [
+        -0.154248,
+        0.000613254,
+        -0.09997
+      ],
+      "boundsMax": [
+        0.14729,
+        0.20977,
+        0.09997
+      ]
+    },
+    {
+      "id": "common_lizard",
+      "near": 8,
+      "ellipsoids": 2,
+      "capsules": 6,
+      "mid": 7,
+      "far": 2,
+      "nearBytes": 1536,
+      "boundsMin": [
+        -0.120513,
+        -0.02975,
+        -0.07855
+      ],
+      "boundsMax": [
+        0.11573,
+        0.12735,
+        0.07855
+      ]
+    },
+    {
+      "id": "common_frog",
+      "near": 7,
+      "ellipsoids": 2,
+      "capsules": 5,
+      "mid": 7,
+      "far": 2,
+      "nearBytes": 1344,
+      "boundsMin": [
+        -0.0462951,
+        -0.000149995,
+        -0.04285
+      ],
+      "boundsMax": [
+        0.06313,
+        0.08555,
+        0.04285
+      ]
+    },
+    {
+      "id": "bumblebee",
+      "near": 7,
+      "ellipsoids": 2,
+      "capsules": 5,
+      "mid": 7,
+      "far": 1,
+      "nearBytes": 1344,
+      "boundsMin": [
+        -0.0124691,
+        0.00015375,
+        -0.0225941
+      ],
+      "boundsMax": [
+        0.01316,
+        0.0258919,
+        0.0225941
+      ]
+    }
+  ]
+}
