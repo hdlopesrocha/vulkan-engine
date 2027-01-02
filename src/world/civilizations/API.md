@@ -212,3 +212,22 @@ regional scenarios plus Beira, Madeira, Azores, huerta, Mediterranean triad,
 crop-introduction filtering, seasonal stages/states, determinism/seed
 variation, JSON/.vkmodel round-trips, overrides, invalid-design validation and
 lab recipe/asset parsing.
+
+
+## Shared building program, typology registry and material/shape contract (TASK A1)
+
+- `ArchitecturalMaterialRecipe` (`ArchitecturalMaterialRecipe.hpp`): role, name, base (`0..112`), baseMaterialName, family, category, procedural, isPlaceholderBase, hsv, rendererLimitation; `valid()`, `toJson()`. Free functions `architecturalMaterialRecipes()`, `architecturalMaterialRecipe(role)`, `architecturalMaterialValidateRecipe(recipe,error)`, `architecturalMaterialValidateAll(error)`.
+- `ArchitecturalMaterialMapping` (`ArchitecturalMaterialMapping.hpp`): requestedId, role, known, fallback, reason, limitation; `architecturalMaterialMappingForHistorical(id, whitewashed, volcanic)`, `architecturalMaterialIsKnownHistorical(id)`. `ArchitecturalMaterialRole` adds `Brick`, `Marble`, `Cork`, `CorrugatedIron` (total 24; existing enum values/names unchanged).
+- `BuildingRequest` (`BuildingRequest.hpp`): typologyId, styleId, regionId, periodId, cultureIds, year, seed, detailLevel (-1 = generator config/default), optional includeInterior/includeOutbuilding/allowSpeculative, optional ResidentialBuildingConfig/ReligiousBuildingConfig/AgriculturalLandscapeConfig; `toResidentialConfig()`, `toReligiousConfig()`, `toAgriculturalConfig()`, JSON codec.
+- `BuildingGenerationStatus`: `Success`, `SuccessWithWarnings`, `UnsupportedTypology`, `UnsupportedStylePeriod`, `InvalidRequest`, `GeneratorValidationFailure`, `InternalError`; `buildingGenerationStatusName`, `buildingGenerationSucceeded`.
+- `BuildingDiagnostic`: code/message/subject/error; `toJson()`.
+- `BuildingCapabilityState`: `Supported`, `Partial`, `Unsupported`; `buildingCapabilityStateName`.
+- `BuildingTypologyCapability`: typologyId/typologyName/databaseId/category/state/programId/generatorId/dispatchable/standaloneBuilding/compatibleStyleIds/availabilityRegionIds/limitations/diagnostic; `valid()`, `toJson()`.
+- `BuildingGenerationResult`: status, requested/resolved typology/style/region/period/year, seed, programId/generatorId, capabilityState, `ArchitecturalPlan plan`, `ArchitecturalValidationReport validation`, warnings, diagnostics; `succeeded()`, `hasWarnings()`, `addWarning`, `addDiagnostic`, `toJson()`.
+- `BuildingProgramDescriptor`: programId, generatorId, displayName, description; `valid()`, `toJson()`.
+- `BuildingProgram`: descriptor + `GenerateFunction`; `valid()`, `generate(db, request)`, static `builtinPrograms()` (`residential`, `religious`, `agricultural-landscape`).
+- `ResidentialBuildingProgram`, `ReligiousBuildingProgram`, `AgriculturalLandscapeProgram`: `descriptor()`, `program()`, `generate(db, request)`; wrappers over existing generators. `sanctuary` maps to pilgrimage-church core with explicit partial warning.
+- `BuildingTypologyRegistry`: `fromDatabase(db[, programs])`, `registerProgram(program, replaceExisting=false)`, `findProgram`, `programs()`, `findTypology`, `capabilities()`, `size()`, `unclassifiedTypologyIds()`, `validate(db, error)`.
+- `BuildingTypologyResolver`: constructor `(db, registry)`; `resolve(request)`, static `resolve(db, registry, request)`.
+- `BuildingSeedSubstream`: static `nameHash(name)`, `derive(rootSeed, substream)`, `combine(rootSeed, substreamId)`, `variation(rootSeed, substream)`, `contentHash(data,size,seed)`.
+- `ArchitecturalPrimitive::RoundedBox` (`ShapeKind::RoundedBox`) now validates `0 <= cornerRadius` (effective fallback 0.04) and effective radius `<= 0.95 * min(size)/2`; `toModelOperation` emits `roundedBox` with `center`, `half`, `radius`, matching `ModelDocument` validation/execution.

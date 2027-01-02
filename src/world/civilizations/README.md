@@ -7,6 +7,36 @@ to the existing `.vkmodel` SDF operation vocabulary. Shared components are
 reused by residential, religious, garden and agricultural generators.
 
 **API reference:** [API.md](API.md)  
+
+## Shared building program, typology registry and material/shape contract (TASK A1)
+
+- `ArchitecturalMaterialRecipe` + `ArchitecturalMaterialMapping`: explicit
+  role-to-material recipe table (base `0..112`, procedural flag, HSV, family,
+  limitations) and historical-material mapping for all 23 DB materials.
+  Glass/Water/Thatch/FlowerBed no longer reuse stone/lush-grass bases; Brick,
+  Marble, Cork and CorrugatedIron are explicit roles. `.vkmodel` material JSON
+  schema is unchanged. See `docs/specs/historical-building-program-contract.md`.
+- `BuildingRequest`, `BuildingGenerationStatus`, `BuildingDiagnostic`,
+  `BuildingCapabilityState`, `BuildingTypologyCapability`,
+  `BuildingGenerationResult`, `BuildingProgramDescriptor`, `BuildingProgram`,
+  `ResidentialBuildingProgram`, `ReligiousBuildingProgram`,
+  `AgriculturalLandscapeProgram`, `BuildingTypologyRegistry`,
+  `BuildingTypologyResolver`, `BuildingSeedSubstream`: Vulkan-free shared
+  contract wrapping existing residential/religious/agricultural generators
+  through explicit capability records for all 72 database typologies (20
+  Supported, 19 Partial, 33 Unsupported; new DB typologies become Unsupported
+  and fail coverage validation). No silent fallback; agricultural farm
+  buildings remain landscape-only Partial entries, garden/pavilion/loggia/
+  fountain are not registered as buildings, and agricultural landscapes/quinta
+  are explicit Partial output.
+- `ArchitecturalPrimitive::RoundedBox` and `.vkmodel` `roundedBox`
+  validation/build/execution agree (radius `0 < r <= 0.95 * min(half)`),
+  using the existing `RoundedBoxDistanceFunction`; direct generator/lab APIs
+  and recipes are unchanged.
+- Dedicated CPU contract: `scripts/test_building_program.sh`
+  (`tests/building_program_test.cpp`, 3,063 checks) with baseline fixtures in
+  `tests/fixtures/historical_city_baseline_v1.json`.
+
 **Specification:** [docs/specs/procedural-european-residential-architecture.md](../../../docs/specs/procedural-european-residential-architecture.md)  
 **Report:** [docs/procedural_european_architecture.tex](../../../docs/procedural_european_architecture.tex)
 

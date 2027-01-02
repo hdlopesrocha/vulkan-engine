@@ -196,3 +196,7 @@ Maximum captures and closure evidence are in
 `docs/civilization_labs_runtime_validation_closure.tex`; the earlier queued
 capture note is superseded by the real captures produced by
 `scripts/capture_civilization_labs.py`.
+
+## Building-program registry status (TASK A1)
+
+`GardenGenerator`/`AgricultureGenerator` remain landscape generators. In the shared building-program typology registry `garden` is intentionally Unsupported (not a building programme), `quinta` dispatches the complete agricultural-landscape programme as Partial, and individual farm buildings (`barn`, `stable`, `granary`, `espigueiro`, `pombal`, `dovecote`, `lagar`, `adega`, `eira`, `mill`) are Partial non-dispatchable landscape components with explicit diagnostics; no fake standalone farm-building programme is registered. See `docs/specs/historical-building-program-contract.md`.

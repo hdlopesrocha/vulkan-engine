@@ -89,3 +89,15 @@ entries, live regeneration and Exterior/Interior camera views. The widget edits
 `religious-architecture-lab.vkscene` is selectable from the Civilization Labs
 menus and headless generation aliases. Maximum captures/verdicts are in
 `docs/civilization_labs_runtime_validation_closure.tex`.
+
+## Building-program registry status (TASK A1)
+
+The shared building-program registry maps `church`, `parish-church`,
+`rural-chapel`, `cathedral`, `monastery`, `convent`, `abbey`, `basilica`,
+`mosque` and `synagogue` as Supported via `ReligiousBuildingProgram`;
+`sanctuary` is Partial (mapped to the existing `pilgrimage-church` core with
+explicit warning for missing processional stair/terraces/pilgrim hostel) and
+`temple` is Unsupported (no classical temple programme). Non-database
+generator aliases such as `orthodox-church` remain direct-generator features
+and are not silently mapped by the registry. See
+`docs/specs/historical-building-program-contract.md`.

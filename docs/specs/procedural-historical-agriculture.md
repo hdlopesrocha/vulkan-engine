@@ -259,3 +259,7 @@ additive `orchardEnabled`/`vineyardEnabled` toggles (default true, preserving
 existing output); `preferredTrees` prioritises orchard tree selection and the
 toggles suppress orchard/vineyard crops/rows. Maximum captures and per-scenario
 verdicts are in `docs/civilization_labs_runtime_validation_closure.tex`.
+
+## Building-program registry status (TASK A1)
+
+`GardenGenerator`/`AgricultureGenerator` remain landscape generators. In the shared building-program typology registry `garden` is intentionally Unsupported (not a building programme), `quince`/`quinta` dispatches the complete agricultural-landscape programme as Partial, and individual farm buildings (`barn`, `stable`, `granary`, `espigueiro`, `pombal`, `dovecote`, `lagar`, `adega`, `eira`, `mill`) are Partial non-dispatchable landscape components with explicit diagnostics; no fake standalone farm-building programme is registered. See `docs/specs/historical-building-program-contract.md`.

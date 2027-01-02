@@ -35,6 +35,12 @@ rendering, SDF, scene or procedural-geometry code.
   `hardRejected`, score, reason, evidence and confidence. Callers filter on
   `!hardRejected` for generation and can inspect rejected entries for UI
   explanations and provenance.
+- The 72 `BuildingTypology` records are consumed directly by
+  `BuildingTypologyRegistry` (`src/world/civilizations/BuildingTypologyRegistry.hpp`)
+  for explicit per-typology capability reporting; the registry reads identity,
+  compatible style IDs and availability from this database and does not
+  duplicate historical data (see
+  `docs/specs/historical-building-program-contract.md`).
 - Historical accuracy is data-driven: crop introduction boundaries
   (`notBeforeYear`), regional/date availability windows and evidence levels
   live in the database document, not in generator conditionals. Crop records

@@ -373,6 +373,38 @@ scenarios and live-regeneration checks are produced by
 \fpath{scripts/capture_civilization_labs.py} and reported in
 \fpath{docs/civilization_labs_runtime_validation_closure.tex}.
 
+\paragraph{Shared historical building-program contract (TASK A1).}
+The Vulkan-free \code{BuildingRequest}/\code{BuildingProgram}/\code{BuildingGenerationResult}
+API under \fpath{src/world/civilizations/} wraps the existing residential,
+religious and agricultural landscape generators behind one resolver without a
+second geometry pipeline. \code{BuildingTypologyRegistry} reads all 72
+\code{BuildingTypology} records from \code{HistoricalDatabase} (identity, name,
+category, compatible styles and availability) and stores one explicit
+capability record per typology: 20 Supported, 19 Partial and 33 Unsupported at
+this baseline, with explicit limitations and an unsupported diagnostic; new
+database typologies become Unsupported and fail coverage validation. No
+silent generic-building fallback exists: \code{garden}/\code{pavilion}/
+\code{loggia}/\code{fountain} are not registered as building programmes,
+individual farm buildings are Partial landscape-only entries, \code{quinta}
+returns the complete agricultural landscape plan as Partial, and fixed
+landmark assets/bespoke stadium scenes are not procedural building generators.
+\code{BuildingSeedSubstream} derives pure order-independent named streams over
+the existing SplitMix64 \code{ArchitecturalVariation}; adapters keep request
+seeds unchanged so existing generator/lab hashes are preserved.
+\code{ArchitecturalMaterialRecipe} normalizes all 24 roles onto unique valid
+source bases \code{0..112} with explicit limitations: Glass now uses
+\code{Sapphire_001} (base 16, opaque crystalline approximation), Water uses
+\code{Ground_Wet_002} (base 71, wet-ground standing-water approximation rather
+than the transparent water layer), Thatch uses dry-grass \code{Grass_004}
+(base 64), Hedge keeps dense-grass base 3 and FlowerBed uses
+\code{Abstract_Organic_004} (base 82); new Brick/Marble/Cork/CorrugatedIron
+roles map DB materials explicitly. \code{ModelDocument} validates and builds
+\code{roundedBox} via the existing \code{RoundedBoxDistanceFunction}
+(\code{0 < radius <= 0.95 * min(half)}), matching
+\code{ArchitecturalPrimitive::RoundedBox} schema. See
+\fpath{docs/specs/historical-building-program-contract.md} and
+\fpath{docs/reports/historical_building_program_typology_material_contract_implementation.md}.
+
 The \code{football-stadium} document is the reference large authored SDF scene
 and the reference application of the model-program engine. It has no dedicated
 C++ builder and there is no C++ built-in brush catalog: the scene references

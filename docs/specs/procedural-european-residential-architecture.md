@@ -38,7 +38,11 @@ furniture/interior generation.
 8. Output `ResidentialBuilding`: config, profile, plan, validation, resolved
    identities/year/evidence. `ArchitecturalPlan::toModelDocumentJson()` emits
    a valid `vulkan-model` v1 document with procedural-only materials; the
-   existing `ModelDocument::stamp()` compiles it into the octree.
+   existing `ModelDocument::stamp()` compiles it into the octree. Material
+   roles resolve through the explicit recipe table described in
+   `docs/specs/historical-building-program-contract.md` (every role has a
+   unique valid source base `0..112`; Glass/Water/Thatch no longer reuse the
+   stone/lush-grass bases).
 
 ## Regional identity
 

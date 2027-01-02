@@ -72,7 +72,11 @@ role/compatibility and historical cultivation techniques.
 
 HistoricalDatabase is a tier-2 `src/world/` module with no Vulkan linkage. It
 is reusable by architecture, religious, garden and agriculture generators,
-future lab widgets and validators. The builtin path resolver checks
+future lab widgets and validators. The shared building-program contract
+(`docs/specs/historical-building-program-contract.md`) reads all 72
+`BuildingTypology` records from this database into `BuildingTypologyRegistry`
+without duplicating the historical data; capability states and generator
+adapters live in `src/world/civilizations/`. The builtin path resolver checks
 `assets/history/...`, `../assets/history/...`, `bin/assets/history/...` and
 `../../assets/history/...` so CPU tests and staged runtime runs share the
 file. Serialization uses `geojson::Value` and `DocumentJson` helpers with a
