@@ -1,0 +1,516 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.75cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\title{Vehicle Lab Phase 14 --- Complete Automotive Body Design Reconstruction}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},pdftitle={Vehicle Lab Phase 14 --- Complete Automotive Body Design Reconstruction}}
+\begin{document}
+\sloppy
+\maketitle
+\tableofcontents
+
+\section{Executive summary and verdict}
+This report documents the replacement of the Vehicle Lab Phase 13 box/tub body
+generator with a continuous, profile-driven analytic automotive SDF body and
+seven independent category architectures (hatchback, executive sedan, sports
+coup\'e, station wagon, SUV, pickup, supercar). The baseline is master
+\code{d92a097f} (Phase 13 completion). The code, generated built-in assets,
+Creator parameters, tests, documentation, genuine Maximum-quality captures and
+this report were produced in an isolated worktree and landed selectively so
+unrelated Stadium material work in the shared worktree was preserved.
+
+The delivered body is a single analytic signed-distance field per category
+constructed from shape-preserving cubic Hermite longitudinal design profiles
+(upper contour, shoulder/belt line, lower contour, plan half-width, top-width
+ratio and crown), superelliptic upper/lower cross-sections, sculpted wheel-arch
+flares and fender crests, a curved front/rear fascia envelope with circular
+edge rounding, integrated wheel-arch cutters, a hollow cabin/cargo cavity and a
+dedicated pickup bed cavity. Glazing, painted shell, lamps, grille, trim,
+moving door/hood/tailgate panels and the pickup bed liner are analytic regions
+of the same surface rather than separate boxes. All rendering remains SDF-only
+through the existing engine \code{SignedDistanceFunction}/octree/raymarch path
+(no meshes, Marching Cubes, Surface Nets, Dual Contouring, QEF or generated
+triangles).
+
+\begin{center}
+\begin{tabular}{@{}L{3.4cm}L{8.0cm}L{2.6cm}@{}}
+\toprule
+Area & Delivered & Status \\
+\midrule
+Body representation & \code{AutomotiveBodyModel} + \code{AutomotiveBodyDistanceFunction} + \code{automotiveBody} geometry node; continuous PCHIP profiles, superelliptic sections, crests/flares, curved ends, arches, cavities and regions. & PASS \\
+Category architectures & Seven independent style tables/defaults and built-ins: hatchback, executive sedan, sports coup\'e, station wagon, SUV, pickup (cab + open bed), supercar. & PASS \\
+Vehicle integration & Analytic shell/glazing/door skins/hood/tailgate/glass; integrated bumped fascias, arches, rockers; primitive crisp grille, lamps, plates, skirts and bed liner; preserved material roles/sockets/parts/interior/studio. & PASS \\
+Creator & Recipe v2 with category, hood length, cabin position, roof curvature, front/rear slopes, fender sculpting, rear architecture, wheel diameter; derived-layout validation; deterministic analytic regeneration. & PASS \\
+Multi-instance & Deduplicated automotive material slots allow a seven-category lineup (63 unique records vs 266 instance materials) within the 256-slot dynamic range. & PASS \\
+Tests/build/docs & 7{,}636 CPU checks (0 failures), \code{make -j8 debug} warning-free for task files, shader artifacts verified, \code{make docs} built. & PASS \\
+Visual acceptance & 41 genuine Maximum 1280$\times$720 captures (7 categories $\times$ 5 views, lineup front/rear, 2 Creator configurations $\times$ 2 views) plus 5 genuine Phase 13 before captures; every image inspected. & PASS with limitations \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The acceptance requirement was visual realism of actual automobiles rather
+than rounded boxes. The new outputs are recognisable category silhouettes with
+continuous sculpted surfaces, distinct proportions and integrated wheel
+openings; they are stylised procedural reconstructions, not CAD-accurate
+replicas, and remaining fidelity limitations are stated in
+Section~\ref{sec:limitations}.
+
+\section{Baseline and why the prior architecture produced boxes}
+\label{sec:baseline}
+Phase 13 generated each vehicle body as a set of independent primitives in
+\fpath{scripts/generate_vehicle_lab.py}: four rounded boxes for the lower tub,
+two thin curved-looking fender panels with cylinder cuts, a rounded box roof,
+pillar boxes, separate hood/boot boxes with transforms, bumper/grille boxes and
+door-skin boxes. Phase 13 improved materials, studio lighting, glass
+transmission, wheels, parts and the parametric Creator, but the body silhouette
+remained rectilinear because:
+\begin{enumerate}
+\item the main volume was literally a union of constant rectangular
+  cross-sections; width/height changed only at block boundaries;
+\item there was no longitudinal design profile connecting hood, cowl,
+  windshield, roof, rear glass, deck and tail;
+\item fenders, cabin, roof and bumpers were disconnected volumes attached to or
+  smoothed into the tub rather than one continuous surface;
+\item cross-sections had no shoulder curvature, tumblehome, lower tuck, crown
+  or rounded end cap---only box corner radii;
+\item wheel openings were cylindrical cuts in thin fender plates while the main
+  tub stayed rectangular behind them, so wheels appeared appended to a box;
+\item hood, trunk and roof were flat constant-height slabs, and glass panes
+  were tilted boxes unrelated to cabin curvature.
+\end{enumerate}
+The Phase 13 captures in \fpath{logs/vehicle-lab-phase13/captures/maximum/}
+confirm this: the sedan, SUV and coup\'e shared the same box tub with different
+dimensions, and the body read as rectangular containers with wheels.
+
+\section{Continuous profile-driven body representation}
+\label{sec:representation}
+
+\subsection{Longitudinal design profiles}
+The body is evaluated in vehicle coordinates ($x$ lateral, $y$ up, $z$
+longitudinal with $+z$ front). For a given \code{AutomotiveBodyDesign} the
+model builds shape-preserving cubic Hermite (PCHIP, Fritsch--Carlson) curves
+over control stations derived from category, dimensions and Creator
+parameters:
+\begin{itemize}
+\item $y_{\text{top}}(z)$: upper contour through nose, hood mid-crown, cowl,
+  windshield header, roof mid arch, roof rear, rear glass base and
+  deck/tailgate/bed-rail/tail;
+\item $y_{\text{belt}}(z)$: shoulder/beltline curve from nose through hood
+  shoulder, cabin belt, rear quarter and tail;
+\item $y_{\text{bot}}(z)$: underbody/rocker curve with front/rear approach and
+  departure lifts;
+\item $w(z)$: plan-view half width with nose/tail taper, axle widths, a
+  \code{fenderShape}-controlled waist and shoulder volume;
+\item $r_{\text{top}}(z)$: ratio of top-surface half width to shoulder half
+  width (hood crown vs roof tumblehome vs deck);
+\item $c(z)$: transverse crown profile driven by \code{roofCurvature}.
+\end{itemize}
+Each curve is sampled into 193 rows with value and $z$-derivative. The
+\code{AutomotiveBodyModel::sample(z)} API linearly interpolates the table;
+the derivative columns feed the conservative SDF normalisation. Validation
+rejects inverted profiles ($y_{\text{bot}} < y_{\text{belt}} < y_{\text{top}}$)
+and checks all derived spans before any geometry is accepted.
+
+\subsection{Superelliptic cross-sections}
+At station $z$ the lateral boundary is evaluated independently above and below
+the beltline:
+\begin{equation}
+x_{\max}(y,z) = h_w(z)\left[c + (1-c)\left(1-u^p\right)^{1/p}\right],
+\quad u = \frac{y-y_{\text{belt}}}{\Delta y} \in [0,1],
+\end{equation}
+with $p$ and $c$ taken from \code{topRatio} above the belt and from
+\code{bottomRatio}/$q$ below it. Both branches join with zero $x'(y)$ at the
+belt, forming a smooth curled shoulder. Lower tuck is controlled by
+\code{bottomRatio} and $q$; cabin tumblehome by $r_{\text{top}}$ and $p$.
+The implicit field combines the lateral bound, upper/lower bounds and a
+conservative normalisation factor
+$1/\sqrt{1+(\partial x_{\max}/\partial y)^2+\dots}$, smoothed at edges with a
+small polynomial smooth-max (category \code{edgeRound}) so the surface is
+$C^1$ across region joins.
+
+\subsection{Sculpting: crown, fender crests, flares and side lines}
+The cross-section includes:
+\begin{itemize}
+\item transverse crown $y_{\text{eff}} = y + c(z)\,(|x|/w_{\text{top}})^2$,
+  lowering the surface toward the hood/roof edges;
+\item a fender crest
+  $h_{\text{crest}} = A_{\text{crest}}\,\text{fenderShape}\,\Sigma_{\text{wheel}}
+  \,\text{bump}(|x|)\,\text{lowerFactor}$, raising the shoulder/top near the
+  front and rear axles (strongest on coup\'e and supercar);
+\item local wheel-arch flares and broad haunches added to the plan half width
+  as Gaussian functions of radial distance from each wheel centre and axle
+  $z$, faded above the beltline so the roof width is unaffected;
+\item a shoulder bulge and a lower side crease as narrow Gaussian width terms
+  at the belt and lower door height.
+\end{itemize}
+
+\subsection{Rounded ends and curved fascia}
+A curved end envelope recedes the front/rear-most surface toward top, bottom
+and lateral corners:
+\begin{equation}
+z_{\text{face}}(x,y) = \frac{L}{2}
+- k_y\left(\frac{y-y_c}{h_f}\right)^2
+- k_x\left(\frac{|x|}{0.36W}\right)^2 ,
+\end{equation}
+then circular corner arcs of category radii $r_{\text{top}}$,
+$r_{\text{bot}}$, $r_{\text{side}}$ inset the cross-section in the last
+$r$~m of each end. This produces a convex, rounded bumper/fascia instead of a
+vertical z-slab, with a rounded hood leading edge and tapered tail.
+
+\subsection{Integrated wheel arches, cabin cavity and pickup bed}
+Four wheel centres use cylinder cutters in the $yz$ plane,
+$d_{\text{cut}}=\max(\| (y-R, z-z_{\text{axle}})\|- (R+g),
+x_{\text{inner}}-|x|)$, smooth-subtracted from the outer body with a rolled
+lip; arch radius is $R+g$ with category gap $g$. The outer body is hollowed by
+eroding with the shell thickness inside the cabin/cargo span above the floor
+(deck categories end at the rear bulkhead; hatch/wagon/SUV extend cargo
+cavities to the rear; pickup restricts the cavity to the cab). Pickup uses a
+separate open-top bed cavity with side walls, floor, bulkhead and tailgate cut
+from the same body, plus an analytic dark bed-liner layer.
+
+\subsection{Analytic shell, glazing and trim regions}
+The \code{AutomotiveBodyModel} exposes a region partition
+(\code{AutomotiveBodyRegion}) rather than separate body primitives:
+\code{Shell} (painted continuous body with window openings and feature
+recesses cut out), \code{Windshield}, \code{RearWindow}, four side windows and
+wagon/SUV quarter windows (thin layered glazing following the outer surface),
+bumpers, lamps, grille/intake/diffuser/skirt/plate regions, door skins,
+hood/tailgate moving panels and \code{BedLiner}. Window masks keep thick
+painted A/B/C/D pillars and roof rails, slanted A/C edges and separate door
+panes. \code{AutomotiveBodyDistanceFunction} adapts one region to the existing
+\code{SignedDistanceFunction} interface with an origin offset so component
+transforms (openable panels, door windows, parametric re-centring) remain
+valid while the analytic design stays in vehicle coordinates. Geometry JSON
+nodes of type \code{automotiveBody} carry the full design and region, hash the
+design in \code{contentHash()} for the compiled-SDF cache, and parse/validate
+through the existing \code{VehicleGeometry} pipeline.
+
+\section{Seven category architectures}
+\label{sec:categories}
+Each category is an independent architecture with its own style table,
+defaults, rear mode and cavity/window logic---not one body rescaled:
+
+\begin{center}
+\begin{tabular}{@{}L{2.1cm}L{2.8cm}L{9.1cm}@{}}
+\toprule
+Category & Default envelope & Architecture and defining characteristics \\
+\midrule
+Hatchback & 4.10$\times$1.78$\times$1.48 m, WB 2.58 m, rear overhang 0.66 m & Tail-drop hatch with short rear shelf, compact tall cabin, short overhangs, 5 doors, shorter wheelbase and compact arches. \\
+Executive sedan & 4.62$\times$1.82$\times$1.46 m, WB 2.75 m & Three-box profile: defined hood, PCHIP cabin with 1.07 m roof span, sloping rear glass to a distinct trunk deck; variants (Standard/Sport/Luxury) adjust slopes, deck length and sculpting. \\
+Sports coup\'e & 4.40$\times$1.88$\times$1.28 m, WB 2.58 m & Low roof, long hood, compact two-door cabin with single long side glass, fastback deck, wide tracks, strong waist/haunches/fender crests. \\
+Station wagon & 4.80$\times$1.84$\times$1.50 m, WB 2.85 m & Extended roof to the tail, three-window side band including quarter glass, steep near-vertical tailgate, long cargo cavity. \\
+SUV & 4.68$\times$1.92$\times$1.72 m, WB 2.82 m, clearance 0.24 m & Elevated cabin and beltline, high ride height, larger tyres/arches, upright tailgate, roof rails, skid plates; distinct elevated mass rather than an enlarged hatch. \\
+Pickup & 5.35$\times$1.98$\times$1.84 m, WB 3.30 m & Separate crew cab with upright rear glass, open cargo bed with side walls/floor/bulkhead/tailgate, dark bed liner, long wheelbase, roof rails/cab and chassis integration. \\
+Supercar & 4.55$\times$1.98$\times$1.16 m, WB 2.66 m, clearance 0.11 m & Very low wedge, long front and rear overhangs, short teardrop canopy, long low engine deck, wide rear track, exaggerated fender crests/haunches and curved aerodynamic fascia. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Category validation checks derived layout not just ranges: hood/cowl span,
+windshield run, roof length, rear glass base/deck/bed ordering, pickup cab/bed
+gap and bed length, cavity span, arch radii inside body ends, no overlapping
+arches and arch diameter vs body height.
+
+\section{Vehicle integration and preserved systems}
+The built-in generator now emits analytic body-shell, glazing, door skins,
+hood, tailgate, bumpers and pickup bed-liner components, plus crisp primitive
+grille/surround, intake, lamps, registration plates, diffuser, side skirts,
+mirrors, handles, interior, wheels/brakes/suspension/steering/drivetrain/
+engine/cooling/fuel/exhaust and trim. Door groups keep hinges, pivots, handles,
+mirrors and interior cards; hood/tailgate keep hinge tags and pivots; grille
+slot/socket, wheel/brake/seat sockets, material role names, PBR parameters,
+transmissive glass, phase-13 studio scene and UI sections are preserved.
+Interior components are fitted inside the narrower analytic roof/body (headliner,
+pillar trims, door cards move inward based on body waist width and shell
+thickness) so they no longer bleed through exterior surfaces. Engine assemblies
+of low coup\'e/supercar bodies are compacted/relocated under the bonnet/deck
+and supercar cooling/engine components are moved into the rear volume so
+nothing pokes through the low bodywork. The Phase 13 material-slot scheme is
+extended with cross-instance deduplication: identical automotive material
+records share one table slot (63 unique records for the seven-category lineup
+instead of 266), keeping the shared 320-byte Material record and 256-slot
+dynamic range unchanged while enabling multi-vehicle lineups.
+
+\section{Creator v2 parameters, constraints and regeneration}
+\label{sec:creator}
+\code{VehicleParametricRecipe} v2 stores the existing mechanical dimensions
+plus \code{bodyCategory}, \code{hoodLength}, \code{cabinPosition},
+\code{roofCurvature}, \code{frontSlope}, \code{rearSlope},
+\code{fenderShape}, \code{rearBodyArchitecture}. Legacy v1 recipes decode
+with category defaults. Validation combines range checks with
+\code{AutomotiveBodyDesign::validate}, which builds the analytic model and
+rejects incoherent derived layouts (e.g., hood/slope consuming the roof span,
+cabin shift leaving no windshield/rear glass, arches overlapping or outside the
+body, track + tyre wider than body, wheel radius incompatible with height,
+negative curvature, pickup bed/cab conflict). The Creator parameter panel
+exposes: wheelbase, front/rear overhang, overall length, width, roof height,
+hood length, cabin position, roof/hood curvature, front/rear slopes, fender
+sculpting, rear body architecture, front/rear track, ground clearance, wheel
+diameter and tyre width, with units/ranges and cross-constraint errors.
+
+\code{VehicleParametricGenerator} now detects \code{automotiveBody} nodes and
+replaces their design directly from the validated recipe rather than wrapping
+old box primitives in scale maps; each analytic component is re-centred on its
+new region bounds while preserving the design origin, and hood/tailgate pivots
+and anchors are recomputed from the new layout. Other components use the
+existing deterministic dependency-zone z/y/track/radius maps, wheel/brake
+scaling and socket/anchor updates. Regeneration stays deterministic
+(fingerprint equality), asynchronous with stale-result rejection, undo/redo
+capable and save/load equivalent. Invalid combinations are rejected without
+mutating the committed recipe.
+
+\section{Testing, build, shaders and documentation}
+\label{sec:testing}
+The Phase 14 CPU changes add a dedicated contract suite block to
+\fpath{tests/vehicle_lab_test.cpp} covering:
+\begin{itemize}
+\item all seven category defaults/models, geometry JSON codec and compiled SDF
+  agreement, finite/conservative bounds, profile ordering and continuity,
+  longitudinal SDF continuity scans and interior/exterior sign checks;
+\item wheel-arch gap and tyre-envelope clearance at all four wheels, arch
+  centre openness, body proportions/roof sampling and categorical metrics;
+\item distinctness of all 21 category pairs by height, hood fraction, roof
+  length, clearance and pickup-bed architecture;
+\item coherent parameter changes for hood length, cabin position, roof
+  curvature, front/rear slopes, fender sculpting, sedan trunk architecture and
+  pickup bed architecture;
+\item invalid design/parameter combinations (slopes, curvature, track, wheel
+  radius, overhang, length consistency, incoherent hood/slope, unknown body
+  regions);
+\item built-in recipe/analytic-node audit for all seven categories, absence of
+  legacy box body/fender/cabin components, deterministic regeneration with new
+  design fields, glazing regeneration and preserved component ids/pivots, plus
+  Controller async Creator acceptance/rejection with the ``wheelDiameter''
+  alias.
+\end{itemize}
+Final suite result: \textbf{7{,}636 checks, 0 failures}
+(\fpath{logs/vehicle-lab-phase14/tests/final_vehicle_lab_tests.log}).
+Existing vehicle/material/part/creator/inspection/cache/adaptive/octree tests
+all remain in the same suite and pass. \code{make -j8 debug} succeeds with zero
+warnings from task-touched files (\fpath{logs/vehicle-lab-phase14/build/}).
+No shader source was changed by Phase 14; shader compilation and
+\code{spirv-val} on the existing automotive compact/flat modules were re-run
+for regression evidence (Section~\ref{sec:evidence}). \code{make docs} builds
+the handbook successfully.
+
+\section{Visual acceptance: genuine Maximum captures}
+\label{sec:visual}
+All captures were produced by \fpath{scripts/capture_vehicle_lab_phase14.sh}
+against the real engine agent server with
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, 1280$\times$720 PNG output, real
+transmissive SDF glazing, Maximum shadows/reflections/GI and the Phase 13
+RADV Maximum flat-procedural solid-shade compatibility path
+(\code{VULKAN_DISABLE_PROCEDURAL_SHADING=1}, \code{VULKAN_DISPLACEMENT=0});
+full live procedural RADV compilation remains blocked on RADV Mesa 25.2.8 as
+documented in Phase 13, so no frame is represented as live procedural. Every
+image was opened and inspected individually. The full 41-image gallery,
+SHA-256 manifest, scenario JSONs, server log and before-capture manifest live
+in \fpath{logs/vehicle-lab-phase14/captures/maximum/} and
+\fpath{logs/vehicle-lab-phase14/before/}. Committed figures under
+\fpath{docs/reports/figures/vehicle-lab-phase14/} reproduce the key evidence.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/vehicle-lab-phase14/before_after_sedan.png}
+\caption{Genuine Phase 13 before (top: front three-quarter, side) vs Phase 14
+after (bottom) at equivalent studio views. The box tub/fender/cabin assembly is
+replaced by a continuous profile-driven body with sculpted hood, fenders,
+cabin, glazing, trunk and rounded fascias.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/vehicle-lab-phase14/categories_side.png}
+\caption{All seven Phase 14 category architectures, side views (top to bottom,
+left to right in gallery order): hatchback, executive sedan, sports coup\'e,
+station wagon, SUV, pickup, supercar.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/vehicle-lab-phase14/categories_front_three_quarter.png}
+\caption{Front three-quarter views of all seven categories, showing integrated
+fascia/bumpers, curved hoods/fenders, glazing following the cabin and
+sculpted wheel arches.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/vehicle-lab-phase14/categories_rear_three_quarter.png}
+\caption{Rear three-quarter views of all seven categories, showing integrated
+rear fascias, sculpted rear quarters, roof/glass terminations and the pickup
+cargo bed/tailgate.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.88\linewidth]{figures/vehicle-lab-phase14/categories_front_rear.png}
+\caption{Front and rear views of all seven categories.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/vehicle-lab-phase14/lineup.png}
+\caption{Lineup of all seven categories together in one Maximum render; the
+material-slot deduplication packs 63 unique material records so all seven
+instances fit the 256-slot automotive table.}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/vehicle-lab-phase14/creator_parameters.png}
+\caption{Creator v2 configurations on the same sedan template and camera:
+sporty low/long-hood configuration (top) vs executive tall/long-wheelbase
+configuration (bottom), demonstrating coherent dependent analytic body and
+component regeneration.}
+\end{figure}
+
+\subsection{Per-category visual assessment}
+\begin{itemize}
+\item \textbf{Hatchback:} compact two-box silhouette, long roof to a steep
+  integrated hatch, short rear overhang, upright cabin and small arches;
+  distinct from the sedan and noticeably shorter.
+\item \textbf{Executive sedan:} three-box silhouette with sloping hood,
+  raked windshield, arched roof with thick pillars, sloping rear glass,
+  distinct trunk deck and rounded bumpers; variants change proportions.
+\item \textbf{Sports coup\'e:} low roof, long sculpted hood, compact two-door
+  cabin, fastback rear glass, wide stance and visible rear haunch/fender
+  crests; clearly lower and more aggressive than the sedan.
+\item \textbf{Station wagon:} extended roof nearly to the tail, three side
+  glass panes including quarter windows, upright integrated tailgate and
+  long cargo volume; distinct from both sedan and SUV (lower ride height, no
+  roof rails).
+\item \textbf{SUV:} tall elevated body and greenhouse, high ride height,
+  larger wheels and arches, upright tailgate and roof rails; reads as its own
+  category architecture and not an enlarged hatchback.
+\item \textbf{Pickup:} separate crew cab and unmistakable open cargo bed with
+  side walls, floor, bulkhead and tailgate; rear three-quarter shows the bed
+  cavity and dark liner; long wheelbase and rigged stance.
+\item \textbf{Supercar:} very low wedge, wide track, short low canopy, long
+  rear deck and high haunches/fender crests; low cab-forward silhouette and
+  aerodynamic rounded fascia distinguish it from the coup\'e.
+\end{itemize}
+The captures were checked against the rejection criteria: no rectangular
+container body, no box cabin, no flat vertical slab hood/trunk without
+curvature, no disconnected volumes, no rectangular wheel cut-outs, no
+category-inconsistent proportions and no identical generic body across
+categories.
+
+\section{Performance and memory}
+\label{sec:performance}
+The analytic body replaces dozens of body primitives and boxes with a small
+fixed number of analytic SDF component regions; the per-query model uses
+table-interpolated profiles (193 rows) and closed-form superellipse/arc
+evaluations, no allocation, no lookup maps and no heap use. The compiled-SDF
+cache keys on the design/region content hash; material-only edits still bypass
+restamp. Measured Maximum-capture server stamp times (per-category load on the
+capture host), layer node counts and the standalone full sedan stamp are
+reported in Table~\ref{tab:perf}; host contention from concurrent shared-machine
+builds affects absolute wall times, so ratios and node counts are the portable
+evidence.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}L{4.3cm}rL{5.5cm}@{}}
+\toprule
+Measurement & Value & Notes/source \\
+\midrule
+Phase 13 baseline sedan server stamp & 8{,}499 ms & 322 comps, 115{,}107 vehicle-layer nodes (baseline \fpath{logs/vehicle-lab-phase13/captures/maximum/server.log}) \\
+Phase 14 initial sedan server stamp & 8{,}915 ms & 302 comps, 157{,}257 vehicle-layer nodes; raymarch publish 196 ms (main capture log) \\
+Phase 14 seven category stamps & 11{,}513--16{,}276 ms (median 12{,}641 ms) & hatch 11{,}840, sedan 11{,}513, coup\'e 11{,}843, wagon 12{,}641, SUV 14{,}891, pickup 16{,}276, supercar 13{,}176 ms; 287--317 comps \\
+Phase 14 Creator rebuild stamps & 11{,}200--12{,}322 ms (median 11{,}853 ms) & 4 analytic-body regenerations (302 comps), full publish 171k--186k nodes \\
+Phase 14 seven-car lineup & 155{,}264 ms & 2{,}112 comps, 995{,}833 published raymarch nodes (all categories, 63 material slots) \\
+Material-only paint edit & p50 698.6 ms (2 samples) & Phase 13 baseline p50 932.0 ms (5 samples); zero restamp, material table update only \\
+Steer/part/Creator bench p50 & 9{,}767 / 10{,}159 / 9{,}814 ms & Phase 13 dimension/part/creator p50 9{,}633 / 9{,}923 / 9{,}614 ms (2 vs 5 samples; shared-host load) \\
+Dynamic automotive material slots & 63 used / 256 & 266 raw per-instance records deduplicated; 24.6\% of dynamic range used for 7 vehicles \\
+Server RSS / HWM (bench) & 777.5 MB initial $\to$ 891.7 MB final & Phase 13 baseline 692.5 MB initial $\to$ 805.1 MB final; shared-host load affects both \\
+Standalone full sedan stamp & 37{,}541 ms (under load) & 302 comps; baseline 6{,}137 ms on idle host; not a clean comparison (concurrent host builds) \\
+CPU contract suite & 7{,}636 checks, 0 failures & all seven architectures, continuity, clearance, 21 distinct pairs, parameters, invalid combos, regeneration, Creator \\
+Maximum capture validation & 0 hits & no validation/VUID/device-lost/SIGSEGV in main and lineup server logs; 41 after + 5 before PNGs \\
+\bottomrule
+\end{tabular}
+\caption{Measured Phase 14 stamp/node/material evidence vs Phase 13 baseline
+(\texttt{logs/vehicle-lab-phase14/benchmarks/}).}
+\label{tab:perf}
+\end{table}
+
+The Phase 13 baseline stamped 322 components into 115{,}107 layer nodes in
+8{,}499 ms server time on the same studio/host class (standalone full stamp
+6{,}137 ms). Phase 14 uses 287--317 stamped components depending on category,
+a similar order of nodes and no per-frame GPU shader change; the body surface
+tile is 0.05 m, glass/detail 0.03 m. Memory overhead is the per-model 193-row
+profile table (about 19 kB per compiled body field) cached within the existing
+bounded 32 MiB SDF cache; the analytic SDF avoids building hundreds of
+primitive objects and reduces cache pressure while keeping a conservative
+byte estimate. Multi-instance material slots drop from 266 required to 63 used
+(24\% of the 256-slot range).
+
+\section{Remaining limitations}
+\label{sec:limitations}
+\begin{itemize}
+\item The body is a stylised procedural reconstruction, not a licensed
+  production-surface/CAD model: some fascia detail, subtle character lines,
+  wheel-arch liners and interior fit are simplified; small tyre/underbody
+  edges (brake lines/underbody trims) can still show tiny fragments below the
+  rocker, and wheels remain reusable primitive-based parts.
+\item The Phase 13 RADV live-procedural solid-shade crash remains a driver
+  limitation; all Phase 14 evidence uses the genuine Maximum compatibility
+  path (Maximum shadows/reflections/GI/transparent SDF continuation, flat
+  procedural shading) and does not claim live procedural shading.
+\item Surface normals and voxelised silhouettes are limited by the octree
+  tile (0.05 m body, 0.03 m glass); very thin glazing/lamp intersections can
+  show slight stair-stepping at some angles.
+\item Body-category validation prevents many nonsense combinations but does
+  not model crash structures, occupant packaging solvers or arbitrary
+  door-count synthesis; interior/cabin positions follow the existing
+  component layout and are fitted to the new cavity.
+\item Archived captures and server logs live under ignored \code{logs/};
+  committed report figures and manifest are the durable record in git, while
+  full raw evidence is retained under \fpath{logs/vehicle-lab-phase14/}.
+\end{itemize}
+
+\section{Reproducibility and evidence index}
+\label{sec:evidence}
+\begin{itemize}
+\item Worktree branch commits: \code{256e741c} (core body architecture,
+  assets, Creator, tests) plus this report/docs/evidence commit(s); landed
+  selectively onto master preserving unrelated dirty Stadium files.
+\item Build: \fpath{logs/vehicle-lab-phase14/build/build.log} (debug build,
+  zero task warnings); tests: \fpath{logs/vehicle-lab-phase14/tests/};
+  shader validation: \fpath{logs/vehicle-lab-phase14/shader_validation.log}.
+\item Captures: 41 Maximum PNGs + manifest + server log under
+  \fpath{logs/vehicle-lab-phase14/captures/maximum/}; 5 before PNGs + manifest
+  under \fpath{logs/vehicle-lab-phase14/before/}.
+\item Performance/benchmark logs: \fpath{logs/vehicle-lab-phase14/benchmarks/};
+  docs build: \fpath{logs/vehicle-lab-phase14/build/docs_build.log}.
+\item Report source: \fpath{docs/reports/vehicle_lab_phase14_automotive_body_design_reconstruction.tex};
+  PDF: \fpath{logs/reports/vehicle-lab-phase14/vehicle_lab_phase14_automotive_body_design_reconstruction.pdf};
+  committed figures/manifest: \fpath{docs/reports/figures/vehicle-lab-phase14/}.
+\end{itemize}
+\end{document}

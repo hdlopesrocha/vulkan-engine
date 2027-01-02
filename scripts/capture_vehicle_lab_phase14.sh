@@ -293,8 +293,8 @@ capture_pose "creator_executive_side" "5.6,1.15,0" "0,0.64,0" 36
 # Lineup of all seven categories together (single row on the studio floor).
 CURRENT_STATE="lineup"
 send_scenario "resetdef;reset;vehicle=vehicle.sedan.standard;placement=-4.5,0,0,0;instance=vehicle.hatchback.standard@-6.75,0,0,0;instance=vehicle.sportscoupe.standard@-2.25,0,0,0;instance=vehicle.stationwagon.standard@0,0,0,0;instance=vehicle.suv.standard@2.25,0,0,0;instance=vehicle.pickup.standard@4.5,0,0,0;instance=vehicle.supercar.standard@6.75,0,0,0;inspection=CompleteVehicle"
-capture_pose "lineup_all_categories" "0.0,5.2,12.5" "0.0,0.78,0.0" 50
-capture_pose "lineup_all_categories_rear" "0.0,5.2,-12.5" "0.0,0.78,0.0" 50
+capture_pose "lineup_all_categories" "0.0,5.0,10.2" "0.0,0.75,0.0" 60
+capture_pose "lineup_all_categories_rear" "0.0,5.0,-10.2" "0.0,0.75,0.0" 60
 
 # Validation scan and metadata.
 if grep -nE "validation\((error|warning)|Validation Error|VUID-|VK_ERROR_DEVICE_LOST|device lost|terminate called|Segmentation fault|SIGSEGV" "$SERVER_LOG" >/dev/null; then
