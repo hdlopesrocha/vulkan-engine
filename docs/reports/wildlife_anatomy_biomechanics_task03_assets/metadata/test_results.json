@@ -1,0 +1,73 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task03-test-results-v1",
+  "baselineCommit": "19caedce",
+  "tests": [
+    {
+      "suite": "wildlife_anatomy_test",
+      "command": "bash scripts/test_wildlife_anatomy.sh",
+      "checks": 67,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task03/tests/wildlife_anatomy_test.log",
+      "consoleTail": "wildlife_anatomy_test: 67 checks, 0 failures"
+    },
+    {
+      "suite": "wildlife_ecosystem_test",
+      "command": "bash scripts/test_wildlife_ecosystem.sh",
+      "checks": 239,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task03/tests/wildlife_ecosystem_test_console.log",
+      "extra": "behavior coverage observed: 22/22",
+      "consoleTail": "behavior coverage observed: 22/22\nchecks=239 failures=0"
+    },
+    {
+      "suite": "insect_ecology_test",
+      "command": "bash scripts/test_insect_ecology.sh",
+      "checks": 126,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task03/tests/insect_ecology_test_console.log",
+      "extra": "Pollinator scenario: visits with=917 without=0; pollinationSuccess 0.0462314 vs 0.0378933; seedBank 74.263 vs 72.2284",
+      "consoleTail": "Insect ecology checks: 126 failures: 0"
+    },
+    {
+      "suite": "scene_document_test",
+      "command": "bash scripts/test_scene_documents.sh",
+      "checks": 436,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task03/tests/scene_document_test_console.log",
+      "consoleTail": "436 checks, 0 failures"
+    },
+    {
+      "suite": "human_character_test",
+      "command": "bash logs/wildlife-anatomy-biomechanics-task03/tests/run_human_character_with_lunar.sh",
+      "checks": 2050,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task03/tests/human_character_test_console.log",
+      "extra": "Stock baseline scripts/test_human_character.sh omits src/core/animation/LunarBodyReference.cpp from its link line (pre-existing unrelated omission); temporary wrapper adds only that existing source and cd path, with no repository change.",
+      "consoleTail": "human_character_test: 2050 checks, 0 failures"
+    },
+    {
+      "suite": "human_anatomy_test",
+      "command": "bash scripts/test_human_anatomy.sh",
+      "checks": 3165,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task03/tests/human_anatomy_test_console.log",
+      "consoleTail": "human_anatomy_test: 3165 checks, 0 failures"
+    },
+    {
+      "suite": "human_anatomy_persistence_test",
+      "command": "bash scripts/test_human_anatomy_persistence.sh",
+      "checks": 482,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task03/tests/human_anatomy_persistence_test_console.log",
+      "consoleTail": "DEFAULT_ANATOMY_HASH=17741368923667208864\nhuman_anatomy_persistence_test: 482 checks, 0 failures"
+    },
+    {
+      "suite": "clothes_lab_phase7_dynamic_sdf_interface",
+      "command": "bash scripts/test_clothes_lab.sh phase7",
+      "checks": 358,
+      "failures": 0,
+      "log": "logs/wildlife-anatomy-biomechanics-task03/tests/clothes_lab_interface_test_console.log",
+      "consoleTail": "PASS: 358 checks, 0 failures"
+    }
+  ]
+}

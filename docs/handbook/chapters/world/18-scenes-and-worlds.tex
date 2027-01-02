@@ -2182,12 +2182,13 @@ mortality deterministically.
 \code{WildlifeRenderSnapshot} (individuals + aggregate markers, stable IDs,
 pose/needs/LOD/render settings). \code{src/render/passes/wildlife/
 WildlifeRenderer} culls by frustum, selects near/mid/far LOD by distance and
-quality, orders/batches detailed then aggregate animals, builds procedural
-capsule/ellipsoid poses (torso/neck/head/ears/antlers/horns/tail/limbs with
-gait only while moving/wings/resting/grazing/alert/flying), caches poses by
-stable id/signature and enforces the shared body cap into the existing
-\code{DynamicSdfBodyGpu} override used by \code{OctreeRaymarchRenderer}; no new
-pass/binding/texture/per-animal GPU allocation. World Genesis Stage G builds
+quality, orders/batches detailed then aggregate animals, resolves effective
+species anatomy from the Task 03 schema/catalogue, builds capsule/ellipsoid
+poses through the reusable \code{WildlifeAnatomyBuilder}, caches poses by
+stable id/pose/profile/effective-anatomy \code{contentHash()}/LOD and enforces
+the shared body cap into the existing \code{DynamicSdfBodyGpu} override used by
+\code{OctreeRaymarchRenderer}; no new pass/binding/texture/per-animal GPU
+allocation. World Genesis Stage G builds
 wildlife after the optional ecological world with stage seed stream 2, hash/
 invalidation/cache/cancel/memory; legacy \code{OpenWorldTerrain} runs the same
 pass before placement; \code{OpenWorldTerrainSettings}/\code{SceneContentBuilder}/
@@ -2211,9 +2212,11 @@ approximations, not calibrated eco-physiology; the catalogue has 13
 representative profiles; navigation is local terrain sampling, not navmesh/
 flow-field pathfinding or volumetric cliff collision; feeding/soil impacts are
 bounded per-cell aggregates; cohort expansion reconstructs deterministic
-individuals; rendering is procedural dynamic-SDF primitives (no skinned meshes)
-with simplified far LOD/aggregate markers; Phase 7 geological material
-formation remains absent. See
+individuals; rendering is procedural dynamic-SDF capsule/ellipsoid primitives
+with explicit Task 03 species anatomy (no skeletal meshes/skinning/muscle/fur-
+feather microtextures), compact species-specific far silhouettes and
+single-body aggregate markers; Phase 7 geological material formation remains
+absent. See
 \fpath{docs/specs/wildlife-ecosystem-simulation.md},
 \fpath{docs/reports/wildlife_ecosystem_simulation.tex},
 \fpath{src/world/wildlife/README.md} and
@@ -2261,6 +2264,65 @@ contradictions. Details, before/after captures and measurements are in
 \fpath{docs/reports/wildlife_anatomy_biomechanics_task02_material_correctness.tex}
 with evidence under
 \fpath{docs/reports/wildlife_anatomy_biomechanics_task02_assets/}.
+
+
+\paragraph{Task 03 species anatomy schema and reusable analytic SDF builders.}
+The Task 03 construction layer separates declarative anatomy from primitive
+emission. \fpath{src/world/wildlife/anatomy/} defines fixed-capacity
+\code{WildlifeSpeciesAnatomy} descriptors normalized to scaled body
+length/height with explicit \code{WildlifePaletteSlot} and per-part LOD masks:
+body-plan torso/neck/head ellipsoids; parametric muzzle, typed bird beak
+(\code{Tapered}/\code{FlatBill}/\code{Hooked}), jaw, eyes/ears/antennae,
+jaw-anchored tusks, branching antler beam+tines and horns; explicit mirrored
+limb pairs (semantic \code{Fore}/\code{Mid}/\code{Hind} identity, per-limb
+node chains/radii/splay, joints, gait phase/swing, flight tuck and
+paw/hoof/clawed/webbed/talon feet with toes/claws/webbing); one or two wing
+pairs with explicit folded/extended geometry and bounded feather/membrane
+counts; multi-segment/bushy/tip/feather-fan tails; bounded deterministic dorsal
+spine arrays; and three-region insect bodies with geometric abdominal stripes.
+\code{sanitize()} repairs/clamps dimensions, counts, palette/LOD masks and
+invalid topology; \code{contentHash()} explicitly hashes every active field.
+\code{WildlifeSpeciesAnatomyCatalog} owns concrete explicit definitions for
+all 13 default species: red/roe deer (4 vs 2 antler tines, roe compact
+non-uniform proportions, narrow muzzle, leaf ears, hooves, short tails), wild
+boar (low barrel/shoulder torso, wedge snout/nose disc/jaw, two curved ivory
+jaw tusks distinct from horns, pointed ears, stout hooved legs, tufted tail),
+European hare (long ears, enlarged powerful hind thighs/long hind feet, bob
+tail), wolf/fox (canid proportions, long narrow vs pointed muzzle, pointed
+ears, paws, bushy tail with fox fuller lobes/white tip), pheasant/mallard/hawk
+(tapered/flat/hooked beaks, clawed/webbed/talon feet, feathered wings, layered
+tail fans), hedgehog (52/20/6 bounded dorsal quills clipped ahead of eyes/
+snout/feet), lizard (elongated multi-part trunk/dorsal stripe, four splayed
+clawed limbs, long continuous tapering tail), frog (compact broad tailless
+body, jaw/mouth, dorsal eyes, powerful webbed hind limbs), and bumblebee
+(head/thorax/abdomen with black abdominal stripes over yellow body, compound
+eyes, two antennae, six legs in three explicit pairs, four membrane wings in
+two distinct pairs). \code{resolveWildlifeSpeciesAnatomy()} applies profile
+explicit flags (\code{hasEars}/\code{hasTail}/\code{hasAntlers}/\code{hasHorns}/
+\code{hasWings}), supports an optional in-memory anatomy override for
+invalidation tests, and falls back to a sanitized generic definition for
+unknown/custom ids; profile layout and world serialization are unchanged.
+\fpath{src/render/passes/wildlife/anatomy/} provides the reusable
+\code{WildlifeAnatomyBuilder} operations (ellipsoid parts, tapered
+capsules/chains, mirrored pairs, muzzles/beaks/jaws, antlers/horns, explicit
+limb sets/feet, folded/extended wing pairs, bushy/feather-fan tails, bounded
+spines, stripe-segmented insect bodies). All operations emit only unchanged
+192 B \code{DynamicSdfBodyGpu} capsule/ellipsoid records with wildlife palette
+markers, deterministic ordering/seeds, finite positive dimensions with the
+\code{1e-4}\,m numerical floor, tight conservative rotated-support/
+endpoint-sphere AABBs (+2\% relative and \code{1e-5}\,m pad) and defensive
+skipping of malformed input. The renderer pose signature hashes the effective
+anatomy \code{contentHash()} plus all pose/profile/LOD inputs so anatomy,
+palette, LOD or pose edits invalidate/reuse cached bodies deterministically.
+LOD policies reduce repeated feathers/spines/stripes/tines/feet/joints while
+preserving species-specific silhouettes; measured near/mid/far budgets are
+28--91/22--48/9--18 bodies per animal (13-species near overview 749 bodies =
+143,808\,B, 36.6\% of the unchanged 2048-record/393,216\,B cap; worst-case
+hedgehog 91 near primitives supports 22 animals in the shared cap). Frozen
+Task 01 Maximum captures (15 runs/34 views) and separate supplementary
+front/rear/dorsal/low-side views (13 species $\times$ 4) are archived in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/} and
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_species_anatomy.tex}.
 
 \subsection{Insect ecology, pollination, soil organisms and mycorrhizal networks (Phase 16)}
 \input{figures/tikz/insect-ecology.tex}

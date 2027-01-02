@@ -1,0 +1,1053 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task03-supplementary-camera-config-v1",
+  "createdUtc": "2027-01-02T00:00:00Z",
+  "purpose": "Supplementary Task 03 anatomical inspection views; separate from the unchanged Task 01 frozen manifest. Same scene/lighting/projection/origin/heading/scale/quality as frozen captures, with Task 03 AABB-fitted framing for structural inspection.",
+  "projection": {
+    "fovDeg": 32.0,
+    "aspect": 1.7777777777777777,
+    "resolution": [
+      1280,
+      720
+    ],
+    "nearPlane": 0.1,
+    "farPlane": 200.0
+  },
+  "frozenReference": "docs/reports/wildlife_anatomy_biomechanics_baseline_assets/camera_config.json",
+  "speciesOrder": [
+    "red_deer",
+    "roe_deer",
+    "wild_boar",
+    "european_hare",
+    "gray_wolf",
+    "red_fox",
+    "pheasant",
+    "mallard_duck",
+    "common_hawk",
+    "hedgehog",
+    "common_lizard",
+    "common_frog",
+    "bumblebee"
+  ],
+  "viewsPerSpecies": [
+    "supp_front",
+    "supp_rear",
+    "supp_dorsal",
+    "supp_side"
+  ],
+  "species": {
+    "red_deer": {
+      "views": {
+        "supp_front": {
+          "position": [
+            5.89697,
+            2.10755,
+            0.81778
+          ],
+          "target": [
+            0.07813,
+            0.85857,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -5.73224,
+            2.35836,
+            -1.55688
+          ],
+          "target": [
+            0.07813,
+            0.85857,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            1.1461,
+            6.22035,
+            2.64332
+          ],
+          "target": [
+            0.07813,
+            0.85857,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            0.07813,
+            1.19844,
+            4.86038
+          ],
+          "target": [
+            0.07813,
+            0.85857,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.96556003792,
+        -0.07196500614719999,
+        -0.60090510836
+      ],
+      "boundsMax": [
+        1.1218161199199999,
+        1.7890952494671999,
+        0.60090510836
+      ]
+    },
+    "roe_deer": {
+      "views": {
+        "supp_front": {
+          "position": [
+            2.93556,
+            1.04443,
+            0.40212
+          ],
+          "target": [
+            0.07431,
+            0.43027,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -2.76204,
+            1.1624,
+            -0.76
+          ],
+          "target": [
+            0.07431,
+            0.43027,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.55789,
+            2.85812,
+            1.19691
+          ],
+          "target": [
+            0.07431,
+            0.43027,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            0.07431,
+            0.59299,
+            2.32694
+          ],
+          "target": [
+            0.07431,
+            0.43027,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.43028922696,
+        -0.03617106604096,
+        -0.21746717120000003
+      ],
+      "boundsMax": [
+        0.57889925296,
+        0.89671165161696,
+        0.21746717120000003
+      ]
+    },
+    "wild_boar": {
+      "views": {
+        "supp_front": {
+          "position": [
+            3.30059,
+            1.04518,
+            0.44672
+          ],
+          "target": [
+            0.12204,
+            0.36292,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -3.07711,
+            1.18869,
+            -0.85721
+          ],
+          "target": [
+            0.12204,
+            0.36292,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.71075,
+            3.31857,
+            1.45711
+          ],
+          "target": [
+            0.12204,
+            0.36292,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            0.12204,
+            0.52335,
+            2.29437
+          ],
+          "target": [
+            0.12204,
+            0.36292,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.6363825987599999,
+        -0.059152245184,
+        -0.34130360324
+      ],
+      "boundsMax": [
+        0.8804571217599999,
+        0.784986277584,
+        0.34130360324
+      ]
+    },
+    "european_hare": {
+      "views": {
+        "supp_front": {
+          "position": [
+            1.37677,
+            0.48977,
+            0.19164
+          ],
+          "target": [
+            0.01321,
+            0.19709,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -1.34032,
+            0.54647,
+            -0.36268
+          ],
+          "target": [
+            0.01321,
+            0.19709,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.2474,
+            1.37282,
+            0.57962
+          ],
+          "target": [
+            0.01321,
+            0.19709,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            0.01321,
+            0.27505,
+            1.11484
+          ],
+          "target": [
+            0.01321,
+            0.19709,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.22789523456,
+        -0.024462335160800004,
+        -0.11062855568
+      ],
+      "boundsMax": [
+        0.25432005956000003,
+        0.41864234739080003,
+        0.11062855568
+      ]
+    },
+    "gray_wolf": {
+      "views": {
+        "supp_front": {
+          "position": [
+            4.06471,
+            1.36385,
+            0.57486
+          ],
+          "target": [
+            -0.02564,
+            0.48588,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -4.10839,
+            1.53973,
+            -1.09397
+          ],
+          "target": [
+            -0.02564,
+            0.48588,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.6509,
+            3.88243,
+            1.67448
+          ],
+          "target": [
+            -0.02564,
+            0.48588,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            -0.02564,
+            0.68605,
+            2.86264
+          ],
+          "target": [
+            -0.02564,
+            0.48588,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -1.03756999644,
+        -0.050601032956000006,
+        -0.28792717148
+      ],
+      "boundsMax": [
+        0.98629998844,
+        1.022356852806,
+        0.28792717148
+      ]
+    },
+    "red_fox": {
+      "views": {
+        "supp_front": {
+          "position": [
+            2.3526,
+            0.79968,
+            0.34296
+          ],
+          "target": [
+            -0.08768,
+            0.27589,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -2.51971,
+            0.90365,
+            -0.65166
+          ],
+          "target": [
+            -0.08768,
+            0.27589,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.29624,
+            2.20337,
+            0.95024
+          ],
+          "target": [
+            -0.08768,
+            0.27589,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            -0.08768,
+            0.40089,
+            1.78762
+          ],
+          "target": [
+            -0.08768,
+            0.27589,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.73805053868,
+        -0.025313229225600004,
+        -0.13563637796
+      ],
+      "boundsMax": [
+        0.56269862168,
+        0.5770885560856,
+        0.13563637796
+      ]
+    },
+    "pheasant": {
+      "views": {
+        "supp_front": {
+          "position": [
+            1.32476,
+            0.46506,
+            0.21256
+          ],
+          "target": [
+            -0.06627,
+            0.16648,
+            0.01706
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -1.46625,
+            0.52785,
+            -0.35806
+          ],
+          "target": [
+            -0.06627,
+            0.16648,
+            0.01706
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.18986,
+            1.4524,
+            0.65101
+          ],
+          "target": [
+            -0.06627,
+            0.16648,
+            0.01706
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            -0.06627,
+            0.23674,
+            1.02191
+          ],
+          "target": [
+            -0.06627,
+            0.16648,
+            0.01706
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.4035726254,
+        -0.01595892923408,
+        -0.12956705912
+      ],
+      "boundsMax": [
+        0.2710327574,
+        0.34891576543207997,
+        0.16369204412
+      ]
+    },
+    "mallard_duck": {
+      "views": {
+        "supp_front": {
+          "position": [
+            1.12639,
+            0.38283,
+            0.17883
+          ],
+          "target": [
+            -0.03641,
+            0.13324,
+            0.01541
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -1.21266,
+            0.43686,
+            -0.29976
+          ],
+          "target": [
+            -0.03641,
+            0.13324,
+            0.01541
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.18783,
+            1.25903,
+            0.57042
+          ],
+          "target": [
+            -0.03641,
+            0.13324,
+            0.01541
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            -0.03641,
+            0.19497,
+            0.89817
+          ],
+          "target": [
+            -0.03641,
+            0.13324,
+            0.01541
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.32798803188,
+        -0.0136835359212,
+        -0.12629489452
+      ],
+      "boundsMax": [
+        0.25516733788,
+        0.2801651432662,
+        0.15711745452
+      ]
+    },
+    "common_hawk": {
+      "views": {
+        "supp_front": {
+          "position": [
+            1.17296,
+            0.41332,
+            0.1914
+          ],
+          "target": [
+            -0.06451,
+            0.1477,
+            0.01748
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -1.31353,
+            0.4701,
+            -0.31719
+          ],
+          "target": [
+            -0.06451,
+            0.1477,
+            0.01748
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.17154,
+            1.33283,
+            0.60174
+          ],
+          "target": [
+            -0.06451,
+            0.1477,
+            0.01748
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            -0.06451,
+            0.21084,
+            0.92032
+          ],
+          "target": [
+            -0.06451,
+            0.1477,
+            0.01748
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.36205130196,
+        -0.014762897082479999,
+        -0.12827825252
+      ],
+      "boundsMax": [
+        0.23302810696,
+        0.31017251369548,
+        0.16324586851999998
+      ]
+    },
+    "hedgehog": {
+      "views": {
+        "supp_front": {
+          "position": [
+            0.74104,
+            0.25746,
+            0.0993
+          ],
+          "target": [
+            0.00518,
+            0.09951,
+            -0.00412
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -0.73855,
+            0.29148,
+            -0.2034
+          ],
+          "target": [
+            0.00518,
+            0.09951,
+            -0.00412
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.15588,
+            0.8561,
+            0.36888
+          ],
+          "target": [
+            0.00518,
+            0.09951,
+            -0.00412
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            0.00518,
+            0.14285,
+            0.61569
+          ],
+          "target": [
+            0.00518,
+            0.09951,
+            -0.00412
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.13947360052,
+        -0.01054179513992,
+        -0.10962198146800001
+      ],
+      "boundsMax": [
+        0.14983290252,
+        0.20956068246692,
+        0.101386720668
+      ]
+    },
+    "common_lizard": {
+      "views": {
+        "supp_front": {
+          "position": [
+            0.39371,
+            0.11973,
+            0.05997
+          ],
+          "target": [
+            -0.03298,
+            0.02814,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -0.47807,
+            0.14303,
+            -0.11926
+          ],
+          "target": [
+            -0.03298,
+            0.02814,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.07884,
+            0.58958,
+            0.27679
+          ],
+          "target": [
+            -0.03298,
+            0.02814,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            -0.03298,
+            0.06081,
+            0.46714
+          ],
+          "target": [
+            -0.03298,
+            0.02814,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.184761811,
+        -0.00338561574368,
+        -0.084576248984
+      ],
+      "boundsMax": [
+        0.118792605,
+        0.059669212251679996,
+        0.084576248984
+      ]
+    },
+    "common_frog": {
+      "views": {
+        "supp_front": {
+          "position": [
+            0.23067,
+            0.07544,
+            0.03151
+          ],
+          "target": [
+            0.00649,
+            0.02732,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -0.22178,
+            0.08624,
+            -0.06117
+          ],
+          "target": [
+            0.00649,
+            0.02732,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.05617,
+            0.27675,
+            0.12296
+          ],
+          "target": [
+            0.00649,
+            0.02732,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            0.00649,
+            0.04113,
+            0.19751
+          ],
+          "target": [
+            0.00649,
+            0.02732,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.036848238536,
+        -0.0060837757872,
+        -0.039195022556
+      ],
+      "boundsMax": [
+        0.049832242436,
+        0.0607283737072,
+        0.039195022556
+      ]
+    },
+    "bumblebee": {
+      "views": {
+        "supp_front": {
+          "position": [
+            0.15496,
+            0.04389,
+            0.02178
+          ],
+          "target": [
+            -2e-05,
+            0.01063,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 82.0,
+          "elevationDeg": 12.0,
+          "note": "front: beak/antlers/tusks/antennae/wing pairs/eyes"
+        },
+        "supp_rear": {
+          "position": [
+            -0.14998,
+            0.04933,
+            -0.04018
+          ],
+          "target": [
+            -2e-05,
+            0.01063,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 255.0,
+          "elevationDeg": 14.0,
+          "note": "rear: tail feathers/bushy tail/hindquarters/wings"
+        },
+        "supp_dorsal": {
+          "position": [
+            0.02812,
+            0.1519,
+            0.06965
+          ],
+          "target": [
+            -2e-05,
+            0.01063,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 22.0,
+          "elevationDeg": 62.0,
+          "note": "dorsal: dorsal spines/wing structure/body plan/tail fan"
+        },
+        "supp_side": {
+          "position": [
+            -2e-05,
+            0.02179,
+            0.15961
+          ],
+          "target": [
+            -2e-05,
+            0.01063,
+            0.0
+          ],
+          "fovDeg": 32.0,
+          "azimuthDeg": 0.0,
+          "elevationDeg": 4.0,
+          "note": "low side: hind limbs/muzzle/tail/hind-limb emphasis"
+        }
+      },
+      "boundsMin": [
+        -0.0123889071544,
+        -0.0005080649736,
+        -0.013547604836
+      ],
+      "boundsMax": [
+        0.012349818614400002,
+        0.0217591855336,
+        0.013547604836
+      ]
+    }
+  }
+}

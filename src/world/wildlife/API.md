@@ -86,6 +86,51 @@ struct WildlifeSpeciesProfile {
 - `const std::vector<WildlifeSpeciesProfile>& defaultWildlifeSpeciesProfiles();`
 - `std::size_t wildlifeSpeciesIndexById(const char* id);`
 
+## `anatomy/` schema and catalogue (Task 03)
+
+See [`anatomy/API.md`](anatomy/API.md) for the complete descriptor field list.
+Summary of public entry points:
+
+```cpp
+struct WildlifeSpeciesAnatomy {
+    std::string id; uint32_t revision;
+    // body plan: torsoParts/headParts arrays + neck chain + centerOfMass
+    // head anatomy: muzzle, beak, jaw, eyes, ears, antennae, tusks, antlers, horns
+    // explicit limb pairs: limbs / limbPairCount + foot descriptors
+    // flight/tail/appendages: wings / wingPairCount, tail, spines, insect
+    void sanitize();
+    uint64_t contentHash() const;
+};
+
+const std::vector<WildlifeSpeciesAnatomy>& defaultWildlifeSpeciesAnatomies();
+const WildlifeSpeciesAnatomy* defaultWildlifeSpeciesAnatomyById(const char* id);
+void applyWildlifeProfileAnatomyFlags(WildlifeSpeciesAnatomy& anatomy,
+                                      const WildlifeSpeciesProfile& profile);
+WildlifeSpeciesAnatomy resolveWildlifeSpeciesAnatomy(
+    const WildlifeSpeciesProfile& profile,
+    const WildlifeSpeciesAnatomy* anatomyOverride = nullptr);
+```
+
+- Descriptor headers under `anatomy/`: `WildlifeAnatomyLimits.hpp`,
+  `WildlifeBeakKind.hpp`, `WildlifeFootKind.hpp`, `WildlifeLimbPairId.hpp`,
+  `WildlifeWingKind.hpp`, `WildlifeEllipsoidPart.hpp`,
+  `WildlifeTaperedNode.hpp`, `WildlifeTaperedChain.hpp`,
+  `WildlifeMuzzleSpec.hpp`, `WildlifeBeakSpec.hpp`, `WildlifeJawSpec.hpp`,
+  `WildlifeEyeSpec.hpp`, `WildlifeEarSpec.hpp`, `WildlifeAntennaSpec.hpp`,
+  `WildlifeTuskSpec.hpp`, `WildlifeAntlerTine.hpp`, `WildlifeAntlerSpec.hpp`,
+  `WildlifeHornSpec.hpp`, `WildlifeFootSpec.hpp`,
+  `WildlifeLimbPairSpec.hpp`, `WildlifeWingSpec.hpp`, `WildlifeTailSpec.hpp`,
+  `WildlifeSpineSpec.hpp`, `WildlifeInsectBodySpec.hpp`.
+- Positions/centers are normalized `(L,H,L)` anatomical coordinates; radii
+  normalized `(L,H,L)` for ellipsoids and `L` for capsule radii/lengths.
+  Palette slots are explicit `WildlifePaletteSlot` values; `lodMask` bits
+  select near/mid/far emission; repeated features are bounded by limits.
+- `resolveWildlifeSpeciesAnatomy()` selects the explicit 13-species default
+  by profile id (or sanitized generic fallback for custom ids / supplied
+  override), applies profile `hasEars/hasTail/hasAntlers/hasHorns/hasWings`
+  flags, sanitizes and returns a value whose `contentHash()` invalidates the
+  renderer pose cache on any anatomy/material/LOD edit.
+
 ## `WildlifeConfig.hpp/.cpp`
 
 ```cpp

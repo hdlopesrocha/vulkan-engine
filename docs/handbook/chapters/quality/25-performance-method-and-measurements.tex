@@ -1314,6 +1314,27 @@ Host wall times are host-dependent; counts/memory are in the report tables.}
 \paragraph{Task 02 wildlife material/numerical foundation measurements.}
 The Task 02 foundation preserves the Phase 15 shared GPU budget: 192\,B \code{DynamicSdfBodyGpu} records, 2048-body/393,216\,B fixed per-slot capacity and identical per-species primitive counts (7--12 near bodies; 120 near bodies = 23,040\,B for the 13-species overview, 91 mid = 17,472\,B, 22 far = 4,224\,B). A local CPU harness on the AMD Ryzen 9 6900HX measured the 13-species near overview fresh rebuild at 8.47\,$\mu$s/frame versus 1.064\,$\mu$s/frame reused cache over 300 iterations (host-dependent). SPIR-V size changes are +20\,B solid full/flat (1,859,540$\to$1,859,560\,B; 1,596,368$\to$1,596,388\,B), +180\,B water full/flat (1,665,100$\to$1,665,280\,B; 1,361,832$\to$1,362,012\,B) and 0\,B trace (initial larger branch crossed the RADV flat ACO cliff; branchless mix plus redundant skin-default removal recovered headroom); no new pass, binding, uniform or per-animal GPU allocation is introduced. Evidence lives in \fpath{docs/reports/wildlife_anatomy_biomechanics_task02_assets/metadata/} and the Task 02 report.
 
+
+\paragraph{Task 03 wildlife anatomy schema/builder measurements.}
+On the same 13-animal one-per-species near overview protocol (300 iterations,
+AMD Ryzen 9 6900HX/Radeon 680M host) the explicit anatomy raises near bodies
+from Task 02's 120 generic primitives (23,040\,B) to 749 species-specific
+primitives (143,808\,B; mid 483 = 92,736\,B, far 196 = 37,632\,B), still
+36.6\% of the unchanged fixed 2048-body/393,216\,B per-slot shared capacity.
+Fresh overview rebuild measures 85.86\,$\mu$s/frame versus 14.55\,$\mu$s/
+frame cached reuse (Task 02: 8.47/1.064\,$\mu$s/frame on the much smaller
+generic primitive set; measured host-dependent). Per-species near builder
+medians are 2.6--30.1\,$\mu$s/animal (hedgehog/lizard/deer largest); worst-case
+near budget is hedgehog 91 primitives -> 22 animals within the 2048-record
+shared cap (deer 28, roe 35, boar 37, hare 39, wolf 31, fox 32, pheasant 38,
+mallard 47, hawk 37, lizard 28, frog 48, bee 73). Renderer pose cache still
+reuses unchanged animals byte-identically; no new GPU resource/pass/pipeline/
+binding/per-animal allocation or record growth was added (\code{DynamicSdfBodyGpu}
+192\,B; schema definition 2,968\,B/species in static CPU catalogue). Details
+and per-species/lod tables are in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/metadata/measurements.json}
+and \fpath{docs/reports/wildlife_anatomy_biomechanics_task03_species_anatomy.tex}.
+
 \section{Insect ecology measurements (Phase 16)}
 
 \fpath{scripts/bench_insect_ecology.sh} writes

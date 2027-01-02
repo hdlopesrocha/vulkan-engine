@@ -1,0 +1,45 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task03-build-summary-v1",
+  "cleanBuild": {
+    "command": "flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -c \"cd /tmp/opencode/wildlife-task03-wt && ALERT_MODE=off make -j8 debug\"",
+    "exitCode": 0,
+    "log": "metadata/build_clean.log",
+    "preExistingUnrelatedWarnings": 14,
+    "taskTouchedSourceWarnings": 0,
+    "taskWarningLines": [],
+    "warningFiles": [
+      "src/core/animation/AnimationCommand.cpp",
+      "src/core/clothing/GarmentDefinition.cpp",
+      "src/core/clothing/GarmentFabricProfile.cpp",
+      "src/geometry/octree/compression/SdfFourierCompressor.cpp",
+      "src/world/architecture/ArchitectureValidator.cpp",
+      "src/world/botanical/BotanicalSpeciesDefinition.cpp",
+      "src/world/civilizations/GardenGenerator.cpp",
+      "src/world/trees/document/TreeAssetBindingMigration.cpp"
+    ],
+    "warningFilesAreUnrelatedToTask03": true
+  },
+  "incrementalFinalBuild": {
+    "command": "flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -c \"cd /tmp/opencode/wildlife-task03-wt && ALERT_MODE=off make -j8 debug\"",
+    "exitCode": 0,
+    "log": "metadata/build_incremental.log",
+    "warnings": 0
+  },
+  "shaders": {
+    "command": "flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -c \"cd /tmp/opencode/wildlife-task03-wt && ALERT_MODE=off make -j8 shaders\"",
+    "exitCode": 0,
+    "shaderCount": 87,
+    "log": "metadata/make_shaders.log",
+    "spirvValCount": 87,
+    "spirvValExitCode": 0,
+    "spirvValLog": "metadata/spirv_val.log"
+  },
+  "makeDocs": {
+    "command": "ALERT_MODE=off make docs",
+    "exitCode": 0,
+    "log": "metadata/make_docs.log",
+    "output": "logs/handbook/main.pdf"
+  },
+  "taskSourceCompileCommand": "g++ -std=c++23 -O0 -g -DDEBUG -Wall -Wextra -Wshadow ... (new schema/catalog/builder/renderer translation units)",
+  "taskSourceWarnings": 0
+}

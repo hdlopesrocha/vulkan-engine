@@ -1,0 +1,2094 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task03-body-budget-v1",
+  "note": "Measured Task 03 WildlifeAnatomyBuilder/Resolved catalogue on default 13 profiles; same 192 B DynamicSdfBodyGpu record and 2048-body shared cap as Task 02.",
+  "recordBytes": 192,
+  "capacityBodies": 2048,
+  "capacityBytes": 393216,
+  "overview": {
+    "animals": 13,
+    "nearBodies": 749,
+    "midBodies": 483,
+    "farBodies": 196,
+    "nearBytes": 143808,
+    "midBytes": 92736,
+    "farBytes": 37632,
+    "nearCapacityFraction": 0.365722656,
+    "freshBuildBodies": 749,
+    "cachedStats": {
+      "visible": 13,
+      "updated": 0,
+      "reused": 13,
+      "near": 13
+    }
+  },
+  "occupancy": {
+    "maxNearPrimitivesPerAnimal": 91,
+    "minNearAnimalsWithin2048": 22,
+    "nearAnimalsWithin2048BySpecies": [
+      28,
+      35,
+      37,
+      39,
+      31,
+      32,
+      38,
+      47,
+      37,
+      22,
+      28,
+      48,
+      73
+    ]
+  },
+  "timing": {
+    "iterations": 300,
+    "overviewAnimals": 13,
+    "overviewBodies": 749,
+    "freshBuildUsPerFrame": 85.85756,
+    "cachedBuildUsPerFrame": 14.5546367,
+    "recordWriteBytesPerFrame": 143808
+  },
+  "species": [
+    {
+      "id": "red_deer",
+      "contentHash": "c36046af591119cc",
+      "summary": {
+        "torsoParts": 3,
+        "headParts": 2,
+        "limbPairs": 2,
+        "wingPairs": 0,
+        "antlerTines": 4,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": false,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 24.9885833
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 72,
+          "ellipsoids": 31,
+          "capsules": 41,
+          "bytes": 13824,
+          "boundsMin": [
+            -0.886397958,
+            -0.00118499668,
+            -0.554541767
+          ],
+          "boundsMax": [
+            1.04265404,
+            1.71831524,
+            0.554541767
+          ],
+          "paletteSlots": [
+            25,
+            9,
+            38
+          ],
+          "categories": {
+            "torso": 3,
+            "neck": 2,
+            "head": 2,
+            "muzzle": 4,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 4,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 24,
+            "horns": 0,
+            "limbSegments": 20,
+            "feet": 8,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 3,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 48,
+          "ellipsoids": 17,
+          "capsules": 31,
+          "bytes": 9216,
+          "boundsMin": [
+            -0.886397958,
+            -0.00118499668,
+            -0.478620023
+          ],
+          "boundsMax": [
+            1.04265404,
+            1.65376246,
+            0.478620023
+          ],
+          "paletteSlots": [
+            17,
+            7,
+            24
+          ],
+          "categories": {
+            "torso": 3,
+            "neck": 2,
+            "head": 2,
+            "muzzle": 4,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 2,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 14,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 4,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 3,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 18,
+          "ellipsoids": 7,
+          "capsules": 11,
+          "bytes": 3456,
+          "boundsMin": [
+            -0.886397958,
+            -0.0118929967,
+            -0.484623998
+          ],
+          "boundsMax": [
+            1.04265404,
+            1.63962913,
+            0.484623998
+          ],
+          "paletteSlots": [
+            7,
+            4,
+            7
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 2,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 2,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 4,
+            "horns": 0,
+            "limbSegments": 4,
+            "feet": 0,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 2,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "roe_deer",
+      "contentHash": "2e2cffccd1aa03ab",
+      "summary": {
+        "torsoParts": 3,
+        "headParts": 1,
+        "limbPairs": 2,
+        "wingPairs": 0,
+        "antlerTines": 2,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": false,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 14.015575
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 57,
+          "ellipsoids": 29,
+          "capsules": 28,
+          "bytes": 10944,
+          "boundsMin": [
+            -0.391060024,
+            0.000231997576,
+            -0.19950664
+          ],
+          "boundsMax": [
+            0.53967005,
+            0.860308588,
+            0.19950664
+          ],
+          "paletteSlots": [
+            25,
+            7,
+            25
+          ],
+          "categories": {
+            "torso": 3,
+            "neck": 2,
+            "head": 1,
+            "muzzle": 3,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 4,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 12,
+            "horns": 0,
+            "limbSegments": 20,
+            "feet": 8,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 2,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 39,
+          "ellipsoids": 15,
+          "capsules": 24,
+          "bytes": 7488,
+          "boundsMin": [
+            -0.391060024,
+            0.000231997576,
+            -0.200500593
+          ],
+          "boundsMax": [
+            0.53967005,
+            0.861366034,
+            0.200500593
+          ],
+          "paletteSlots": [
+            17,
+            5,
+            17
+          ],
+          "categories": {
+            "torso": 3,
+            "neck": 2,
+            "head": 1,
+            "muzzle": 3,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 2,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 8,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 4,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 2,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 18,
+          "ellipsoids": 7,
+          "capsules": 11,
+          "bytes": 3456,
+          "boundsMin": [
+            -0.391060024,
+            -0.00544480234,
+            -0.190750003
+          ],
+          "boundsMax": [
+            0.53967005,
+            0.832774818,
+            0.190750003
+          ],
+          "paletteSlots": [
+            7,
+            5,
+            6
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 2,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 2,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 4,
+            "horns": 0,
+            "limbSegments": 4,
+            "feet": 0,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 2,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "wild_boar",
+      "contentHash": "bc3218209852bcdd",
+      "summary": {
+        "torsoParts": 4,
+        "headParts": 1,
+        "limbPairs": 2,
+        "wingPairs": 0,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": false,
+        "hasTusks": true,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 4.50330833
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 54,
+          "ellipsoids": 31,
+          "capsules": 23,
+          "bytes": 10368,
+          "boundsMin": [
+            -0.578351498,
+            -0.0260360036,
+            -0.314170003
+          ],
+          "boundsMax": [
+            0.822426021,
+            0.751870036,
+            0.314170003
+          ],
+          "paletteSlots": [
+            44,
+            6,
+            4
+          ],
+          "categories": {
+            "torso": 4,
+            "neck": 2,
+            "head": 1,
+            "muzzle": 4,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 6,
+            "antennae": 0,
+            "tusks": 4,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 20,
+            "feet": 8,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 3,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 40,
+          "ellipsoids": 17,
+          "capsules": 23,
+          "bytes": 7680,
+          "boundsMin": [
+            -0.578351498,
+            -0.0260360036,
+            -0.314170003
+          ],
+          "boundsMax": [
+            0.822426021,
+            0.751870036,
+            0.314170003
+          ],
+          "paletteSlots": [
+            32,
+            4,
+            4
+          ],
+          "categories": {
+            "torso": 4,
+            "neck": 2,
+            "head": 1,
+            "muzzle": 4,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 4,
+            "antennae": 0,
+            "tusks": 4,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 4,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 3,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 17,
+          "ellipsoids": 6,
+          "capsules": 11,
+          "bytes": 3264,
+          "boundsMin": [
+            -0.577229977,
+            -0.0319540016,
+            -0.314170003
+          ],
+          "boundsMax": [
+            0.819150031,
+            0.751870036,
+            0.314170003
+          ],
+          "paletteSlots": [
+            12,
+            3,
+            2
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 2,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 4,
+            "antennae": 0,
+            "tusks": 2,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 4,
+            "feet": 0,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 1,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "european_hare",
+      "contentHash": "cb1efb52b77f8b84",
+      "summary": {
+        "torsoParts": 2,
+        "headParts": 2,
+        "limbPairs": 2,
+        "wingPairs": 0,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": false,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 4.651175
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 52,
+          "ellipsoids": 25,
+          "capsules": 27,
+          "bytes": 9984,
+          "boundsMin": [
+            -0.208183557,
+            -0.00619919877,
+            -0.100581996
+          ],
+          "boundsMax": [
+            0.234608382,
+            0.400379211,
+            0.100581996
+          ],
+          "paletteSlots": [
+            41,
+            8,
+            3
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 2,
+            "muzzle": 3,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 4,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 20,
+            "feet": 16,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 2,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 30,
+          "ellipsoids": 15,
+          "capsules": 15,
+          "bytes": 5760,
+          "boundsMin": [
+            -0.208183557,
+            -0.00619919877,
+            -0.100581996
+          ],
+          "boundsMax": [
+            0.234608382,
+            0.400379211,
+            0.100581996
+          ],
+          "paletteSlots": [
+            21,
+            6,
+            3
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 2,
+            "muzzle": 3,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 2,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 4,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 2,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 13,
+          "ellipsoids": 6,
+          "capsules": 7,
+          "bytes": 2496,
+          "boundsMin": [
+            -0.205585212,
+            -0.00862199906,
+            -0.100581996
+          ],
+          "boundsMax": [
+            0.234608382,
+            0.400379211,
+            0.100581996
+          ],
+          "paletteSlots": [
+            9,
+            4,
+            0
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 2,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 2,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 4,
+            "feet": 0,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 1,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "gray_wolf",
+      "contentHash": "134c84983c528361",
+      "summary": {
+        "torsoParts": 4,
+        "headParts": 2,
+        "limbPairs": 2,
+        "wingPairs": 0,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": false,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 6.49199167
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 66,
+          "ellipsoids": 30,
+          "capsules": 36,
+          "bytes": 12672,
+          "boundsMin": [
+            -0.960759997,
+            -0.00901000015,
+            -0.264747381
+          ],
+          "boundsMax": [
+            0.909489989,
+            0.98076582,
+            0.264747381
+          ],
+          "paletteSlots": [
+            51,
+            7,
+            8
+          ],
+          "categories": {
+            "torso": 4,
+            "neck": 2,
+            "head": 2,
+            "muzzle": 4,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 6,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 20,
+            "feet": 20,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 6,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 40,
+          "ellipsoids": 20,
+          "capsules": 20,
+          "bytes": 7680,
+          "boundsMin": [
+            -0.960759997,
+            -0.00901000015,
+            -0.263110012
+          ],
+          "boundsMax": [
+            0.909489989,
+            0.98076582,
+            0.263110012
+          ],
+          "paletteSlots": [
+            27,
+            5,
+            8
+          ],
+          "categories": {
+            "torso": 4,
+            "neck": 2,
+            "head": 2,
+            "muzzle": 4,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 4,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 4,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 6,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 16,
+          "ellipsoids": 7,
+          "capsules": 9,
+          "bytes": 3072,
+          "boundsMin": [
+            -0.960759997,
+            -0.0156589989,
+            -0.245037988
+          ],
+          "boundsMax": [
+            0.907030046,
+            0.98076582,
+            0.245037988
+          ],
+          "paletteSlots": [
+            8,
+            3,
+            5
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 2,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 4,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 4,
+            "feet": 0,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 2,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "red_fox",
+      "contentHash": "405d93de01793112",
+      "summary": {
+        "torsoParts": 4,
+        "headParts": 2,
+        "limbPairs": 2,
+        "wingPairs": 0,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": false,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 5.58114167
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 63,
+          "ellipsoids": 30,
+          "capsules": 33,
+          "bytes": 12096,
+          "boundsMin": [
+            -0.688022792,
+            -0.00115020014,
+            -0.123737387
+          ],
+          "boundsMax": [
+            0.512670875,
+            0.552925527,
+            0.123737387
+          ],
+          "paletteSlots": [
+            53,
+            7,
+            3
+          ],
+          "categories": {
+            "torso": 4,
+            "neck": 2,
+            "head": 2,
+            "muzzle": 3,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 6,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 20,
+            "feet": 16,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 8,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 41,
+          "ellipsoids": 20,
+          "capsules": 21,
+          "bytes": 7872,
+          "boundsMin": [
+            -0.688022792,
+            -0.00115020014,
+            -0.123737387
+          ],
+          "boundsMax": [
+            0.512670875,
+            0.552925527,
+            0.123737387
+          ],
+          "paletteSlots": [
+            33,
+            5,
+            3
+          ],
+          "categories": {
+            "torso": 4,
+            "neck": 2,
+            "head": 2,
+            "muzzle": 3,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 4,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 4,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 8,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 16,
+          "ellipsoids": 7,
+          "capsules": 9,
+          "bytes": 3072,
+          "boundsMin": [
+            -0.688022792,
+            -0.00449355971,
+            -0.123737387
+          ],
+          "boundsMax": [
+            0.510131598,
+            0.552925527,
+            0.123737387
+          ],
+          "paletteSlots": [
+            13,
+            3,
+            0
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 2,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 4,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 4,
+            "feet": 0,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 2,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "pheasant",
+      "contentHash": "75aa4d77c1d9a094",
+      "summary": {
+        "torsoParts": 2,
+        "headParts": 1,
+        "limbPairs": 1,
+        "wingPairs": 1,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": true,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 5.53321667
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 53,
+          "ellipsoids": 26,
+          "capsules": 27,
+          "bytes": 10176,
+          "boundsMin": [
+            -0.376735389,
+            -0.000593199802,
+            -0.116853759
+          ],
+          "boundsMax": [
+            0.244195521,
+            0.333550036,
+            0.150978744
+          ],
+          "paletteSlots": [
+            37,
+            7,
+            9
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 2,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 2,
+            "jaw": 1,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 10,
+            "feet": 14,
+            "wings": 12,
+            "wingFeathers": 8,
+            "tail": 7,
+            "tailFeathers": 6,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 37,
+          "ellipsoids": 18,
+          "capsules": 19,
+          "bytes": 7104,
+          "boundsMin": [
+            -0.370629013,
+            -0.000593199802,
+            -0.116853759
+          ],
+          "boundsMax": [
+            0.244195521,
+            0.333550036,
+            0.150978744
+          ],
+          "paletteSlots": [
+            25,
+            5,
+            7
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 2,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 2,
+            "jaw": 1,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 6,
+            "feet": 6,
+            "wings": 10,
+            "wingFeathers": 6,
+            "tail": 5,
+            "tailFeathers": 4,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 14,
+          "ellipsoids": 7,
+          "capsules": 7,
+          "bytes": 2688,
+          "boundsMin": [
+            -0.33588022,
+            -0.00299391965,
+            -0.10245502
+          ],
+          "boundsMax": [
+            0.244195521,
+            0.333550036,
+            0.110845916
+          ],
+          "paletteSlots": [
+            11,
+            2,
+            1
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 1,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 2,
+            "feet": 0,
+            "wings": 4,
+            "wingFeathers": 2,
+            "tail": 3,
+            "tailFeathers": 2,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "mallard_duck",
+      "contentHash": "bce9e43e25494d20",
+      "summary": {
+        "torsoParts": 2,
+        "headParts": 1,
+        "limbPairs": 1,
+        "wingPairs": 1,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": true,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 4.21875833
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 43,
+          "ellipsoids": 29,
+          "capsules": 14,
+          "bytes": 8256,
+          "boundsMin": [
+            -0.304537833,
+            -0.000948399655,
+            -0.113946289
+          ],
+          "boundsMax": [
+            0.231717139,
+            0.267430007,
+            0.144768849
+          ],
+          "paletteSlots": [
+            16,
+            3,
+            24
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 2,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 2,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 10,
+            "feet": 8,
+            "wings": 12,
+            "wingFeathers": 8,
+            "tail": 4,
+            "tailFeathers": 2,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 30,
+          "ellipsoids": 16,
+          "capsules": 14,
+          "bytes": 5760,
+          "boundsMin": [
+            -0.304537833,
+            -0.000948399655,
+            -0.113946289
+          ],
+          "boundsMax": [
+            0.231717139,
+            0.267430007,
+            0.144768849
+          ],
+          "paletteSlots": [
+            15,
+            3,
+            12
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 2,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 2,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 6,
+            "feet": 2,
+            "wings": 10,
+            "wingFeathers": 6,
+            "tail": 3,
+            "tailFeathers": 1,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 13,
+          "ellipsoids": 7,
+          "capsules": 6,
+          "bytes": 2496,
+          "boundsMin": [
+            -0.209169984,
+            -0.00295575964,
+            -0.100940987
+          ],
+          "boundsMax": [
+            0.231717139,
+            0.267430007,
+            0.10851986
+          ],
+          "paletteSlots": [
+            7,
+            2,
+            4
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 2,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 2,
+            "feet": 0,
+            "wings": 4,
+            "wingFeathers": 2,
+            "tail": 1,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "common_hawk",
+      "contentHash": "4bd4fdbda985791d",
+      "summary": {
+        "torsoParts": 3,
+        "headParts": 1,
+        "limbPairs": 1,
+        "wingPairs": 1,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": true,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 5.72559167
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 55,
+          "ellipsoids": 28,
+          "capsules": 27,
+          "bytes": 10560,
+          "boundsMin": [
+            -0.338159472,
+            -0.000876400387,
+            -0.115629211
+          ],
+          "boundsMax": [
+            0.209136277,
+            0.296286017,
+            0.150596827
+          ],
+          "paletteSlots": [
+            27,
+            7,
+            21
+          ],
+          "categories": {
+            "torso": 3,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 3,
+            "jaw": 1,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 10,
+            "feet": 14,
+            "wings": 14,
+            "wingFeathers": 10,
+            "tail": 6,
+            "tailFeathers": 5,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 41,
+          "ellipsoids": 18,
+          "capsules": 23,
+          "bytes": 7872,
+          "boundsMin": [
+            -0.338159472,
+            -0.000876400387,
+            -0.115629211
+          ],
+          "boundsMax": [
+            0.209136277,
+            0.296286017,
+            0.150596827
+          ],
+          "paletteSlots": [
+            21,
+            5,
+            15
+          ],
+          "categories": {
+            "torso": 3,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 3,
+            "jaw": 1,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 6,
+            "feet": 10,
+            "wings": 10,
+            "wingFeathers": 6,
+            "tail": 4,
+            "tailFeathers": 3,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 15,
+          "ellipsoids": 7,
+          "capsules": 8,
+          "bytes": 2880,
+          "boundsMin": [
+            -0.228878826,
+            -0.0031588003,
+            -0.0964594111
+          ],
+          "boundsMax": [
+            0.209588766,
+            0.296286017,
+            0.105630942
+          ],
+          "paletteSlots": [
+            13,
+            0,
+            2
+          ],
+          "categories": {
+            "torso": 2,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 2,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 2,
+            "feet": 0,
+            "wings": 4,
+            "wingFeathers": 2,
+            "tail": 3,
+            "tailFeathers": 2,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "hedgehog",
+      "contentHash": "20bbe44980d73772",
+      "summary": {
+        "torsoParts": 1,
+        "headParts": 1,
+        "limbPairs": 2,
+        "wingPairs": 0,
+        "antlerTines": 0,
+        "spineNear": 52,
+        "spineMid": 20,
+        "spineFar": 6,
+        "insectStripesNear": 0,
+        "hasBeak": false,
+        "hasTusks": false,
+        "hasSpines": true,
+        "hasInsectBody": false,
+        "nearBuildUs": 17.6524583
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 91,
+          "ellipsoids": 12,
+          "capsules": 79,
+          "bytes": 17472,
+          "boundsMin": [
+            -0.126906693,
+            -0.000537999673,
+            -0.0999549925
+          ],
+          "boundsMax": [
+            0.137265995,
+            0.199556887,
+            0.0917197317
+          ],
+          "paletteSlots": [
+            31,
+            3,
+            57
+          ],
+          "categories": {
+            "torso": 1,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 3,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 2,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 16,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 1,
+            "tailFeathers": 0,
+            "spines": 52,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 47,
+          "ellipsoids": 12,
+          "capsules": 35,
+          "bytes": 9024,
+          "boundsMin": [
+            -0.118753538,
+            -0.000537999673,
+            -0.0953004062
+          ],
+          "boundsMax": [
+            0.137265995,
+            0.195463061,
+            0.0981336087
+          ],
+          "paletteSlots": [
+            19,
+            3,
+            25
+          ],
+          "categories": {
+            "torso": 1,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 3,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 2,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 4,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 1,
+            "tailFeathers": 0,
+            "spines": 20,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 16,
+          "ellipsoids": 3,
+          "capsules": 13,
+          "bytes": 3072,
+          "boundsMin": [
+            -0.115768813,
+            -0.00163239951,
+            -0.0685539916
+          ],
+          "boundsMax": [
+            0.136750802,
+            0.187804446,
+            0.087099202
+          ],
+          "paletteSlots": [
+            7,
+            3,
+            6
+          ],
+          "categories": {
+            "torso": 1,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 2,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 4,
+            "feet": 0,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 1,
+            "tailFeathers": 0,
+            "spines": 6,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "common_lizard",
+      "contentHash": "dd1a8bcf2a041440",
+      "summary": {
+        "torsoParts": 4,
+        "headParts": 1,
+        "limbPairs": 2,
+        "wingPairs": 0,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": false,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 30.1088417
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 73,
+          "ellipsoids": 22,
+          "capsules": 51,
+          "bytes": 14016,
+          "boundsMin": [
+            -0.171667203,
+            0.000801600108,
+            -0.0764594898
+          ],
+          "boundsMax": [
+            0.105697997,
+            0.0554819964,
+            0.0764594898
+          ],
+          "paletteSlots": [
+            52,
+            2,
+            19
+          ],
+          "categories": {
+            "torso": 4,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 4,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 20,
+            "feet": 36,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 5,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 41,
+          "ellipsoids": 14,
+          "capsules": 27,
+          "bytes": 7872,
+          "boundsMin": [
+            -0.171667203,
+            0.000801600108,
+            -0.07331267
+          ],
+          "boundsMax": [
+            0.105697997,
+            0.0554819964,
+            0.0736603066
+          ],
+          "paletteSlots": [
+            36,
+            2,
+            3
+          ],
+          "categories": {
+            "torso": 4,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 4,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 12,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 5,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 13,
+          "ellipsoids": 6,
+          "capsules": 7,
+          "bytes": 2496,
+          "boundsMin": [
+            -0.173691198,
+            0.000250160112,
+            -0.0719016045
+          ],
+          "boundsMax": [
+            0.105697997,
+            0.0554819964,
+            0.0719016045
+          ],
+          "paletteSlots": [
+            12,
+            1,
+            0
+          ],
+          "categories": {
+            "torso": 4,
+            "neck": 1,
+            "head": 1,
+            "muzzle": 2,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 0,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 4,
+            "feet": 0,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 1,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "common_frog",
+      "contentHash": "08d6a1424778b213",
+      "summary": {
+        "torsoParts": 1,
+        "headParts": 2,
+        "limbPairs": 2,
+        "wingPairs": 0,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 0,
+        "hasBeak": false,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": false,
+        "nearBuildUs": 12.4510417
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 42,
+          "ellipsoids": 24,
+          "capsules": 18,
+          "bytes": 8064,
+          "boundsMin": [
+            -0.0317859985,
+            -0.00175739988,
+            -0.0344398357
+          ],
+          "boundsMax": [
+            0.0447700024,
+            0.0564019978,
+            0.0344398357
+          ],
+          "paletteSlots": [
+            33,
+            7,
+            2
+          ],
+          "categories": {
+            "torso": 1,
+            "neck": 0,
+            "head": 2,
+            "muzzle": 0,
+            "beak": 0,
+            "jaw": 1,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 20,
+            "feet": 16,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 0,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 22,
+          "ellipsoids": 10,
+          "capsules": 12,
+          "bytes": 4224,
+          "boundsMin": [
+            -0.0317859985,
+            -0.00175739988,
+            -0.0344398357
+          ],
+          "boundsMax": [
+            0.0447700024,
+            0.0564019978,
+            0.0344398357
+          ],
+          "paletteSlots": [
+            19,
+            1,
+            2
+          ],
+          "categories": {
+            "torso": 1,
+            "neck": 0,
+            "head": 2,
+            "muzzle": 0,
+            "beak": 0,
+            "jaw": 1,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 4,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 0,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 9,
+          "ellipsoids": 5,
+          "capsules": 4,
+          "bytes": 1728,
+          "boundsMin": [
+            -0.0317859985,
+            -0.00221979991,
+            -0.0306099989
+          ],
+          "boundsMax": [
+            0.0447700024,
+            0.0564019978,
+            0.0306099989
+          ],
+          "paletteSlots": [
+            6,
+            1,
+            2
+          ],
+          "categories": {
+            "torso": 1,
+            "neck": 0,
+            "head": 1,
+            "muzzle": 0,
+            "beak": 0,
+            "jaw": 1,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 0,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 4,
+            "feet": 0,
+            "wings": 0,
+            "wingFeathers": 0,
+            "tail": 0,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "bumblebee",
+      "contentHash": "877c0452ecddbf23",
+      "summary": {
+        "torsoParts": 0,
+        "headParts": 0,
+        "limbPairs": 3,
+        "wingPairs": 2,
+        "antlerTines": 0,
+        "spineNear": 0,
+        "spineMid": 0,
+        "spineFar": 0,
+        "insectStripesNear": 3,
+        "hasBeak": false,
+        "hasTusks": false,
+        "hasSpines": false,
+        "hasInsectBody": true,
+        "nearBuildUs": 2.56564167
+      },
+      "lods": [
+        {
+          "lod": 0,
+          "name": "near",
+          "total": 28,
+          "ellipsoids": 12,
+          "capsules": 16,
+          "bytes": 5376,
+          "boundsMin": [
+            -0.0096208062,
+            0.00216849986,
+            -0.0106922267
+          ],
+          "boundsMax": [
+            0.00958171766,
+            0.0190826207,
+            0.0106922267
+          ],
+          "paletteSlots": [
+            2,
+            22,
+            4
+          ],
+          "categories": {
+            "torso": 0,
+            "neck": 0,
+            "head": 0,
+            "muzzle": 0,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 4,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 0,
+            "wings": 4,
+            "wingFeathers": 4,
+            "tail": 0,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 6
+          }
+        },
+        {
+          "lod": 1,
+          "name": "mid",
+          "total": 27,
+          "ellipsoids": 11,
+          "capsules": 16,
+          "bytes": 5184,
+          "boundsMin": [
+            -0.0096208062,
+            0.00216849986,
+            -0.0106922267
+          ],
+          "boundsMax": [
+            0.00958171766,
+            0.0190826207,
+            0.0106922267
+          ],
+          "paletteSlots": [
+            2,
+            21,
+            4
+          ],
+          "categories": {
+            "torso": 0,
+            "neck": 0,
+            "head": 0,
+            "muzzle": 0,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 4,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 12,
+            "feet": 0,
+            "wings": 4,
+            "wingFeathers": 4,
+            "tail": 0,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 5
+          }
+        },
+        {
+          "lod": 2,
+          "name": "far",
+          "total": 18,
+          "ellipsoids": 10,
+          "capsules": 8,
+          "bytes": 3456,
+          "boundsMin": [
+            -0.0096208062,
+            0.00209959992,
+            -0.0106922267
+          ],
+          "boundsMax": [
+            0.00960910134,
+            0.0190826207,
+            0.0106922267
+          ],
+          "paletteSlots": [
+            2,
+            12,
+            4
+          ],
+          "categories": {
+            "torso": 0,
+            "neck": 0,
+            "head": 0,
+            "muzzle": 0,
+            "beak": 0,
+            "jaw": 0,
+            "eyes": 2,
+            "ears": 0,
+            "antennae": 2,
+            "tusks": 0,
+            "antlers": 0,
+            "horns": 0,
+            "limbSegments": 6,
+            "feet": 0,
+            "wings": 4,
+            "wingFeathers": 4,
+            "tail": 0,
+            "tailFeathers": 0,
+            "spines": 0,
+            "insect": 4
+          }
+        }
+      ]
+    }
+  ]
+}

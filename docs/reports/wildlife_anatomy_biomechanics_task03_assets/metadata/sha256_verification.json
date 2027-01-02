@@ -1,0 +1,34 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task03-sha256-verification-v1",
+  "checks": [
+    {
+      "check": "captures jpg/source PNG hashes match metadata",
+      "ok": true,
+      "detail": "34 views; mismatches=0"
+    },
+    {
+      "check": "supplementary jpg/source PNG hashes match metadata",
+      "ok": true,
+      "detail": "52 views; mismatches=0"
+    },
+    {
+      "check": "frozen camera config identical to baseline Task01 manifest",
+      "ok": true,
+      "detail": {
+        "baseline": "91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081",
+        "copy": "91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081"
+      }
+    },
+    {
+      "check": "supplementary camera config hash matches metadata",
+      "ok": true,
+      "detail": "90ec92a4279b20c9c42cb8a532dffa625b710ffbdf58141ba9ebfe9647aba23e"
+    },
+    {
+      "check": "Task02 predecessor evidence directory present/unmodified",
+      "ok": true,
+      "detail": "34 jpgs"
+    }
+  ],
+  "allOk": true
+}

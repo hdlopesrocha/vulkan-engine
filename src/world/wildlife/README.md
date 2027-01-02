@@ -53,6 +53,7 @@ per-animal GPU allocations are created by this module.
 | `WildlifeSpatialGrid.hpp/.cpp` | Uniform spatial hash/grid for bounded local perception, group and avoidance neighbourhood queries. |
 | `WildlifeDebugChannel.hpp` | 12 CPU diagnostic channels: animal positions, movement directions, home ranges, herd/flock boundaries, migration routes, perception ranges, food availability, habitat suitability, predator-prey relationships, population density, health/energy and water availability. |
 | `WildlifeDebugMap.hpp/.cpp` | CPU PPM/preview renderer over real persistent wildlife/environment state for all 12 channels. |
+| `anatomy/` | Data-driven species-specific anatomy schema (Task 03): normalized body-plan/head/muzzle-beak-jaw-eyes-ears-antennae-tusks-antlers/horns/limb-topology/feet-wings/tail/spines/insect descriptors, fixed bounded arrays and limits, `WildlifeSpeciesAnatomy::sanitize()`/explicit-field `contentHash()`, immutable 13-species explicit anatomy catalogue and profile-flag/override resolver; no GPU emission (see [anatomy/README.md](anatomy/README.md) and [anatomy/API.md](anatomy/API.md)). |
 | `WildlifeWorld.hpp/.cpp` | Persistent deterministic simulation owner: initialization from existing environment/ecology and profiles, cached environment/forage/habitat queries, needs-driven deterministic utility/hierarchical decisions with hysteresis, terrain-aware movement/traversability, groups/cohesion/separation/alignment/alarm/defence, predator-prey detection/stalking/pursuit/escape/kills/carcasses/scavenging, bounded per-cell ecological impacts (grazing/browsing/fruit/seed/insect/aquatic, seed dispersal/pollination/rooting/nutrients/litter), reproduction/gestation/birth/parental care/ageing/growth/starvation/dehydration/disease/injury/age mortality, density-dependent carrying regulation, migration/routes/region-boundary transfers, hierarchical detailed/cohort/statistical conversions preserving count/biomass/age distributions, climate/disturbance response, cached metrics, samples/inspection, snapshots, versioned serialization/deserialization, checkpoints/reset/replay/pause/resume/cancel/progress and memory accounting. `renderScaleForMass(bodyMassKg, adultReferenceMassKg)` computes the independent renderer growth scale as `clamp(cbrt(bodyMass / adultReferenceMass), 1e-3, 16)` with a finite adult reference mapping to 1.0 and no biological 0.02 kg floor. |
 
 ## Integration points
@@ -74,13 +75,20 @@ per-animal GPU allocations are created by this module.
   ecological world and before placement. `SceneContentBuilder`/
   `SceneDocumentScene` forward world and snapshot to `MyApp`/widget.
 - **Renderer:** `src/render/passes/wildlife/WildlifeRenderer` batches near/mid/
-  far procedural animal primitives and aggregate markers into the existing
-  shared `DynamicSdfBodyGpu` override (`OctreeRaymarchRenderer`), with
-  species/representation grouping, frustum culling, distance/quality LOD,
-  stable-id pose caching (signature includes aggregate flag/count and
-  material/anatomy profile inputs), shared body cap and wildlife-specific RGB
-  palette resolution (body/secondary/accent slots encoded in the existing
-  192 B record). No new pass, pipeline, binding or per-animal GPU allocation.
+  far species-specific procedural animal primitives and aggregate markers into
+  the existing shared `DynamicSdfBodyGpu` override
+  (`OctreeRaymarchRenderer`), with species/representation grouping, frustum
+  culling, distance/quality LOD, stable-id pose caching (signature includes
+  aggregate flag/count, all profile inputs and the resolved anatomy
+  `contentHash()`), shared body cap and wildlife-specific RGB palette
+  resolution (body/secondary/accent slots encoded in the existing 192 B
+  record). Geometry is emitted by the reusable
+  `WildlifeAnatomyBuilder` from the separate
+  `src/world/wildlife/anatomy/` schema catalogue (all 13 catalogue species
+  explicit; unknown/custom profile ids use the sanitized generic fallback with
+  profile flags applied). No new pass, pipeline, binding or per-animal GPU
+  allocation; profile layout/persistence is unchanged (anatomy is a separate
+  stable-id catalogue, not serialized into world state).
 - **Open World widget:** `OpenWorldTerrainWidget` exposes enable/seed warm-up,
   runtime time scale/speed, population density and caps, movement/reproduction/
   predator-prey/migration toggles, perception/render quality, LOD distances,

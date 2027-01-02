@@ -1,0 +1,1021 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.7cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Wildlife Anatomy and Biomechanics Task 03:\\Species-Specific Anatomy Schema and Reusable Analytic SDF Builders}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Wildlife Anatomy and Biomechanics Task 03: Species-Specific Anatomy Schema and Reusable Analytic SDF Builders}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary, baseline and provenance}
+\label{sec:summary}
+
+Task 03 replaces the generic wildlife torso/head/limb capsule constructor with
+a complete data-driven, species-specific anatomical construction layer for all
+13 catalogue species. The schema lives separately in
+\fpath{src/world/wildlife/anatomy/} (declarative normalized body plan, head
+anatomy, explicit limb topology, folded/extended wings, tails/appendages,
+bounded spines and striped insect bodies); reusable CPU analytic SDF builders
+live in \fpath{src/render/passes/wildlife/anatomy/} and emit only the existing
+unchanged 192\,B \code{DynamicSdfBodyGpu} \code{kCapsule}/\code{kEllipsoid}
+records. The existing simulation ownership, immutable render snapshot,
+\code{WildlifeRenderer} culling/LOD/pose cache/batching, shared
+\code{OctreeRaymarchRenderer} override, Task 02 palette encoding, shader
+architecture, \code{kDynamicSdfMaxBodies=2048} and all simulation/ecology
+behaviour are preserved. No new pass, pipeline, descriptor, binding, buffer,
+per-animal GPU allocation, triangle/skeletal mesh, imported model, new shader
+primitive or simulation change was introduced. Task 04 (skeletal animation/IK,
+muscle/soft-tissue/growth/fur-feather microtexture/new species) was not
+started.
+
+\begin{table}[h!]
+\centering
+\caption{Task 03 provenance and acceptance summary. [S] source/git, [M]
+measured build/test/runtime evidence, [D] genuine Maximum capture evidence.}
+\small
+\begin{tabular}{p{4.4cm}p{10.7cm}}
+\toprule
+Item & Value \\
+\midrule
+Implementation baseline & Commit \code{19caedce} (Task 02 complete:
+\code{d33c5d53}/\code{2bc99c9f}/\code{8e27436a}/\code{a3d5864c}/\code{19caedce})
+in isolated worktree \fpath{/tmp/opencode/wildlife-task03-wt}; Task 01/02
+reports and evidence read in full and left untouched \\
+Schema & \code{src/world/wildlife/anatomy/}: fixed-capacity normalized
+\code{WildlifeSpeciesAnatomy} descriptors (body plan, head, muzzle/jaw,
+typed beak, eyes/ears/antennae/tusks/branching antlers/horns, explicit limb
+pairs, feet, folded/extended wing pairs, tails, bounded spines, insect
+tagmata/stripes), sanitize + deterministic explicit-field \code{contentHash()},
+13-species explicit catalogue, profile-flag/override resolver and generic
+fallback [S][M] \\
+Builder & \code{src/render/passes/wildlife/anatomy/}: reusable
+\code{WildlifeAnatomyBuilder} operations (ellipsoid parts, tapered
+capsules/chains, mirrored pairs, muzzles/beaks/jaws, eyes/ears/antennae/tusks,
+antlers/horns, limb pairs/feet, wing pairs, tails, spines, insect body);
+deterministic ordering/seeds, tight conservative AABBs, 1e-4\,m numerical
+floor, malformed-input skipping; only 192\,B capsule/ellipsoid records [S][M] \\
+All 13 species & Explicit concrete definitions and visibly distinct genuine
+Maximum renders (branching deer antlers; boar barrel/wedge snout/jaw tusks;
+hare long ears/hind limbs/enlarged feet; distinct wolf/fox; pheasant/mallard/
+hawk beaks/feathers/feet/tails; hedgehog bounded spines; splayed lizard/long
+tail; tailless compact frog with powerful webbed hind limbs; bumblebee 3
+regions/yellow-black stripes/2 antennae/6 legs/4 wings) [S][M][D] \\
+Record/GPU compatibility & 192\,B \code{DynamicSdfBodyGpu} static
+assertion/capacity unchanged (2048 bodies = 393,216\,B); types 8/9; palette
+marker/style/slots preserved; no shader source/pass/binding/buffer change [S][M] \\
+Budgets & Near/mid/far bodies 28--91/22--48/9--18 per animal; 13-species
+overview 749/483/196 bodies = 143,808/92,736/37,632\,B (36.57\% of shared
+near cap); worst-case hedgehog 91 primitives $\rightarrow$ 22 animals in 2048
+cap [M] \\
+Cache correctness & \code{poseSignature()} includes resolved anatomy
+\code{contentHash()}, all pose-driving/profile/LOD inputs; anatomy edit
+invalidates/reuses byte-identically; deterministic repeated builds [M] \\
+Frozen captures & Genuine Maximum 1280$\times$720, 15 runs/34 views on the
+unchanged Task 01 scene/script/camera manifest (camera SHA-256
+\code{91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081}); 0 failed [M][D] \\
+Supplementary views & Separate Task 03 manifest/script: 13 species $\times$
+front/rear/dorsal/low-side = 52 views, 13 runs, 0 failed; stored separately
+from frozen captures [M][D] \\
+Validation & 0 validation errors/warnings, 0 VUIDs, 0 device-lost/fatal lines
+across all 28 Maximum capture runs [M] \\
+Tests & Anatomy suite 67/67; updated wildlife ecosystem 239/239 (22/22
+behaviours); insect ecology 126/126; scene documents 436/436; human
+character 2,050/2,050 (temporary wrapper adds pre-existing missing
+\code{LunarBodyReference.cpp}, no repo change); human anatomy 3,165/3,165;
+human anatomy persistence 482/482; Clothes Lab phase 7 dynamic-SDF interface
+358/358 [M] \\
+Build/shader/docs & \code{make -j8 debug} exit 0, 0 task-source warnings;
+87 shaders compiled; \code{spirv-val} 87/87 clean; \code{make docs} exit 0 [M] \\
+Report/evidence & This report + PDF under
+\fpath{logs/reports/wildlife-anatomy-biomechanics-task03/}; assets under
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/}; logs under
+\fpath{logs/wildlife-anatomy-biomechanics-task03/} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Existing architecture and extension points}
+\label{sec:arch}
+
+The inspected baseline (Task 02) had these extension points and hard
+constraints: (i) \code{WildlifeWorld} owns simulation state and publishes an
+immutable \code{WildlifeRenderSnapshot}; (ii) \code{WildlifeRenderer::build()}
+does frustum culling, near/mid/far selection, stable ordering, body cap and a
+stable-id pose cache; (iii) every wildlife primitive was emitted inside one
+generic function in \code{WildlifeRenderer.cpp} as \code{DynamicSdfBodyGpu}
+capsules/ellipsoids; (iv) wildlife palette records use the backwards-compatible
+Task 02 encoding \code{home=(rgb,1)}, \code{meta.y=slot}, \code{meta.z=63},
+\code{meta.w=8/9}; (v) \code{WildlifeSpeciesProfile} has explicit
+\code{hasWings}/\code{hasTail}/\code{hasEars}/\code{hasAntlers}/\code{hasHorns}
+flags distinct from \code{canFly} simulation capability, and profiles are not
+serialized into world state; (vi) the frozen Task 01 diagnostic scene,
+\code{WildlifeBaselineRuntime}, snapshot factory, capture script and camera
+manifest are the reproducible visual protocol; (vii) shared
+\code{kDynamicSdfMaxBodies=2048} and 192\,B record layout must not grow.
+
+Task 03 adds three new implementation translation units and keeps all existing
+owners intact:
+\begin{itemize}[noitemsep]
+\item \code{src/world/wildlife/anatomy/WildlifeSpeciesAnatomy.cpp} —
+schema sanitize/idempotence + explicit-field content hash.
+\item \code{src/world/wildlife/anatomy/WildlifeSpeciesAnatomyCatalog.cpp} —
+explicit definitions for all 13 default species, stable id lookup, profile
+flag overlay, optional override resolver and sanitized generic fallback.
+\item \code{src/render/passes/wildlife/anatomy/WildlifeAnatomyBuilder.cpp} —
+reusable CPU analytic SDF emission layer used by \code{WildlifeRenderer} (no
+species switch, no primitive packing/palette/AABB duplication, no new GPU
+resource).
+\end{itemize}
+\code{WildlifeRenderer::build()} gains an optional in-memory
+\code{anatomyOverrides} pointer (indexed like profiles) for deterministic
+anatomy-edit cache tests; the existing call signature remains source-compatible
+through a default argument. All six scripts that compile
+\code{WildlifeRenderer.cpp} were updated with the three new sources.
+
+\section{Anatomy schema design}
+\label{sec:schema}
+
+Schema definitions are separate from primitive emission. Coordinates/centers
+are normalized anatomical coordinates $(x,y,z)$ where $x$ is forward in body
+lengths $L$, $y$ is up in body heights $H$ and $z$ is lateral in body lengths
+$L$; ellipsoid radii are normalized $(L,H,L)$ component-wise and capsule
+radii/lengths are normalized to $L$. The builder multiplies by sanitized
+scaled \code{bodyLengthMeters}/\code{bodyHeightMeters} and applies the existing
+animal world transform. Every descriptor names an explicit
+\code{WildlifePaletteSlot} (\code{Body}/\code{Secondary}/\code{Accent}) and a
+per-part LOD mask (near/mid/far bits). All repeated-feature arrays are fixed
+capacity in \code{WildlifeAnatomyLimits.hpp}: torso 8, head 6, chains 8,
+limb pairs 4/nodes 5, wing pairs 2/feathers 8, antler tines 5, tail feathers 9,
+tail bushy lobes 3, spines 64/24/8 near/mid/far, antenna segments 3, tusk nodes
+3, insect stripes 8, toes 5.
+
+\begin{table}[h!]
+\centering
+\caption{Schema component families (each public type owns its header under
+\fpath{src/world/wildlife/anatomy/}).}
+\small
+\begin{tabular}{p{4.1cm}p{11.0cm}}
+\toprule
+Family & Descriptors / intent \\
+\midrule
+Body plan & \code{torsoParts} ellipsoids, \code{neck} tapered chain,
+\code{headParts} ellipsoids, approximate \code{centerOfMass}; posture/scale
+driven by explicit normalized data, not \code{WildlifeSpeciesCategory}. \\
+Head anatomy & Parametric \code{muzzle} (taper, rounded tip, optional jaw/nose
+disc), typed \code{beak} (\code{Tapered}/\code{FlatBill}/\code{Hooked}),
+\code{jaw}, mirrored \code{eyes} (optional compound), \code{ears} (leaf or
+pointed, inner detail), \code{antennae}, jaw/muzzle-anchored \code{tusks},
+branching \code{antlers} (beam chain + tines + near/mid/far tine counts) and
+distinct curved \code{horns}. \\
+Limb topology & Explicit array of semantic \code{WildlifeLimbPairSpec}
+(\code{Fore}/\code{Mid}/\code{Hind}/\code{Fourth}) with node chains/radii,
+splay node placement, joint spheres, flight tuck and deterministic gait
+phase/swing; \code{WildlifeFootSpec} kind \code{Paw}/\code{Hoof}/\code{Clawed}/
+\code{Webbed}/\code{Talon} with length/width/height/toes/claws/web span/yaw and
+palette. \\
+Wings/flight & One or two \code{WildlifeWingSpec} pairs; \code{BirdFeathered}
+(leading-edge arm + bounded feather fan) or \code{InsectMembrane} (one
+flattened membrane per wing); explicit folded and extended root/mid/tip
+geometry and palette slots. \\
+Tail/appendages & \code{WildlifeTailSpec}: connective chain, oriented bushy
+lobes, distinct tip ellipsoid/slot, bounded multi-feather fan.\\
+Spines/insects & \code{WildlifeSpineSpec}: dorsal ellipsoid shell region,
+forward cutoff, bounded near/mid/far counts, deterministic golden-angle
+distribution, lengths/radii/sweep. \code{WildlifeInsectBodySpec}: head/thorax/
+abdomen ellipsoids plus bounded stripe ellipsoids alternating palette slots. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Validation and hashing.}
+\code{WildlifeSpeciesAnatomy::sanitize()} clamps counts to capacities, repairs
+non-finite/non-positive dimensions, palette slots and zero LOD masks, compacts
+invalid limb pairs, disables invalid tusk/horn/antler chains, clamps repeated
+feature counts monotonically and is idempotent. \code{contentHash()} explicitly
+combines every active field (strings, counts, descriptor fields, palette slots,
+LOD masks) with no raw padding hashing. \code{resolveWildlifeSpeciesAnatomy()}
+looks up by stable profile id, copies an optional override, applies explicit
+profile flags (\code{hasEars}/\code{hasTail}/\code{hasAntlers}/\code{hasHorns}/
+\code{hasWings}; adding generic flagged structures where an override/custom
+profile enables a missing feature), sanitizes and returns the effective schema.
+Unknown/custom profile ids receive a generic sanitized fallback. Profiles,
+simulation fields and world-state persistence schemas are untouched; custom
+anatomy overrides are in-memory only.
+
+\section{Reusable builder API and implementation}
+\label{sec:builder}
+
+\code{WildlifeAnatomyBuilder} exposes \code{build()} plus per-feature reusable
+static operations: \code{addEllipsoid}, \code{addTaperedCapsule},
+\code{buildEllipsoidParts}, \code{buildTaperedChain}, \code{buildMuzzle},
+\code{buildBeak}, \code{buildJaw}, \code{buildEyes}, \code{buildEars},
+\code{buildAntennae}, \code{buildTusks}, \code{buildAntlers},
+\code{buildHorns}, \code{buildLimbPair}, \code{buildFoot}, \code{buildWingPair},
+\code{buildTail}, \code{buildSpines} and \code{buildInsectBody}. It consumes a
+\code{WildlifeAnatomyBuildContext} (scaled $L/H$, base transform, deterministic
+seed, resolved palette, LOD, pose flags/phase/gait amplitude) and optionally
+fills \code{WildlifeAnatomyBuildStats} (semantic primitive/slot counts and
+skipped-invalid count). \code{build()} emits in deterministic order: torso
+parts, insect tagmata/stripes, neck, head parts, muzzle/beak/jaw/eyes/ears/
+antennae/tusks/antlers/horns, limb pairs, wing pairs, tail, spines. There is no
+per-species branch or switch.
+
+Implementation details:
+\begin{itemize}[noitemsep]
+\item **Primitive packing** uses the existing Task 02 wildlife encoding in one
+place (\code{home=(rgb,1)}, \code{meta.y=slot}, \code{meta.z=63},
+\code{meta.w=8/9}) and the same static record layout; palette colors are
+sanitized finite $[0,1]$ with Task 02 fallbacks.
+\item **Chains/mirrors**: multi-node tapered chains emit one capsule per
+consecutive node near/mid and one compact capsule at far; mirrored pairs
+(ears, eyes, antennae, tusks, horns, antlers, limbs, wings) emit both ±Z sides
+with stable deterministic seeds; antler tines attach by arc fraction along the
+beam polyline and use \code{tineCount}/\code{midTines}/\code{farTines}.
+\item **Feet/extremities**: paw (pad + near toes), hoof (cloven near pair /
+single mid), clawed (pad + splayed toes + near claw capsules), webbed
+(flattened web ellipsoid + near toe ridges), talon (pad + toes + hooked claws);
+far LOD emits only the limb capsule.
+\item **Wings**: \code{BirdFeathered} emits leading-edge arm capsules plus
+fan-spread flattened feather ellipsoids (explicit folded/extended geometry,
+bounded near/mid/far feather counts, outer feather palette accent);
+\code{InsectMembrane} emits one oblique flattened membrane ellipsoid per wing
+(two pairs = four distinct wing records). Only \code{flying}
+(\code{canFly && hasWings && (altitude > 0.35\,m || escaping)}) selects extended
+geometry/flap; \code{hasWings} alone controls geometry presence.
+\item **Tails/spines/insects**: tails emit chain capsules, oriented overlapping
+bushy ellipsoid lobes bounded by \code{bushyLobes}, optional tip ellipsoid and
+a bounded feather fan with layered palette. Spines use a deterministic
+golden-angle upper-hemisphere distribution over the schema shell region with a
+forward cutoff and deterministic length variation; insect bodies emit three
+tagmata plus bounded stripe ellipsoids alternating Body/Secondary slots.
+\item **Pose preservation**: resting lowers body/upper limbs while feet remain
+grounded; grazing/alert offset head/neck; walking applies deterministic
+phase/swing only while moving; flying tucks optional bird legs and extends/
+flaps wings. This is the existing Task 02 analytic pose behaviour, not a new
+animation/IK system.
+\item **Defensive validation/allocation**: non-finite descriptors are skipped
+and counted; each ellipsoid/capsule is emitted directly into the reused output
+vector (no per-primitive heap allocation, no temporary vectors). Output cache
+vectors reserve a small initial capacity once per animal and retain capacity.
+\end{itemize}
+
+\section{Concrete per-species anatomy definitions}
+\label{sec:species}
+
+All 13 default catalogue ids have explicit definitions in
+\code{WildlifeSpeciesAnatomyCatalog.cpp}. The table summarises their concrete
+structures (full descriptor data is in the source and
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/metadata/measurements.json}).
+
+\begin{longtable}{p{2.0cm}p{13.2cm}}
+\caption{Explicit Task 03 anatomy for all 13 catalogue species.}\\
+\toprule
+Species & Concrete anatomical construction \\
+\midrule
+\endfirsthead
+\toprule
+Species & Concrete anatomical construction \\
+\midrule
+\endhead
+\code{red_deer} & Multi-part chest/barrel/rump body, 3-node neck, deer skull/cheek, narrow muzzle+jaw+nose, leaf ears with inner detail, 4-tine branching antlers (5-node beam + 4 tines, 24 antler primitives near), 4 jointed legs with cloven hooves, short tail with dark tip. \\
+\code{roe_deer} & Compact shorter body/neck (not red-deer scale), smaller deer head, short narrow muzzle/nose, larger relative leaf ears, 2-tine smaller antlers (5.8 fewer primitives than red deer), slender jointed legs/cloven hooves, short bob tail. \\
+\code{wild_boar} & Low barrel torso + belly/shoulder hump/rump, thick low neck, suid skull, long wedge snout with broad flat nose disc and lower jaw, two upward/outward curving ivory tusks anchored at the jaw/muzzle (not skull top), upright pointed ears, stout jointed legs/cloven hooves, short tufted tail with bushy lobe. \\
+\code{european_hare} & Compact rounded rear torso + chest, short neck, lagomorph head, short muzzle+nose, long upright leaf ears (inner detail), small forelegs/paws, powerful enlarged hind thighs with long hind feet (2x fore foot length), short pale bushy bob tail. \\
+\code{gray_wolf} & Canid chest/barrel/rump/shoulder hump, neck, canid skull/cheek, long tapered muzzle+jaw+black nose, upright pointed ears, 4 jointed legs with 4-toed paws, bushy multi-segment tail with oriented volume lobes and dark accent tip. \\
+\code{red_fox} & Slender chest/barrel/rump with pale chest patch, longer tapered narrow/pointed muzzle, large triangular pointed ears with inner detail, slender limbs/small 3-toed paws, long fuller bushy tail (3 oriented lobes) with white accent tip. \\
+\code{pheasant} & Chest/back body, arched green neck/head, tapered beak with red wattle patch and eyes, one pair of clawed legs/toes, folded bird wings with arm capsules + 4 layered feathers per side, long layered 6-feather tail fan with accent outer edges. \\
+\code{mallard_duck} & Broad duck body, upright green neck/head, broad flattened yellow bill (upper/lower flattened ellipsoids), eyes, one pair set-back orange webbed feet, folded wings with accent-tipped feathers, short upcurled tail with small feather fan. \\
+\code{common_hawk} & Raptor chest/back/pale breast, head, dark hooked beak with curved upper chain and accent cere, yellow eyes, one pair yellow talon legs with claws, broad folded feathered wings (5 feathers/side near), fanned 5-feather tail. \\
+\code{hedgehog} & Compact rounded body, pale head and pointed snout/nose, eyes/small dark ears, four short legs and small 3-toed paws, bounded deterministic dorsal quill array 52 near / 20 mid / 6 far clipped ahead of eyes/snout/feet. \\
+\code{common_lizard} & Elongated 3-ellipsoid trunk with secondary dorsal stripe, short neck, reptile head and tapered snout/jaw, eyes, four laterally splayed jointed limbs with 4-toed clawed feet splayed outward, long continuous 6-node tapering reptilian tail. \\
+\code{common_frog} & Compact broad body, broad two-part head with lower jaw/mouth line, prominent dorsal eyes, no tail/ears, short forelegs/small paws, powerful folded hind limbs with enlarged thighs and large webbed rear feet with toe ridges. \\
+\code{bumblebee} & Three tagmata (black head, yellow thorax, yellow abdomen with 3/2/1 black stripe bands near/mid/far), compound eyes, two 2-segment antennae, six legs in three explicit Fore/Mid/Hind pairs, four oblique membrane wings in two distinct folded/extended pairs. \\
+\bottomrule
+\end{longtable}
+
+Notable distinctions: red deer antlers have 4 tines on a 5-node beam while roe
+deer use 2 shorter tines on a 3-node beam and different compact relative
+proportions (not a uniform red-deer scale); boar tusks are a dedicated
+jaw-anchored mirrored chain with the accent ivory slot, anatomically distinct
+from antlers/horns; wolf vs fox differ in torso width, muzzle tip radius/taper,
+tail length/lobes/tip and paw size; the three birds use different beak
+kinds/dimensions and feet/feathers/tail fans; hedgehog's 52/20/6 quills are
+distributed over a dorsal ellipsoid region whose forward cutoff/height keeps
+eyes, snout and feet clear; frog has no tail and has larger hind-limb nodes,
+longer hind chain and webbed hind foot; bumblebee has explicit three-pair limb
+ids with 6 legs, two wing pairs with distinct folded/extended geometry, two
+2-segment antennae, compound eyes and three-region body with stripe ellipsoids.
+
+\section{Before/after anatomical comparison (all 13, frozen protocol)}
+\label{sec:compare}
+
+The Task 01 frozen scene/script/camera manifest was reused without
+modification. BEFORE images below are the Task 02 predecessor (the Task 03
+baseline commit \code{19caedce}; Task 01 original baseline remains archived and
+untouched under \fpath{docs/reports/wildlife_anatomy_biomechanics_baseline_assets/}),
+AFTER images are genuine Task 03 Maximum captures in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/captures/}.
+Every pair uses the identical 1280$\times$720 frozen camera/lighting/origin/
+heading/scale/quality. Visual inspection of both PNG sets confirms the
+acceptance distinctions: wild boar is a low barrel suid with wedge snout/nose
+disc and two jaw tusks (not canid-like); the bumblebee emits six legs and four
+wings (with yellow/black segmentation and antennae clearly visible in the
+supplementary close views because the frozen bee frame is deliberately tiny);
+the frog is tailless/compact with visibly powerful folded hind limbs and
+webbed feet; all other species show their defining structures.
+
+\begin{longtable}{p{1.9cm}p{5.6cm}p{7.7cm}}
+\caption{Per-species anatomical comparison summary (Task 02 predecessor vs
+Task 03).}\\
+\toprule
+Species & Task 02 BEFORE & Task 03 AFTER \\
+\midrule
+\endfirsthead
+\toprule
+Species & Task 02 BEFORE & Task 03 AFTER \\
+\midrule
+\endhead
+\code{red_deer} & 12 generic bodies: torso/head/neck/two ears/two straight antler capsules/tail/4 stick legs; cream/white parts, no muzzle, hooves, tines or visual branching. & Multi-part chest/barrel/rump body, 3-node neck, deer skull/cheek, narrow muzzle+jaw+nose, leaf ears with inner detail, 4-tine branching antlers (5-node beam + 4 tines, 24 antler primitives near), 4 jointed legs with cloven hooves, short tail with dark tip. \\
+\code{roe_deer} & 12 generic bodies; uniformly scaled red deer with straight antler capsules, tiny ears, no muzzle/hooves. & Compact shorter body/neck (not red-deer scale), smaller deer head, short narrow muzzle/nose, larger relative leaf ears, 2-tine smaller antlers (5.8 fewer primitives than red deer), slender jointed legs/cloven hooves, short bob tail. \\
+\code{wild_boar} & 10 generic bodies; long-legged generic quadruped with mid-body/skin head, white ears, no barrel torso, snout, nose disc, jaw or tusks (read as canid-like). & Low barrel torso + belly/shoulder hump/rump, thick low neck, suid skull, long wedge snout with broad flat nose disc and lower jaw, two upward/outward curving ivory tusks anchored at the jaw/muzzle (not skull top), upright pointed ears, stout jointed legs/cloven hooves, short tufted tail with bushy lobe. \\
+\code{european_hare} & 10 generic bodies; tiny ears, four equal stick legs, pointed tail, no enlarged hind limbs/feet. & Compact rounded rear torso + chest, short neck, lagomorph head, short muzzle+nose, long upright leaf ears (inner detail), small forelegs/paws, powerful enlarged hind thighs with long hind feet (2x fore foot length), short pale bushy bob tail. \\
+\code{gray_wolf} & 10 generic bodies; generic dark torso/light head, white ear ovals, single thin tail capsule, no muzzle/paws/bushy tail. & Canid chest/barrel/rump/shoulder hump, neck, canid skull/cheek, long tapered muzzle+jaw+black nose, upright pointed ears, 4 jointed legs with 4-toed paws, bushy multi-segment tail with oriented volume lobes and dark accent tip. \\
+\code{red_fox} & 10 generic bodies; same template as wolf, single thin tail capsule, white ear ovals, no slender body/pointed muzzle/bushy tail. & Slender chest/barrel/rump with pale chest patch, longer tapered narrow/pointed muzzle, large triangular pointed ears with inner detail, slender limbs/small 3-toed paws, long fuller bushy tail (3 oriented lobes) with white accent tip. \\
+\code{pheasant} & 8 generic bodies; brown ellipsoid, blue-green head/wing/tail capsules (before Task02 palette fix; Task02 corrected palette only), no beak, feathers, layered tail or bird leg detail. & Chest/back body, arched green neck/head, tapered beak with red wattle patch and eyes, one pair of clawed legs/toes, folded bird wings with arm capsules + 4 layered feathers per side, long layered 6-feather tail fan with accent outer edges. \\
+\code{mallard_duck} & 8 generic bodies; generic bird ellipsoid, no flat bill, folded feather wings or webbed feet. & Broad duck body, upright green neck/head, broad flattened yellow bill (upper/lower flattened ellipsoids), eyes, one pair set-back orange webbed feet, folded wings with accent-tipped feathers, short upcurled tail with small feather fan. \\
+\code{common_hawk} & 8 generic bodies; generic bird ellipsoid, no hooked beak, talons or fanned tail feathers. & Raptor chest/back/pale breast, head, dark hooked beak with curved upper chain and accent cere, yellow eyes, one pair yellow talon legs with claws, broad folded feathered wings (5 feathers/side near), fanned 5-feather tail. \\
+\code{hedgehog} & 10 generic bodies; smooth body, white ears, pointed tail capsule, no spines. & Compact rounded body, pale head and pointed snout/nose, eyes/small dark ears, four short legs and small 3-toed paws, bounded deterministic dorsal quill array 52 near / 20 mid / 6 far clipped ahead of eyes/snout/feet. \\
+\code{common_lizard} & 8 generic bodies; generic upright-legged lizard-like capsule body with one thin tail capsule, no splay, claws or long continuous tail. & Elongated 3-ellipsoid trunk with secondary dorsal stripe, short neck, reptile head and tapered snout/jaw, eyes, four laterally splayed jointed limbs with 4-toed clawed feet splayed outward, long continuous 6-node tapering reptilian tail. \\
+\code{common_frog} & 7 generic bodies; generic four-equal-leg capsule creature, giant neck previously removed in Task02; no tailless squat body, powerful hind limbs or webbed feet. & Compact broad body, broad two-part head with lower jaw/mouth line, prominent dorsal eyes, no tail/ears, short forelegs/small paws, powerful folded hind limbs with enlarged thighs and large webbed rear feet with toe ridges. \\
+\code{bumblebee} & 7 generic bodies; two legs only, two capsule wings, no tagmata/stripes/antennae/compound eyes (Task02 fixed palette to yellow/black). & Three tagmata (black head, yellow thorax, yellow abdomen with 3/2/1 black stripe bands near/mid/far), compound eyes, two 2-segment antennae, six legs in three explicit Fore/Mid/Hind pairs, four oblique membrane wings in two distinct folded/extended pairs. \\
+\bottomrule
+\end{longtable}
+
+\clearpage
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/red_deer__side.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{red_deer} \code{side} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/red_deer__side.jpg}\\
+{\scriptsize AFTER (Task 03): \code{red_deer} \code{side} frozen view}
+\end{minipage}
+\caption{\textbf{\code{red_deer} (Red deer)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Multi-part chest/barrel/rump body, 3-node neck, deer skull/cheek, narrow muzzle+jaw+nose, leaf ears with inner detail, 4-tine branching antlers (5-node beam + 4 tines, 24 antler primitives near), 4 jointed legs with cloven hooves, short tail with dark tip. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_red_deer}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/roe_deer__side.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{roe_deer} \code{side} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/roe_deer__side.jpg}\\
+{\scriptsize AFTER (Task 03): \code{roe_deer} \code{side} frozen view}
+\end{minipage}
+\caption{\textbf{\code{roe_deer} (Roe deer)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Compact shorter body/neck (not red-deer scale), smaller deer head, short narrow muzzle/nose, larger relative leaf ears, 2-tine smaller antlers (5.8 fewer primitives than red deer), slender jointed legs/cloven hooves, short bob tail. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_roe_deer}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/wild_boar__three_quarter.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{wild_boar} \code{three_quarter} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/wild_boar__three_quarter.jpg}\\
+{\scriptsize AFTER (Task 03): \code{wild_boar} \code{three_quarter} frozen view}
+\end{minipage}
+\caption{\textbf{\code{wild_boar} (Wild boar)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Low barrel torso + belly/shoulder hump/rump, thick low neck, suid skull, long wedge snout with broad flat nose disc and lower jaw, two upward/outward curving ivory tusks anchored at the jaw/muzzle (not skull top), upright pointed ears, stout jointed legs/cloven hooves, short tufted tail with bushy lobe. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_wild_boar}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/european_hare__side.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{european_hare} \code{side} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/european_hare__side.jpg}\\
+{\scriptsize AFTER (Task 03): \code{european_hare} \code{side} frozen view}
+\end{minipage}
+\caption{\textbf{\code{european_hare} (European hare)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Compact rounded rear torso + chest, short neck, lagomorph head, short muzzle+nose, long upright leaf ears (inner detail), small forelegs/paws, powerful enlarged hind thighs with long hind feet (2x fore foot length), short pale bushy bob tail. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_european_hare}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/gray_wolf__side.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{gray_wolf} \code{side} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/gray_wolf__side.jpg}\\
+{\scriptsize AFTER (Task 03): \code{gray_wolf} \code{side} frozen view}
+\end{minipage}
+\caption{\textbf{\code{gray_wolf} (Gray wolf)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Canid chest/barrel/rump/shoulder hump, neck, canid skull/cheek, long tapered muzzle+jaw+black nose, upright pointed ears, 4 jointed legs with 4-toed paws, bushy multi-segment tail with oriented volume lobes and dark accent tip. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_gray_wolf}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/red_fox__side.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{red_fox} \code{side} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/red_fox__side.jpg}\\
+{\scriptsize AFTER (Task 03): \code{red_fox} \code{side} frozen view}
+\end{minipage}
+\caption{\textbf{\code{red_fox} (Red fox)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Slender chest/barrel/rump with pale chest patch, longer tapered narrow/pointed muzzle, large triangular pointed ears with inner detail, slender limbs/small 3-toed paws, long fuller bushy tail (3 oriented lobes) with white accent tip. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_red_fox}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/pheasant__side.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{pheasant} \code{side} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/pheasant__side.jpg}\\
+{\scriptsize AFTER (Task 03): \code{pheasant} \code{side} frozen view}
+\end{minipage}
+\caption{\textbf{\code{pheasant} (Pheasant)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Chest/back body, arched green neck/head, tapered beak with red wattle patch and eyes, one pair of clawed legs/toes, folded bird wings with arm capsules + 4 layered feathers per side, long layered 6-feather tail fan with accent outer edges. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_pheasant}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/mallard_duck__side.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{mallard_duck} \code{side} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/mallard_duck__side.jpg}\\
+{\scriptsize AFTER (Task 03): \code{mallard_duck} \code{side} frozen view}
+\end{minipage}
+\caption{\textbf{\code{mallard_duck} (Mallard duck)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Broad duck body, upright green neck/head, broad flattened yellow bill (upper/lower flattened ellipsoids), eyes, one pair set-back orange webbed feet, folded wings with accent-tipped feathers, short upcurled tail with small feather fan. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_mallard_duck}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_hawk__side.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{common_hawk} \code{side} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/common_hawk__side.jpg}\\
+{\scriptsize AFTER (Task 03): \code{common_hawk} \code{side} frozen view}
+\end{minipage}
+\caption{\textbf{\code{common_hawk} (Common hawk)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Raptor chest/back/pale breast, head, dark hooked beak with curved upper chain and accent cere, yellow eyes, one pair yellow talon legs with claws, broad folded feathered wings (5 feathers/side near), fanned 5-feather tail. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_common_hawk}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/hedgehog__side.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{hedgehog} \code{side} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/hedgehog__side.jpg}\\
+{\scriptsize AFTER (Task 03): \code{hedgehog} \code{side} frozen view}
+\end{minipage}
+\caption{\textbf{\code{hedgehog} (Hedgehog)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Compact rounded body, pale head and pointed snout/nose, eyes/small dark ears, four short legs and small 3-toed paws, bounded deterministic dorsal quill array 52 near / 20 mid / 6 far clipped ahead of eyes/snout/feet. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_hedgehog}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_lizard__three_quarter.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{common_lizard} \code{three_quarter} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/common_lizard__three_quarter.jpg}\\
+{\scriptsize AFTER (Task 03): \code{common_lizard} \code{three_quarter} frozen view}
+\end{minipage}
+\caption{\textbf{\code{common_lizard} (Common lizard)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Elongated 3-ellipsoid trunk with secondary dorsal stripe, short neck, reptile head and tapered snout/jaw, eyes, four laterally splayed jointed limbs with 4-toed clawed feet splayed outward, long continuous 6-node tapering reptilian tail. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_common_lizard}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/common_frog__three_quarter.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{common_frog} \code{three_quarter} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/common_frog__three_quarter.jpg}\\
+{\scriptsize AFTER (Task 03): \code{common_frog} \code{three_quarter} frozen view}
+\end{minipage}
+\caption{\textbf{\code{common_frog} (Common frog)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Compact broad body, broad two-part head with lower jaw/mouth line, prominent dorsal eyes, no tail/ears, short forelegs/small paws, powerful folded hind limbs with enlarged thighs and large webbed rear feet with toe ridges. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_common_frog}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task02_assets/captures/bumblebee__front_three_quarter.jpg}\\
+{\scriptsize BEFORE (Task 02 predecessor): \code{bumblebee} \code{front_three_quarter} frozen view}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.475\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/captures/bumblebee__front_three_quarter.jpg}\\
+{\scriptsize AFTER (Task 03): \code{bumblebee} \code{front_three_quarter} frozen view}
+\end{minipage}
+\caption{\textbf{\code{bumblebee} (Bumblebee)} frozen BEFORE/AFTER pair at the identical Task 01 camera. AFTER anatomy: Three tagmata (black head, yellow thorax, yellow abdomen with 3/2/1 black stripe bands near/mid/far), compound eyes, two 2-segment antennae, six legs in three explicit Fore/Mid/Hind pairs, four oblique membrane wings in two distinct folded/extended pairs. Frozen frames are intentionally unchanged (tiny species are inspected in Section~\ref{sec:supp}).}
+\label{fig:ba_bumblebee}
+\end{figure}
+
+
+\section{Frozen Maximum camera protocol and evidence layout}
+\label{sec:frozen}
+
+The frozen Task 01 protocol was executed exactly:
+\fpath{assets/scenes/wildlife-anatomy-baseline.vkscene},
+\fpath{scripts/capture_wildlife_anatomy_baseline.py},
+\fpath{docs/reports/wildlife_anatomy_biomechanics_baseline_assets/camera_config.json}
+(copied unchanged to Task 03 assets; SHA-256
+\code{91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081}), 1280$\times$720,
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, identical studio lights/sky/ground,
+single animal at origin/heading +X/scale 1.0/idle, same 13 species order,
+same three-quarter/side/front-three-quarter/overview views. The frozen
+manifest was not modified; Task 01/02 evidence directories were not
+overwritten.
+
+Result: 15 runs captured, 0 failed, 34 views (26 isolated three-quarter/side +
+4 winged front-three-quarter + 4 overview views). Every PNG readback was
+verified as 1280$\times$720 and SHA-256-locked; committed q95 JPEG copies,
+source PNG paths/SHA-256 and transition metadata are recorded in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/metadata/capture_metadata.json}.
+Per-run Maximum server logs are archived under
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/metadata/capture_logs/}.
+The validation scan reports 15/15 configured/build/maximum-preset runs and 0
+validation errors/warnings, 0 VUIDs, 0 device-lost/fatal lines.
+
+Task 03 evidence is organized separately:
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/} contains
+\fpath{captures/} (34 frozen JPEGs), \fpath{supplementary/} (52 supplementary
+JPEGs), \fpath{camera_config.json} (frozen copy),
+\fpath{supplementary_camera_config.json}, and \fpath{metadata/} (capture and
+supplementary metadata, camera SHA-256, measurements, profiles, body budget,
+test results, validation scan, test/build/shader/logs).
+
+\section{Supplementary anatomical inspection views}
+\label{sec:supp}
+
+Because the frozen Task 01 framing is deliberately unchanged (and very small
+for the 25\,mm bumblebee, 120\,mm frog and 220\,mm lizard), Task 03 adds a
+separate supplementary camera manifest generated from measured Task 03
+anatomy AABBs: \fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/supplementary_camera_config.json}
+(SHA-256 \code{90ec92a4279b20c9c42cb8a532dffa625b710ffbdf58141ba9ebfe9647aba23e}) and
+\fpath{scripts/capture_wildlife_anatomy_task03_supplementary.py}. Each species
+has four views under the same scene/projection/lighting/origin/heading/scale/
+maximum preset:
+\code{supp_front} (azimuth 82$^\circ$, elevation 12$^\circ$: beaks, antlers,
+tusks, antennae, eyes, wing pairs), \code{supp_rear} (azimuth 255$^\circ$,
+elevation 14$^\circ$: tails, feather fans, hindquarters), \code{supp_dorsal}
+(azimuth 22$^\circ$, elevation 62$^\circ$: spines, wing/feather layout, body
+plan) and \code{supp_side} (azimuth 0$^\circ$, elevation 4$^\circ$: hind limbs,
+muzzle, tail profile). 13 runs captured 52 views with 0 failures, 1280$\times$
+720 genuine Maximum renderer PNGs, per-view SHA-256 and metadata in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/metadata/supplementary_metadata.json}.
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/red_deer__supp_front.jpg}\\
+{\scriptsize \code{red_deer} \code{supp_front}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/wild_boar__supp_front.jpg}\\
+{\scriptsize \code{wild_boar} \code{supp_front}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/roe_deer__supp_front.jpg}\\
+{\scriptsize \code{roe_deer} \code{supp_front}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/european_hare__supp_side.jpg}\\
+{\scriptsize \code{european_hare} \code{supp_side}}\end{minipage}
+\caption{Task 03 supplementary front/side inspection (separate manifest, same scene/lighting/quality): symmetric branching antlers/leaf ears/narrow deer muzzles; boar wedge snout, nose disc and two jaw tusks visible; roe deer smaller 2-tine antlers; hare long ears and enlarged hind legs/feet.}
+\label{fig:supp_herbivores}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/pheasant__supp_dorsal.jpg}\\
+{\scriptsize \code{pheasant} \code{supp_dorsal}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/mallard_duck__supp_front.jpg}\\
+{\scriptsize \code{mallard_duck} \code{supp_front}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/common_hawk__supp_dorsal.jpg}\\
+{\scriptsize \code{common_hawk} \code{supp_dorsal}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/common_hawk__supp_front.jpg}\\
+{\scriptsize \code{common_hawk} \code{supp_front}}\end{minipage}
+\caption{Task 03 supplementary bird inspection: pheasant long layered tail fan and folded feathered wings; mallard broad flattened yellow bill and webbed feet; hawk hooked beak/cere, broad layered feathered wings and fanned tail with yellow talons.}
+\label{fig:supp_birds}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/hedgehog__supp_dorsal.jpg}\\
+{\scriptsize \code{hedgehog} \code{supp_dorsal}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/common_lizard__supp_dorsal.jpg}\\
+{\scriptsize \code{common_lizard} \code{supp_dorsal}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/common_frog__supp_side.jpg}\\
+{\scriptsize \code{common_frog} \code{supp_side}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/common_frog__supp_dorsal.jpg}\\
+{\scriptsize \code{common_frog} \code{supp_dorsal}}\end{minipage}
+\caption{Task 03 supplementary reptile/amphibian/hedgehog inspection: bounded dorsal hedgehog quills clear of face/snout/feet; elongated splayed lizard with long tail; tailless compact frog with enlarged folded hind limbs and webbed rear foot.}
+\label{fig:supp_small}
+\end{figure}
+
+\begin{figure}[h!]
+\centering
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/bumblebee__supp_front.jpg}\\
+{\scriptsize \code{bumblebee} \code{supp_front}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/bumblebee__supp_side.jpg}\\
+{\scriptsize \code{bumblebee} \code{supp_side}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/bumblebee__supp_dorsal.jpg}\\
+{\scriptsize \code{bumblebee} \code{supp_dorsal}}\end{minipage}\hfill
+\begin{minipage}[t]{0.24\textwidth}\centering
+\includegraphics[width=\linewidth]{wildlife_anatomy_biomechanics_task03_assets/supplementary/bumblebee__supp_rear.jpg}\\
+{\scriptsize \code{bumblebee} \code{supp_rear}}\end{minipage}
+\caption{Task 03 supplementary bumblebee inspection at the correct 25\,mm adult scale (AABB-fitted supplemental framing; frozen frames are unchanged and tiny): front/dorsal show four distinct membrane wings in two pairs, two antennae, compound eyes and black legs (six legs in three pairs); side shows yellow thorax/abdomen with black abdominal stripes and upright quills; rear/dorsal show the three-region body plan.}
+\label{fig:supp_bee}
+\end{figure}
+
+
+\section{Per-species primitive counts, LOD budgets and occupancy}
+\label{sec:budgets}
+
+Measured with \fpath{tests/wildlife_anatomy_benchmark.cpp} /
+\fpath{scripts/measure_wildlife_anatomy_task03.sh} on the default 13-profile
+catalogue (single animal scale 1.0, identity transform, near/mid/far LOD;
+body bytes = count $\times$ 192). All counts are deterministic and stored in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/metadata/measurements.json}
+and \fpath{renderer_body_budget_task03.json}.
+
+\begin{table}[h!]
+\centering
+\caption{Task 03 per-species/LOD primitive budgets. Bounds are near-LOD
+world-space AABB sizes (m); "cap" is the number of such near animals fitting
+the unchanged shared 2048-record body cap.}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{p{1.65cm}rrrrrrr}
+\toprule
+id & near (E/C) & mid & far & near bytes & near bounds size (m) & cap \\
+\midrule
+\code{red_deer} & 72 (31/41) & 48 & 18 & 13,824 & 1.929$\times$1.720$\times$1.109 & 28 \\
+\code{roe_deer} & 57 (29/28) & 39 & 18 & 10,944 & 0.931$\times$0.860$\times$0.399 & 35 \\
+\code{wild_boar} & 54 (31/23) & 40 & 17 & 10,368 & 1.401$\times$0.778$\times$0.628 & 37 \\
+\code{european_hare} & 52 (25/27) & 30 & 13 & 9,984 & 0.443$\times$0.407$\times$0.201 & 39 \\
+\code{gray_wolf} & 66 (30/36) & 40 & 16 & 12,672 & 1.870$\times$0.990$\times$0.529 & 31 \\
+\code{red_fox} & 63 (30/33) & 41 & 16 & 12,096 & 1.201$\times$0.554$\times$0.247 & 32 \\
+\code{pheasant} & 53 (26/27) & 37 & 14 & 10,176 & 0.621$\times$0.334$\times$0.268 & 38 \\
+\code{mallard_duck} & 43 (29/14) & 30 & 13 & 8,256 & 0.536$\times$0.268$\times$0.259 & 47 \\
+\code{common_hawk} & 55 (28/27) & 41 & 15 & 10,560 & 0.547$\times$0.297$\times$0.266 & 37 \\
+\code{hedgehog} & 91 (12/79) & 47 & 16 & 17,472 & 0.264$\times$0.200$\times$0.192 & 22 \\
+\code{common_lizard} & 73 (22/51) & 41 & 13 & 14,016 & 0.277$\times$0.055$\times$0.153 & 28 \\
+\code{common_frog} & 42 (24/18) & 22 & 9 & 8,064 & 0.077$\times$0.058$\times$0.069 & 48 \\
+\code{bumblebee} & 28 (12/16) & 27 & 18 & 5,376 & 0.019$\times$0.017$\times$0.021 & 73 \\
+\midrule
+13-species overview & 749 & 483 & 196 & 143,808 & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h!]
+\centering
+\caption{Task 02 vs Task 03 overview budgets and LOD policies.}
+\small
+\begin{tabular}{p{4.0cm}rrrr}
+\toprule
+Metric & Task 02 & Task 03 & change & note \\
+\midrule
+Near bodies (13 species) & 120 & 749 & $6.24\times$ & explicit species parts \\
+Mid bodies & 91 & 483 & $5.31\times$ & reduced repeats/feet/tines \\
+Far bodies & 22 & 196 & $8.91\times$ & species-specific silhouettes \\
+Near bytes & 23,040 & 143,808 & $6.24\times$ & 192\,B records \\
+Mid bytes & 17,472 & 92,736 & & 483$\times$192 \\
+Far bytes & 4,224 & 37,632 & & 196$\times$192 \\
+Shared capacity fraction (near) & 5.86\% & 36.57\% & & 2048-body/393,216\,B cap unchanged \\
+Worst-case near primitives/animal & 12 & 91 (hedgehog) & & 22 animals fit cap (Task 02: 170) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Explicit per-descriptor LOD policies: torso/head primary parts are kept at far
+(secondary parts near/mid), neck keeps its chain shortened at far, muzzles keep
+a compact snout, beaks keep a minimal Tapered/Flat/Hooked silhouette, eyes are
+near/mid (compound bee eyes retained far), ears are leaf/minimal far, antlers
+reduce tines 4/3/1 (red deer) and 2/2/1 (roe deer), limbs reduce to one tapered
+capsule at far, feet are near (full toes/claws/hooves/webbing) / mid
+(simplified) / absent at far, bird wings reduce feathers 4--5/3/1 per side
+with one arm capsule far, insect wing pairs keep all four membrane wings at
+all LODs, tail chains collapse to one capsule far while feather fans retain
+5--6/3--4/2 near/mid/far and insect stripes keep 3/2/1 bands. No species
+collapses to a generic two-primitive far animal; far counts remain 9--18
+multi-part records.
+
+\section{GPU record, shader compatibility and validation}
+\label{sec:gpu}
+
+\begin{itemize}[noitemsep]
+\item \code{DynamicSdfBodyGpu} remains exactly 192\,B (static assertion in
+\fpath{src/render/passes/octree/DynamicSdfRecord.hpp} unchanged); only existing
+\code{kCapsule=8}/\code{kEllipsoid=9} primitives are emitted.
+\code{kDynamicSdfMaxBodies=2048} and \code{kDynamicSdfMaxPlanes=8192} are
+unchanged; the shared body buffer capacity remains 393,216\,B.
+\item Wildlife palette encoding is preserved: \code{home=(rgb,1)},
+\code{meta.x=seed}, \code{meta.y=slot 0..2}, \code{meta.z=63},
+\code{meta.w=8/9}. The Task 02 shader paths
+(\fpath{RaymarchDynamicSdf.glsl} branchless palette mix/water marker and
+neutral wildlife style defaults) were not modified; no pass, pipeline,
+descriptor/binding, uniform, buffer or vertex/index resource was added.
+Human/insect/clothes/brick/water producers and consumers were not modified.
+\item Shader compile (\code{make -j8 shaders}) compiled 87 shaders with exit
+0; \code{spirv-val} validated 87/87 SPIR-V modules with zero diagnostics.
+No shader source changed in Task 03, so SPIR-V remains the Task 02
+build.\\
+\item Maximum Vulkan validation: all 15 frozen + 13 supplementary run logs
+were scanned (\fpath{metadata/validation_scan.json}): 28/28 captured,
+28/28 configured, 28/28 build lines, 28/28 maximum-preset lines, 0 validation
+errors/warnings, 0 VUIDs, 0 device-lost, 0 fatal lines. All 86 committed JPEGs
+derive from genuine 1280$\times$720 renderer PNG readbacks with verified
+SHA-256.
+\end{itemize}
+
+\section{Numerical safety, validation and conservative bounds}
+\label{sec:numerical}
+
+\begin{itemize}[noitemsep]
+\item **Scale/epsilon**: all dimensions are normalized schema ratios times
+sanitized scaled species body length/height; only the shader-matched
+$10^{-4}$\,m numerical floor clamps emitted radii/lengths. No absolute
+body/leg/wing minimum distorts bumblebee (25\,mm/0.0002\,kg), frog
+(120\,mm/0.05\,kg) or lizard (220\,mm/0.08\,kg); measured near AABB sizes are
+bee 0.0192$\times$0.0169$\times$0.0214\,m, frog
+0.0766$\times$0.0582$\times$0.0689\,m, lizard
+0.2774$\times$0.0547$\times$0.1529\,m, hare
+0.4428$\times$0.4066$\times$0.2012\,m, boar
+1.4008$\times$0.7779$\times$0.6283\,m, red deer
+1.9291$\times$1.7195$\times$1.1091\,m.
+\item **Conservative tight AABBs**: rotated ellipsoid bounds use exact support
+half extents $h_i=\sqrt{\sum_j(R_{ji}r_j)^2}$ per world axis plus 2\% relative
+and $10^{-5}$\,m pad; capsule bounds use the union of endpoint-sphere extents
+per world axis plus the same pad. These are exact-conservative for the actual
+analytic primitive and far tighter than a generic bounding sphere. Tests sample
+dense surface points of transformed ellipsoids/end spheres/cylinder rings for
+all 13 species at all LODs under axis-aligned, rotated and translated world
+transforms, plus tightness limits; all pass with 0 skipped/malformed
+primitives for valid default schemas.
+\item **Validation/sanitization**: tests inject NaN/infinite/negative
+dimensions, out-of-range counts/penalties, invalid palette enums/LOD masks,
+degenerate chains/limbs and excessive repeated features; \code{sanitize()}
+repairs/clamps/disables them idempotently, and the builder defensively skips
+malformed raw descriptors without emitting non-finite/zero-radius records.
+No species/schema uses human \code{CharacterMaterialStyle} shading (all
+wildlife records use palette marker/style 63 and verified profile RGB).
+\end{itemize}
+
+\section{Pose cache correctness and determinism}
+\label{sec:cache}
+
+\code{poseSignature()} now hashes the effective anatomy
+\code{contentHash()} (explicit active schema fields: body/head/limb/wing/tail/
+spine/insect descriptors, palette slots, LOD masks, counts and id/revision),
+all pose-driving snapshot inputs (id/position/elevation/speed/phase/scale/
+altitude/ground normal/heading/behaviour/activity/stage/aggregate flag/count),
+LOD, species index, every profile geometry/material/flag field, profile id and
+\code{runSpeedMps} (gait stride normalisation). The renderer resolves effective
+anatomy once per species per build (including profile flag overlay) and
+includes its hash in the signature; cache entries are only reused when
+signature matches and bodies are non-empty. Tests verify:
+identity + profile + LOD unchanged reuse is byte-identical
+(\code{memcmp}); changing an anatomy override (ear length, antler tine tip,
+tail LOD mask) invalidates with updated=1/reused=0 and reuses byte-identically
+afterwards; near/mid/far LOD change invalidates/rebuilds (72/48/18 bodies for
+red deer); profile dimension change invalidates affected bodies; rest/heading
+pose changes invalidate; two independent fresh renderers produce byte-identical
+records. \code{contentHash()} changes for geometry, palette, LOD mask and
+repeated-count edits and is unchanged by repeated \code{sanitize()}.
+
+\section{Performance measurements}
+\label{sec:perf}
+
+Same overview protocol as Task 02 (13 animals, one per species, near LOD
+1000/4000\,m, renderQuality 2, 300 iterations; further detail in
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/metadata/measurements.json}).
+
+\begin{table}[h!]
+\centering
+\caption{Task 03 CPU/runtime measurements vs Task 02 (host-dependent;
+AMD Ryzen 9 6900HX/Radeon 680M host).}
+\small
+\begin{tabular}{p{5.2cm}rr}
+\toprule
+Metric & Task 02 & Task 03 \\
+\midrule
+Near overview bodies / bytes & 120 / 23,040\,B & 749 / 143,808\,B \\
+Mid overview bodies / bytes & 91 / 17,472\,B & 483 / 92,736\,B \\
+Far overview bodies / bytes & 22 / 4,224\,B & 196 / 37,632\,B \\
+Shared capacity used (near) & 5.86\% & 36.57\% \\
+Overview fresh build & 8.47\,$\mu$s/frame & 85.86\,$\mu$s/frame \\
+Overview cached rebuild & 1.064\,$\mu$s/frame & 14.55\,$\mu$s/frame \\
+Worst-case near animals in 2048 cap & 170 & 22 (hedgehog 91) \\
+Schema storage (static CPU) & n/a (generic) & 2,968\,B $\times$ 13 = 38,584\,B \\
+Per-animal near builder time & included in generic & 2.57--30.11\,$\mu$s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Per-species near builder medians: bee 2.57\,$\mu$s, boar 4.50, duck 4.22,
+hare 4.65, pheasant 5.53, fox 5.58, hawk 5.73, wolf 6.49, frog 12.45, roe
+14.02, hedgehog 17.65, red deer 24.99 and lizard 30.11\,$\mu$s (fixed arrays,
+no per-primitive heap allocation). CPU cache memory for the 13-animal overview
+uses a reserved minimum of 96 records per cached animal vector
+(13$\times$96$\times$192 = 239,616\,B capacity; per-build resolved-anatomy
+temporaries add 13$\times$2,968 = 38,584\,B), whereas Task 02 cache capacity was
+roughly the actual generic body counts (~23\,KB); GPU memory/buffer capacity is
+unchanged. No frame-time/GPU performance improvement is claimed: near-animal
+cost rises with explicit anatomy while mid/far/out-of-view cost remains bounded
+by the unchanged LOD/body cap, and all measured CPU timings are small at these
+counts.
+
+\section{Automated tests, build and regression results}
+\label{sec:tests}
+
+New focused suite: \fpath{tests/wildlife_anatomy_test.cpp} +
+\fpath{scripts/test_wildlife_anatomy.sh} (67 checks, 0 failures) covering
+schema validity/idempotence/hash determinism, all 13 semantic topologies
+(antlers/tusks/muzzles/beaks/wings/feet/spines/tails/splay/hind-limb emphasis/
+six-leg-four-wing bee), invalid sanitize and defensive builder rejection,
+palette slots/profile RGB/neutral style, rotated/repeated conservative AABBs
+and tightness, near/mid/far LOD budgets/feature reduction/far silhouettes,
+contentHash coverage and renderer cache invalidation/reuse/determinism.
+
+Existing suites (all executed in this session; logs under
+\fpath{logs/wildlife-anatomy-biomechanics-task03/tests/} and committed copies
+under \fpath{metadata/test_logs/}):
+\begin{itemize}[noitemsep]
+\item \code{test_wildlife_ecosystem.sh}: 239 checks, 0 failures (22/22
+behaviours observed; small-species/flag expectations updated to Task 03
+explicit anatomy counts/bounds and far LOD >=9 species-specific primitives).
+\item \code{test_insect_ecology.sh}: 126 checks, 0 failures.
+\item \code{test_scene_documents.sh}: 436 checks, 0 failures.
+\item \code{test_human_character.sh}: 2,050 checks, 0 failures; the stock
+baseline script omits pre-existing \code{LunarBodyReference.cpp} from its link
+line (linker undefined references), so verification used a temporary wrapper
+adding only that existing source/path (no repository change).
+\item \code{test_human_anatomy.sh}: 3,165 checks, 0 failures.
+\item \code{test_human_anatomy_persistence.sh}: 482 checks, 0 failures
+(\code{DEFAULT_ANATOMY_HASH=17741368923667208864}).
+\item \code{test_clothes_lab.sh phase7}: 358 checks, 0 failures.
+\end{itemize}
+\code{make -j8 debug} exit 0 with 0 task-source warnings (14 pre-existing
+unrelated warning lines in other subsystems); \code{make -j8 shaders} 87 shaders
+exit 0; \code{spirv-val} 87/87 clean; \code{make docs} exit 0 (handbook built).
+All regression suites were run without weakening existing tests (Task 03
+updated Task 02 expectation arrays to the new explicit anatomy while retaining
+semantic coverage).
+
+\section{Limitations and next task boundary}
+\label{sec:limits}
+
+\begin{itemize}[noitemsep]
+\item Procedural analytic capsule/ellipsoid primitives remain a stylized
+approximation: no triangle/skeletal mesh, skinning, muscle/soft-tissue
+deformation, skeletal articulation, contact IK, jumping/swimming gait, growth
+morphology, wound/condition states or fur/feather/scale microtexture; flat
+palette colours plus geometric stripes/segments only. Tail bushy lobes and
+folded wing feather blades are deliberately simple overlapping ellipsoids.
+\item Far LOD keeps compact multi-part silhouettes, but no new formal
+species-aware camera LOD curve was introduced; the existing distance/quality
+thresholds are preserved. The frozen Task 01 framing is small for
+bumblebee/frog/lizard (unchanged by protocol), so supplementary views are
+required to inspect their detailed anatomy; they are clearly separated and do
+not replace frozen evidence.
+\item Anatomy definitions are static code/data for the 13 catalogue ids;
+custom profile ids use the sanitized generic fallback based on explicit visual
+flags, and in-memory anatomy overrides are not persisted (no world-state schema
+migration). New species/custom editing remain future work.
+\item Per-animal near primitive counts rise to 28--91 (overview 749 near
+bodies, 36.6\% of shared cap), increasing near raymarch/upload work relative
+to Task 02's 120 generic bodies; worst-case occupancy is 22 hedgehogs in the
+unchanged 2048-record cap. Far/mid and the shared cap remain bounded.
+\item Stock \code{scripts/test_human_character.sh} has a pre-existing missing
+\code{LunarBodyReference.cpp} link input (unrelated to Task 03); left
+unmodified and documented above.
+\item Task 04 (hierarchical pose/IK, species gait/contact, skeletal animation)
+and later appearance/microtexture/new-species work are out of scope and were
+not started.
+\end{itemize}
+
+\section{Evidence inventory and reproducibility}
+\label{sec:evidence}
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\begin{tabular}{p{5.3cm}p{9.8cm}}
+\toprule
+Path & Contents \\
+\midrule
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/} & Task 03
+evidence root (separate from untouched Task 01/02 assets) \\
+\fpath{...task03_assets/camera_config.json} & Unchanged frozen Task 01 camera
+manifest copy (SHA-256 \code{91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081}) \\
+\fpath{...task03_assets/supplementary_camera_config.json} & Task 03
+supplementary camera manifest (SHA-256 \code{90ec92a4279b20c9c42cb8a532dffa625b710ffbdf58141ba9ebfe9647aba23e}) \\
+\fpath{...task03_assets/captures/} & 34 frozen AFTER q95 JPEG copies (source
+PNGs/SHA-256 recorded in metadata) \\
+\fpath{...task03_assets/supplementary/} & 52 supplementary q95 JPEG copies
+(source PNGs/SHA-256 recorded) \\
+\fpath{...task03_assets/metadata/capture_metadata.json} & Frozen capture
+runs/views/cameras/SHA-256/committed file metadata \\
+\fpath{...task03_assets/metadata/supplementary_metadata.json} & Supplementary
+capture runs/views/SHA-256 \\
+\fpath{...task03_assets/metadata/capture_logs/} and
+\fpath{...supplementary_capture_logs/} & Per-run Maximum server logs \\
+\fpath{...task03_assets/metadata/measurements.json} & Schema hashes/summaries,
+per-species near/mid/far counts/categories/bounds/bytes, occupancy, timings,
+profiles \\
+\fpath{...task03_assets/metadata/species_profiles_after.json} & Catalogue
+profiles (verified identical to Task 02) \\
+\fpath{...task03_assets/metadata/renderer_body_budget_task03.json} &
+Per-species/LOD primitive/byte budget and occupancy summary \\
+\fpath{...task03_assets/metadata/validation_scan.json} & Frozen +
+supplementary Maximum/validation/error scan summaries and per-run lines \\
+\fpath{...task03_assets/metadata/test_results.json} & Test runs/check counts/
+logs (committed logs under \fpath{metadata/test_logs/}) \\
+\fpath{...task03_assets/metadata/camera_config_sha256.json} & Frozen and
+supplementary manifest checksums \\
+\fpath{...task03_assets/metadata/sha256_verification.json} & Automated
+verification that all committed JPEG/source PNG/configuration SHA-256 values
+match metadata and Task 01/02 evidence is untouched \\
+\fpath{...task03_assets/metadata/build_summary.json} (plus build/shader/docs
+logs) & Build/shader/spirv-val/docs verification summary and logs \\
+\fpath{logs/wildlife-anatomy-biomechanics-task03/} & Raw PNG captures,
+per-run server logs, build console logs, shader/spirv-val/make-docs logs and
+test logs \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Reproduction: build with \code{make -j8 debug}; run
+\code{bash scripts/test_wildlife_anatomy.sh} and the existing suites;
+\code{bash scripts/measure_wildlife_anatomy_task03.sh} regenerates the
+measurement JSON; \code{python3 scripts/generate_wildlife_anatomy_task03_cameras.py}
+regenerates supplementary cameras from measured bounds; run frozen captures
+\code{python3 scripts/capture_wildlife_anatomy_baseline.py --out-dir ...} and
+supplementary captures \code{python3 scripts/capture_wildlife_anatomy_task03_supplementary.py}
+under \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock} with
+\code{VULKAN_GRAPHICS_QUALITY=maximum}. Task 01/02 assets are never modified.
+
+\end{document}

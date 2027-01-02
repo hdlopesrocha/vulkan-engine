@@ -1,0 +1,8 @@
+{
+  "frozenCameraConfig": "docs/reports/wildlife_anatomy_biomechanics_task03_assets/camera_config.json",
+  "frozenCameraConfigSource": "docs/reports/wildlife_anatomy_biomechanics_baseline_assets/camera_config.json",
+  "frozenCameraConfigSha256": "91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081",
+  "supplementaryCameraConfig": "docs/reports/wildlife_anatomy_biomechanics_task03_assets/supplementary_camera_config.json",
+  "supplementaryCameraConfigSha256": "90ec92a4279b20c9c42cb8a532dffa625b710ffbdf58141ba9ebfe9647aba23e",
+  "frozenManifestModified": false
+}

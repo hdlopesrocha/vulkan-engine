@@ -1,0 +1,547 @@
+{
+  "schema": "wildlife-anatomy-biomechanics-task03-validation-scan-v1",
+  "frozen": {
+    "scanUtc": "2027-01-02T00:00:00Z",
+    "cameraConfig": "docs/reports/wildlife_anatomy_biomechanics_baseline_assets/camera_config.json",
+    "cameraConfigSha256": "91058336542aa020fa44d6de9166da471bca3789f071d7226ecf53b1feb7e081",
+    "runs": [
+      {
+        "runId": "red_deer",
+        "speciesId": "red_deer",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=red_deer [Red Deer / Cervus elaphus] category=Herbivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.9 bodyHeightMeters=1.35 bodyMassKg=110 flags[ears=1 tail=1 antlers=1 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=72 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.886398,-0.001185,-0.554542) boundsMax=(1.04265,1.71832,0.554542)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "roe_deer",
+        "speciesId": "roe_deer",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=roe_deer [Roe Deer / Capreolus capreolus] category=Small Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.1 bodyHeightMeters=0.75 bodyMassKg=25 flags[ears=1 tail=1 antlers=1 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=57 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.39106,0.000231998,-0.199507) boundsMax=(0.53967,0.860309,0.199507)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "wild_boar",
+        "speciesId": "wild_boar",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=wild_boar [Wild Boar / Sus scrofa] category=Large Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.4 bodyHeightMeters=0.9 bodyMassKg=72 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=54 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.578351,-0.026036,-0.31417) boundsMax=(0.822426,0.75187,0.31417)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "european_hare",
+        "speciesId": "european_hare",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=european_hare [European Hare / Lepus europaeus] category=Small Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.58 bodyHeightMeters=0.34 bodyMassKg=3.6 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=52 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.208184,-0.0061992,-0.100582) boundsMax=(0.234608,0.400379,0.100582)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "gray_wolf",
+        "speciesId": "gray_wolf",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=gray_wolf [Gray Wolf / Canis lupus] category=Carnivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.5 bodyHeightMeters=0.85 bodyMassKg=38 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=66 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.96076,-0.00901,-0.264747) boundsMax=(0.90949,0.980766,0.264747)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "red_fox",
+        "speciesId": "red_fox",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=red_fox [Red Fox / Vulpes vulpes] category=Omnivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.92 bodyHeightMeters=0.45 bodyMassKg=7 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=63 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.688023,-0.0011502,-0.123737) boundsMax=(0.512671,0.552926,0.123737)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "pheasant",
+        "speciesId": "pheasant",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=pheasant [Common Pheasant / Phasianus colchicus] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.62 bodyHeightMeters=0.36 bodyMassKg=1.2 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=0 secondary=1 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=53 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.376735,-0.0005932,-0.116854) boundsMax=(0.244196,0.33355,0.150979)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 3
+      },
+      {
+        "runId": "mallard_duck",
+        "speciesId": "mallard_duck",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=mallard_duck [Mallard / Anas platyrhynchos] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.56 bodyHeightMeters=0.3 bodyMassKg=1.2 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=43 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.304538,-0.0009484,-0.113946) boundsMax=(0.231717,0.26743,0.144769)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 3
+      },
+      {
+        "runId": "common_hawk",
+        "speciesId": "common_hawk",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=common_hawk [Common Buzzard / Buteo buteo] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.56 bodyHeightMeters=0.34 bodyMassKg=1.1 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=55 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.338159,-0.0008764,-0.115629) boundsMax=(0.209136,0.296286,0.150597)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 3
+      },
+      {
+        "runId": "hedgehog",
+        "speciesId": "hedgehog",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=hedgehog [European Hedgehog / Erinaceus europaeus] category=Small Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.28 bodyHeightMeters=0.18 bodyMassKg=0.85 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=91 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.126907,-0.000538,-0.099955) boundsMax=(0.137266,0.199557,0.0917197)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "common_lizard",
+        "speciesId": "common_lizard",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=common_lizard [Common Lizard / Zootoca vivipara] category=Reptile/Amphibian behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.22 bodyHeightMeters=0.08 bodyMassKg=0.08 flags[ears=0 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=1 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=73 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.171667,0.0008016,-0.0764595) boundsMax=(0.105698,0.055482,0.0764595)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "common_frog",
+        "speciesId": "common_frog",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=common_frog [Common Frog / Rana temporaria] category=Reptile/Amphibian behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.12 bodyHeightMeters=0.07 bodyMassKg=0.05 flags[ears=0 tail=0 antlers=0 horns=0 wings=0 canFly=0] styles[body=1 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=42 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.031786,-0.0017574,-0.0344398) boundsMax=(0.04477,0.056402,0.0344398)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "bumblebee",
+        "speciesId": "bumblebee",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=bumblebee [Bumblebee / Bombus terrestris] category=Insectivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.025 bodyHeightMeters=0.02 bodyMassKg=0.0002 flags[ears=0 tail=0 antlers=0 horns=0 wings=1 canFly=1] styles[body=1 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=28 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.00962081,0.0021685,-0.0106922) boundsMax=(0.00958172,0.0190826,0.0106922)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 3
+      },
+      {
+        "runId": "overview_true_scale",
+        "speciesId": "*",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=overview_true_scale species=* animals=13 behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 note=\"overview_true_scale: every species at scale 1.0 in SI metres (two rows, 7+6)\""
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=633 visible=11 updated=11 reused=0 near=11 mid=0 far=0 capped=0 boundsMin=(-4.8199,-0.026036,-1.29688) boundsMax=(2.95099,1.71832,1.73579)",
+          "[WildlifeBaseline] build bodies=749 visible=13 updated=2 reused=11 near=13 mid=0 far=0 capped=0 boundsMin=(-4.8199,-0.026036,-1.29688) boundsMax=(4.8692,1.71832,1.73579)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      },
+      {
+        "runId": "overview_normalized",
+        "speciesId": "*",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=overview_normalized species=* animals=13 behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 note=\"overview_normalized: display-normalized to 1.0 m body length per species (two rows, 7+6); not for anatomical scale measurement\""
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=696 visible=12 updated=12 reused=0 near=12 mid=0 far=0 capped=0 boundsMin=(-4.44204,-0.0186,-1.3773) boundsMax=(3.63437,0.904381,1.24187)",
+          "[WildlifeBaseline] build bodies=749 visible=13 updated=1 reused=12 near=13 mid=0 far=0 capped=0 boundsMin=(-4.44204,-0.0186,-1.3773) boundsMax=(4.40509,0.904381,1.24187)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 2
+      }
+    ],
+    "summary": {
+      "runs": 15,
+      "captured": 15,
+      "configuredLines": 15,
+      "buildLines": 15,
+      "maximumPresetLines": 15,
+      "validationErrorOrWarningLines": 0,
+      "vuidLines": 0,
+      "deviceLostLines": 0,
+      "fatalErrorLines": 0,
+      "views": 34
+    }
+  },
+  "supplementary": {
+    "scanUtc": "2027-01-02T00:00:00Z",
+    "cameraConfig": "docs/reports/wildlife_anatomy_biomechanics_task03_assets/supplementary_camera_config.json",
+    "cameraConfigSha256": "90ec92a4279b20c9c42cb8a532dffa625b710ffbdf58141ba9ebfe9647aba23e",
+    "runs": [
+      {
+        "runId": "red_deer",
+        "speciesId": "red_deer",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=red_deer [Red Deer / Cervus elaphus] category=Herbivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.9 bodyHeightMeters=1.35 bodyMassKg=110 flags[ears=1 tail=1 antlers=1 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=72 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.886398,-0.001185,-0.554542) boundsMax=(1.04265,1.71832,0.554542)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "roe_deer",
+        "speciesId": "roe_deer",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=roe_deer [Roe Deer / Capreolus capreolus] category=Small Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.1 bodyHeightMeters=0.75 bodyMassKg=25 flags[ears=1 tail=1 antlers=1 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=57 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.39106,0.000231998,-0.199507) boundsMax=(0.53967,0.860309,0.199507)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "wild_boar",
+        "speciesId": "wild_boar",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=wild_boar [Wild Boar / Sus scrofa] category=Large Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.4 bodyHeightMeters=0.9 bodyMassKg=72 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=54 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.578351,-0.026036,-0.31417) boundsMax=(0.822426,0.75187,0.31417)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "european_hare",
+        "speciesId": "european_hare",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=european_hare [European Hare / Lepus europaeus] category=Small Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.58 bodyHeightMeters=0.34 bodyMassKg=3.6 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=52 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.208184,-0.0061992,-0.100582) boundsMax=(0.234608,0.400379,0.100582)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "gray_wolf",
+        "speciesId": "gray_wolf",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=gray_wolf [Gray Wolf / Canis lupus] category=Carnivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=1.5 bodyHeightMeters=0.85 bodyMassKg=38 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=66 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.96076,-0.00901,-0.264747) boundsMax=(0.90949,0.980766,0.264747)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "red_fox",
+        "speciesId": "red_fox",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=red_fox [Red Fox / Vulpes vulpes] category=Omnivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.92 bodyHeightMeters=0.45 bodyMassKg=7 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=0 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=63 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.688023,-0.0011502,-0.123737) boundsMax=(0.512671,0.552926,0.123737)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "pheasant",
+        "speciesId": "pheasant",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=pheasant [Common Pheasant / Phasianus colchicus] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.62 bodyHeightMeters=0.36 bodyMassKg=1.2 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=0 secondary=1 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=53 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.376735,-0.0005932,-0.116854) boundsMax=(0.244196,0.33355,0.150979)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "mallard_duck",
+        "speciesId": "mallard_duck",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=mallard_duck [Mallard / Anas platyrhynchos] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.56 bodyHeightMeters=0.3 bodyMassKg=1.2 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=43 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.304538,-0.0009484,-0.113946) boundsMax=(0.231717,0.26743,0.144769)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "common_hawk",
+        "speciesId": "common_hawk",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=common_hawk [Common Buzzard / Buteo buteo] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.56 bodyHeightMeters=0.34 bodyMassKg=1.1 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=55 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.338159,-0.0008764,-0.115629) boundsMax=(0.209136,0.296286,0.150597)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "hedgehog",
+        "speciesId": "hedgehog",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=hedgehog [European Hedgehog / Erinaceus europaeus] category=Small Mammal behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.28 bodyHeightMeters=0.18 bodyMassKg=0.85 flags[ears=1 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=4 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=91 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.126907,-0.000538,-0.099955) boundsMax=(0.137266,0.199557,0.0917197)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "common_lizard",
+        "speciesId": "common_lizard",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=common_lizard [Common Lizard / Zootoca vivipara] category=Reptile/Amphibian behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.22 bodyHeightMeters=0.08 bodyMassKg=0.08 flags[ears=0 tail=1 antlers=0 horns=0 wings=0 canFly=0] styles[body=1 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=73 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.171667,0.0008016,-0.0764595) boundsMax=(0.105698,0.055482,0.0764595)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "common_frog",
+        "speciesId": "common_frog",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=common_frog [Common Frog / Rana temporaria] category=Reptile/Amphibian behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.12 bodyHeightMeters=0.07 bodyMassKg=0.05 flags[ears=0 tail=0 antlers=0 horns=0 wings=0 canFly=0] styles[body=1 secondary=0 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=42 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.031786,-0.0017574,-0.0344398) boundsMax=(0.04477,0.056402,0.0344398)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      },
+      {
+        "runId": "bumblebee",
+        "speciesId": "bumblebee",
+        "status": "captured",
+        "serverLogExists": true,
+        "configuredLines": [
+          "[WildlifeBaseline] configured layout=single species=bumblebee [Bumblebee / Bombus terrestris] category=Insectivore behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.025 bodyHeightMeters=0.02 bodyMassKg=0.0002 flags[ears=0 tail=0 antlers=0 horns=0 wings=1 canFly=1] styles[body=1 secondary=4 accent=6]"
+        ],
+        "buildLines": [
+          "[WildlifeBaseline] build bodies=28 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.00962081,0.0021685,-0.0106922) boundsMax=(0.00958172,0.0190826,0.0106922)"
+        ],
+        "maximumPresetConfirmed": true,
+        "validationLines": [],
+        "vuidLines": [],
+        "deviceLostLines": [],
+        "fatalErrors": [],
+        "viewCount": 4
+      }
+    ],
+    "summary": {
+      "runs": 13,
+      "captured": 13,
+      "configuredLines": 13,
+      "buildLines": 13,
+      "maximumPresetLines": 13,
+      "validationErrorOrWarningLines": 0,
+      "vuidLines": 0,
+      "deviceLostLines": 0,
+      "fatalErrorLines": 0,
+      "views": 52
+    }
+  }
+}
