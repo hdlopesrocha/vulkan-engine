@@ -883,6 +883,7 @@ public:
     std::string humanCharacterAppliedModeKey_;
     std::string humanCharacterAppliedViewKey_;
     std::string humanCharacterAppliedSkinEnvKey_;
+    std::string humanCharacterAppliedIndividualKey_;
     int humanCharacterAppliedCameraIndex_ = -1;
     bool humanCharacterCameraInitialized_ = false;
     bool humanCharacterDefaultViewCameraApplied_ = false;

@@ -738,11 +738,12 @@ skin primitives, 230 muscle-specific anatomical routes with architecture/attachm
 controls (\code{torsoVolume}/\code{shoulderMorphology}/\code{limbVolume}/
 \code{jointDefinition}/\code{facialSoftness}/\code{handVolume}/\code{footVolume}/
 \code{surfaceBlendScale}/\code{surfaceContinuity}), an \code{anatomyDetail}
-LOD/detail control, 201 visualization modes (including seven skin inspection
+LOD/detail control, 205 visualization modes (including eleven skin inspection
 modes \code{skin-albedo}, \code{skin-pores}, \code{skin-normals},
-\code{skin-roughness}, \code{skin-pigmentation}, \code{skin-sss} and
-\code{skin-regions}, masked to epidermis and dermis and carrying shader
-inspection ids 1--7, plus the appended skeletal/dental/brain/muscular/
+\code{skin-roughness}, \code{skin-pigmentation}, \code{skin-sss},
+\code{skin-regions} ids 1--7 and Task 04 \code{skin-eumelanin},
+\code{skin-pheomelanin}, \code{skin-blood}, \code{skin-carotenoid} ids
+8--11, masked to epidermis and dermis, plus the appended skeletal/dental/brain/muscular/
 Task 05 vertebral, Task 06 thoracic, Task 07 pelvic, Task 04 shoulder, Task 08 upper-limb and Task 09 lower-limb-mode sets), 46 continuous left/right
 facial action controls with 18 action-composed expression presets, coherent
 47-anchor facial landmarks and 288 validation cameras (87 previous + 34
@@ -755,9 +756,9 @@ median of \textasciitilde2.31\,ms CPU build (Face-region build
 \textasciitilde1.11\,ms; Complete model build \textasciitilde0.36\,ms;
 word packing \textasciitilde0.106\,ms; Complete 581 surface primitives /
 27 domains / 22 surface groups / 1,984 swept segments / 373 primitive + 53
-group BVH nodes / 13,815 combined-field vec4 words + 212 sidecar words =
-14,027 vec4 words = 224,432\,B) (\fpath{src/geometry/character/CharacterAnatomyBuilder.*});
-the v2 material adds no geometry rebuild and leaves the 192\,B
+group BVH nodes / 13,815 combined-field vec4 words + 286 sidecar words =
+14,101 vec4 words = 225,616\,B) (\fpath{src/geometry/character/CharacterAnatomyBuilder.*});
+the Task 04 material adds no geometry rebuild and leaves the 192\,B
 \code{DynamicSdfBodyGpu} record unchanged. The facial upgrade adds 7
 subtractive CSG cuts (2 nostrils, 2 per ear (concha + auditory canal), 1 oral cavity),
 28 individual teeth, gingiva/tongue, \code{LipVermilion} lips, directional
@@ -771,11 +772,13 @@ BVH nodes. The 192-probe Complete-mask CPU mirror averages
 visited primitive nodes, 7.47 evaluated domains and 33.1 visited group nodes
 (host-clock sensitive). The Complete mask packs the
 surface primitives into the shared \code{CharacterSdfModel}
-(\fpath{src/geometry/character/CharacterSdfModel.*}) followed by the v2
-\code{CharacterSkinGpuSidecar} (212 vec4 words / 3,392\,B: 8-word header +
-36$\times$4 effective region words + 20$\times$3 posed nail frames starting
-at offset 152; \code{cutMax.z} stores its word offset). The header carries
-the global base controls, the new detail controls
+(\fpath{src/geometry/character/CharacterSdfModel.*}) followed by the v3
+\code{CharacterSkinGpuSidecar} (286 vec4 words / 4,576\,B: legacy 212-word
+prefix with 8-word header + 36$\times$4 effective region words + 20$\times$3
+posed nail frames at offset 152, plus 2 global pigmentation words at word 212
+and 36$\times$2 regional chromophore words at word 214; \code{cutMax.z}
+stores its word offset). The header carries the global base controls, the
+detail controls
 (\code{poreFrequency}, \code{poreIntensity}, \code{microNormalStrength},
 \code{fineDetailScale}, \code{macroColourVariation},
 \code{follicleIntensity}, \code{freckleIntensity}) and the compact
@@ -783,18 +786,22 @@ inspection-mode id; the regional block appends a thickness modifier and seven
 detail multipliers alongside the original per-region values. All new fields
 are serialized through the anatomy profile with defaults for older documents,
 and anatomy persistence now uses explicit schema versions
-(\code{CharacterAnatomySchema}: current 3, supported historical 1/absent and 2):
-\code{fromJson()} migrates legacy positional \code{skin.regions} arrays into
-an identifier-keyed object (all 36 stable \code{characterRegionId()} keys and
-16 modifiers, lexicographically canonical on write), preserves schema-2 values
-through \code{migrateV2ToV3()} and adds persistent generation metadata
-(algorithm, dataset id/version/hash, exact seed, options and overrides) under
-\code{generation}, rejects malformed/future versions without mutating targets,
+(\code{CharacterAnatomySchema}: current 4, supported historical 1/absent, 2
+and 3): \code{fromJson()} migrates legacy positional \code{skin.regions}
+arrays into an identifier-keyed object (all 36 stable
+\code{characterRegionId()} keys, original 16 modifiers plus five Task 04
+chromophore multipliers, lexicographically canonical on write), preserves
+schema-2 values through \code{migrateV2ToV3()}, adds persistent generation
+metadata under \code{generation}, and appends schema-4
+\code{skin.pigmentation} through \code{migrateV3ToV4()} pinning
+\code{useChromophoreModel=false} on migrated old profiles to preserve legacy
+appearance, rejects malformed/future versions without mutating targets,
 keeps migration separate from sanitize/validate, and hashes versioned
-canonical JSON with deterministic schema-hash transitions; the GPU
-skin sidecar layout and \code{CharacterRegion} enum order remain unchanged
-(see \fpath{docs/human_anatomy_persistence_migration.tex} and
-\fpath{docs/human_population_reference_and_variation.tex}). The optional
+canonical JSON with deterministic schema-hash transitions; the \code{CharacterRegion} enum order remains unchanged while the GPU sidecar
+grows compatibly to v3 286 vec4 words; see
+\fpath{docs/human_dermatological_pigmentation_model.tex},
+\fpath{docs/human_anatomy_persistence_migration.tex} and
+\fpath{docs/human_population_reference_and_variation.tex}. The optional
 population reference layer (\fpath{src/core/character/ReferenceDataset.*},
 \code{ReferenceDatasetLibrary}, \code{DeterministicPrng},
 \code{CorrelatedReferenceSampler}, \code{IndividualVariationGenerator}) loads
@@ -814,12 +821,16 @@ field is zero without physical drivers). The controller publishes one 192\,B
 \code{kCharacterField = 12} body record plus the set-2 binding-7 word buffer
 instead of per-swept capsule chains. Solid shading decodes packed
 \code{style | (region << 8) | (surfaceSubId << 14) | 0x100000} trace material
-and evaluates the v2 skin material: body-local coherent analytic-gradient
+and evaluates the v3 skin material (schema-4 default path uses the five-band
+linear-light chromophore optical model with eumelanin/pheomelanin/oxy- and
+deoxyhaemoglobin/carotenoid, smooth palm/sole and facial vascular masks and
+CIE/D65 linear-sRGB conversion; legacy 1.5..2.5 sidecars and profiles with
+\code{useChromophoreModel=false} keep the three-stop scalar palette): body-local coherent analytic-gradient
 value noise at 27/330/4300-scaled cycles/m with separate camera-distance
 fades and a region-independent noise seed for smooth transitions;
 domain-warped, rotated 3D Worley F1 cellular pores and sparse follicles;
 warped palm/sole dermatoglyphic ridges selected by outward-normal side
-detection; a three-stop melanin palette with coherent macro colour variation,
+detection; a legacy three-stop melanin or reduced-basis chromophore reflectance with coherent macro colour variation,
 filtered freckle clusters, regional perfusion and smooth face T-zone weights;
 melanin/oiliness-aware roughness and specular response; wrapped diffuse plus
 thin-region backlit transmission SSS with restrained saturation and an
@@ -936,8 +947,9 @@ for a selected view) and constant camera tracks; the
 (\code{human-anatomy-validation}, \code{human_anatomy}) request the scene,
 save \code{human_anatomy_validation.vkanim} + \code{manifest.json} +
 \code{frame_000000.png}..\code{frame_000120.png} into \code{VULKAN_ANIMATION_OUTPUT}
-and exit; \code{VULKAN_HUMAN_ANATOMY_SWEEP=1} builds a 185-frame batched
-validation sweep project: the original 49 frames unchanged first
+and exit; \code{VULKAN_HUMAN_ANATOMY_SWEEP=1} builds a batched
+validation sweep project (185 original frames plus 19 Task 04 \code{pig_*}
+chromophore/legacy/regional matrix frames): the original 49 frames unchanged first
 (skin/lash/blink/toe/mode/pose/key-light variants), then 14 detail low/high
 pairs at \code{closeup-skin-cheek} (pore frequency, pore intensity,
 micro-normal, fine detail, macro colour, follicle and freckle at 0.05/0.95),
@@ -952,6 +964,8 @@ expressions and nail grazing), 14 musculature frames and five articulated muscle
 \code{VULKAN_HUMAN_ANATOMY_VIEW}, \code{VULKAN_HUMAN_ANATOMY_POSE},
 \code{VULKAN_HUMAN_ANATOMY_MODE}, skin/eyelash/blink config overrides
 (\code{VULKAN_HUMAN_ANATOMY_MELANIN/ROUGHNESS/PORE/SSS/OILINESS/WRINKLE},
+\code{VULKAN_HUMAN_ANATOMY_USE_PIGMENT_MODEL/EUMELANIN/PHEOMELANIN/OXY_HAEMOGLOBIN/DEOXY_HAEMOGLOBIN/CAROTENOID},
+\code{VULKAN_HUMAN_ANATOMY_INDIVIDUAL},
 \code{VULKAN_HUMAN_ANATOMY_PORE_FREQUENCY/PORE_INTENSITY/MICRO_NORMAL/FINE_DETAIL/MACRO_COLOUR/FOLLICLE/FRECKLE},
 \code{UPPER_LASH/LOWER_LASH}, \code{BLINK_LEFT/BLINK_RIGHT}, \code{SQUINT}),
 \code{VULKAN_HUMAN_ANATOMY_KEY_DIR}, \code{VULKAN_ANIMATION_PREVIEW_FRAME} and

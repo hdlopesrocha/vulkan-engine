@@ -235,6 +235,11 @@ void writeSkinRegionModifiers(geojson::Value& o,
     setN(o, "macroColour", m.macroColour);
     setN(o, "follicle", m.follicle);
     setN(o, "freckle", m.freckle);
+    setN(o, "eumelanin", m.eumelanin);
+    setN(o, "pheomelanin", m.pheomelanin);
+    setN(o, "oxyHaemoglobin", m.oxyHaemoglobin);
+    setN(o, "deoxyHaemoglobin", m.deoxyHaemoglobin);
+    setN(o, "carotenoid", m.carotenoid);
 }
 
 void readSkinRegionModifiers(const geojson::Value& o,
@@ -255,6 +260,11 @@ void readSkinRegionModifiers(const geojson::Value& o,
     readN(o, "macroColour", m.macroColour);
     readN(o, "follicle", m.follicle);
     readN(o, "freckle", m.freckle);
+    readN(o, "eumelanin", m.eumelanin);
+    readN(o, "pheomelanin", m.pheomelanin);
+    readN(o, "oxyHaemoglobin", m.oxyHaemoglobin);
+    readN(o, "deoxyHaemoglobin", m.deoxyHaemoglobin);
+    readN(o, "carotenoid", m.carotenoid);
 }
 
 }  // namespace
@@ -590,6 +600,15 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     setN(s, "sssStrength", skin.sssStrength);
     setN(s, "oiliness", skin.oiliness);
     setN(s, "melanin", skin.melanin);
+    geojson::Value pig = object();
+    setB(pig, "useChromophoreModel",
+         skin.pigmentation.useChromophoreModel);
+    setN(pig, "eumelanin", skin.pigmentation.eumelanin);
+    setN(pig, "pheomelanin", skin.pigmentation.pheomelanin);
+    setN(pig, "oxyHaemoglobin", skin.pigmentation.oxyHaemoglobin);
+    setN(pig, "deoxyHaemoglobin", skin.pigmentation.deoxyHaemoglobin);
+    setN(pig, "carotenoid", skin.pigmentation.carotenoid);
+    documentJsonSetMember(s, "pigmentation", std::move(pig));
     setN(s, "poreFrequency", skin.poreFrequency);
     setN(s, "poreIntensity", skin.poreIntensity);
     setN(s, "microNormalStrength", skin.microNormalStrength);
@@ -1030,6 +1049,16 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& input,
         readN(*s, "sssStrength", q.sssStrength);
         readN(*s, "oiliness", q.oiliness);
         readN(*s, "melanin", q.melanin);
+        if (const geojson::Value* pig = documentJsonMember(*s, "pigmentation");
+            pig && pig->isObject()) {
+            readB(*pig, "useChromophoreModel",
+                  q.pigmentation.useChromophoreModel);
+            readN(*pig, "eumelanin", q.pigmentation.eumelanin);
+            readN(*pig, "pheomelanin", q.pigmentation.pheomelanin);
+            readN(*pig, "oxyHaemoglobin", q.pigmentation.oxyHaemoglobin);
+            readN(*pig, "deoxyHaemoglobin", q.pigmentation.deoxyHaemoglobin);
+            readN(*pig, "carotenoid", q.pigmentation.carotenoid);
+        }
         readN(*s, "poreFrequency", q.poreFrequency);
         readN(*s, "poreIntensity", q.poreIntensity);
         readN(*s, "microNormalStrength", q.microNormalStrength);

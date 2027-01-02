@@ -277,6 +277,22 @@ apply). The base procedural variants compile the Graph runtime with legacy
 \code{Proc3} excluded (\code{OCTREE_NO_LEGACY_PROCEDURAL=1}); flat variants
 still compile the Graph runtime through \code{SurfaceRuntime.glsl} even with
 \code{OCTREE_NO_PROCEDURAL_SDF}, and the flat water pipeline now compiles.
+Because the Task 04 v3 skin sidecar and chromophore shading grow the large
+solid-shading source, the Makefile routes every
+\code{OctreeRaymarchShade*.frag.spv} target through
+\fpath{scripts/optimize_shade_spirv.sh}: a conservative two-pass
+\code{spirv-opt} pipeline (dead functions/branches/constants, CCP,
+simplification, redundancy/duplicate elimination, local single-block and
+single-store cleanup, access-chain combining, vector DCE, dead-insert
+elimination, copy propagation, block merging and CFG cleanup) that keeps
+fragment outputs and function \code{OpName}s and shrinks the flat module from
+1{,}618{,}144 to 1{,}316{,}604\,B and the full module from 1{,}881{,}316 to
+1{,}524{,}940\,B (\code{glslc -O}/\code{-Os} trips an SSA-rewrite assertion
+on these modules). The stadium pipeline contract test applies the same pass to
+its fresh-compile hash reference. The expanded Task 04 module still exceeds
+RADV Mesa 25.2.8's ACO monotonic-allocator budget on a completely cold driver
+cache (documented in the Task 04 report); validation used a warmed pipeline /
+shader cache and the report records the exact cold-compile limitation.
 
 The shading pass does not write depth (the fixed-function \code{GREATER} test
 only rejects cleared miss texels or is disabled in reference mode). If the

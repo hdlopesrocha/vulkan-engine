@@ -1406,6 +1406,10 @@ static void testProfileVisualizationAndPresets() {
         {CharacterVisualizationMode::SkinPigmentation, "skin-pigmentation"},
         {CharacterVisualizationMode::SkinSss, "skin-sss"},
         {CharacterVisualizationMode::SkinRegions, "skin-regions"},
+        {CharacterVisualizationMode::SkinEumelanin, "skin-eumelanin"},
+        {CharacterVisualizationMode::SkinPheomelanin, "skin-pheomelanin"},
+        {CharacterVisualizationMode::SkinBlood, "skin-blood"},
+        {CharacterVisualizationMode::SkinCarotenoid, "skin-carotenoid"},
     };
     bool skinModesValid = true;
     uint32_t expectedInspection = 1u;
@@ -1426,7 +1430,7 @@ static void testProfileVisualizationAndPresets() {
     check(skinModesValid &&
               characterVisualizationSkinInspectionMode(
                   CharacterVisualizationMode::Complete) == 0u,
-          "seven appended skin inspection modes have keys/masks/ids");
+          "eleven appended skin inspection modes have keys/masks/ids");
     CharacterAnatomyProfile skinModeProfile = profile;
     skinModeProfile.visualizationMode = CharacterVisualizationMode::SkinPores;
     std::string skinModeError;
@@ -4904,15 +4908,20 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
                 ? 0.8f : 0.0f,
             (r == CharacterRegion::Abdomen) ? 0.03f : 0.0f, 0.25f);
     }
-    check(CharacterSkinGpuSidecar::kVersion == 2u &&
+    check(CharacterSkinGpuSidecar::kVersion == 3u &&
               CharacterSkinGpuSidecar::kHeaderWords == 8u &&
               CharacterSkinGpuSidecar::kRegionWords == 4u &&
               CharacterSkinGpuSidecar::kNailFrameWords == 3u &&
               CharacterSkinGpuSidecar::kNailFrameCount == 20u &&
               CharacterSkinGpuSidecar::kRegionOffset == 8u &&
               CharacterSkinGpuSidecar::kNailFrameOffset == 152u &&
-              CharacterSkinGpuSidecar::kTotalWords == 212u,
-          "skin sidecar v2 constants expose 212-word 8/144/60 layout");
+              CharacterSkinGpuSidecar::kLegacyTotalWords == 212u &&
+              CharacterSkinGpuSidecar::kPigmentationHeaderOffset == 212u &&
+              CharacterSkinGpuSidecar::kPigmentationHeaderWords == 2u &&
+              CharacterSkinGpuSidecar::kPigmentationRegionOffset == 214u &&
+              CharacterSkinGpuSidecar::kPigmentationRegionWords == 2u &&
+              CharacterSkinGpuSidecar::kTotalWords == 286u,
+          "skin sidecar v3 constants expose 286-word 8/144/60/2/72 layout");
     std::vector<glm::vec4> words(17u, glm::vec4(0.125f));
     const std::array<float, 8> nailAppearance = {
         0.42f, 0.51f, 0.63f, 0.74f, 0.22f, 0.33f, 0.44f, 0.55f};
@@ -4921,8 +4930,8 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
     check(sidecarOffset == 17u &&
               words.size() == 17u + CharacterSkinGpuSidecar::kTotalWords &&
               words[0u] == glm::vec4(0.125f),
-          "skin sidecar appends compact v2 block without touching field words");
-    check(words[sidecarOffset].x == 2.0f &&
+          "skin sidecar appends compact v3 block without touching field words");
+    check(words[sidecarOffset].x == 3.0f &&
               words[sidecarOffset].y ==
                   static_cast<float>(kCharacterRegionCount) &&
               words[sidecarOffset].z == 20.0f &&
@@ -4981,8 +4990,29 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
             !closef(fr, skin.regionFreckle(r), 1.0e-5f))
             textureParity = false;
     }
-    check(parity && textureParity,
-          "skin sidecar CPU/GPU layout round-trips effective region and texture parameters");
+    bool pigmentParity = true;
+    SkinPigmentation decodedGlobal;
+    if (!CharacterSkinGpuSidecar::decodePigmentationGlobal(
+            words, sidecarOffset, decodedGlobal) ||
+        decodedGlobal != skin.pigmentation)
+        pigmentParity = false;
+    for (CharacterRegion r : {CharacterRegion::Face, CharacterRegion::Nose,
+                              CharacterRegion::LeftEye,
+                              CharacterRegion::LeftHand,
+                              CharacterRegion::LeftFootToes,
+                              CharacterRegion::Thorax}) {
+        float eum = 0.0f, pheo = 0.0f, oxy = 0.0f, deoxy = 0.0f, carot = 0.0f;
+        if (!CharacterSkinGpuSidecar::decodePigmentationRegion(
+                words, sidecarOffset, r, eum, pheo, oxy, deoxy, carot) ||
+            !closef(eum, skin.regionEumelanin(r), 1.0e-5f) ||
+            !closef(pheo, skin.regionPheomelanin(r), 1.0e-5f) ||
+            !closef(oxy, skin.regionOxyHaemoglobin(r), 1.0e-5f) ||
+            !closef(deoxy, skin.regionDeoxyHaemoglobin(r), 1.0e-5f) ||
+            !closef(carot, skin.regionCarotenoid(r), 1.0e-5f))
+            pigmentParity = false;
+    }
+    check(parity && textureParity && pigmentParity,
+          "skin sidecar CPU/GPU layout round-trips effective region, texture and chromophore parameters");
     check(skin.regionPore(CharacterRegion::Nose) >
               skin.regionPore(CharacterRegion::LeftForearm) &&
               skin.regionRoughness(CharacterRegion::LeftFootToes) >
@@ -4995,7 +5025,7 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
                   skin.regionFollicle(CharacterRegion::Mouth) &&
               skin.regionFreckle(CharacterRegion::Face) >
                   skin.regionFreckle(CharacterRegion::Mouth),
-          "regional skin modifiers produce distinct v2 sidecar parameter sets");
+          "regional skin modifiers produce distinct v3 sidecar parameter sets");
     const float faceNoExpr = CharacterSkinGpuSidecar::wrinkleDriverForRegion(
         skin, CharacterRegion::Face, 0.0f, 0.0f, 0.0f, 0.0f);
     const float faceExpr = CharacterSkinGpuSidecar::wrinkleDriverForRegion(
@@ -5029,13 +5059,22 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
     changedSkin.macroColourVariation = 0.91f;
     changedSkin.follicleIntensity = 0.72f;
     changedSkin.freckleIntensity = 0.63f;
+    changedSkin.pigmentation.eumelanin = 0.62f;
+    changedSkin.pigmentation.pheomelanin = 0.33f;
+    changedSkin.pigmentation.oxyHaemoglobin = 0.71f;
+    changedSkin.pigmentation.deoxyHaemoglobin = 0.18f;
+    changedSkin.pigmentation.carotenoid = 0.57f;
+    changedSkin.region[static_cast<size_t>(CharacterRegion::Face)].eumelanin =
+        1.4f;
+    changedSkin.region[static_cast<size_t>(CharacterRegion::Face)].oxyHaemoglobin =
+        1.3f;
     changedSkin.region[static_cast<size_t>(CharacterRegion::Face)].follicle =
         1.9f;
     changedSkin.region[static_cast<size_t>(CharacterRegion::Face)].thickness =
         1.5f;
     std::vector<glm::vec4> changedWords(17u, glm::vec4(0.125f));
     CharacterSkinGpuSidecar::append(changedWords, changedSkin, drivers, frames,
-                                    9u);
+                                    99u);
     float rough2 = 0.0f, pore2 = 0.0f, wrinkle2 = 0.0f, sss2 = 0.0f;
     float oil2 = 0.0f, melanin2 = 0.0f, thickness2 = 0.0f, driver2 = 0.0f;
     CharacterSkinGpuSidecar::decodeRegion(
@@ -5057,6 +5096,22 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
         closef(defaultNailAppearance[3], 0.35f) &&
         closef(defaultNailAppearance[4], 0.50f) &&
         closef(defaultNailAppearance[7], 0.50f);
+    SkinPigmentation changedGlobalPig;
+    float changedEum = 0.0f, changedPheo = 0.0f, changedOxy = 0.0f;
+    float changedDeoxy = 0.0f, changedCarot = 0.0f;
+    const bool changedPigOk =
+        CharacterSkinGpuSidecar::decodePigmentationGlobal(
+            changedWords, sidecarOffset, changedGlobalPig) &&
+        changedGlobalPig == changedSkin.pigmentation &&
+        CharacterSkinGpuSidecar::decodePigmentationRegion(
+            changedWords, sidecarOffset, CharacterRegion::Face,
+            changedEum, changedPheo, changedOxy, changedDeoxy,
+            changedCarot) &&
+        closef(changedEum, changedSkin.regionEumelanin(
+                               CharacterRegion::Face), 1.0e-5f) &&
+        closef(changedOxy, changedSkin.regionOxyHaemoglobin(
+                               CharacterRegion::Face), 1.0e-5f) &&
+        changedEum > skin.regionEumelanin(CharacterRegion::Face) * 1.5f;
     check(rough2 > skin.regionRoughness(CharacterRegion::Face) * 1.5f &&
               melanin2 > skin.regionMelanin(CharacterRegion::Face) * 1.5f &&
               sss2 > skin.regionSss(CharacterRegion::Face) * 1.4f &&
@@ -5077,8 +5132,8 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
                      1.0e-5f) &&
               closef(fr2, changedSkin.regionFreckle(CharacterRegion::Face),
                      1.0e-5f) &&
-              clampedInspection == 7u && defaultNailAppearanceOk,
-          "skin sidecar reflects edited global/regional v2 controls and clamps inspection id");
+              clampedInspection == 11u && defaultNailAppearanceOk && changedPigOk,
+          "skin sidecar reflects edited global/regional v3 controls/pigmentation and clamps inspection id");
     bool nailFrameParity = true;
     for (uint32_t i = 0; i < 20u; ++i) {
         CharacterNailFrame decoded;
@@ -5108,8 +5163,23 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
                       std::string::npos &&
                   code.find("RM_CHAR_SKIN_NAIL_OFFSET = 152") !=
                       std::string::npos &&
-                  code.find("RM_CHAR_SKIN_TOTAL_WORDS = 212") !=
+                  code.find("RM_CHAR_SKIN_LEGACY_WORDS = 212") !=
                       std::string::npos &&
+                  code.find("RM_CHAR_SKIN_PIG_HEADER_OFFSET = 212") !=
+                      std::string::npos &&
+                  code.find("RM_CHAR_SKIN_PIG_REGION_OFFSET = 214") !=
+                      std::string::npos &&
+                  code.find("RM_CHAR_SKIN_PIG_REGION_WORDS = 2") !=
+                      std::string::npos &&
+                  code.find("RM_CHAR_SKIN_TOTAL_WORDS = 286") !=
+                      std::string::npos &&
+                  code.find("rmCharSkinOpticalColor(") != std::string::npos &&
+                  code.find("pigGlobalA") != std::string::npos &&
+                  code.find("regPigA") != std::string::npos &&
+                  code.find("eumelanin") != std::string::npos &&
+                  code.find("pheomelanin") != std::string::npos &&
+                  code.find("carotenoid") != std::string::npos &&
+                  code.find("version > 2.5") != std::string::npos &&
                   code.find("rmCharSkinRead(") != std::string::npos &&
                   code.find("rmCharSkinNailFrame(") != std::string::npos &&
                   code.find("rmCharSkinNoiseGrad(") != std::string::npos &&
@@ -5125,13 +5195,13 @@ static void testFacialSkinNailsAndMuscleUpgrade() {
                   code.find("microNormalEff") != std::string::npos &&
                   code.find("skinInspection") != std::string::npos &&
                   code.find("subsurfaceTransmission") != std::string::npos &&
-                  code.find("version < 1.5 || version > 2.5") !=
+                  code.find("version < 1.5 || version > 3.5") !=
                       std::string::npos &&
                   code.find("nailRoughness") != std::string::npos &&
                   code.find("nailLunula") != std::string::npos &&
                   code.find("charRegion == 18u || charRegion == 19u") !=
                       std::string::npos,
-              "shader consumes v2 skin sidecar, Worley pores, wrinkle families, nail appearance and inspection modes");
+              "shader consumes v3 sidecar/pigmentation model, Worley pores, wrinkle families, nail appearance and inspection modes");
         check(code.find("sin(local.x * 1350.0") == std::string::npos &&
                   code.find("sin(local.y * 310.0") == std::string::npos &&
                   code.find("charRegion * 0x45d9f3bu") == std::string::npos,

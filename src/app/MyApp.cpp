@@ -44,6 +44,9 @@
 #include "src/world/characters/HumanVoiceSpeechValidationProject.hpp"
 #include "src/world/characters/HumanLocomotionValidationProject.hpp"
 #include "src/core/character/CharacterAnatomyValidation.hpp"
+#include "src/core/character/IndividualVariationGenerator.hpp"
+#include "src/core/character/IndividualVariationRequest.hpp"
+#include "src/core/character/ReferenceDatasetLibrary.hpp"
 #include "src/core/character/CharacterVisualizationMode.hpp"
 #include "src/core/character/FacialAction.hpp"
 #include "src/core/character/FacialExpression.hpp"
@@ -4261,40 +4264,46 @@ bool MyApp::activeSceneHasHumanCharacter() const {
 
 namespace {
 
-enum ValidationSweepField : uint32_t {
-    kSweepMelanin = 1u << 0,
-    kSweepRoughness = 1u << 1,
-    kSweepPore = 1u << 2,
-    kSweepSss = 1u << 3,
-    kSweepOiliness = 1u << 4,
-    kSweepWrinkle = 1u << 5,
-    kSweepUpperLash = 1u << 6,
-    kSweepLowerLash = 1u << 7,
-    kSweepBlinkLeft = 1u << 8,
-    kSweepBlinkRight = 1u << 9,
-    kSweepSquint = 1u << 10,
-    kSweepToeCurl = 1u << 11,
-    kSweepPoreFrequency = 1u << 12,
-    kSweepPoreIntensity = 1u << 13,
-    kSweepMicroNormal = 1u << 14,
-    kSweepFineDetail = 1u << 15,
-    kSweepMacroColour = 1u << 16,
-    kSweepFollicle = 1u << 17,
-    kSweepFreckle = 1u << 18,
-    kSweepGaze = 1u << 19,
-    kSweepFrontalis = 1u << 20,
-    kSweepEyelidFold = 1u << 21,
-    kSweepEyelidMargin = 1u << 22,
-    kSweepTearline = 1u << 23,
-    kSweepExpression = 1u << 24,
-    kSweepFacialAction = 1u << 25,
-    kSweepFaceAsymmetry = 1u << 26
+enum ValidationSweepField : uint64_t {
+    kSweepMelanin = uint64_t{1} << 0,
+    kSweepRoughness = uint64_t{1} << 1,
+    kSweepPore = uint64_t{1} << 2,
+    kSweepSss = uint64_t{1} << 3,
+    kSweepOiliness = uint64_t{1} << 4,
+    kSweepWrinkle = uint64_t{1} << 5,
+    kSweepUpperLash = uint64_t{1} << 6,
+    kSweepLowerLash = uint64_t{1} << 7,
+    kSweepBlinkLeft = uint64_t{1} << 8,
+    kSweepBlinkRight = uint64_t{1} << 9,
+    kSweepSquint = uint64_t{1} << 10,
+    kSweepToeCurl = uint64_t{1} << 11,
+    kSweepPoreFrequency = uint64_t{1} << 12,
+    kSweepPoreIntensity = uint64_t{1} << 13,
+    kSweepMicroNormal = uint64_t{1} << 14,
+    kSweepFineDetail = uint64_t{1} << 15,
+    kSweepMacroColour = uint64_t{1} << 16,
+    kSweepFollicle = uint64_t{1} << 17,
+    kSweepFreckle = uint64_t{1} << 18,
+    kSweepGaze = uint64_t{1} << 19,
+    kSweepFrontalis = uint64_t{1} << 20,
+    kSweepEyelidFold = uint64_t{1} << 21,
+    kSweepEyelidMargin = uint64_t{1} << 22,
+    kSweepTearline = uint64_t{1} << 23,
+    kSweepExpression = uint64_t{1} << 24,
+    kSweepFacialAction = uint64_t{1} << 25,
+    kSweepFaceAsymmetry = uint64_t{1} << 26,
+    kSweepPigmentModel = uint64_t{1} << 27,
+    kSweepEumelanin = uint64_t{1} << 28,
+    kSweepPheomelanin = uint64_t{1} << 29,
+    kSweepOxyHaemoglobin = uint64_t{1} << 30,
+    kSweepDeoxyHaemoglobin = uint64_t{1} << 31,
+    kSweepCarotenoid = uint64_t{1} << 32
 };
 
 struct ValidationSweepFrame {
     std::string name;
     std::string viewKey;
-    uint32_t flags = 0u;
+    uint64_t flags = 0u;
     float melanin = 0.0f;
     float roughness = 0.0f;
     float pore = 0.0f;
@@ -4308,6 +4317,12 @@ struct ValidationSweepFrame {
     float macroColour = 0.0f;
     float follicle = 0.0f;
     float freckle = 0.0f;
+    bool usePigmentModel = true;
+    float eumelanin = 0.0f;
+    float pheomelanin = 0.0f;
+    float oxyHaemoglobin = 0.0f;
+    float deoxyHaemoglobin = 0.0f;
+    float carotenoid = 0.0f;
     float upperLash = 0.0f;
     float lowerLash = 0.0f;
     float blinkLeft = 0.0f;
@@ -4822,6 +4837,83 @@ const std::vector<ValidationSweepFrame>& humanAnatomySweepFrames() {
                        "run", 0.0f);
         addBiomechGait("biomech_run_passing_left", "three-quarter",
                        "run", 0.25f);
+        // Task 04 deterministic dermatological pigmentation matrix
+        // (parameter-based labels only; no identity/population labels).
+        auto addPigment = [&](const char* name, const char* view,
+                              bool useModel, float eum, float pheo,
+                              float oxy, float deoxy, float carot,
+                              float melanin = -1.0f, float freckle = -1.0f,
+                              float sss = -1.0f, float pore = -1.0f) {
+            ValidationSweepFrame frame;
+            frame.name = name;
+            frame.viewKey = view;
+            frame.flags = kSweepPigmentModel | kSweepEumelanin |
+                          kSweepPheomelanin | kSweepOxyHaemoglobin |
+                          kSweepDeoxyHaemoglobin | kSweepCarotenoid;
+            frame.usePigmentModel = useModel;
+            frame.eumelanin = eum;
+            frame.pheomelanin = pheo;
+            frame.oxyHaemoglobin = oxy;
+            frame.deoxyHaemoglobin = deoxy;
+            frame.carotenoid = carot;
+            if (melanin >= 0.0f) {
+                frame.flags |= kSweepMelanin;
+                frame.melanin = melanin;
+            }
+            if (freckle >= 0.0f) {
+                frame.flags |= kSweepFreckle;
+                frame.freckle = freckle;
+            }
+            if (sss >= 0.0f) {
+                frame.flags |= kSweepSss;
+                frame.sss = sss;
+            }
+            if (pore >= 0.0f) {
+                frame.flags |= kSweepPore;
+                frame.pore = pore;
+            }
+            add(frame);
+        };
+        addPigment("pig_new_schema4_default", "closeup-skin-cheek", true,
+                   0.12f, 0.07f, 0.45f, 0.25f, 0.22f);
+        addPigment("pig_legacy_schema3_default", "closeup-skin-cheek", false,
+                   0.12f, 0.07f, 0.45f, 0.25f, 0.22f, 0.35f);
+        addPigment("pig_eumelanin_low", "closeup-skin-cheek", true,
+                   0.04f, 0.06f, 0.45f, 0.25f, 0.22f);
+        addPigment("pig_eumelanin_high", "closeup-skin-cheek", true,
+                   0.92f, 0.10f, 0.45f, 0.25f, 0.22f);
+        addPigment("pig_pheomelanin_low", "closeup-skin-cheek", true,
+                   0.20f, 0.04f, 0.45f, 0.25f, 0.22f);
+        addPigment("pig_pheomelanin_high", "closeup-skin-cheek", true,
+                   0.20f, 0.75f, 0.45f, 0.25f, 0.22f);
+        addPigment("pig_oxy_high_deoxy_low", "closeup-skin-cheek", true,
+                   0.16f, 0.08f, 0.85f, 0.08f, 0.22f);
+        addPigment("pig_deoxy_high_oxy_low", "closeup-skin-cheek", true,
+                   0.16f, 0.08f, 0.10f, 0.85f, 0.22f);
+        addPigment("pig_carotenoid_low", "closeup-skin-cheek", true,
+                   0.16f, 0.08f, 0.45f, 0.25f, 0.02f);
+        addPigment("pig_carotenoid_high", "closeup-skin-cheek", true,
+                   0.16f, 0.08f, 0.45f, 0.25f, 0.90f);
+        addPigment("pig_mixed_balanced", "closeup-skin-cheek", true,
+                   0.45f, 0.28f, 0.55f, 0.30f, 0.35f);
+        addPigment("pig_mixed_freckles_pores", "closeup-skin-cheek", true,
+                   0.35f, 0.22f, 0.50f, 0.25f, 0.30f, 0.35f, 0.85f, 0.45f,
+                   0.80f);
+        addPigment("pig_sss_thickness", "closeup-face", true,
+                   0.40f, 0.20f, 0.55f, 0.30f, 0.30f, 0.35f, 0.25f, 0.95f,
+                   0.55f);
+        addPigment("pig_regional_face", "closeup-skin-cheek", true,
+                   0.30f, 0.16f, 0.55f, 0.30f, 0.28f);
+        addPigment("pig_regional_ear", "closeup-ear-left", true,
+                   0.30f, 0.16f, 0.55f, 0.30f, 0.28f);
+        addPigment("pig_regional_hand", "closeup-hand-left", true,
+                   0.30f, 0.16f, 0.55f, 0.30f, 0.28f);
+        addPigment("pig_regional_palm", "upper-limb-palm", true,
+                   0.30f, 0.16f, 0.55f, 0.30f, 0.28f);
+        addPigment("pig_regional_foot", "closeup-foot-left", true,
+                   0.30f, 0.16f, 0.55f, 0.30f, 0.28f);
+        addPigment("pig_regional_sole", "lower-limb-foot-plantar", true,
+                   0.30f, 0.16f, 0.55f, 0.30f, 0.28f);
         return f;
     }();
     return frames;
@@ -4898,6 +4990,67 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
     const bool sweepActive = sweepEnv && *sweepEnv &&
                              !humanAnatomySweepFrames().empty();
     const ValidationSweepFrame* sweepFrame = nullptr;
+    if (!sweepActive) {
+        const char* individualEnv =
+            std::getenv("VULKAN_HUMAN_ANATOMY_INDIVIDUAL");
+        if (individualEnv && *individualEnv &&
+            humanCharacterAppliedIndividualKey_ != individualEnv) {
+            std::string spec(individualEnv);
+            std::string datasetId = "neutral";
+            uint64_t seed = 0u;
+            const size_t colon = spec.find(':');
+            try {
+                if (colon == std::string::npos) {
+                    seed = std::stoull(spec);
+                } else {
+                    datasetId = spec.substr(0, colon);
+                    seed = std::stoull(spec.substr(colon + 1));
+                }
+            } catch (...) {
+                datasetId.clear();
+            }
+            if (!datasetId.empty()) {
+                ReferenceDatasetLibrary library;
+                std::string libraryError;
+                bool ok = library.loadBuiltIn(&libraryError);
+                const ReferenceDataset* dataset = nullptr;
+                if (ok && datasetId != "neutral") {
+                    dataset = library.find(datasetId);
+                    if (!dataset) {
+                        std::cerr << "[HumanCharacter] unknown reference "
+                                     "dataset: " << datasetId << "\n";
+                        ok = false;
+                    }
+                }
+                if (ok) {
+                    IndividualVariationGenerator generator(dataset);
+                    IndividualVariationRequest request;
+                    request.referenceDatasetId = dataset ? datasetId : "";
+                    request.seed = seed;
+                    request.variationIntensity = 1.0f;
+                    CharacterAnatomyProfile generated;
+                    std::string generationError;
+                    if (generator.generate(request, generated,
+                                           &generationError)) {
+                        humanCharacterController_.editProfile() = generated;
+                        humanCharacterSweepBaseValid_ = false;
+                        humanCharacterController_.commitAnatomyEdit(
+                            kAllCharacterRegionsMask);
+                        std::cout << "[HumanCharacter] generated individual "
+                                  << "dataset=" << (dataset ? datasetId : "neutral")
+                                  << " seed=" << seed << std::endl;
+                    } else {
+                        std::cerr << "[HumanCharacter] individual generation "
+                                     "failed: " << generationError << "\n";
+                    }
+                } else if (!libraryError.empty()) {
+                    std::cerr << "[HumanCharacter] reference library load "
+                                 "failed: " << libraryError << "\n";
+                }
+            }
+            humanCharacterAppliedIndividualKey_ = individualEnv;
+        }
+    }
     if (sweepActive) {
         const std::vector<const ValidationSweepFrame*> activeFrames =
             activeValidationSweepFrames(sweepEnv ? sweepEnv : "");
@@ -4920,6 +5073,7 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
             const CharacterAnatomyProfile& base =
                 humanCharacterSweepBaseProfile_;
             edit.skin.melanin = base.skin.melanin;
+            edit.skin.pigmentation = base.skin.pigmentation;
             edit.skin.roughness = base.skin.roughness;
             edit.skin.poreSize = base.skin.poreSize;
             edit.skin.sssStrength = base.skin.sssStrength;
@@ -4949,12 +5103,14 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
             edit.face.asymmetry = base.face.asymmetry;
             edit.leftFoot.toeCurl = base.leftFoot.toeCurl;
             edit.rightFoot.toeCurl = base.rightFoot.toeCurl;
-            const uint32_t flags = sweepFrame->flags;
+            const uint64_t flags = sweepFrame->flags;
             const bool skinChanged = (flags & (kSweepMelanin | kSweepRoughness |
                 kSweepPore | kSweepSss | kSweepOiliness | kSweepWrinkle |
                 kSweepPoreFrequency | kSweepPoreIntensity | kSweepMicroNormal |
                 kSweepFineDetail | kSweepMacroColour | kSweepFollicle |
-                kSweepFreckle)) != 0u;
+                kSweepFreckle | kSweepPigmentModel | kSweepEumelanin |
+                kSweepPheomelanin | kSweepOxyHaemoglobin |
+                kSweepDeoxyHaemoglobin | kSweepCarotenoid)) != 0u;
             const bool faceChanged = (flags & (kSweepUpperLash |
                 kSweepLowerLash | kSweepBlinkLeft | kSweepBlinkRight |
                 kSweepSquint | kSweepGaze | kSweepFrontalis |
@@ -4962,6 +5118,8 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
                 kSweepTearline | kSweepExpression | kSweepFacialAction |
                 kSweepFaceAsymmetry)) != 0u;
             const bool feetChanged = (flags & kSweepToeCurl) != 0u;
+            if ((flags & kSweepMelanin) && !(flags & kSweepPigmentModel))
+                edit.skin.pigmentation.useChromophoreModel = false;
             if (flags & kSweepMelanin) edit.skin.melanin = sweepFrame->melanin;
             if (flags & kSweepRoughness) edit.skin.roughness = sweepFrame->roughness;
             if (flags & kSweepPore) edit.skin.poreSize = sweepFrame->pore;
@@ -4982,6 +5140,21 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
                 edit.skin.follicleIntensity = sweepFrame->follicle;
             if (flags & kSweepFreckle)
                 edit.skin.freckleIntensity = sweepFrame->freckle;
+            if (flags & kSweepPigmentModel)
+                edit.skin.pigmentation.useChromophoreModel =
+                    sweepFrame->usePigmentModel;
+            if (flags & kSweepEumelanin)
+                edit.skin.pigmentation.eumelanin = sweepFrame->eumelanin;
+            if (flags & kSweepPheomelanin)
+                edit.skin.pigmentation.pheomelanin = sweepFrame->pheomelanin;
+            if (flags & kSweepOxyHaemoglobin)
+                edit.skin.pigmentation.oxyHaemoglobin =
+                    sweepFrame->oxyHaemoglobin;
+            if (flags & kSweepDeoxyHaemoglobin)
+                edit.skin.pigmentation.deoxyHaemoglobin =
+                    sweepFrame->deoxyHaemoglobin;
+            if (flags & kSweepCarotenoid)
+                edit.skin.pigmentation.carotenoid = sweepFrame->carotenoid;
             if (flags & kSweepUpperLash)
                 edit.face.upperEyelashDensity = sweepFrame->upperLash;
             if (flags & kSweepLowerLash)
@@ -5149,6 +5322,12 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
             "VULKAN_HUMAN_ANATOMY_MACRO_COLOUR",
             "VULKAN_HUMAN_ANATOMY_FOLLICLE",
             "VULKAN_HUMAN_ANATOMY_FRECKLE",
+            "VULKAN_HUMAN_ANATOMY_USE_PIGMENT_MODEL",
+            "VULKAN_HUMAN_ANATOMY_EUMELANIN",
+            "VULKAN_HUMAN_ANATOMY_PHEOMELANIN",
+            "VULKAN_HUMAN_ANATOMY_OXY_HAEMOGLOBIN",
+            "VULKAN_HUMAN_ANATOMY_DEOXY_HAEMOGLOBIN",
+            "VULKAN_HUMAN_ANATOMY_CAROTENOID",
             "VULKAN_HUMAN_ANATOMY_UPPER_LASH",
             "VULKAN_HUMAN_ANATOMY_LOWER_LASH",
             "VULKAN_HUMAN_ANATOMY_BLINK_LEFT",
@@ -5177,9 +5356,60 @@ void MyApp::syncHumanCharacterValidationState(const SceneDocument* document) {
             };
             bool skinChanged = false;
             bool faceChanged = false;
+            const bool explicitPigmentModelEnv =
+                envValue("VULKAN_HUMAN_ANATOMY_USE_PIGMENT_MODEL") != nullptr ||
+                envValue("VULKAN_HUMAN_ANATOMY_EUMELANIN") != nullptr ||
+                envValue("VULKAN_HUMAN_ANATOMY_PHEOMELANIN") != nullptr ||
+                envValue("VULKAN_HUMAN_ANATOMY_OXY_HAEMOGLOBIN") != nullptr ||
+                envValue("VULKAN_HUMAN_ANATOMY_DEOXY_HAEMOGLOBIN") != nullptr ||
+                envValue("VULKAN_HUMAN_ANATOMY_CAROTENOID") != nullptr;
             if (envValue("VULKAN_HUMAN_ANATOMY_MELANIN")) {
                 edit.skin.melanin = parse("VULKAN_HUMAN_ANATOMY_MELANIN",
                                           edit.skin.melanin);
+                // Preserve legacy validation override semantics: scalar
+                // melanin alone selects the legacy palette path unless an
+                // explicit chromophore-model override is also present.
+                if (!explicitPigmentModelEnv)
+                    edit.skin.pigmentation.useChromophoreModel = false;
+                skinChanged = true;
+            }
+            if (const char* value =
+                    envValue("VULKAN_HUMAN_ANATOMY_USE_PIGMENT_MODEL")) {
+                const bool enabled = std::strcmp(value, "0") != 0 &&
+                                     std::strcmp(value, "false") != 0 &&
+                                     std::strcmp(value, "legacy") != 0 &&
+                                     std::strcmp(value, "off") != 0;
+                edit.skin.pigmentation.useChromophoreModel = enabled;
+                skinChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_EUMELANIN")) {
+                edit.skin.pigmentation.eumelanin =
+                    parse("VULKAN_HUMAN_ANATOMY_EUMELANIN",
+                          edit.skin.pigmentation.eumelanin);
+                skinChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_PHEOMELANIN")) {
+                edit.skin.pigmentation.pheomelanin =
+                    parse("VULKAN_HUMAN_ANATOMY_PHEOMELANIN",
+                          edit.skin.pigmentation.pheomelanin);
+                skinChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_OXY_HAEMOGLOBIN")) {
+                edit.skin.pigmentation.oxyHaemoglobin =
+                    parse("VULKAN_HUMAN_ANATOMY_OXY_HAEMOGLOBIN",
+                          edit.skin.pigmentation.oxyHaemoglobin);
+                skinChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_DEOXY_HAEMOGLOBIN")) {
+                edit.skin.pigmentation.deoxyHaemoglobin =
+                    parse("VULKAN_HUMAN_ANATOMY_DEOXY_HAEMOGLOBIN",
+                          edit.skin.pigmentation.deoxyHaemoglobin);
+                skinChanged = true;
+            }
+            if (envValue("VULKAN_HUMAN_ANATOMY_CAROTENOID")) {
+                edit.skin.pigmentation.carotenoid =
+                    parse("VULKAN_HUMAN_ANATOMY_CAROTENOID",
+                          edit.skin.pigmentation.carotenoid);
                 skinChanged = true;
             }
             if (envValue("VULKAN_HUMAN_ANATOMY_ROUGHNESS")) {

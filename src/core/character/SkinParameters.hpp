@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 
 #include "src/core/character/CharacterRegion.hpp"
+#include "src/core/character/SkinPigmentation.hpp"
 #include "src/core/character/SkinRegionModifiers.hpp"
 
 // Global skin properties plus per-region modifiers and deformation-driven
@@ -22,7 +23,11 @@ public:
     float wrinkleDepth = 0.35f;
     float sssStrength = 0.45f;
     float oiliness = 0.35f;
+    // Legacy scalar melanin (kept for schema-1..3 compatibility and legacy
+    // mode). The explicit pigmentation block below is authoritative only when
+    // pigmentation.useChromophoreModel is true.
     float melanin = 0.35f;
+    SkinPigmentation pigmentation;
 
     // Procedural detail controls. All are normalised [0,1] and combine with
     // per-region modifiers through the region*() getters below.
@@ -67,6 +72,19 @@ public:
     float regionFollicle(CharacterRegion r) const;
     float regionFreckle(CharacterRegion r) const;
     float regionThicknessScale(CharacterRegion r) const;
+
+    // Effective regional chromophore controls for the dermatological model.
+    // Eumelanin/pheomelanin include the legacy regional melanin modifier so
+    // existing regional melanin edits remain consistent; all are clamped to
+    // [0, 1.5] like the other effective region getters.
+    bool usesChromophoreModel() const {
+        return pigmentation.useChromophoreModel;
+    }
+    float regionEumelanin(CharacterRegion r) const;
+    float regionPheomelanin(CharacterRegion r) const;
+    float regionOxyHaemoglobin(CharacterRegion r) const;
+    float regionDeoxyHaemoglobin(CharacterRegion r) const;
+    float regionCarotenoid(CharacterRegion r) const;
 
     // Normalised [0,1] deformation-driven wrinkle mask.
     float wrinkleField(CharacterRegion region, const glm::vec3& restLocal,

@@ -183,6 +183,67 @@ CreaseSpec creaseSpecForRegion(CharacterRegion regionId) {
     return {glm::vec3(0.0f, 1.0f, 0.0f), {0.0f, 1.1f, 0.05f}, 175.0f, 0.65f};
 }
 
+struct RegionPigmentDefault {
+    float eumelanin;
+    float pheomelanin;
+    float oxyHaemoglobin;
+    float deoxyHaemoglobin;
+    float carotenoid;
+};
+
+RegionPigmentDefault defaultPigmentForRegion(CharacterRegion regionId) {
+    switch (regionId) {
+        case CharacterRegion::Head:
+            return {1.00f, 1.00f, 0.95f, 0.92f, 1.00f};
+        case CharacterRegion::Face:
+            return {1.00f, 0.96f, 1.14f, 1.04f, 0.95f};
+        case CharacterRegion::LeftEye:
+        case CharacterRegion::RightEye:
+            return {0.88f, 0.88f, 1.22f, 1.02f, 0.85f};
+        case CharacterRegion::LeftEar:
+        case CharacterRegion::RightEar:
+            return {0.98f, 0.98f, 1.32f, 1.10f, 0.92f};
+        case CharacterRegion::Mouth:
+            return {0.50f, 0.50f, 2.40f, 1.90f, 0.85f};
+        case CharacterRegion::Nose:
+            return {1.00f, 1.00f, 1.26f, 1.08f, 0.96f};
+        case CharacterRegion::Neck:
+            return {1.00f, 1.00f, 1.00f, 1.00f, 1.00f};
+        case CharacterRegion::Thorax:
+            return {0.98f, 1.00f, 1.02f, 1.00f, 1.00f};
+        case CharacterRegion::Abdomen:
+            return {1.02f, 1.00f, 0.98f, 0.98f, 1.00f};
+        case CharacterRegion::Pelvis:
+            return {1.04f, 1.00f, 0.96f, 0.98f, 1.00f};
+        case CharacterRegion::LeftUpperArm:
+        case CharacterRegion::RightUpperArm:
+            return {1.00f, 1.00f, 0.98f, 0.98f, 1.00f};
+        case CharacterRegion::LeftForearm:
+        case CharacterRegion::RightForearm:
+            return {1.06f, 1.04f, 0.97f, 0.97f, 1.02f};
+        case CharacterRegion::LeftHand:
+        case CharacterRegion::RightHand:
+            return {1.08f, 1.05f, 1.06f, 0.98f, 1.04f};
+        case CharacterRegion::LeftThigh:
+        case CharacterRegion::RightThigh:
+            return {0.98f, 1.00f, 0.96f, 0.98f, 1.00f};
+        case CharacterRegion::LeftLowerLeg:
+        case CharacterRegion::RightLowerLeg:
+            return {1.03f, 1.00f, 0.95f, 0.97f, 1.01f};
+        case CharacterRegion::LeftFoot:
+        case CharacterRegion::RightFoot:
+            return {1.06f, 1.00f, 0.92f, 1.00f, 1.06f};
+        case CharacterRegion::LeftFootToes:
+        case CharacterRegion::RightFootToes:
+            return {1.04f, 1.00f, 0.94f, 1.00f, 1.05f};
+        default:
+            break;
+    }
+    if (characterRegionIsHandDigit(regionId))
+        return {1.06f, 1.04f, 1.14f, 0.98f, 1.03f};
+    return {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+}
+
 }  // namespace
 
 SkinParameters::SkinParameters() {
@@ -293,6 +354,17 @@ SkinParameters::SkinParameters() {
         set(r, 1.18f, 1.05f, 1.28f, 1.20f, 1.30f, 0.82f, 0.70f, 1.10f, 0.65f,
             1.05f, 1.05f, 1.35f, 1.35f, 0.95f, 0.25f, 0.80f);
     }
+
+    for (size_t i = 0; i < kCharacterRegionCount; ++i) {
+        const CharacterRegion r = static_cast<CharacterRegion>(i);
+        const RegionPigmentDefault d = defaultPigmentForRegion(r);
+        SkinRegionModifiers& m = region[i];
+        m.eumelanin = d.eumelanin;
+        m.pheomelanin = d.pheomelanin;
+        m.oxyHaemoglobin = d.oxyHaemoglobin;
+        m.deoxyHaemoglobin = d.deoxyHaemoglobin;
+        m.carotenoid = d.carotenoid;
+    }
 }
 
 void SkinParameters::sanitize() {
@@ -309,6 +381,7 @@ void SkinParameters::sanitize() {
     sssStrength = clampFinite(sssStrength, 0.0f, 1.0f, 0.45f);
     oiliness = clampFinite(oiliness, 0.0f, 1.0f, 0.35f);
     melanin = clampFinite(melanin, 0.0f, 1.0f, 0.35f);
+    pigmentation.sanitize();
     poreFrequency = clampFinite(poreFrequency, 0.0f, 1.0f, 0.50f);
     poreIntensity = clampFinite(poreIntensity, 0.0f, 1.0f, 0.55f);
     microNormalStrength = clampFinite(microNormalStrength, 0.0f, 1.0f, 0.55f);
@@ -340,6 +413,7 @@ bool SkinParameters::valid() const {
         !eq(copy.wrinkleDepth, wrinkleDepth) ||
         !eq(copy.sssStrength, sssStrength) ||
         !eq(copy.oiliness, oiliness) || !eq(copy.melanin, melanin) ||
+        !(copy.pigmentation == pigmentation) ||
         !eq(copy.poreFrequency, poreFrequency) ||
         !eq(copy.poreIntensity, poreIntensity) ||
         !eq(copy.microNormalStrength, microNormalStrength) ||
@@ -371,7 +445,12 @@ bool SkinParameters::valid() const {
             !eq(a.microNormal, b.microNormal) ||
             !eq(a.fineDetail, b.fineDetail) ||
             !eq(a.macroColour, b.macroColour) ||
-            !eq(a.follicle, b.follicle) || !eq(a.freckle, b.freckle))
+            !eq(a.follicle, b.follicle) || !eq(a.freckle, b.freckle) ||
+            !eq(a.eumelanin, b.eumelanin) ||
+            !eq(a.pheomelanin, b.pheomelanin) ||
+            !eq(a.oxyHaemoglobin, b.oxyHaemoglobin) ||
+            !eq(a.deoxyHaemoglobin, b.deoxyHaemoglobin) ||
+            !eq(a.carotenoid, b.carotenoid))
             return false;
     }
     return true;
@@ -461,6 +540,36 @@ float SkinParameters::regionFreckle(CharacterRegion r) const {
 float SkinParameters::regionThicknessScale(CharacterRegion r) const {
     const float modifier = region[static_cast<size_t>(r)].thickness;
     return std::clamp(modifier, 0.2f, 2.5f);
+}
+
+float SkinParameters::regionEumelanin(CharacterRegion r) const {
+    const SkinRegionModifiers& m = region[static_cast<size_t>(r)];
+    return std::clamp(pigmentation.eumelanin * m.eumelanin * m.melanin,
+                      0.0f, 1.5f);
+}
+
+float SkinParameters::regionPheomelanin(CharacterRegion r) const {
+    const SkinRegionModifiers& m = region[static_cast<size_t>(r)];
+    return std::clamp(pigmentation.pheomelanin * m.pheomelanin * m.melanin,
+                      0.0f, 1.5f);
+}
+
+float SkinParameters::regionOxyHaemoglobin(CharacterRegion r) const {
+    const SkinRegionModifiers& m = region[static_cast<size_t>(r)];
+    return std::clamp(pigmentation.oxyHaemoglobin * m.oxyHaemoglobin,
+                      0.0f, 1.5f);
+}
+
+float SkinParameters::regionDeoxyHaemoglobin(CharacterRegion r) const {
+    const SkinRegionModifiers& m = region[static_cast<size_t>(r)];
+    return std::clamp(pigmentation.deoxyHaemoglobin * m.deoxyHaemoglobin,
+                      0.0f, 1.5f);
+}
+
+float SkinParameters::regionCarotenoid(CharacterRegion r) const {
+    const SkinRegionModifiers& m = region[static_cast<size_t>(r)];
+    return std::clamp(pigmentation.carotenoid * m.carotenoid,
+                      0.0f, 1.5f);
 }
 
 float SkinParameters::wrinkleField(CharacterRegion regionId,

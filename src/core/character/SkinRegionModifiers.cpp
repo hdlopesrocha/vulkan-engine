@@ -29,4 +29,9 @@ void SkinRegionModifiers::sanitize() {
     macroColour = clampModifier(macroColour);
     follicle = clampModifier(follicle);
     freckle = clampModifier(freckle);
+    eumelanin = clampModifier(eumelanin);
+    pheomelanin = clampModifier(pheomelanin);
+    oxyHaemoglobin = clampModifier(oxyHaemoglobin);
+    deoxyHaemoglobin = clampModifier(deoxyHaemoglobin);
+    carotenoid = clampModifier(carotenoid);
 }

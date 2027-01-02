@@ -656,22 +656,26 @@ without adding new frame-pass stages or descriptor bindings:
   \code{HumanCharacterStudioController} filters the multilayer anatomy
   primitives by visualization mode/layer/region and uploads the selected
   bodies in the existing dynamic SDF slot. The combined-field words in set-2
-  binding 7 are followed by the v2 212-vec4-word (3,392\,B)
-  \code{CharacterSkinGpuSidecar} (8-word header + 36$\times$4 region words +
-  20$\times$3 nail frames at offset 152), addressed through \code{cutMax.z}
+  binding 7 are followed by the v3 286-vec4-word (4,576\,B)
+  \code{CharacterSkinGpuSidecar} (legacy-compatible 212-word prefix: 8-word
+  header + 36$\times$4 region words + 20$\times$3 nail frames at offset 152;
+  version-3 extension: 2 global pigmentation words at word 212 + 36$\times$2
+  regional chromophore words at word 214), addressed through \code{cutMax.z}
   so the 192\,B \code{DynamicSdfBodyGpu} record is unchanged. Its header
-  carries the global detail controls and inspection-mode id; 38
-  visualization modes include seven skin inspection views (\code{skin-albedo}
-  through \code{skin-regions}, shader ids 1--7) and 13 appended
-  skeletal/dental/brain modes shaded through \code{RaymarchDynamicShade.glsl};
+  carries the global detail controls and inspection-mode id 0--11; 205
+  visualization modes include eleven skin inspection views (\code{skin-albedo}
+  through \code{skin-regions} ids 1--7 plus \code{skin-eumelanin},
+  \code{skin-pheomelanin}, \code{skin-blood}, \code{skin-carotenoid} ids
+  8--11) and 13 appended skeletal/dental/brain modes shaded through
+  \code{RaymarchDynamicShade.glsl};
   no new pipeline is introduced, and the compact water branch retains the
-  legacy human material structure (Task 02 adds only the O(1) wildlife palette
-  marker branch; human/insect outcomes unchanged).
+  legacy human structure with the Task 02 wildlife palette marker branch
+  (human/insect outcomes unchanged).
   Procedural locomotion feeds the same pose/anatomy/body path: the Studio
   controller samples \code{CharacterLocomotionRuntime} into
   \code{SkeletonPose}, maps 24 grouped activations to the existing muscle
   channels, and publishes through the unchanged 192\,B body record and
-  212-word sidecar; the locomotion validation scene adds four analytic ground
+  286-word sidecar; the locomotion validation scene adds four analytic ground
   lanes as ordinary box objects. The Human Character Studio controller also
   publishes movable interaction props (and validation furniture fallbacks) as
   additional analytic `DynamicSdfBodyGpu` records (`kBox`, `kSphere`,

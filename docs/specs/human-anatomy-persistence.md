@@ -12,17 +12,30 @@ and specified in [`human-population-reference-variation.md`](human-population-re
 `CharacterAnatomySchema` is the single owner of schema constants and pure JSON
 migration:
 
-- `kCurrentVersion = 3`
+- `kCurrentVersion = 4`
 - `kMinSupportedVersion = 1`
-- Supported reading range: versions `1..3`.
+- Supported reading range: versions `1..4`.
 - A document with no `schemaVersion` member is treated as legacy version `1`.
 - Non-numeric, non-integral, non-positive, older-than-minimum and future
-  versions (`> 3`) are rejected with a descriptive error before any field is
+  versions (`> 4`) are rejected with a descriptive error before any field is
   interpreted. Failed loads/migrations leave the destination untouched.
-- Version `3` is written explicitly by every new save.
+- Version `4` is written explicitly by every new save.
 - Schema 2 semantics are unchanged: `migrateV1ToV2()` keeps its exact
   positional-array-to-stable-id-keyed-object behavior, and `v2 -> v3` only adds
-  the default `generation` metadata block and version marker.
+  the default `generation` metadata block and version marker. `v3 -> v4` only
+  adds the explicit legacy-pinned `skin.pigmentation` block and stamps 4.
+- Schema 4 adds the dedicated dermatological pigmentation model: global
+  `skin.pigmentation` (`useChromophoreModel` boolean plus `eumelanin`,
+  `pheomelanin`, `oxyHaemoglobin`, `deoxyHaemoglobin`, `carotenoid` in [0,1])
+  and five appended per-region chromophore modifiers (`eumelanin`,
+  `pheomelanin`, `oxyHaemoglobin`, `deoxyHaemoglobin`, `carotenoid` in
+  [0.2,2.5]) in each of the 36 `skin.regions` entries. The original 16 region
+  modifiers, 36 stable region ids and legacy scalar `skin.melanin` field are
+  unchanged. `defaultHuman()` enables the new chromophore model; migrated
+  schema-1..3 documents pin `useChromophoreModel: false` so their legacy
+  scalar-melanin appearance is preserved. The reduced-basis optical model,
+  parameter ranges/provenance and artistic normalisations are documented in
+  [`docs/human_dermatological_pigmentation_model.tex`](../human_dermatological_pigmentation_model.tex).
 
 `CharacterAnatomyProfile::sanitize()` never rewrites `schemaVersion`.
 `CharacterAnatomyProfile::validate()` requires the current version (`3`) and
@@ -57,7 +70,7 @@ or fields take current defaults). Legacy documents in the repository, including
 `assets/scenes/human-character.vkscene`, use this version and omit
 `skin.regions`, `skeletal`, `dental`, etc.
 
-## Current schema 3 format
+## Schema 3 format (preserved and migrated)
 
 Schema 3 keeps the complete schema-2 representation (identifier-keyed
 `skin.regions`, all original profile blocks) and adds a top-level `generation`
@@ -96,8 +109,49 @@ are versioned separately under `assets/anatomy/reference/` and are never
 serialized into character/scene documents; metadata only identifies the
 dataset/version/hash needed for deterministic regeneration and provenance.
 Grouped generation metadata participates in canonical JSON and the content
-hash. `CharacterRegion` enum ordering, the 36 x 16 region modifier semantics
-and the 212-word GPU skin sidecar layout are unchanged.
+hash. `CharacterRegion` enum ordering and the original 16 region modifier
+semantics are unchanged. Schema 3 documents lack `skin.pigmentation` and load
+through `migrateV3ToV4()` with the legacy chromophore flag pinned false.
+
+## Current schema 4 format
+
+Schema 4 keeps all schema-3 blocks/fields unchanged and adds:
+
+```json
+{
+  "schemaVersion": 4,
+  "skin": {
+    "melanin": 0.35,
+    "pigmentation": {
+      "useChromophoreModel": true,
+      "eumelanin": 0.12,
+      "pheomelanin": 0.07,
+      "oxyHaemoglobin": 0.45,
+      "deoxyHaemoglobin": 0.25,
+      "carotenoid": 0.22
+    },
+    "regions": {
+      "face": {
+        "eumelanin": 1.0,
+        "pheomelanin": 0.96,
+        "oxyHaemoglobin": 1.14,
+        "deoxyHaemoglobin": 1.04,
+        "carotenoid": 0.95
+      }
+    }
+  }
+}
+```
+
+Missing global pigmentation fields take the documented current defaults for
+schema-4 documents; missing regional chromophore fields take the anatomical
+`SkinParameters` defaults. Out-of-range or non-finite values are rejected by
+validation (sanitization clamps as for every other skin control). All new
+values participate in canonical JSON and the versioned content hash domain
+`vulkan-engine.anatomy-profile.v4`; schema-4 default-profile hash is pinned in
+the persistence test. `CharacterRegion` ids/order, the 36-region map, all
+original modifiers, `generation` metadata and scene character blocks are
+preserved.
 
 ## Schema 2 format (preserved and migrated)
 
@@ -139,7 +193,7 @@ The format guarantees:
   preserved. Field names are `elasticity`, `tension`, `roughness`, `pore`,
   `wrinkle`, `sss`, `oiliness`, `melanin`, `thickness`, `poreFrequency`,
   `poreIntensity`, `microNormal`, `fineDetail`, `macroColour`, `follicle`,
-  `freckle`.
+  `freckle`; schema 4 appends the five chromophore modifiers documented above.
 - Current writes emit all 36 regions as an object sorted lexicographically by
   stable region id (`CharacterAnatomySchema::canonicalRegionOrder()`), never by
   enum ordinal.
@@ -150,13 +204,28 @@ The format guarantees:
   are ignored per field without corrupting other fields or regions; duplicate
   known ids resolve deterministically in document order (last value/field
   wins).
-- `skin.regions` is an object in version 2; a positional array tagged
+- `skin.regions` is an object in versions 2+; a positional array tagged
   `schemaVersion: 2` is rejected rather than reinterpreted.
 - `CharacterRegion` enum values/order (`Head=0..RightFoot=16`, appended
-  granular regions through `RightFootToes=35`), `CharacterSkinGpuSidecar`
-  version 2/212-word layout, packing and shader ordering are unchanged.
+  granular regions through `RightFootToes=35`) are unchanged. The GPU sidecar
+  is now version 3 / 286 vec4 words (4,576 B): the 212-word legacy prefix and
+  nail-frame offset 152 are unchanged, with a 2-word global pigmentation
+  header at word 212 and 36×2 regional chromophore words at word 214. Legacy
+  sidecar versions 1.5..2.5 decode only the 212-word prefix; see
+  [`src/geometry/character/API.md`](../../src/geometry/character/API.md).
 
 ## Migration steps
+
+### v3 -> v4
+
+`CharacterAnatomySchema::migrateV3ToV4()` validates schema-3 object/region/
+generation shape, copies every schema-3 field/value unchanged, stamps
+`schemaVersion: 4` and inserts `skin.pigmentation` with
+`useChromophoreModel: false` and deterministic default chromophore values
+(creating the `skin` object if absent). This pins the legacy scalar-melanin
+path so old profiles/scenes retain their appearance. The migration is pure,
+deterministic, idempotent through `migrateToCurrent()` and leaves the
+destination untouched on failure.
 
 ### v2 -> v3
 
@@ -180,13 +249,14 @@ destination untouched. V1/missing-version documents chain `1 -> 2 -> 3`.
    defaults.
 
 `migrateToCurrent()` dispatches supported versions to explicit steps:
-missing/version 1 runs `migrateV1ToV2()` then `migrateV2ToV3()`; version 2 runs
-`migrateV2ToV3()`; version 3 is structurally validated and copied unchanged
-(including rejecting non-object `generation`). Migration is pure, deterministic
-and idempotent: migrating a migrated current document produces the same JSON.
-Loading a legacy document through migration then rewriting produces the same
-canonical JSON and content hash as loading the equivalent current-schema
-document with default generation metadata directly.
+missing/version 1 runs `migrateV1ToV2()` -> `migrateV2ToV3()` ->
+`migrateV3ToV4()`; version 2 runs `migrateV2ToV3()` -> `migrateV3ToV4()`;
+version 3 runs `migrateV3ToV4()`; version 4 is structurally validated and
+copied unchanged (rejecting non-object `generation` or `skin.pigmentation`).
+Migration is pure, deterministic and idempotent: migrating a migrated current
+document produces the same JSON. Loading a legacy document through migration
+then rewriting produces the same canonical JSON and content hash as loading
+the equivalent current-schema legacy-pinned document directly.
 
 ## Canonical serialization
 
@@ -200,22 +270,25 @@ text (`documentJsonString(toJson())`):
 - Numeric values are the stored `float` widened to IEEE-754 double and emitted
   with `std::to_chars` shortest round-trip formatting; negative zero is
   normalized to zero.
-- `schemaVersion` is emitted explicitly (`3`).
+- `schemaVersion` is emitted explicitly (`4`).
 - `generation` metadata is emitted with fixed member order, exact decimal seed
   string and sorted `fieldOverrides`.
-- Loading an older schema-1/2 document and saving writes the full current
-  schema-3 canonical document (new fields/regions/metadata appear with
-  defaults, positional regions become keyed regions). This is the documented
-  old-to-new save behavior.
+- `skin.pigmentation` and the five appended per-region chromophore fields are
+  emitted deterministically; missing/old documents receive defaults.
+- Loading an older schema-1/2/3 document and saving writes the full current
+  schema-4 canonical document (new fields/regions/metadata appear with
+  defaults, positional regions become keyed regions, legacy pigmentation is
+  pinned false). This is the documented old-to-new save behavior.
 
 ## Content hash semantics
 
 `CharacterAnatomyProfile::contentHash()` is a versioned, domain-separated
 FNV-1a 64-bit hash over the canonical JSON of the current schema, with a
-`vulkan-engine.anatomy-profile.v3\n` prefix and a 64-bit final mix. It is an
+`vulkan-engine.anatomy-profile.v4\n` prefix and a 64-bit final mix. It is an
 identity/cache-invalidation digest, not a cryptographic hash. Persistent
 generation metadata (algorithm, dataset id/version/hash, seed, intensity,
-options, overrides) is part of canonical JSON and therefore part of the hash.
+options, overrides) and all new global/regional pigmentation values are part
+of canonical JSON and therefore part of the hash.
 Reference dataset files carry their own domain-separated
 `vulkan-engine.reference-dataset.v1` canonical content hash (hex form used in
 generation metadata).
@@ -240,28 +313,30 @@ This is an explicit schema transition. Consumers were audited:
   anatomy profile hash.
 
 Stable hash pins in `tests/human_anatomy_persistence_test.cpp` detect
-accidental canonical serialization changes within schema version 3.
+accidental canonical serialization changes within schema version 4.
 
 ## Compatibility and non-goals
 
 - Existing `assets/scenes/*.vkscene` character blocks (including
   `human-character.vkscene`, validation scenes and social/voice/locomotion
-  scenes) load, migrate to version 3, preserve authored semantics, validate
-  and round-trip canonically.
+  scenes) load, migrate to version 4, preserve authored semantics with legacy
+  scalar-melanin appearance, validate and round-trip canonically.
 - `CharacterDefinition` JSON, scene config loading/saving, validation, skin GPU
   sidecar generation and character initialization consume the same profile
-  fields; no GPU sidecar layout/packing change is made and existing characters
-  have identical visual parameters.
-- Out of scope for Task 02/03 persistence contract edits: ethnicity presets,
-  new skeletal or dermatological/chromophore/skin-shader fields, geometry
+  fields; the sidecar grew from 212 to 286 vec4 words without changing the
+  192 B body record, the combined-field packing or the nail-frame offset (152).
+- Out of scope for this persistence contract: ethnicity/race presets or
+  identity classification, population skin-colour distributions, geometry
   changes, region-enum reordering, legacy-format removal.
 - Current-schema unknown extra fields and unknown region ids are ignored on
   load and not retained on canonical rewrite; future schema versions are
-  rejected before interpretation rather than partially preserved. Only schema
-  versions 1, 2 and 3 have migration support.
+  rejected before interpretation rather than partially preserved. Versions 1, 2 and 3 have explicit migration paths to current schema 4; version 4 is current.
 - Tests live in `tests/human_anatomy_persistence_test.cpp` (runner
   `scripts/test_human_anatomy_persistence.sh`, logs under
   `logs/human-anatomy-persistence/`) and
   `tests/human_population_variation_test.cpp` (runner
   `scripts/test_human_population_variation.sh`, logs under
-  `logs/human-population-variation/`).
+  `logs/human-population-variation/`) and
+  `tests/human_skin_pigmentation_test.cpp` (runner
+  `scripts/test_human_dermatological_pigmentation.sh`, logs under
+  `logs/human-dermatological-pigmentation/`).

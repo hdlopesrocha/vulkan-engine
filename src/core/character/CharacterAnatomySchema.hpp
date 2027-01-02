@@ -13,13 +13,15 @@
 // values and only upgrades structural representation/version markers.
 //
 // Supported range: schemaVersion 1 (legacy positional skin-region array; an
-// absent schemaVersion is treated as 1), 2 (identifier-keyed skin regions) and
-// 3 (current: schema-2 representation plus persistent CharacterVariationMetadata
-// generation block). Versions newer than the current version are rejected
-// before any data is interpreted.
+// absent schemaVersion is treated as 1), 2 (identifier-keyed skin regions),
+// 3 (schema 2 plus persistent CharacterVariationMetadata generation block) and
+// 4 (current: schema 3 plus the explicit SkinPigmentation chromophore block and
+// per-region chromophore modifiers; migrated older documents pin the legacy
+// scalar melanin path so their appearance is preserved). Versions newer than
+// the current version are rejected before any data is interpreted.
 class CharacterAnatomySchema {
 public:
-    static constexpr uint32_t kCurrentVersion = 3u;
+    static constexpr uint32_t kCurrentVersion = 4u;
     static constexpr uint32_t kMinSupportedVersion = 1u;
 
     static bool isSupportedVersion(uint32_t version);
@@ -50,6 +52,15 @@ public:
     // installs the neutral default generation metadata block. Schema-2
     // migration semantics (v1 -> v2) are unchanged.
     static bool migrateV2ToV3(const geojson::Value& source, geojson::Value& out,
+                              std::string* error = nullptr);
+
+    // Explicit version 3 -> version 4 step: copies all schema-3 data unchanged,
+    // stamps schemaVersion 4 and installs skin.pigmentation with the legacy
+    // scalar melanin path authoritative (`useChromophoreModel: false`) plus
+    // deterministic default chromophore values, preserving schema-3
+    // appearance. Per-region chromophore modifier defaults are supplied by
+    // the current-schema parser when absent.
+    static bool migrateV3ToV4(const geojson::Value& source, geojson::Value& out,
                               std::string* error = nullptr);
 
     // Canonical serialization order for the 36 regions: lexicographic by stable

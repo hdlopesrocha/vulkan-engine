@@ -892,7 +892,7 @@ void testGeneratorIntegration() {
     check(maleGenerator.generate(request, generated, &error),
           "generate male profile succeeds: " + error);
     check(generated.schemaVersion == CharacterAnatomySchema::kCurrentVersion,
-          "generated profile uses current schema 3");
+          "generated profile uses current schema 4");
     check(generated.variation.generated &&
               generated.variation.algorithmId ==
                   IndividualVariationGenerator::kAlgorithmId &&
@@ -1171,11 +1171,11 @@ void testGeneratorIntegration() {
           "generated profile JSON includes schema version and generation block");
     CharacterAnatomyProfile loaded;
     check(loaded.fromJson(json, &error) &&
-              loaded.schemaVersion == 3u &&
+              loaded.schemaVersion == 4u &&
               loaded.canonicalJson() == canonical &&
               loaded.contentHash() == hash &&
               loaded.variation == constrainedProfile.variation,
-          "generated schema-3 profile canonical round-trip stable");
+          "generated schema-4 profile canonical round-trip stable");
     CharacterAnatomyProfile regenerated;
     check(IndividualVariationGenerator::regenerate(loaded, library,
                                                    regenerated, &error),
@@ -1208,6 +1208,7 @@ void testGeneratorIntegration() {
     // metadata; failed migration leaves destination unchanged.
     CharacterAnatomyProfile v2Profile = constrainedProfile;
     v2Profile.variation = CharacterVariationMetadata{};
+    v2Profile.skin.pigmentation.useChromophoreModel = false;
     geojson::Value v2Json = v2Profile.toJson();
     documentJsonSetMember(v2Json, "schemaVersion", numberValue(2.0));
     auto& members = v2Json.object;
@@ -1216,28 +1217,36 @@ void testGeneratorIntegration() {
                                      return entry.first == "generation";
                                  }),
                   members.end());
+    if (geojson::Value* skinNode = documentJsonMutableMember(v2Json, "skin")) {
+        skinNode->object.erase(
+            std::remove_if(skinNode->object.begin(), skinNode->object.end(),
+                           [](const auto& entry) {
+                               return entry.first == "pigmentation";
+                           }),
+            skinNode->object.end());
+    }
     geojson::Value migrated;
     check(CharacterAnatomySchema::migrateV2ToV3(v2Json, migrated, &error),
           "explicit v2 -> v3 migration succeeds: " + error);
     CharacterAnatomyProfile migratedProfile;
     check(migratedProfile.fromJson(v2Json, &error),
           "schema-2 profile loads through v2 -> v3 migration: " + error);
-    check(migratedProfile.schemaVersion == 3u &&
+    check(migratedProfile.schemaVersion == 4u &&
               !migratedProfile.variation.generated &&
               migratedProfile.variation.fieldOverrides.empty() &&
               migratedProfile.canonicalJson() == v2Profile.canonicalJson() &&
               migratedProfile.contentHash() == v2Profile.contentHash(),
-          "v2 migration preserves schema-2 values/metadata defaults");
+          "v2 migration preserves schema-2 values/metadata defaults and pins legacy pigmentation");
     geojson::Value v1Like;  // missing schemaVersion -> 1 -> 2 -> 3
     check(CharacterAnatomySchema::migrateToCurrent(
               parseJson("{\"skin\":{\"regions\":[]}}"), v1Like, &error),
-          "missing/legacy v1 migrates through v2 to v3: " + error);
+          "missing/legacy v1 migrates through v2 to v4: " + error);
     double version = 0.0;
     check(documentJsonReadNumber(v1Like, "schemaVersion", version) &&
-              version == 3.0 &&
+              version == 4.0 &&
               documentJsonMember(v1Like, "generation") != nullptr,
-          "missing-version migration chains 1 -> 2 -> 3");
-    geojson::Value future = parseJson("{\"schemaVersion\":4}");
+          "missing-version migration chains 1 -> 2 -> 3 -> 4");
+    geojson::Value future = parseJson("{\"schemaVersion\":5}");
     geojson::Value sentinel = parseJson("{\"keep\":true}");
     check(!CharacterAnatomySchema::migrateToCurrent(future, sentinel, &error) &&
               !error.empty() &&

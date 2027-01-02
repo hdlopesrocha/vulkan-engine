@@ -290,6 +290,13 @@ const char* characterVisualizationModeKey(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::LowerLimbTendons: return "lower-limb-tendons";
         case CharacterVisualizationMode::LowerLimbLodComparison: return "lower-limb-lod-comparison";
         case CharacterVisualizationMode::LowerLimbCrossSection: return "lower-limb-cross-section";
+        case CharacterVisualizationMode::SkinEumelanin:
+            return "skin-eumelanin";
+        case CharacterVisualizationMode::SkinPheomelanin:
+            return "skin-pheomelanin";
+        case CharacterVisualizationMode::SkinBlood: return "skin-blood";
+        case CharacterVisualizationMode::SkinCarotenoid:
+            return "skin-carotenoid";
         case CharacterVisualizationMode::Count: break;
     }
     return "unknown";
@@ -646,6 +653,14 @@ const char* characterVisualizationModeDisplayName(
             return "Lower Limb LOD Comparison";
         case CharacterVisualizationMode::LowerLimbCrossSection:
             return "Lower Limb Cross-Section";
+        case CharacterVisualizationMode::SkinEumelanin:
+            return "Skin Eumelanin";
+        case CharacterVisualizationMode::SkinPheomelanin:
+            return "Skin Pheomelanin";
+        case CharacterVisualizationMode::SkinBlood:
+            return "Skin Blood (Oxy/Deoxy)";
+        case CharacterVisualizationMode::SkinCarotenoid:
+            return "Skin Carotenoid";
         case CharacterVisualizationMode::Count: break;
     }
     return "Unknown";
@@ -714,6 +729,10 @@ uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode) {
         case CharacterVisualizationMode::SkinPigmentation:
         case CharacterVisualizationMode::SkinSss:
         case CharacterVisualizationMode::SkinRegions:
+        case CharacterVisualizationMode::SkinEumelanin:
+        case CharacterVisualizationMode::SkinPheomelanin:
+        case CharacterVisualizationMode::SkinBlood:
+        case CharacterVisualizationMode::SkinCarotenoid:
             return anatomicalLayerBit(AnatomicalLayer::SkinEpidermis) |
                    anatomicalLayerBit(AnatomicalLayer::SkinDermis);
         case CharacterVisualizationMode::Dentition:
@@ -1427,6 +1446,10 @@ uint32_t characterVisualizationSkinInspectionMode(
         case CharacterVisualizationMode::SkinPigmentation: return 5u;
         case CharacterVisualizationMode::SkinSss: return 6u;
         case CharacterVisualizationMode::SkinRegions: return 7u;
+        case CharacterVisualizationMode::SkinEumelanin: return 8u;
+        case CharacterVisualizationMode::SkinPheomelanin: return 9u;
+        case CharacterVisualizationMode::SkinBlood: return 10u;
+        case CharacterVisualizationMode::SkinCarotenoid: return 11u;
         default: return 0u;
     }
 }

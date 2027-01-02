@@ -54,52 +54,54 @@ glm::vec3 representativeRestPoint(CharacterRegion region) {
     }
 }
 
-}  // namespace
+float decodedInspectionModeClamp(uint32_t inspectionMode) {
+    return static_cast<float>(std::min(inspectionMode, 11u));
+}
 
-uint32_t CharacterSkinGpuSidecar::append(
-    std::vector<glm::vec4>& words, const SkinParameters& skin,
+std::array<float, 8> resolvedNailAppearance(
+    const std::array<float, 8>* nailAppearance) {
+    std::array<float, 8> values{0.35f, 0.35f, 0.35f, 0.35f,
+                                0.50f, 0.50f, 0.50f, 0.50f};
+    if (nailAppearance) {
+        for (size_t i = 0; i < values.size(); ++i) {
+            const float value = (*nailAppearance)[i];
+            values[i] = std::isfinite(value)
+                ? std::clamp(value, 0.0f, 1.0f) : values[i];
+        }
+    }
+    return values;
+}
+
+void writeSidecar(
+    std::vector<glm::vec4>& words, uint32_t base, const SkinParameters& skin,
     const std::array<float, kCharacterRegionCount>& wrinkleDrivers,
     const std::array<CharacterNailFrame, 20>& nailFrames,
-    uint32_t inspectionMode,
-    const std::array<float, 8>* nailAppearance) {
-    const uint32_t offset = static_cast<uint32_t>(words.size());
-    words.resize(offset + kTotalWords, glm::vec4(0.0f));
-    const uint32_t base = offset;
+    uint32_t inspectionMode, const std::array<float, 8>* nailAppearance) {
     words[base + 0u] = glm::vec4(
-        static_cast<float>(kVersion),
+        static_cast<float>(CharacterSkinGpuSidecar::kVersion),
         static_cast<float>(kCharacterRegionCount),
-        static_cast<float>(kNailFrameCount), 1.0f);
+        static_cast<float>(CharacterSkinGpuSidecar::kNailFrameCount), 1.0f);
     words[base + 1u] = glm::vec4(skin.melanin, skin.roughness,
                                  skin.poreSize, skin.sssStrength);
     words[base + 2u] = glm::vec4(skin.oiliness, skin.wrinkleDepth,
                                  skin.epidermisThicknessMm,
                                  skin.dermisThicknessMm);
     words[base + 3u] = glm::vec4(skin.elasticity, skin.tension, 0.0f,
-                                 static_cast<float>(std::min(inspectionMode,
-                                                             7u)));
+                                 decodedInspectionModeClamp(inspectionMode));
     words[base + 4u] = glm::vec4(skin.poreFrequency, skin.poreIntensity,
                                  skin.microNormalStrength,
                                  skin.fineDetailScale);
     words[base + 5u] = glm::vec4(skin.macroColourVariation,
                                  skin.follicleIntensity,
                                  skin.freckleIntensity, 0.0f);
-    std::array<float, 8> nailDefaults{0.35f, 0.35f, 0.35f, 0.35f,
-                                      0.50f, 0.50f, 0.50f, 0.50f};
-    if (nailAppearance) {
-        for (size_t i = 0; i < nailDefaults.size(); ++i) {
-            const float value = (*nailAppearance)[i];
-            nailDefaults[i] = std::isfinite(value)
-                ? std::clamp(value, 0.0f, 1.0f) : nailDefaults[i];
-        }
-    }
-    words[base + 6u] = glm::vec4(nailDefaults[0], nailDefaults[1],
-                                 nailDefaults[2], nailDefaults[3]);
-    words[base + 7u] = glm::vec4(nailDefaults[4], nailDefaults[5],
-                                 nailDefaults[6], nailDefaults[7]);
+    const std::array<float, 8> nail = resolvedNailAppearance(nailAppearance);
+    words[base + 6u] = glm::vec4(nail[0], nail[1], nail[2], nail[3]);
+    words[base + 7u] = glm::vec4(nail[4], nail[5], nail[6], nail[7]);
     for (size_t i = 0; i < kCharacterRegionCount; ++i) {
         const CharacterRegion r = static_cast<CharacterRegion>(i);
-        const uint32_t w = base + kRegionOffset +
-                           static_cast<uint32_t>(i) * kRegionWords;
+        const uint32_t w = base + CharacterSkinGpuSidecar::kRegionOffset +
+                           static_cast<uint32_t>(i) *
+                               CharacterSkinGpuSidecar::kRegionWords;
         words[w + 0u] = glm::vec4(
             skin.regionRoughness(r), skin.regionPore(r),
             skin.regionWrinkle(r), skin.regionSss(r));
@@ -113,15 +115,83 @@ uint32_t CharacterSkinGpuSidecar::append(
             skin.regionMacroColour(r), skin.regionFollicle(r),
             skin.regionFreckle(r), 0.0f);
     }
-    for (size_t i = 0; i < kNailFrameCount; ++i) {
+    for (size_t i = 0; i < CharacterSkinGpuSidecar::kNailFrameCount; ++i) {
         const CharacterNailFrame& f = nailFrames[i];
-        const uint32_t w = base + kNailFrameOffset +
-                           static_cast<uint32_t>(i) * kNailFrameWords;
+        const uint32_t w = base + CharacterSkinGpuSidecar::kNailFrameOffset +
+                           static_cast<uint32_t>(i) *
+                               CharacterSkinGpuSidecar::kNailFrameWords;
         words[w + 0u] = glm::vec4(f.center, f.halfLength);
         words[w + 1u] = glm::vec4(f.along, f.halfWidth);
         words[w + 2u] = glm::vec4(f.dorsal, f.halfThickness);
     }
+    const uint32_t h = base +
+        CharacterSkinGpuSidecar::kPigmentationHeaderOffset;
+    words[h + 0u] = glm::vec4(
+        skin.pigmentation.useChromophoreModel ? 1.0f : 0.0f,
+        skin.pigmentation.eumelanin, skin.pigmentation.pheomelanin,
+        skin.pigmentation.oxyHaemoglobin);
+    words[h + 1u] = glm::vec4(skin.pigmentation.deoxyHaemoglobin,
+                              skin.pigmentation.carotenoid, 0.0f, 0.0f);
+    for (size_t i = 0; i < kCharacterRegionCount; ++i) {
+        const CharacterRegion r = static_cast<CharacterRegion>(i);
+        const uint32_t w = base +
+            CharacterSkinGpuSidecar::kPigmentationRegionOffset +
+            static_cast<uint32_t>(i) *
+                CharacterSkinGpuSidecar::kPigmentationRegionWords;
+        words[w + 0u] = glm::vec4(
+            skin.regionEumelanin(r), skin.regionPheomelanin(r),
+            skin.regionOxyHaemoglobin(r), skin.regionDeoxyHaemoglobin(r));
+        words[w + 1u] = glm::vec4(skin.regionCarotenoid(r), 0.0f, 0.0f, 0.0f);
+    }
+}
+
+bool validSidecarBounds(const std::vector<glm::vec4>& words, uint32_t offset,
+                        uint32_t* outVersion = nullptr) {
+    if (offset >= words.size()) return false;
+    const float rawVersion = words[offset].x;
+    if (!std::isfinite(rawVersion) || rawVersion < 1.5f ||
+        rawVersion > 3.5f)
+        return false;
+    const bool version3 = rawVersion > 2.5f;
+    const uint32_t required = version3
+        ? CharacterSkinGpuSidecar::kTotalWords
+        : CharacterSkinGpuSidecar::kLegacyTotalWords;
+    if (static_cast<uint64_t>(offset) + required > words.size()) return false;
+    if (outVersion) {
+        if (version3) {
+            *outVersion = 3u;
+        } else {
+            *outVersion = rawVersion < 1.75f ? 1u : 2u;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+uint32_t CharacterSkinGpuSidecar::append(
+    std::vector<glm::vec4>& words, const SkinParameters& skin,
+    const std::array<float, kCharacterRegionCount>& wrinkleDrivers,
+    const std::array<CharacterNailFrame, 20>& nailFrames,
+    uint32_t inspectionMode,
+    const std::array<float, 8>* nailAppearance) {
+    const uint32_t offset = static_cast<uint32_t>(words.size());
+    words.resize(offset + kTotalWords, glm::vec4(0.0f));
+    writeSidecar(words, offset, skin, wrinkleDrivers, nailFrames,
+                 inspectionMode, nailAppearance);
     return offset;
+}
+
+bool CharacterSkinGpuSidecar::overwrite(
+    std::vector<glm::vec4>& words, uint32_t offset, const SkinParameters& skin,
+    const std::array<float, kCharacterRegionCount>& wrinkleDrivers,
+    const std::array<CharacterNailFrame, 20>& nailFrames,
+    uint32_t inspectionMode, const std::array<float, 8>* nailAppearance) {
+    if (static_cast<uint64_t>(offset) + kTotalWords > words.size())
+        return false;
+    writeSidecar(words, offset, skin, wrinkleDrivers, nailFrames,
+                 inspectionMode, nailAppearance);
+    return true;
 }
 
 float CharacterSkinGpuSidecar::wrinkleDriverForRegion(
@@ -132,6 +202,12 @@ float CharacterSkinGpuSidecar::wrinkleDriverForRegion(
                                      fatThicknessM, postureStrain));
 }
 
+bool CharacterSkinGpuSidecar::decodeSidecarVersion(
+    const std::vector<glm::vec4>& words, uint32_t offset,
+    uint32_t& outVersion) {
+    return validSidecarBounds(words, offset, &outVersion);
+}
+
 bool CharacterSkinGpuSidecar::decodeRegion(const std::vector<glm::vec4>& words,
                                            uint32_t offset,
                                            CharacterRegion region,
@@ -140,7 +216,7 @@ bool CharacterSkinGpuSidecar::decodeRegion(const std::vector<glm::vec4>& words,
                                            float& oiliness, float& melanin,
                                            float& thicknessMm,
                                            float& wrinkleDriver) {
-    if (words.size() < offset + kTotalWords) return false;
+    if (!validSidecarBounds(words, offset)) return false;
     const uint32_t i = static_cast<uint32_t>(region);
     if (i >= static_cast<uint32_t>(kCharacterRegionCount)) return false;
     const uint32_t w = offset + kRegionOffset + i * kRegionWords;
@@ -160,7 +236,7 @@ bool CharacterSkinGpuSidecar::decodeRegionTexture(
     float& poreFrequency, float& poreIntensity, float& microNormalStrength,
     float& fineDetailScale, float& macroColourVariation,
     float& follicleIntensity, float& freckleIntensity) {
-    if (words.size() < offset + kTotalWords) return false;
+    if (!validSidecarBounds(words, offset)) return false;
     const uint32_t i = static_cast<uint32_t>(region);
     if (i >= static_cast<uint32_t>(kCharacterRegionCount)) return false;
     const uint32_t w = offset + kRegionOffset + i * kRegionWords;
@@ -174,9 +250,46 @@ bool CharacterSkinGpuSidecar::decodeRegionTexture(
     return true;
 }
 
+bool CharacterSkinGpuSidecar::decodePigmentationGlobal(
+    const std::vector<glm::vec4>& words, uint32_t offset,
+    SkinPigmentation& out) {
+    uint32_t version = 0u;
+    if (!validSidecarBounds(words, offset, &version) || version != 3u)
+        return false;
+    const uint32_t h = offset + kPigmentationHeaderOffset;
+    SkinPigmentation result;
+    result.useChromophoreModel = words[h + 0u].x > 0.5f;
+    result.eumelanin = words[h + 0u].y;
+    result.pheomelanin = words[h + 0u].z;
+    result.oxyHaemoglobin = words[h + 0u].w;
+    result.deoxyHaemoglobin = words[h + 1u].x;
+    result.carotenoid = words[h + 1u].y;
+    out = result;
+    return true;
+}
+
+bool CharacterSkinGpuSidecar::decodePigmentationRegion(
+    const std::vector<glm::vec4>& words, uint32_t offset,
+    CharacterRegion region, float& eumelanin, float& pheomelanin,
+    float& oxyHaemoglobin, float& deoxyHaemoglobin, float& carotenoid) {
+    uint32_t version = 0u;
+    if (!validSidecarBounds(words, offset, &version) || version != 3u)
+        return false;
+    const uint32_t i = static_cast<uint32_t>(region);
+    if (i >= static_cast<uint32_t>(kCharacterRegionCount)) return false;
+    const uint32_t w = offset + kPigmentationRegionOffset +
+                       i * kPigmentationRegionWords;
+    eumelanin = words[w + 0u].x;
+    pheomelanin = words[w + 0u].y;
+    oxyHaemoglobin = words[w + 0u].z;
+    deoxyHaemoglobin = words[w + 0u].w;
+    carotenoid = words[w + 1u].x;
+    return true;
+}
+
 bool CharacterSkinGpuSidecar::decodeInspectionMode(
     const std::vector<glm::vec4>& words, uint32_t offset, uint32_t& outMode) {
-    if (words.size() < offset + kTotalWords) return false;
+    if (!validSidecarBounds(words, offset)) return false;
     outMode = static_cast<uint32_t>(words[offset + 3u].w + 0.5f);
     return true;
 }
@@ -184,7 +297,7 @@ bool CharacterSkinGpuSidecar::decodeInspectionMode(
 bool CharacterSkinGpuSidecar::decodeNailAppearance(
     const std::vector<glm::vec4>& words, uint32_t offset,
     std::array<float, 8>& out) {
-    if (words.size() < offset + kTotalWords) return false;
+    if (!validSidecarBounds(words, offset)) return false;
     const glm::vec4 a = words[offset + 6u];
     const glm::vec4 b = words[offset + 7u];
     out = {a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w};
@@ -194,7 +307,7 @@ bool CharacterSkinGpuSidecar::decodeNailAppearance(
 bool CharacterSkinGpuSidecar::decodeNailFrame(
     const std::vector<glm::vec4>& words, uint32_t offset, uint32_t frameIndex,
     CharacterNailFrame& out) {
-    if (words.size() < offset + kTotalWords || frameIndex >= kNailFrameCount)
+    if (!validSidecarBounds(words, offset) || frameIndex >= kNailFrameCount)
         return false;
     const uint32_t w = offset + kNailFrameOffset + frameIndex * kNailFrameWords;
     out.center = glm::vec3(words[w + 0u]);

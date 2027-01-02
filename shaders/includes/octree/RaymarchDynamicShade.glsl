@@ -22,28 +22,39 @@ float rmDynDustPhase(float cosTheta, float g) {
 }
 
 // ── Parameter-driven procedural skin sidecar helpers ────────────────────
-// Layout mirrors CharacterSkinGpuSidecar.hpp (version 2): 8 header vec4,
-// 36*4 region vec4 and 20*3 nail-frame vec4 appended after the combined
-// field words. The body's previously unused cutMax.z stores the sidecar
-// word offset; the 192 B body record is unchanged.
+// Layout mirrors CharacterSkinGpuSidecar.hpp (version 3): 8 header vec4,
+// 36*4 region vec4 and 20*3 nail-frame vec4 = 212-word legacy prefix, followed
+// by 2 global pigmentation words and 36*2 regional pigmentation words = 286
+// vec4 words (4,576 bytes). The body's previously unused cutMax.z stores the
+// sidecar word offset; the 192 B body record is unchanged. Legacy sidecar
+// versions 1.5..2.5 decode the 212-word prefix only (version-dependent
+// bounds), never treating absent extension words as version-3 data.
 const int RM_CHAR_SKIN_HEADER_WORDS = 8;
 const int RM_CHAR_SKIN_REGION_OFFSET = 8;
 const int RM_CHAR_SKIN_REGION_WORDS = 4;
 const int RM_CHAR_SKIN_NAIL_OFFSET = 152;
-const int RM_CHAR_SKIN_TOTAL_WORDS = 212;
+const int RM_CHAR_SKIN_LEGACY_WORDS = 212;
+const int RM_CHAR_SKIN_PIG_HEADER_OFFSET = 212;
+const int RM_CHAR_SKIN_PIG_REGION_OFFSET = 214;
+const int RM_CHAR_SKIN_PIG_REGION_WORDS = 2;
+const int RM_CHAR_SKIN_TOTAL_WORDS = 286;
 
 struct RmCharSkinData {
     vec4 regA;   // roughness, pore size, wrinkle, sss
-    vec4 regB;   // oiliness, melanin, thicknessMm, wrinkleDriver
+    vec4 regB;   // oiliness, legacy melanin, thicknessMm, wrinkleDriver
     vec4 regC;   // poreFrequency, poreIntensity, microNormal, fineDetail
     vec4 regD;   // macroColour, follicle, freckle, reserved
-    vec4 globA;  // melanin, roughness, poreSize, sssStrength
+    vec4 globA;  // legacy melanin, roughness, poreSize, sssStrength
     vec4 globB;  // oiliness, wrinkleDepth, epidermis, dermis
     vec4 globC;  // elasticity, tension, reserved, inspectionMode
     vec4 globD;  // poreFrequency, poreIntensity, microNormal, fineDetail
     vec4 globE;  // macroColour, follicle, freckle, reserved
     vec4 nailRoughness; // leftHand, rightHand, leftFoot, rightFoot
     vec4 nailLunula;    // leftHand, rightHand, leftFoot, rightFoot
+    vec4 pigGlobalA;    // modelEnabled, eumelanin, pheomelanin, oxyHb
+    vec4 pigGlobalB;    // deoxyHb, carotenoid, reserved, reserved
+    vec4 regPigA;       // effective eumelanin, pheomelanin, oxyHb, deoxyHb
+    vec4 regPigB;       // effective carotenoid, reserved, reserved, reserved
 };
 
 uint rmCharSkinHash3(ivec3 c, uint seed) {
@@ -157,13 +168,20 @@ bool rmCharSkinRead(uint idx, uint region, out RmCharSkinData d) {
     d.globE = vec4(0.45, 0.40, 0.25, 0.0);
     d.nailRoughness = vec4(0.35, 0.35, 0.35, 0.35);
     d.nailLunula = vec4(0.50, 0.50, 0.50, 0.50);
+    d.pigGlobalA = vec4(0.0, 0.12, 0.07, 0.45);
+    d.pigGlobalB = vec4(0.25, 0.22, 0.0, 0.0);
+    d.regPigA = vec4(0.12, 0.07, 0.45, 0.25);
+    d.regPigB = vec4(0.22, 0.0, 0.0, 0.0);
     if (idx >= min(rmDynParams.x, 2048u)) return false;
     DynamicSdfBody b = rmDynBodies[idx];
     const uint base = uint(b.cutMax.z + 0.5);
-    if (base == 0u || rmDynParams.z < base + uint(RM_CHAR_SKIN_TOTAL_WORDS))
-        return false;
+    if (base == 0u) return false;
     const float version = rmCharWords[base].x;
-    if (version < 1.5 || version > 2.5) return false;
+    if (version < 1.5 || version > 3.5) return false;
+    const bool version3 = version > 2.5;
+    const uint required = version3 ? uint(RM_CHAR_SKIN_TOTAL_WORDS)
+                                   : uint(RM_CHAR_SKIN_LEGACY_WORDS);
+    if (rmDynParams.z < base + required) return false;
     const uint regionCount = uint(rmCharWords[base].y + 0.5);
     if (regionCount != 36u) return false;
     d.globA = rmCharWords[base + 1u];
@@ -180,6 +198,20 @@ bool rmCharSkinRead(uint idx, uint region, out RmCharSkinData d) {
     d.regB = rmCharWords[w + 1u];
     d.regC = rmCharWords[w + 2u];
     d.regD = rmCharWords[w + 3u];
+    if (version3) {
+        d.pigGlobalA = rmCharWords[base + uint(RM_CHAR_SKIN_PIG_HEADER_OFFSET)];
+        d.pigGlobalB = rmCharWords[base + uint(RM_CHAR_SKIN_PIG_HEADER_OFFSET) + 1u];
+        const uint pw = base + uint(RM_CHAR_SKIN_PIG_REGION_OFFSET) +
+                        r * uint(RM_CHAR_SKIN_PIG_REGION_WORDS);
+        d.regPigA = rmCharWords[pw + 0u];
+        d.regPigB = rmCharWords[pw + 1u];
+    } else {
+        // Legacy v1/v2 212-word prefix: explicit legacy palette path and
+        // neutral pigmentation diagnostics, never misread extension words.
+        d.pigGlobalA.x = 0.0;
+        d.regPigA = vec4(d.regB.y, 0.0, 0.0, 0.0);
+        d.regPigB = vec4(0.0, 0.0, 0.0, 0.0);
+    }
     return true;
 }
 
@@ -191,16 +223,90 @@ bool rmCharSkinNailFrame(uint idx, uint frame, out vec4 n0, out vec4 n1,
     if (frame >= 20u || idx >= min(rmDynParams.x, 2048u)) return false;
     DynamicSdfBody b = rmDynBodies[idx];
     const uint base = uint(b.cutMax.z + 0.5);
-    if (base == 0u || rmDynParams.z < base + uint(RM_CHAR_SKIN_TOTAL_WORDS))
-        return false;
+    if (base == 0u) return false;
     const float version = rmCharWords[base].x;
-    if (version < 1.5 || version > 2.5) return false;
+    if (version < 1.5 || version > 3.5) return false;
+    const uint required = version > 2.5 ? uint(RM_CHAR_SKIN_TOTAL_WORDS)
+                                        : uint(RM_CHAR_SKIN_LEGACY_WORDS);
+    if (rmDynParams.z < base + required) return false;
     if (uint(rmCharWords[base].z + 0.5) != 20u) return false;
     const uint w = base + uint(RM_CHAR_SKIN_NAIL_OFFSET) + frame * 3u;
     n0 = rmCharWords[w];
     n1 = rmCharWords[w + 1u];
     n2 = rmCharWords[w + 2u];
     return n0.w > 1.0e-5;
+}
+
+// Reduced-basis dermatological optical response mirrored from
+// SkinOpticalModel.cpp (450, 500, 550, 600, 650 nm; CIE 1931/D65 -> linear
+// sRGB). Relative optical gains for normalised artistic controls, not molar
+// concentrations. Reads only enabled controls; no per-pixel wavelength loops
+// beyond the fixed five-band basis.
+vec3 rmCharSkinOpticalColor(vec4 regPigA, vec4 regPigB, float epidermisMm,
+                            float dermisMm, float totalThicknessMm,
+                            float freckleLoad, float palmMask,
+                            float vascularMask, float macroWave,
+                            float microWave) {
+    // Fixed five-band basis (450, 500, 550, 600, 650 nm), fully unrolled into
+    // two vector groups (3+2 bands) so the large octree shading pipeline gets
+    // two vector sqrts rather than local arrays, loops or five scalar calls.
+    // Constants mirror SkinOpticalModel.cpp.
+    float e = clamp(regPigA.x, 0.0, 1.5);
+    float p = clamp(regPigA.y, 0.0, 1.5);
+    float o = clamp(regPigA.z, 0.0, 1.5);
+    float d = clamp(regPigA.w, 0.0, 1.5);
+    float c = clamp(regPigB.x, 0.0, 1.5);
+    const float palm = clamp(palmMask, 0.0, 1.0);
+    const float vascular = clamp(vascularMask, 0.0, 1.0);
+    const float macro = clamp(macroWave, -1.0, 1.0);
+    const float micro = clamp(microWave, -1.0, 1.0);
+    const float epi = clamp(epidermisMm, 0.02, 0.30);
+    const float derm = clamp(dermisMm, 0.4, 4.0);
+    const float total = clamp(totalThicknessMm, 0.1, 12.0);
+    const float thickScale = clamp(
+        total / max((epi + derm) * 0.925, 0.05), 0.35, 2.5);
+    const float pathE = clamp(epi / 0.08 * thickScale, 0.25, 4.0);
+    const float pathD = clamp(derm / 1.40 * thickScale, 0.25, 4.0);
+    e = max(0.0, e + clamp(freckleLoad, 0.0, 1.0) * 0.35) *
+        (1.0 - 0.25 * palm) * (1.0 + 0.04 * macro);
+    p = p * (1.0 - 0.25 * palm) * (1.0 + 0.03 * macro);
+    o = o * (1.0 + 0.10 * vascular) * (1.0 + 0.05 * macro);
+    d = d * (1.0 + 0.08 * vascular) * (1.0 + 0.05 * macro);
+    c = c * (1.0 - 0.08 * palm) * (1.0 + 0.02 * macro);
+    const float baseK = 0.12 * (1.0 + 0.15 * palm) *
+                        (1.0 + 0.06 * macro) * (1.0 + 0.025 * micro);
+    const float scatterScale = 1.40 * (1.0 + 0.25 * palm);
+    const float eK = 4.80 * pathE * e;
+    const float pK = 4.80 * pathE * p * 0.9045167;
+    const float oK = 1.50 * pathD * o * 0.8053621;
+    const float dK = 1.50 * pathD * d;
+    const float cK = 0.70 * pathE * c;
+    const vec3 eumA = vec3(1.3231298, 1.0, 0.7557837);
+    const vec3 pheoA = vec3(1.5449631, 1.0, 0.6472647);
+    const vec3 oxyA = vec3(1.4602938, 0.4866282, 1.0);
+    const vec3 deoxyA = vec3(1.9338725, 0.3905864, 1.0);
+    const vec3 carA = vec3(1.0, 0.2354867, 0.0098702);
+    const vec3 scatterA = vec3(1.7111111, 1.54, 1.4);
+    const vec3 aA = max(
+        (baseK + eK * eumA + pK * pheoA + oK * oxyA +
+         dK * deoxyA + cK * carA) / (scatterScale * scatterA), 0.0);
+    const vec3 rA = clamp(1.0 + aA - sqrt(aA * aA + 2.0 * aA), 0.0, 1.0);
+    const vec2 eumB = vec2(0.5712091, 0.4317105);
+    const vec2 pheoB = vec2(0.4189516, 0.2711725);
+    const vec2 oxyB = vec2(0.0743909, 0.0085550);
+    const vec2 deoxyB = vec2(0.2747922, 0.0702112);
+    const vec2 carB = vec2(0.0052920, 0.0039942);
+    const vec2 scatterB = vec2(1.2831169, 1.1846154);
+    const vec2 aB = max(
+        (baseK + eK * eumB + pK * pheoB + oK * oxyB +
+         dK * deoxyB + cK * carB) / (scatterScale * scatterB), 0.0);
+    const vec2 rB = clamp(1.0 + aB - sqrt(aB * aB + 2.0 * aB), 0.0, 1.0);
+    vec3 rgb = vec3(0.04117386, -0.06161750, 0.89244281) * rA.x;
+    rgb += vec3(-0.29209351, 0.34972922, 0.20923113) * rA.y;
+    rgb += vec3(0.02698411, 0.60551937, -0.06363221) * rA.z;
+    rgb += vec3(0.38924341, -0.02638689, -0.00458937) * rB.x;
+    rgb += vec3(0.83469213, 0.13275580, -0.03345236) * rB.y;
+    return clamp(rgb, vec3(0.0), vec3(1.0));
 }
 
 // Anatomical crease family shared by the material normal/albedo hooks. The
@@ -211,118 +317,112 @@ bool rmCharSkinNailFrame(uint idx, uint frame, out vec4 n0, out vec4 n1,
 // and the gradient of the fold height used for micro-normal perturbation.
 float rmCharSkinWrinkle(uint region, vec3 p, float warpA, float warpB,
                         out vec3 grad) {
+    const uint r = region;
+    const bool left18 = (r == 18u);
+    const bool left20 = (r == 20u);
+    const bool left5 = (r == 5u);
+    const bool left7 = (r == 7u);
+    const bool left11 = (r == 11u);
+    const bool left13 = (r == 13u);
+    const bool left24 = (r <= 28u);
+    const float f18 = left18 ? 0.0315 : -0.0315;
+    const float f20 = left20 ? 0.072 : -0.072;
+    const float f5 = left5 ? 0.18 : -0.18;
+    const float f7 = left7 ? 0.18 : -0.18;
+    const float f11 = left11 ? 0.10 : -0.10;
+    const float f13 = left13 ? 0.09 : -0.09;
+    const float f24 = left24 ? 0.21 : -0.21;
     vec3 dir = vec3(0.0, 1.0, 0.0);
+    dir = (r == 17u) ? normalize(vec3(0.06, 1.0, 0.04)) : dir;
+    dir = (r == 18u || r == 19u) ? normalize(vec3(0.62, 0.78, 0.05)) : dir;
+    dir = (r == 22u) ? normalize(vec3(1.0, 0.08, 0.0)) : dir;
+    dir = (r == 23u) ? normalize(vec3(0.08, 1.0, 0.10)) : dir;
+    dir = (r == 20u || r == 21u) ? normalize(vec3(0.30, 0.95, 0.08)) : dir;
+    dir = (r == 1u) ? normalize(vec3(0.0, 1.0, 0.06)) : dir;
+    dir = (r == 2u) ? normalize(vec3(0.16, 0.98, 0.05)) : dir;
+    dir = (r == 3u) ? normalize(vec3(0.08, 0.99, 0.08)) : dir;
+    dir = (r == 4u) ? normalize(vec3(0.36, 0.92, 0.06)) : dir;
+    dir = (r == 5u || r == 6u) ? normalize(vec3(0.24, 0.96, 0.06)) : dir;
+    dir = (r == 7u || r == 8u) ? normalize(vec3(0.12, 0.99, 0.06)) : dir;
+    dir = (r == 9u || r == 10u) ? normalize(vec3(0.30, 0.92, 0.20)) : dir;
+    dir = (r == 11u || r == 12u) ? normalize(vec3(0.20, 0.97, 0.05)) : dir;
+    dir = (r == 13u || r == 14u) ? normalize(vec3(0.10, 0.99, 0.04)) : dir;
+    dir = (r == 15u || r == 16u) ? normalize(vec3(0.16, 0.98, 0.08)) : dir;
+    dir = (r == 34u || r == 35u) ? normalize(vec3(0.25, 0.94, 0.12)) : dir;
+    dir = (r >= 24u && r <= 33u) ? normalize(vec3(0.14, 0.98, 0.10)) : dir;
     vec3 centre = vec3(0.0, 1.1, 0.05);
+    centre = (r == 0u) ? vec3(0.0, 1.68, 0.05) : centre;
+    centre = (r == 17u) ? vec3(0.0, 1.65, 0.08) : centre;
+    centre = (r == 18u || r == 19u) ? vec3(f18, 1.634, 0.085) : centre;
+    centre = (r == 22u) ? vec3(0.0, 1.568, 0.09) : centre;
+    centre = (r == 23u) ? vec3(0.0, 1.605, 0.10) : centre;
+    centre = (r == 20u || r == 21u) ? vec3(f20, 1.61, 0.0) : centre;
+    centre = (r == 1u) ? vec3(0.0, 1.50, 0.03) : centre;
+    centre = (r == 2u) ? vec3(0.0, 1.33, 0.05) : centre;
+    centre = (r == 3u) ? vec3(0.0, 1.12, 0.06) : centre;
+    centre = (r == 4u) ? vec3(0.0, 0.94, 0.04) : centre;
+    centre = (r == 5u || r == 6u) ? vec3(f5, 1.28, 0.02) : centre;
+    centre = (r == 7u || r == 8u) ? vec3(f7, 1.02, 0.02) : centre;
+    centre = (r == 9u || r == 10u) ? vec3(0.0, 0.79, 0.01) : centre;
+    centre = (r == 11u || r == 12u) ? vec3(f11, 0.70, 0.04) : centre;
+    centre = (r == 13u || r == 14u) ? vec3(f13, 0.34, -0.02) : centre;
+    centre = (r == 15u || r == 16u) ? vec3(0.0, 0.04, 0.04) : centre;
+    centre = (r == 34u || r == 35u) ? vec3(0.0, 0.035, 0.11) : centre;
+    centre = (r >= 24u && r <= 33u) ? vec3(f24, 0.70, 0.01) : centre;
     float freq = 175.0;
+    freq = (r == 0u) ? 185.0 : freq;
+    freq = (r == 17u) ? 205.0 : freq;
+    freq = (r == 18u || r == 19u) ? 360.0 : freq;
+    freq = (r == 22u) ? 390.0 : freq;
+    freq = (r == 23u) ? 310.0 : freq;
+    freq = (r == 20u || r == 21u) ? 295.0 : freq;
+    freq = (r == 1u) ? 145.0 : freq;
+    freq = (r == 2u) ? 170.0 : freq;
+    freq = (r == 3u) ? 128.0 : freq;
+    freq = (r == 4u) ? 160.0 : freq;
+    freq = (r == 5u || r == 6u) ? 180.0 : freq;
+    freq = (r == 7u || r == 8u) ? 230.0 : freq;
+    freq = (r == 9u || r == 10u) ? 285.0 : freq;
+    freq = (r == 11u || r == 12u) ? 165.0 : freq;
+    freq = (r == 13u || r == 14u) ? 225.0 : freq;
+    freq = (r == 15u || r == 16u) ? 260.0 : freq;
+    freq = (r == 34u || r == 35u) ? 330.0 : freq;
+    freq = (r >= 24u && r <= 33u) ? 390.0 : freq;
     float faceGroup = 0.60;
-    float centreMask = 1.0;
-    if (region == 0u) {
-        centre = vec3(0.0, 1.68, 0.05);
-        freq = 185.0;
-        faceGroup = 0.90;
-    } else if (region == 17u) {
-        dir = normalize(vec3(0.06, 1.0, 0.04));
-        centre = vec3(0.0, 1.65, 0.08);
-        freq = 205.0;
-        faceGroup = 0.95;
-    } else if (region == 18u || region == 19u) {
-        const bool left = region == 18u;
-        dir = normalize(vec3(0.62, 0.78, 0.05));
-        centre = vec3(left ? 0.0315 : -0.0315, 1.634, 0.085);
-        freq = 360.0;
-        faceGroup = 1.0;
-    } else if (region == 22u) {
-        dir = normalize(vec3(1.0, 0.08, 0.0));
-        centre = vec3(0.0, 1.568, 0.09);
-        freq = 390.0;
-        faceGroup = 1.0;
-    } else if (region == 23u) {
-        dir = normalize(vec3(0.08, 1.0, 0.10));
-        centre = vec3(0.0, 1.605, 0.10);
-        freq = 310.0;
-        faceGroup = 0.95;
-    } else if (region == 20u || region == 21u) {
-        const bool left = region == 20u;
-        dir = normalize(vec3(0.30, 0.95, 0.08));
-        centre = vec3(left ? 0.072 : -0.072, 1.61, 0.0);
-        freq = 295.0;
-        faceGroup = 0.85;
-    } else if (region == 1u) {
-        centre = vec3(0.0, 1.50, 0.03);
-        dir = normalize(vec3(0.0, 1.0, 0.06));
-        freq = 145.0;
-        faceGroup = 1.0;
-    } else if (region == 2u) {
-        dir = normalize(vec3(0.16, 0.98, 0.05));
-        centre = vec3(0.0, 1.33, 0.05);
-        freq = 170.0;
-        faceGroup = 0.75;
-    } else if (region == 3u) {
-        dir = normalize(vec3(0.08, 0.99, 0.08));
-        centre = vec3(0.0, 1.12, 0.06);
-        freq = 128.0;
-        faceGroup = 1.0;
-    } else if (region == 4u) {
-        dir = normalize(vec3(0.36, 0.92, 0.06));
-        centre = vec3(0.0, 0.94, 0.04);
-        freq = 160.0;
-        faceGroup = 0.70;
-    } else if (region == 5u || region == 6u) {
-        centre = vec3(region == 5u ? 0.18 : -0.18, 1.28, 0.02);
-        dir = normalize(vec3(0.24, 0.96, 0.06));
-        freq = 180.0;
-        faceGroup = 0.60;
-    } else if (region == 7u || region == 8u) {
-        centre = vec3(region == 7u ? 0.18 : -0.18, 1.02, 0.02);
-        dir = normalize(vec3(0.12, 0.99, 0.06));
-        freq = 230.0;
-        faceGroup = 1.0;
-    } else if (region == 9u || region == 10u) {
-        centre = vec3(0.0, 0.79, 0.01);
-        dir = normalize(vec3(0.30, 0.92, 0.20));
-        freq = 285.0;
-        faceGroup = 1.0;
-    } else if (region == 11u || region == 12u) {
-        centre = vec3(region == 11u ? 0.10 : -0.10, 0.70, 0.04);
-        dir = normalize(vec3(0.20, 0.97, 0.05));
-        freq = 165.0;
-        faceGroup = 0.60;
-    } else if (region == 13u || region == 14u) {
-        centre = vec3(region == 13u ? 0.09 : -0.09, 0.34, -0.02);
-        dir = normalize(vec3(0.10, 0.99, 0.04));
-        freq = 225.0;
-        faceGroup = 0.95;
-    } else if (region == 15u || region == 16u) {
-        centre = vec3(0.0, 0.04, 0.04);
-        dir = normalize(vec3(0.16, 0.98, 0.08));
-        freq = 260.0;
-        faceGroup = 1.0;
-    } else if (region == 34u || region == 35u) {
-        centre = vec3(0.0, 0.035, 0.11);
-        dir = normalize(vec3(0.25, 0.94, 0.12));
-        freq = 330.0;
-        faceGroup = 0.95;
-    } else if (region >= 24u && region <= 33u) {
-        const bool left = region <= 28u;
-        centre = vec3(left ? 0.21 : -0.21, 0.70, 0.01);
-        dir = normalize(vec3(0.14, 0.98, 0.10));
-        freq = 390.0;
-        faceGroup = 1.0;
-    }
+    faceGroup = (r == 0u) ? 0.90 : faceGroup;
+    faceGroup = (r == 17u) ? 0.95 : faceGroup;
+    faceGroup = (r == 18u || r == 19u) ? 1.0 : faceGroup;
+    faceGroup = (r == 22u) ? 1.0 : faceGroup;
+    faceGroup = (r == 23u) ? 0.95 : faceGroup;
+    faceGroup = (r == 20u || r == 21u) ? 0.85 : faceGroup;
+    faceGroup = (r == 1u) ? 1.0 : faceGroup;
+    faceGroup = (r == 2u) ? 0.75 : faceGroup;
+    faceGroup = (r == 3u) ? 1.0 : faceGroup;
+    faceGroup = (r == 4u) ? 0.70 : faceGroup;
+    faceGroup = (r == 5u || r == 6u) ? 0.60 : faceGroup;
+    faceGroup = (r == 7u || r == 8u) ? 1.0 : faceGroup;
+    faceGroup = (r == 9u || r == 10u) ? 1.0 : faceGroup;
+    faceGroup = (r == 11u || r == 12u) ? 0.60 : faceGroup;
+    faceGroup = (r == 13u || r == 14u) ? 0.95 : faceGroup;
+    faceGroup = (r == 15u || r == 16u) ? 1.0 : faceGroup;
+    faceGroup = (r == 34u || r == 35u) ? 0.95 : faceGroup;
+    faceGroup = (r >= 24u && r <= 33u) ? 1.0 : faceGroup;
 
-    const bool localised = region >= 18u && region <= 23u;
-    if (localised) {
-        const float radius = length(p - centre);
-        const float limit = (region == 20u || region == 21u) ? 0.075 : 0.085;
-        centreMask = 0.30 + 0.70 * (1.0 - smoothstep(limit * 0.55,
-                                                      limit, radius));
-    } else if (region == 0u || region == 17u) {
-        const float front = smoothstep(-0.02, 0.045, p.z);
-        centreMask = 0.45 + 0.55 * front;
-    } else if (region >= 2u && region <= 4u) {
-        const float front = smoothstep(-0.06, 0.03, p.z);
-        centreMask = 0.55 + 0.45 * front;
-    }
+    const bool localised = r >= 18u && r <= 23u;
+    const float radius = length(p - centre);
+    const float limit = (r == 20u || r == 21u) ? 0.075 : 0.085;
+    const float localMask =
+        0.30 + 0.70 * (1.0 - smoothstep(limit * 0.55, limit, radius));
+    const float frontHead =
+        smoothstep(-0.02, 0.045, p.z);
+    const float headMask = 0.45 + 0.55 * frontHead;
+    const float frontChest =
+        smoothstep(-0.06, 0.03, p.z);
+    const float chestMask = 0.55 + 0.45 * frontChest;
+    float centreMask = 1.0;
+    centreMask = localised ? localMask : centreMask;
+    centreMask = (r == 0u || r == 17u) ? headMask : centreMask;
+    centreMask = (r >= 2u && r <= 4u) ? chestMask : centreMask;
 
     const float coordA = dot(p - centre, dir) * freq +
                          warpA * 1.6 + warpB * 0.8 +
@@ -405,8 +505,6 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
     float subsurfaceAmbient = 0.0;
     vec3 subsurfaceColor = vec3(0.0);
     float microNormalStrength = 0.0;
-    int skinInspection = 0;
-    vec3 skinInspectionColor = vec3(0.0);
 
     if (type == RM_DYN_SPHERE) {
         albedo = vec3(0.34, 0.36, 0.40);
@@ -466,7 +564,8 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             const float fadePore = 1.0 - smoothstep(0.55, 2.7, camDist);
             const float fadeMicro = 1.0 - smoothstep(0.35, 1.9, camDist);
             const float fadeRidge = 1.0 - smoothstep(0.15, 0.36, camDist);
-            skinInspection = int(clamp(floor(sd.globC.w + 0.5), 0.0, 7.0));
+            const int skinInspection =
+                int(clamp(floor(sd.globC.w + 0.5), 0.0, 11.0));
             const bool handRegion =
                 charRegion == 7u || charRegion == 10u ||
                 (charRegion >= 24u && charRegion <= 33u);
@@ -483,7 +582,21 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             const bool palmSide = handRegion && localOutward.z > 0.18;
             const bool soleSide = footRegion && localOutward.y < -0.25;
             const bool palmSole = palmSide || soleSide;
+            // Smooth physical masks for the chromophore model: palmar/plantar
+            // thick stratum corneum has less active pigment and more
+            // scattering; facial cheek/nose zones get gently higher vascular
+            // content; there is no universal blush constant in the model path.
+            const float palmSoleMask = clamp(
+                (handRegion ? smoothstep(0.08, 0.35, localOutward.z) : 0.0) +
+                (footRegion ? smoothstep(0.15, 0.45, -localOutward.y) : 0.0),
+                0.0, 1.0);
             const float melanin = clamp(sd.regB.y, 0.0, 1.0);
+            const bool usePigmentModel = sd.pigGlobalA.x > 0.5;
+            const float eumelaninEff = clamp(sd.regPigA.x, 0.0, 1.5);
+            const float pheomelaninEff = clamp(sd.regPigA.y, 0.0, 1.5);
+            const float oxyHbEff = clamp(sd.regPigA.z, 0.0, 1.5);
+            const float deoxyHbEff = clamp(sd.regPigA.w, 0.0, 1.5);
+            const float carotenoidEff = clamp(sd.regPigB.x, 0.0, 1.5);
             const float roughEff = clamp(sd.regA.x, 0.0, 1.6);
             const float poreParam = clamp(sd.regA.y, 0.0, 1.6);
             const float sssEff = clamp(sd.regA.w, 0.0, 1.6);
@@ -518,6 +631,8 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             const float faceTZone = clamp(
                 noseZone * 0.90 + foreheadZone * 0.65 + cheekZone * 0.20,
                 0.0, 1.0);
+            const float vascularZone = clamp(
+                noseZone * 0.60 + cheekZone * 0.45, 0.0, 1.0);
             const float oilEff = clamp(oilEffBase * (1.0 + 0.10 * faceTZone),
                                        0.0, 1.7);
             const float poreIntensityEff = clamp(
@@ -607,47 +722,68 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                                      0.0, 1.0);
             }
 
-            // Three-stop melanin palette; macro colour variation drives
-            // restrained large-scale warm/cool and value drift.
-            const float melaninLow = clamp(melanin * 2.0, 0.0, 1.0);
-            const float melaninHigh = clamp(melanin * 2.0 - 1.0, 0.0, 1.0);
-            vec3 skinBase = mix(vec3(0.64, 0.47, 0.38),
-                                vec3(0.36, 0.235, 0.175), melaninLow);
-            skinBase = mix(skinBase, vec3(0.135, 0.082, 0.058), melaninHigh);
-            const float regionalWarm = clamp(
-                (handRegion || footRegion ? 0.62 : 0.0) +
-                (facialRegion ? 0.28 : 0.0), 0.0, 1.0);
-            skinBase *= mix(vec3(1.0), vec3(1.038, 0.982, 0.960),
-                            regionalWarm);
             const float macroStrength =
                 clamp(0.35 + 0.65 * clamp(macroColourEff, 0.0, 1.5), 0.0, 1.0);
-            skinBase *= 1.0 + (0.045 + 0.11 * clamp(macroColourEff, 0.0, 1.5)) *
-                               lowN.x * fadeLow;
-            skinBase *= mix(vec3(1.0),
-                            mix(vec3(0.985, 1.0, 1.012),
-                                vec3(1.012, 1.0, 0.985),
-                                lowN.x * 0.5 + 0.5),
-                            macroStrength * fadeLow);
-            skinBase *= 1.0 + 0.04 * med0.x * fadeMid *
-                               (0.4 + 0.6 * macroStrength);
-            skinBase *= 1.0 + 0.022 * fineN.x * fadeMicro;
-            // Subtle regional blood perfusion (nose/ears/cheeks/knuckles/
-            // fingertips) modulated by coherent tone, restrained saturation.
+            vec3 skinBase;
             float blush = 0.0;
-            if (charRegion == 23u) blush = 0.14;
-            else if (charRegion == 20u || charRegion == 21u) blush = 0.10;
-            else if (charRegion == 17u) blush = 0.06;
-            else if (handRegion || footRegion) blush = 0.05;
-            blush = clamp(blush * (0.65 + 0.35 * (lowN.x * 0.5 + 0.5)) *
-                          (1.0 - 0.35 * melanin), 0.0, 0.20);
-            skinBase *= mix(vec3(1.0), vec3(1.055, 0.965, 0.945), blush);
-            // Freckles only darken the existing melanin hue.
-            skinBase = mix(skinBase, skinBase * vec3(0.68, 0.56, 0.46),
-                           clamp(freckleField * 0.65, 0.0, 0.65));
-            skinBase *= 1.0 - 0.14 * clamp(pores, 0.0, 1.2) -
-                        0.060 * ridge;
-            skinBase *= 1.0 + 0.012 * (1.0 - smoothstep(0.0, 1.0,
-                               clamp((thicknessMm - 0.55) / 1.9, 0.0, 1.0)));
+            if (usePigmentModel) {
+                // Reduced-basis dermatological optical model: linear-light
+                // diffuse reflectance from chromophore absorption + tissue
+                // scattering, converted with the fixed CIE/D65 matrix. The
+                // explicit regional chromophore values include the legacy
+                // regional melanin modifier; smooth physical masks add
+                // palmar/plantar and facial vascular variation. Freckles act
+                // as local eumelanin pigment, never a global darkening mix.
+                const float macroWave = lowN.x * fadeLow;
+                const float microWave =
+                    (fineN.x * 0.65 + med0.x * 0.35) * fadeMicro;
+                skinBase = rmCharSkinOpticalColor(
+                    sd.regPigA, sd.regPigB, sd.globB.z, sd.globB.w,
+                    thicknessMm, freckleField, palmSoleMask, vascularZone,
+                    macroWave, microWave);
+                skinBase *= 1.0 - 0.14 * clamp(pores, 0.0, 1.2) -
+                            0.060 * ridge;
+            } else {
+                // Legacy version 1/2 scalar-melanin three-stop palette and
+                // hard-coded regional terms, preserved exactly for old
+                // profiles/scenes and legacy sidecar decoding.
+                const float melaninLow = clamp(melanin * 2.0, 0.0, 1.0);
+                const float melaninHigh = clamp(melanin * 2.0 - 1.0, 0.0, 1.0);
+                skinBase = mix(vec3(0.64, 0.47, 0.38),
+                               vec3(0.36, 0.235, 0.175), melaninLow);
+                skinBase = mix(skinBase, vec3(0.135, 0.082, 0.058),
+                               melaninHigh);
+                const float regionalWarm = clamp(
+                    (handRegion || footRegion ? 0.62 : 0.0) +
+                    (facialRegion ? 0.28 : 0.0), 0.0, 1.0);
+                skinBase *= mix(vec3(1.0), vec3(1.038, 0.982, 0.960),
+                                regionalWarm);
+                skinBase *= 1.0 +
+                    (0.045 + 0.11 * clamp(macroColourEff, 0.0, 1.5)) *
+                        lowN.x * fadeLow;
+                skinBase *= mix(vec3(1.0),
+                                mix(vec3(0.985, 1.0, 1.012),
+                                    vec3(1.012, 1.0, 0.985),
+                                    lowN.x * 0.5 + 0.5),
+                                macroStrength * fadeLow);
+                skinBase *= 1.0 + 0.04 * med0.x * fadeMid *
+                                   (0.4 + 0.6 * macroStrength);
+                skinBase *= 1.0 + 0.022 * fineN.x * fadeMicro;
+                if (charRegion == 23u) blush = 0.14;
+                else if (charRegion == 20u || charRegion == 21u) blush = 0.10;
+                else if (charRegion == 17u) blush = 0.06;
+                else if (handRegion || footRegion) blush = 0.05;
+                blush = clamp(blush * (0.65 + 0.35 * (lowN.x * 0.5 + 0.5)) *
+                              (1.0 - 0.35 * melanin), 0.0, 0.20);
+                skinBase *= mix(vec3(1.0), vec3(1.055, 0.965, 0.945), blush);
+                skinBase = mix(skinBase, skinBase * vec3(0.68, 0.56, 0.46),
+                               clamp(freckleField * 0.65, 0.0, 0.65));
+                skinBase *= 1.0 - 0.14 * clamp(pores, 0.0, 1.2) -
+                            0.060 * ridge;
+                skinBase *= 1.0 + 0.012 * (1.0 - smoothstep(0.0, 1.0,
+                                   clamp((thicknessMm - 0.55) / 1.9,
+                                         0.0, 1.0)));
+            }
 
             // Deformation-driven crease families: CPU wrinkleField() supplies
             // the physical driver (bend/expression/tension/fat/posture);
@@ -669,19 +805,28 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                 albedo = mix(albedo, vec3(0.46, 0.21, 0.18), 0.38);
             }
             if (lipStyle) {
-                // Lip vermilion shares the procedural skin pipeline and
-                // regional sidecar parameters but uses a muted rose lip
-                // palette, reduced pore contrast and a restrained moist sheen.
-                const vec3 lipTone = mix(vec3(0.44, 0.18, 0.17),
-                                         vec3(0.54, 0.25, 0.22),
-                                         macroStrength * (0.4 + 0.6 * fadeLow));
-                albedo = mix(lipTone * (0.90 + 0.12 * (lowN.x * 0.5 + 0.5)),
-                             lipTone, 0.35);
+                if (!usePigmentModel) {
+                    // Legacy muted rose lip palette preserved for old
+                    // profiles/sidecars.
+                    const vec3 lipTone = mix(vec3(0.44, 0.18, 0.17),
+                                             vec3(0.54, 0.25, 0.22),
+                                             macroStrength *
+                                                 (0.4 + 0.6 * fadeLow));
+                    albedo = mix(lipTone *
+                                     (0.90 + 0.12 * (lowN.x * 0.5 + 0.5)),
+                                 lipTone, 0.35);
+                }
+                // Model mode keeps the chromophore-derived vermilion base
+                // (Mouth region has explicit high blood / lower melanin
+                // multipliers) and only reduces pore contrast here.
                 albedo *= 1.0 - 0.10 * clamp(pores, 0.0, 1.0);
             }
 
             const float thicknessN = clamp((thicknessMm - 0.55) / 1.9,
                                            0.0, 1.0);
+            const float sssPigment = usePigmentModel
+                ? clamp(eumelaninEff + 0.5 * pheomelaninEff, 0.0, 1.0)
+                : melanin;
             const float palmSoleF = palmSole ? 1.0 : 0.0;
             roughness = clamp(0.16 + 0.74 * roughEff +
                               0.070 * med0.x * fadeMid +
@@ -702,14 +847,14 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                 0.0, 0.90);
             subsurfaceTransmission = clamp(
                 (0.10 + 0.35 * sssEff) * (1.0 - thicknessN) *
-                    (1.0 - 0.35 * melanin) * (palmSole ? 0.40 : 1.0),
+                    (1.0 - 0.35 * sssPigment) * (palmSole ? 0.40 : 1.0),
                 0.0, 0.55);
             subsurfaceAmbient = clamp(
                 0.10 * sssEff * (0.70 + 0.30 * clamp(oilEff, 0.0, 1.0)) *
-                    (1.0 - 0.30 * melanin), 0.0, 0.20);
+                    (1.0 - 0.30 * sssPigment), 0.0, 0.20);
             vec3 sssTint = mix(vec3(0.58, 0.30, 0.22),
                                vec3(0.36, 0.18, 0.13),
-                               smoothstep(0.10, 0.85, melanin));
+                               smoothstep(0.10, 0.85, sssPigment));
             subsurfaceColor = mix(skinBase * 1.04, sssTint, 0.42);
             subsurfaceColor *= mix(1.0, 0.86, thicknessN * 0.5);
             subsurfaceColor = mix(subsurfaceColor,
@@ -750,25 +895,29 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                 N = normalize(N - tangentGrad * amp);
             }
 
-            // Diagnostic skin inspection outputs (returned unlit).
-            if (skinInspection == 1) {
-                skinInspectionColor = albedo;
-            } else if (skinInspection == 2) {
-                skinInspectionColor = vec3(
+            // Diagnostic skin inspection outputs (returned unlit). The
+            // outer guard skips all diagnostic work for normal shading; the
+            // mode selection uses branchless selects so the giant shader does
+            // not add another 11-way control-flow chain.
+            if (skinInspection != 0) {
+                const vec3 diagAlbedo = albedo;
+                const vec3 diagPores = vec3(
                     clamp(poreMask, 0.0, 1.0),
                     clamp(follicleMask, 0.0, 1.0),
                     clamp(ridge, 0.0, 1.0));
-            } else if (skinInspection == 3) {
-                skinInspectionColor = N * 0.5 + 0.5;
-            } else if (skinInspection == 4) {
-                skinInspectionColor = vec3(roughness);
-            } else if (skinInspection == 5) {
-                skinInspectionColor = vec3(melanin, freckleField, blush);
-            } else if (skinInspection == 6) {
-                skinInspectionColor = vec3(
+                const vec3 diagNormal = N * 0.5 + 0.5;
+                const vec3 diagRough = vec3(roughness);
+                const vec3 diagPigmentModel = vec3(
+                    clamp(eumelaninEff, 0.0, 1.0),
+                    clamp(pheomelaninEff, 0.0, 1.0),
+                    0.5 * clamp(oxyHbEff + deoxyHbEff, 0.0, 2.0));
+                const vec3 diagPigmentLegacy =
+                    vec3(melanin, freckleField, blush);
+                const vec3 diagPigment = usePigmentModel
+                    ? diagPigmentModel : diagPigmentLegacy;
+                const vec3 diagSss = vec3(
                     clamp(subsurfaceStrength, 0.0, 1.0), thicknessN,
                     clamp(subsurfaceTransmission * 2.0, 0.0, 1.0));
-            } else if (skinInspection == 7) {
                 const float regionStrength = clamp(
                     0.25 * (clamp(roughEff / 1.5, 0.0, 1.0) +
                             clamp(poreParam / 1.5, 0.0, 1.0) +
@@ -776,8 +925,35 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
                             clamp(oilEff / 1.5, 0.0, 1.0)), 0.0, 1.0);
                 const float hue = fract(float(charRegion) * 0.6180339 +
                                         0.07);
-                skinInspectionColor = rmCharSkinHsv(
+                const vec3 diagRegion = rmCharSkinHsv(
                     hue, 0.72, 0.32 + 0.68 * regionStrength);
+                const float eum = clamp(usePigmentModel ? eumelaninEff : melanin,
+                                        0.0, 1.0);
+                const float pheo = clamp(
+                    usePigmentModel ? pheomelaninEff : 0.0, 0.0, 1.0);
+                const float oxy = clamp(
+                    usePigmentModel ? oxyHbEff : 0.0, 0.0, 1.0);
+                const float deoxy = clamp(
+                    usePigmentModel ? deoxyHbEff : 0.0, 0.0, 1.0);
+                const float totalBlood = clamp(
+                    usePigmentModel ? 0.5 * (oxyHbEff + deoxyHbEff) : 0.0,
+                    0.0, 1.0);
+                const float carot = clamp(
+                    usePigmentModel ? carotenoidEff : 0.0, 0.0, 1.0);
+                vec3 diag = vec3(0.0);
+                diag = (skinInspection == 1) ? diagAlbedo : diag;
+                diag = (skinInspection == 2) ? diagPores : diag;
+                diag = (skinInspection == 3) ? diagNormal : diag;
+                diag = (skinInspection == 4) ? diagRough : diag;
+                diag = (skinInspection == 5) ? diagPigment : diag;
+                diag = (skinInspection == 6) ? diagSss : diag;
+                diag = (skinInspection == 7) ? diagRegion : diag;
+                diag = (skinInspection == 8) ? vec3(eum) : diag;
+                diag = (skinInspection == 9) ? vec3(pheo) : diag;
+                diag = (skinInspection == 10)
+                    ? vec3(oxy, deoxy, totalBlood) : diag;
+                diag = (skinInspection == 11) ? vec3(carot) : diag;
+                return clamp(diag, vec3(0.0), vec3(1.0));
             }
         } else if (style == RM_CHAR_STYLE_SHIRT || style == RM_CHAR_STYLE_PANTS) {
             const float weave = rmDynUnitHash(rmDynHashCell(
@@ -1012,7 +1188,11 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
             }
             RmCharSkinData nailSkin;
             rmCharSkinRead(bodyIndex, charRegion, nailSkin);
-            const float melanin = clamp(nailSkin.regB.y, 0.0, 1.0);
+            const bool nailModel = nailSkin.pigGlobalA.x > 0.5;
+            const float melanin = nailModel
+                ? clamp(nailSkin.regPigA.x + 0.5 * nailSkin.regPigA.y,
+                        0.0, 1.0)
+                : clamp(nailSkin.regB.y, 0.0, 1.0);
             const bool nailToe =
                 (charNailFrame >= 5u && charNailFrame < 10u) ||
                 charNailFrame >= 15u;
@@ -1176,9 +1356,6 @@ vec3 rmShadeDynamicHit(vec3 hitPos, vec3 normal, uint bodyIndex, int material,
         }
     }
 
-    if (skinInspection != 0) {
-        return clamp(skinInspectionColor, vec3(0.0), vec3(1.0));
-    }
     if (microNormalStrength > 0.0) {
         const vec3 localM = rmDynRotateInv(body.rot, hitPos - body.posType.xyz);
         const vec3 micro = vec3(sin(localM.y * 900.0 + localM.z * 300.0),

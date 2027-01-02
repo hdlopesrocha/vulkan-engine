@@ -20,6 +20,7 @@
 #include "src/core/character/CharacterBoneId.hpp"
 #include "src/core/character/CharacterRegion.hpp"
 #include "src/core/character/CharacterVisualizationMode.hpp"
+#include "src/core/character/SkinOpticalModel.hpp"
 #include "src/core/character/FacialAction.hpp"
 #include "src/core/character/FacialExpression.hpp"
 #include "src/core/character/HandGesture.hpp"
@@ -861,10 +862,19 @@ void HumanCharacterStudioWidget::renderSkinEditor() {
     CharacterAnatomyProfile& profile = controller_->editProfile();
     SkinParameters& skin = profile.skin;
     bool changed = false;
+    bool geometryChanged = false;
+    bool inspectionChanged = false;
     uint64_t dirty = 0;
-    auto global = [&](const char* label, float* value, float lo, float hi) {
+    auto globalMat = [&](const char* label, float* value, float lo, float hi) {
         if (ImGui::SliderFloat(label, value, lo, hi)) {
             changed = true;
+            dirty |= kAllCharacterRegionsMask;
+        }
+    };
+    auto globalGeo = [&](const char* label, float* value, float lo, float hi) {
+        if (ImGui::SliderFloat(label, value, lo, hi)) {
+            changed = true;
+            geometryChanged = true;
             dirty |= kAllCharacterRegionsMask;
         }
     };
@@ -874,22 +884,27 @@ void HumanCharacterStudioWidget::renderSkinEditor() {
     const char* inspectionLabels[] = {
         "Shaded Skin", "Skin Albedo", "Skin Pores", "Skin Normals",
         "Skin Roughness", "Skin Pigmentation", "Skin SSS",
-        "Skin Regional Parameters"};
-    bool inspectionChanged = false;
+        "Skin Regional Parameters", "Skin Eumelanin", "Skin Pheomelanin",
+        "Skin Blood (Oxy/Deoxy)", "Skin Carotenoid"};
+    const CharacterVisualizationMode inspectionModes[] = {
+        CharacterVisualizationMode::Skin,
+        CharacterVisualizationMode::SkinAlbedo,
+        CharacterVisualizationMode::SkinPores,
+        CharacterVisualizationMode::SkinNormals,
+        CharacterVisualizationMode::SkinRoughness,
+        CharacterVisualizationMode::SkinPigmentation,
+        CharacterVisualizationMode::SkinSss,
+        CharacterVisualizationMode::SkinRegions,
+        CharacterVisualizationMode::SkinEumelanin,
+        CharacterVisualizationMode::SkinPheomelanin,
+        CharacterVisualizationMode::SkinBlood,
+        CharacterVisualizationMode::SkinCarotenoid};
     if (ImGui::BeginCombo(
             "Inspection Mode",
-            inspectionLabels[std::min(activeInspection, 7u)])) {
-        for (uint32_t i = 0u; i <= 7u; ++i) {
+            inspectionLabels[std::min(activeInspection, 11u)])) {
+        for (uint32_t i = 0u; i <= 11u; ++i) {
             if (ImGui::Selectable(inspectionLabels[i], activeInspection == i)) {
-                if (i == 0u) {
-                    profile.visualizationMode = CharacterVisualizationMode::Skin;
-                } else {
-                    profile.visualizationMode =
-                        static_cast<CharacterVisualizationMode>(
-                            static_cast<uint32_t>(
-                                CharacterVisualizationMode::SkinAlbedo) +
-                            (i - 1u));
-                }
+                profile.visualizationMode = inspectionModes[i];
                 inspectionChanged = true;
             }
         }
@@ -897,37 +912,80 @@ void HumanCharacterStudioWidget::renderSkinEditor() {
     }
     if (activeInspection != 0u) {
         ImGui::TextDisabled(
-            "Albedo: unlit palette. Pores: R pores / G follicles / B ridges. "
-            "Normals: perturbed micro-normal. Roughness: grayscale effective "
-            "roughness. Pigmentation: R melanin / G freckles / B perfusion. "
+            "Albedo: unlit skin colour. Pores: R pores / G follicles / B "
+            "ridges. Normals: perturbed micro-normal. Roughness: grayscale "
+            "effective roughness. Pigmentation: model R eumelanin / G "
+            "pheomelanin / B blood, legacy R melanin / G freckles / B blush. "
             "SSS: R strength / G thickness / B transmittance. Regional: "
-            "region hue x texture strength.");
+            "region hue x texture strength. Eumelanin/Pheomelanin/Blood/"
+            "Carotenoid: grayscale or R oxy / G deoxy / B total; legacy "
+            "mode mirrors legacy melanin as eumelanin placeholder.");
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("Dermatological pigmentation");
+    SkinPigmentation& pig = skin.pigmentation;
+    if (ImGui::Checkbox("Chromophore Model (v4 authoritative)",
+                        &pig.useChromophoreModel)) {
+        changed = true;
+        dirty |= kAllCharacterRegionsMask;
+    }
+    if (pig.useChromophoreModel) {
+        ImGui::TextDisabled(
+            "Authoring controls in [0,1], relative optical loads (not molar "
+            "concentrations). Blood/carotenoid affect linear-light optical "
+            "response; no cosmetic undertone RGB exists.");
+        globalMat("Eumelanin", &pig.eumelanin, 0.0f, 1.0f);
+        globalMat("Pheomelanin", &pig.pheomelanin, 0.0f, 1.0f);
+        globalMat("Oxyhaemoglobin", &pig.oxyHaemoglobin, 0.0f, 1.0f);
+        globalMat("Deoxyhaemoglobin", &pig.deoxyHaemoglobin, 0.0f, 1.0f);
+        globalMat("Carotenoid", &pig.carotenoid, 0.0f, 1.0f);
+        ImGui::TextDisabled(
+            "Legacy scalar melanin stored: %.2f (inactive; model edits never "
+            "overwrite it).", skin.melanin);
+        if (ImGui::Button("Use Legacy Scalar Path (keep chromophores)")) {
+            pig.useChromophoreModel = false;
+            changed = true;
+            dirty |= kAllCharacterRegionsMask;
+        }
+    } else {
+        ImGui::TextDisabled(
+            "Legacy scalar melanin path active (schema-3 appearance).");
+        globalMat("Legacy Melanin (compat)", &skin.melanin, 0.0f, 1.0f);
+        if (ImGui::Button("Convert Legacy Melanin to Chromophore Model")) {
+            pig.deriveFromLegacyMelanin(skin.melanin);
+            changed = true;
+            dirty |= kAllCharacterRegionsMask;
+        }
+        ImGui::TextDisabled(
+            "Stored chromophore controls: eum %.2f, pheo %.2f, oxy %.2f, "
+            "deoxy %.2f, carot %.2f (preserved until explicit conversion).",
+            pig.eumelanin, pig.pheomelanin, pig.oxyHaemoglobin,
+            pig.deoxyHaemoglobin, pig.carotenoid);
     }
     ImGui::Separator();
     ImGui::TextDisabled("Global skin material");
-    global("Epidermis Thickness (mm)", &skin.epidermisThicknessMm, 0.02f, 0.30f);
-    global("Dermis Thickness (mm)", &skin.dermisThicknessMm, 0.4f, 4.0f);
-    global("Elasticity", &skin.elasticity, 0.0f, 1.0f);
-    global("Tension", &skin.tension, 0.0f, 1.0f);
-    global("Roughness", &skin.roughness, 0.0f, 1.0f);
-    global("Pore Size", &skin.poreSize, 0.0f, 1.0f);
-    global("Pore Frequency", &skin.poreFrequency, 0.0f, 1.0f);
-    global("Pore Intensity", &skin.poreIntensity, 0.0f, 1.0f);
-    global("Micro-Normal Strength", &skin.microNormalStrength, 0.0f, 1.0f);
-    global("Fine Detail Scale", &skin.fineDetailScale, 0.0f, 1.0f);
-    global("Macro Colour Variation", &skin.macroColourVariation, 0.0f, 1.0f);
-    global("Follicle Intensity", &skin.follicleIntensity, 0.0f, 1.0f);
-    global("Freckle Intensity", &skin.freckleIntensity, 0.0f, 1.0f);
-    global("Wrinkle Depth", &skin.wrinkleDepth, 0.0f, 1.0f);
-    global("Subsurface Scattering", &skin.sssStrength, 0.0f, 1.0f);
-    global("Oiliness", &skin.oiliness, 0.0f, 1.0f);
-    global("Melanin", &skin.melanin, 0.0f, 1.0f);
-    global("Stratum Corneum Fraction", &skin.stratumCorneumFraction, 0.05f, 0.80f);
-    global("Papillary Dermis Fraction", &skin.papillaryDermisFraction, 0.05f, 0.80f);
-    global("Hair Follicle Density", &skin.hairFollicleDensity, 0.0f, 1.0f);
-    global("Sebaceous Gland Density", &skin.sebaceousGlandDensity, 0.0f, 1.0f);
-    global("Eccrine Gland Density", &skin.eccrineGlandDensity, 0.0f, 1.0f);
-    global("Apocrine Gland Density", &skin.apocrineGlandDensity, 0.0f, 1.0f);
+    globalGeo("Epidermis Thickness (mm)", &skin.epidermisThicknessMm, 0.02f, 0.30f);
+    globalGeo("Dermis Thickness (mm)", &skin.dermisThicknessMm, 0.4f, 4.0f);
+    globalGeo("Elasticity", &skin.elasticity, 0.0f, 1.0f);
+    globalGeo("Tension", &skin.tension, 0.0f, 1.0f);
+    globalMat("Roughness", &skin.roughness, 0.0f, 1.0f);
+    globalMat("Pore Size", &skin.poreSize, 0.0f, 1.0f);
+    globalMat("Pore Frequency", &skin.poreFrequency, 0.0f, 1.0f);
+    globalMat("Pore Intensity", &skin.poreIntensity, 0.0f, 1.0f);
+    globalMat("Micro-Normal Strength", &skin.microNormalStrength, 0.0f, 1.0f);
+    globalMat("Fine Detail Scale", &skin.fineDetailScale, 0.0f, 1.0f);
+    globalMat("Macro Colour Variation", &skin.macroColourVariation, 0.0f, 1.0f);
+    globalMat("Follicle Intensity", &skin.follicleIntensity, 0.0f, 1.0f);
+    globalMat("Freckle Intensity", &skin.freckleIntensity, 0.0f, 1.0f);
+    globalMat("Wrinkle Depth", &skin.wrinkleDepth, 0.0f, 1.0f);
+    globalMat("Subsurface Scattering", &skin.sssStrength, 0.0f, 1.0f);
+    globalMat("Oiliness", &skin.oiliness, 0.0f, 1.0f);
+    globalGeo("Stratum Corneum Fraction", &skin.stratumCorneumFraction, 0.05f, 0.80f);
+    globalGeo("Papillary Dermis Fraction", &skin.papillaryDermisFraction, 0.05f, 0.80f);
+    globalGeo("Hair Follicle Density", &skin.hairFollicleDensity, 0.0f, 1.0f);
+    globalGeo("Sebaceous Gland Density", &skin.sebaceousGlandDensity, 0.0f, 1.0f);
+    globalGeo("Eccrine Gland Density", &skin.eccrineGlandDensity, 0.0f, 1.0f);
+    globalGeo("Apocrine Gland Density", &skin.apocrineGlandDensity, 0.0f, 1.0f);
     ImGui::Separator();
     ImGui::TextDisabled("Regional controls");
     selectedRegion_ = std::clamp(selectedRegion_, 0,
@@ -945,29 +1003,79 @@ void HumanCharacterStudioWidget::renderSkinEditor() {
     }
     SkinRegionModifiers& m = skin.region[static_cast<size_t>(selectedRegion_)];
     bool regionChanged = false;
-    regionChanged |= ImGui::SliderFloat("Region Thickness", &m.thickness, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Elasticity", &m.elasticity, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Tension", &m.tension, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Roughness", &m.roughness, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Pore Size", &m.pore, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Pore Frequency", &m.poreFrequency, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Pore Intensity", &m.poreIntensity, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Micro-Normal", &m.microNormal, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Fine Detail", &m.fineDetail, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Macro Colour", &m.macroColour, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Follicle", &m.follicle, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Freckle", &m.freckle, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Wrinkle", &m.wrinkle, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region SSS", &m.sss, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Oiliness", &m.oiliness, 0.2f, 2.5f);
-    regionChanged |= ImGui::SliderFloat("Region Melanin", &m.melanin, 0.2f, 2.5f);
+    bool regionGeometryChanged = false;
+    auto regionMat = [&](const char* label, float* value) {
+        if (ImGui::SliderFloat(label, value, 0.2f, 2.5f))
+            regionChanged = true;
+    };
+    auto regionGeo = [&](const char* label, float* value) {
+        if (ImGui::SliderFloat(label, value, 0.2f, 2.5f)) {
+            regionChanged = true;
+            regionGeometryChanged = true;
+        }
+    };
+    regionGeo("Region Thickness", &m.thickness);
+    regionGeo("Region Elasticity", &m.elasticity);
+    regionGeo("Region Tension", &m.tension);
+    regionMat("Region Roughness", &m.roughness);
+    regionMat("Region Pore Size", &m.pore);
+    regionMat("Region Pore Frequency", &m.poreFrequency);
+    regionMat("Region Pore Intensity", &m.poreIntensity);
+    regionMat("Region Micro-Normal", &m.microNormal);
+    regionMat("Region Fine Detail", &m.fineDetail);
+    regionMat("Region Macro Colour", &m.macroColour);
+    regionMat("Region Follicle", &m.follicle);
+    regionMat("Region Freckle", &m.freckle);
+    regionMat("Region Wrinkle", &m.wrinkle);
+    regionMat("Region SSS", &m.sss);
+    regionMat("Region Oiliness", &m.oiliness);
+    regionMat("Region Legacy Melanin", &m.melanin);
+    if (pig.useChromophoreModel) {
+        regionMat("Region Eumelanin", &m.eumelanin);
+        regionMat("Region Pheomelanin", &m.pheomelanin);
+        regionMat("Region Oxyhaemoglobin", &m.oxyHaemoglobin);
+        regionMat("Region Deoxyhaemoglobin", &m.deoxyHaemoglobin);
+        regionMat("Region Carotenoid", &m.carotenoid);
+    }
     if (regionChanged) {
         changed = true;
+        geometryChanged = geometryChanged || regionGeometryChanged;
         dirty |= characterRegionBit(static_cast<CharacterRegion>(selectedRegion_));
     }
-    if (changed || inspectionChanged)
+    if (inspectionChanged || (changed && geometryChanged)) {
         controller_->commitAnatomyEdit(changed ? dirty : 0u);
+    } else if (changed) {
+        controller_->commitSkinMaterialEdit(dirty);
+    }
     const auto region = static_cast<CharacterRegion>(selectedRegion_);
+    ImGui::TextDisabled(
+        "Effective chromophores (model): eum %.2f / pheo %.2f / oxy %.2f / "
+        "deoxy %.2f / carot %.2f", skin.regionEumelanin(region),
+        skin.regionPheomelanin(region), skin.regionOxyHaemoglobin(region),
+        skin.regionDeoxyHaemoglobin(region), skin.regionCarotenoid(region));
+    const SkinDerivedAppearance preview =
+        SkinOpticalModel::evaluate(skin, region);
+    const auto toSrgb = [](float value) {
+        const float v = std::clamp(value, 0.0f, 1.0f);
+        return v <= 0.0031308f
+            ? 12.92f * v
+            : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+    };
+    const ImVec4 swatch(toSrgb(preview.linearRgb.r),
+                        toSrgb(preview.linearRgb.g),
+                        toSrgb(preview.linearRgb.b), 1.0f);
+    ImGui::ColorButton("Derived Appearance", swatch,
+                       ImGuiColorEditFlags_NoAlpha |
+                           ImGuiColorEditFlags_NoPicker |
+                           ImGuiColorEditFlags_NoTooltip,
+                       ImVec2(22.0f, 22.0f));
+    ImGui::SameLine();
+    ImGui::TextDisabled(
+        "Derived %s (warmth %.2f, sat %.2f, linear %.3f %.3f %.3f) - colour "
+        "model only, not identity",
+        skinUndertoneClassName(preview.undertone), preview.warmth,
+        preview.saturation, preview.linearRgb.r, preview.linearRgb.g,
+        preview.linearRgb.b);
     ImGui::TextDisabled(
         "Effective: %.2f mm thick, pore freq %.2f / int %.2f, micro-normal "
         "%.2f, fine %.2f, macro %.2f, follicle %.2f, freckle %.2f",

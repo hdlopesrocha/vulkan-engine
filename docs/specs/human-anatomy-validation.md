@@ -26,21 +26,27 @@ self-bounce in diffuse GI), and packs
 the same words used by the CPU parity tests. The 192 B body header stores
 counts in `shape`, word offsets in `cutMin` and group BVH/skin-sidecar offset
 in `cutMax` (`cutMax.z` = trailing 212-word / 3,392 B v2
-`CharacterSkinGpuSidecar` start: 8-word header with version 2, region/nail
-counts, original global skin parameters, new global pore-frequency,
-pore-intensity, micro-normal, fine-detail, macro-colour, follicle and freckle
-controls and compact skin inspection mode id; 36x4 effective region skin
-parameters — roughness/pore/wrinkle/SSS, oiliness/melanin/thicknessMm
-(including the regional `thickness` scale)/CPU `wrinkleField()` deformation
-driver, pore-frequency/pore-intensity/micro-normal/fine-detail, and
-macro-colour/follicle/freckle — and 20x3 posed nail digit frames at offset
-152); `wall0/wall1/home/carveCenter` hold benign far-away brick parameters so
+`CharacterSkinGpuSidecar` start: version-3 286-word (4,576 B) block whose
+legacy-compatible 212-word prefix keeps 8 header words with version 3,
+region/nail counts, original global skin parameters, global procedural
+controls and compact inspection id 0..11, 36x4 effective region skin
+parameters (roughness/pore/wrinkle/SSS; oiliness/legacyMelanin/thicknessMm/CPU
+wrinkle driver; pore-frequency/pore-intensity/micro-normal/fine-detail;
+macro-colour/follicle/freckle) and 20x3 posed nail digit frames at offset 152;
+the appended version-3 extension adds two global pigmentation words at word
+212 (`useChromophoreModel` flag + eumelanin/pheomelanin/oxyhaemoglobin then
+deoxyhaemoglobin/carotenoid) and 36x2 regional effective chromophore words at
+word 214. Legacy sidecar versions 1.5..2.5 decode only the 212-word prefix;
+`wall0/wall1/home/carveCenter` hold benign far-away brick parameters so
 the frozen water-only dynamic module safely misses character bodies. The trace
 material for a combined-field hit packs
 `style | (region << 8) | (surfaceSubId << 14) | 0x100000` so solid shading
 retrieves the winning primitive's anatomical region and direct nail frame
-without an extra SDF query. Skin shading accepts sidecar versions 1.5--2.5 and
-consumes it for a three-stop melanin palette, coherent macro colour variation,
+without an extra SDF query. Skin shading accepts sidecar versions 1.5--2.5 (legacy 212-word prefix,
+explicit legacy scalar-melanin palette) and 3.0 (286-word v3, reduced-basis
+dermatological optical model in linear light using eumelanin/pheomelanin,
+oxy/deoxy haemoglobin and carotenoid with CIE/D65 spectral-to-linear-sRGB
+approximation), consuming coherent macro colour variation,
 filtered medium/low-noise freckle clusters and restrained regional perfusion,
 jittered cellular Worley F1 pores/follicles (domain-warped and rotated) plus
 body-local coherent analytic-gradient noise scales 27, 330 and
@@ -66,14 +72,21 @@ reproduce baseline proportions. The Studio widget exposes them in the
 **Surface & Morphology** section, and **Character Diagnostics** reports
 combined-field word/BVH counts and measured CPU mirror candidate/query costs.
 
-`SkinParameters` keeps its original ten global controls and adds normalized
-[0,1] defaults `poreFrequency` 0.50, `poreIntensity` 0.55,
+`SkinParameters` keeps its original ten global controls, owns a dedicated
+`SkinPigmentation` block (chromophore model flag plus eumelanin 0.12,
+pheomelanin 0.07, oxyhaemoglobin 0.45, deoxyhaemoglobin 0.25, carotenoid 0.22
+normalised [0,1] authoring controls; schema 1..3 documents migrate with the
+legacy scalar path pinned), and adds normalized [0,1] defaults
+`poreFrequency` 0.50, `poreIntensity` 0.55,
 `microNormalStrength` 0.55, `fineDetailScale` 0.50, `macroColourVariation`
 0.45, `follicleIntensity` 0.40 and `freckleIntensity` 0.25 with effective
 `region*()` getters. `SkinRegionModifiers` appends `thickness`, `poreFrequency`,
-`poreIntensity`, `microNormal`, `fineDetail`, `macroColour`, `follicle` and
-`freckle` with anatomically motivated defaults (mouth/toe follicle defaults
-0.20) and sanitizes every modifier to 0.2--2.5 (non-finite → 1.0).
+`poreIntensity`, `microNormal`, `fineDetail`, `macroColour`, `follicle`,
+`freckle` and the Task 04 chromophore multipliers `eumelanin`, `pheomelanin`,
+`oxyHaemoglobin`, `deoxyHaemoglobin` and `carotenoid` with anatomically
+motivated defaults (mouth/toe follicle defaults 0.20; ears/lips higher
+vascular defaults, lips lower melanin) and sanitizes every modifier to
+0.2--2.5 (non-finite → 1.0).
 `totalThicknessMm()` includes the regional `thickness` scale. All fields
 serialize under `skin` / identifier-keyed `skin.regions` (current anatomy
 schema `3`, migrated from legacy schema `1`/`2` through
@@ -81,6 +94,12 @@ schema `3`, migrated from legacy schema `1`/`2` through
 older documents receive the defaults for missing fields, and every field
 participates in the versioned canonical `contentHash()`; see
 [`human-anatomy-persistence.md`](human-anatomy-persistence.md).
+`SkinOpticalModel` (`src/core/character/SkinOpticalModel.*`) evaluates the same
+five-band reduced-basis optical response on the CPU for derived appearance
+readouts/tests and regression validation; see
+`docs/human_dermatological_pigmentation_model.tex` for published extinction
+sources, equations, units, artistic normalisations and limitations.
+
 `SkinParameters::wrinkleField()` now uses explicit anatomical crease families
 with local masks, coherent value-noise warp/patch modulation and `tension`
 scaling, returns zero without physical drivers, and keeps `wrinkleDepthAt()`
@@ -88,7 +107,11 @@ semantics (metres into the skin). `CharacterVisualizationMode` appends
 `SkinAlbedo`, `SkinPores`, `SkinNormals`, `SkinRoughness`, `SkinPigmentation`,
 `SkinSss` and `SkinRegions` with keys `skin-albedo` … `skin-regions`, layer
 mask `SkinEpidermis|SkinDermis`, and shader inspection ids 1..7 via
-`characterVisualizationSkinInspectionMode()` (0 = normal).
+`characterVisualizationSkinInspectionMode()` (0 = normal). Task 04 appends
+`SkinEumelanin` (`skin-eumelanin`, id 8), `SkinPheomelanin`
+(`skin-pheomelanin`, id 9), `SkinBlood` (`skin-blood`, id 10; R oxy / G deoxy /
+B total) and `SkinCarotenoid` (`skin-carotenoid`, id 11); existing ids/keys stay
+stable (205 visualization modes total).
 
 ## Walking animation (`HumanWalkAnimation`)
 
@@ -307,7 +330,7 @@ VULKAN_GRAPHICS_QUALITY=maximum VULKAN_HIDE_UI=1 VULKAN_NO_VIDEO=1 \
   ./app
 ```
 
-`VULKAN_HUMAN_ANATOMY_SWEEP=1` renders a batched 185-frame validation sweep (prefixes such as `facial_` or `biomech_` select subsets; `VULKAN_HUMAN_ANATOMY_BIOMECH_OFF=1` applies a zeroed biomechanics profile for before/after ablation)
+`VULKAN_HUMAN_ANATOMY_SWEEP=1` renders a batched validation sweep (the original 185-frame catalogue plus the Task 04 `pig_*` matrix; prefixes such as `facial_`, `biomech_` or `pig_` select subsets; `VULKAN_HUMAN_ANATOMY_BIOMECH_OFF=1` applies a zeroed biomechanics profile for before/after ablation)
 project (one process): the original 49 frames first (skin parameter low/high
 pairs, nose pore pairs, blink sequence, lash density, toe curl, SDF normals,
 tissue modes, muscle modes, poses and key-light directions), then 14 new
@@ -337,7 +360,11 @@ facial key-light frames (`facial_light_left/right/top/back/profile/nose`).
 Each facial frame logs
 `[HumanCharacter] validation sweep frame=<i> name=<name> view=<view>` and the
 output frames follow the table order in `src/app/MyApp.cpp`. Setting
-`VULKAN_HUMAN_ANATOMY_SWEEP=facial` filters the sweep to frames whose name
+Task 04 appends 19 neutral parameter-labelled `pig_*` frames: schema-4 default,
+legacy schema-3 default, eumelanin low/high, pheomelanin low/high,
+oxy-high/deoxy-low, deoxy-high/oxy-low, carotenoid low/high, mixed balanced,
+mixed + freckles/pores, SSS + thickness, and regional face/ear/hand/palm/foot/
+sole frames. `VULKAN_HUMAN_ANATOMY_SWEEP=facial` filters the sweep to frames whose name
 starts with `facial_` (the 36 facial expression/action/lighting frames) while
 keeping the same per-frame profile/view machinery. Key-light
 overrides are restored to the baseline light direction on sweep frames
@@ -367,7 +394,14 @@ modes);
 articulation captures,
 `VULKAN_HUMAN_ANATOMY_MELANIN/ROUGHNESS/PORE/SSS/OILINESS/WRINKLE/PORE_FREQUENCY/PORE_INTENSITY/MICRO_NORMAL/FINE_DETAIL/MACRO_COLOUR/FOLLICLE/FRECKLE=<value>`
 override the authored skin profile through `commitAnatomyEdit()` (updating the
-GPU sidecar), `VULKAN_HUMAN_ANATOMY_UPPER_LASH/LOWER_LASH=<0..1>` adjust lash
+GPU sidecar; scalar `MELANIN` alone selects the legacy palette path unless an
+explicit chromophore override is present),
+`VULKAN_HUMAN_ANATOMY_USE_PIGMENT_MODEL=<0|1|legacy>` and
+`VULKAN_HUMAN_ANATOMY_EUMELANIN/PHEOMELANIN/OXY_HAEMOGLOBIN/DEOXY_HAEMOGLOBIN/CAROTENOID=<0..1>`
+override the Task 04 chromophore model, and
+`VULKAN_HUMAN_ANATOMY_INDIVIDUAL=<neutral|ansur2-male|ansur2-female>:<seed>`
+generates a deterministic Task 03 individual before applying manual
+pigmentation overrides; `VULKAN_HUMAN_ANATOMY_UPPER_LASH/LOWER_LASH=<0..1>` adjust lash
 density, and `VULKAN_HUMAN_ANATOMY_KEY_DIR=x,y,z` overrides the primary
 directional key light for illumination-direction skin evidence;
 `VULKAN_BENCH_EXIT_AFTER=<frames>` with `VULKAN_HIDE_UI=1` captures a clean
@@ -384,7 +418,7 @@ pre-upgrade). The facial-upgrade CPU measurement probe
 `CharacterSdfModel` build 0.36 ms, word packing 0.106 ms). The Complete mask
 has 581 primitives / 27 domains / 22 surface groups / 1,984 baked swept
 segments / 373 primitive and 53 group BVH nodes, packing 13,815 combined-field
-words + 212 v2 sidecar words = 14,027 vec4 words = 224,432 B. The Muscle mask
+words + 286 v3 sidecar words = 14,101 vec4 words = 225,616 B (historical v2 phase total was 14,027 / 224,432 B). The Muscle mask
 has 230 primitives / 230 domains / 230 groups / 2,300 baked swept segments /
 14,486 packed words (231,776 B) / 230 primitive and 459 group BVH nodes; all
 layers total 1,460 primitives / 508 domains / 4,755 swept segments / 39,060
@@ -408,7 +442,7 @@ mean GPU frame 1,049.6 ms, median 1,531.9 ms, p95 1,563.6 ms (traversal
 (`logs/human-full-body-biomechanics-upgrade/measurement/gpu_frame.log`);
 42-frame offline before/after captures averaged 2.79/2.92 s GPU
 completion+readback per frame with clean logs. The previous musculature-phase baseline (Complete 494
-primitives / 23 domains / 18 groups / 1,753 segments / 12,018+212 words /
+primitives / 23 domains / 18 groups / 1,753 segments / 12,018+286 words /
 195,680 B; all layers 1,362 primitives / 4,412 segments / 36,562 words) is
 recorded in `logs/human-muscle-anatomy-upgrade/`.
 Maximum-mode validation captures from the skin-material v2 phase are stored
@@ -591,13 +625,15 @@ written under the task folder; see
   scaling and controls, 20 CurvedPlate nails with sampled SDF curvature/
   Lipschitz/CPU-GPU packed parity, beds/folds/cuticles/hyponychium/frames/
   articulation/digit proportions and curvature/thickness/free-edge controls,
-  v2 skin sidecar CPU parity (212-word 8/144/60 layout plus header words 6-7
+  v3 skin sidecar CPU parity (286-word layout with 212-word legacy prefix and
+  new global/regional chromophore extension; legacy v1/v2 prefix decode tests)
+  plus header words 6-7
   nail roughness/lunula appearance, global/regional texture and thickness
   controls, inspection mode id, wrinkle drivers), range/sanitization/
   default-migration/serialization/content-hash checks, tension-scaled
   localized crease fields, seven skin inspection modes' keys/masks/ids/JSON
   round-trip, shader source contract (Worley pores, anatomical crease families,
-  eye-region mucosa/lash/nail branches, inspection modes, accepted version
+  eye-region mucosa/lash/nail branches, inspection modes, accepted versions
   1.5--2.5), explicit 7--11-station per-muscle routes for all 230 muscles with
   no generic sinusoidal fallback, architecture/pennation/attachment-extent/
   tendon-fraction/aponeurosis/profile uniqueness/layer and compartment ordering/

@@ -122,6 +122,11 @@ glslc --target-env=vulkan1.3 -Ishaders/includes -DOCTREE_NO_LEGACY_PROCEDURAL=1 
     shaders/renderer/octree/OctreeRaymarchShade.frag -o "$TMP_BASE/full_now.spv"
 glslc --target-env=vulkan1.3 -Ishaders/includes -DOCTREE_NO_PROCEDURAL_SDF=1 \
     shaders/renderer/octree/OctreeRaymarchShade.frag -o "$TMP_BASE/flat_now.spv"
+# The Makefile applies the conservative shade-module SPIR-V shrink pass
+# (Task 04 RADV cold-compile budget); apply the same pass to the fresh
+# reference compiles before byte comparison.
+scripts/optimize_shade_spirv.sh "$TMP_BASE/full_now.spv"
+scripts/optimize_shade_spirv.sh "$TMP_BASE/flat_now.spv"
 flat_now=$(sha256sum "$TMP_BASE/flat_now.spv" | awk '{print $1}')
 full_now=$(sha256sum "$TMP_BASE/full_now.spv" | awk '{print $1}')
 if [ "$(sha256sum "$FLAT" | awk '{print $1}')" != "$flat_now" ]; then

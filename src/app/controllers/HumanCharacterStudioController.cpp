@@ -1644,7 +1644,7 @@ bool appendCharacterFieldBody(CharacterInstance& instance,
     std::vector<glm::vec4> localWords;
     model.packGpuWords(localWords, field);
     if (!model.valid() || !field.valid) return false;
-    constexpr size_t kSkinSidecarWords = 212u;
+    constexpr size_t kSkinSidecarWords = CharacterSkinGpuSidecar::kTotalWords;
     if (words.size() + localWords.size() + kSkinSidecarWords >
         kCharacterSdfMaxWords)
         return false;
@@ -4437,6 +4437,77 @@ bool HumanCharacterStudioController::commitAnatomyEdit(
     if (dirtyRegionMask != 0) profileDirty_ = true;
     bodiesDirty_ = true;
     refreshAfterEdit();
+    return true;
+}
+
+bool HumanCharacterStudioController::commitSkinMaterialEdit(
+    uint64_t dirtyRegionMask) {
+    if (!configured_) return false;
+    editProfile_.sanitize();
+    std::string error;
+    if (!editProfile_.validate(&error)) {
+        std::cerr << "[HumanCharacter] invalid anatomy profile: " << error
+                  << std::endl;
+        return false;
+    }
+    if (bodies_.empty() || characterWords_.size() <
+            CharacterSkinGpuSidecar::kTotalWords) {
+        return commitAnatomyEdit(dirtyRegionMask);
+    }
+    DynamicSdfBodyGpu* primary = nullptr;
+    for (DynamicSdfBodyGpu& body : bodies_) {
+        if (body.meta.w == DynamicSdfBodyGpu::kCharacterField) {
+            primary = &body;
+            break;
+        }
+    }
+    if (!primary || primary->cutMax.z < 0.5f)
+        return commitAnatomyEdit(dirtyRegionMask);
+    const uint32_t offset = static_cast<uint32_t>(primary->cutMax.z + 0.5f);
+    if (static_cast<uint64_t>(offset) +
+            CharacterSkinGpuSidecar::kTotalWords > characterWords_.size())
+        return commitAnatomyEdit(dirtyRegionMask);
+    std::array<CharacterNailFrame, CharacterSkinGpuSidecar::kNailFrameCount>
+        nailFrames{};
+    for (uint32_t i = 0; i < CharacterSkinGpuSidecar::kNailFrameCount; ++i) {
+        if (!CharacterSkinGpuSidecar::decodeNailFrame(
+                characterWords_, offset, i, nailFrames[i])) {
+            return commitAnatomyEdit(dirtyRegionMask);
+        }
+    }
+    if (!character_.setAnatomyProfile(editProfile_, &error, 0u)) {
+        std::cerr << "[HumanCharacter] failed to apply skin material edit: "
+                  << error << std::endl;
+        return false;
+    }
+    const auto wrinkleDrivers = computeWrinkleDrivers(
+        editProfile_, character_.skeleton(), character_.pose(),
+        sceneTimeSeconds_);
+    const std::array<float, 8> nailAppearance = {
+        editProfile_.leftHand.nailRoughness,
+        editProfile_.rightHand.nailRoughness,
+        editProfile_.leftFoot.nailRoughness,
+        editProfile_.rightFoot.nailRoughness,
+        editProfile_.leftHand.nailLunulaVisibility,
+        editProfile_.rightHand.nailLunulaVisibility,
+        editProfile_.leftFoot.nailLunulaVisibility,
+        editProfile_.rightFoot.nailLunulaVisibility};
+    const uint32_t inspectionMode = characterVisualizationSkinInspectionMode(
+        editProfile_.visualizationMode);
+    if (!CharacterSkinGpuSidecar::overwrite(
+            characterWords_, offset, editProfile_.skin, wrinkleDrivers,
+            nailFrames, inspectionMode, &nailAppearance)) {
+        return commitAnatomyEdit(dirtyRegionMask);
+    }
+    (void)dirtyRegionMask;
+    poseDirty_ = false;
+    profileDirty_ = false;
+    activationDirty_ = false;
+    bodiesDirty_ = false;
+    // Geometry/model/nail frames are unchanged; the next renderer frame reads
+    // the same word-vector pointer and sees the rewritten sidecar.
+    ++diagnostics_.poseUpdateCount;
+    updateDiagnostics();
     return true;
 }
 

@@ -22,6 +22,7 @@ CORE_ANIM_SRCS=(
     src/core/animation/OverlayLayerType.cpp
     src/core/animation/CameraPresetFactory.cpp
     src/core/animation/AnimationProject.cpp
+    src/core/animation/LunarBodyReference.cpp
     src/core/animation/PlanetaryCameraTrajectory.cpp
     src/core/animation/PlanetaryTrajectoryKey.cpp
     src/core/planetary/CelestialBodyState.cpp

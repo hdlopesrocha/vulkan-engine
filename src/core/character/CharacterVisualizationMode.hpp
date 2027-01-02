@@ -223,6 +223,12 @@ enum class CharacterVisualizationMode : uint32_t {
     LowerLimbTendons,
     LowerLimbLodComparison,
     LowerLimbCrossSection,
+    // Task 04 dermatological pigmentation diagnostic modes appended to keep
+    // every existing mode id stable; shader inspection ids 8..11.
+    SkinEumelanin,
+    SkinPheomelanin,
+    SkinBlood,
+    SkinCarotenoid,
     Count
 };
 
@@ -235,8 +241,9 @@ const char* characterVisualizationModeDisplayName(
 bool characterVisualizationModeFromKey(const char* key,
                                        CharacterVisualizationMode& out);
 uint64_t characterVisualizationLayerMask(CharacterVisualizationMode mode);
-// Compact shader inspection id: 0 = normal shaded skin, 1..7 = the appended
-// SkinAlbedo..SkinRegions diagnostic modes.
+// Compact shader inspection id: 0 = normal shaded skin, 1..7 = the original
+// SkinAlbedo..SkinRegions diagnostic modes, 8..11 = task-04 chromophore modes
+// (eumelanin, pheomelanin, blood oxy/deoxy, carotenoid).
 // Mode-specific bone subset filter for regional skeletal inspection modes
 // (Skull/Spine/RibCage/ShoulderGirdle/Pelvis); other modes allow every bone.
 bool characterVisualizationBoneAllowed(CharacterVisualizationMode mode,

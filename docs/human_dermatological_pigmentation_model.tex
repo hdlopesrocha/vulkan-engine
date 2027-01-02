@@ -1,0 +1,632 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{A}{>{\raggedright\arraybackslash}p{3.1cm}}
+\newcolumntype{B}{>{\raggedright\arraybackslash}p{4.0cm}}
+\newcolumntype{C}{>{\raggedright\arraybackslash}p{1.4cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Advanced Dermatological Pigmentation and Skin Colour Model}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Advanced Dermatological Pigmentation and Skin Colour Model}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope, baseline and deliverables}
+\label{sec:scope}
+
+This report records TASK 04, the advanced dermatological pigmentation and skin
+colour model, implemented on baseline commit \code{6aa4905b} (Task 03:
+population reference profiles and deterministic individual variation). The
+implementation upgrades the existing procedural skin material from one scalar
+melanin control and a hard-coded three-stop RGB palette to explicit
+chromophore authoring controls, a documented reduced-basis linear-light
+optical response, regional chromophore modifiers, a version-3 GPU sidecar, a
+schema-4 persistence contract, an extended in-place Skin Editor and four
+appended diagnostic modes. It does not create a second renderer or second skin
+system and does not change the 192-byte \code{DynamicSdfBodyGpu} record, the
+combined-field packing, or any existing nail-frame geometry offset.
+
+\paragraph{Baseline audit (actual code at \code{6aa4905b}).}
+\begin{itemize}
+\item \code{SkinParameters} carried 28 global controls (including scalar
+  \code{melanin}), 36 \code{SkinRegionModifiers} with 16 regional modifiers
+  and deformation wrinkle drivers; no chromophore block existed.
+\item \code{CharacterSkinGpuSidecar} was version 2, 212 vec4 words (3,392\,B):
+  8-word header, 36$\times$4 effective region words, 20$\times$3 nail frames at
+  offset 152, appended in set-2 binding 7 with the offset in
+  \code{DynamicSdfBodyGpu::cutMax.z}. Inspection mode ids were 0--7.
+\item \code{RaymarchDynamicShade.glsl} mapped scalar \code{melanin} through a
+  three-stop RGB palette, added hard-coded regional warm/blush terms, and
+  shaded coherent pores/follicles/freckles, macro colour, roughness/oiliness,
+  crease families, palm/sole ridges, SSS, lips, nails and 7 diagnostic views.
+  Sidecar acceptance was versions 1.5--2.5.
+\item \code{CharacterAnatomySchema::kCurrentVersion = 3} with explicit
+  missing/1 $\to$ 2 $\to$ 3 and 2 $\to$ 3 migrations; canonical JSON/content
+  hash domain \code{vulkan-engine.anatomy-profile.v3}.
+\item The Human Character Studio Skin Editor exposed global sliders and 16
+  region-modifier sliders through \code{commitAnatomyEdit()} (full rebuild).
+\item Task 03 bundled ANSUR II anthropometric summaries only; it explicitly
+  recorded that ANSUR has no skin/reflectance/chromophore measurements. No
+  population pigmentation statistics exist in the repository and none are
+  invented here.
+\end{itemize}
+
+\paragraph{Deliverables.}
+\begin{enumerate}
+\item \code{SkinPigmentation} (owned by \code{SkinParameters}),
+  \code{SkinOpticalModel}, \code{SkinDerivedAppearance} and
+  \code{SkinUndertoneClass} in \fpath{src/core/character/}; five appended
+  regional chromophore modifiers in \code{SkinRegionModifiers}; legacy scalar
+  compatibility and explicit conversion.
+\item Regional chromophore behaviour across the existing 36-region system with
+  explicit anatomical defaults and smooth physical masks (palmar/plantar,
+  facial vascular zones, local freckle eumelanin), preserving the original 16
+  modifiers and the legacy regional melanin modifier.
+\item Linear-light reduced-basis optical shading in
+  \fpath{shaders/includes/octree/RaymarchDynamicShade.glsl} using published
+  extinction shapes and a documented CIE/D65 spectral-to-linear-sRGB matrix;
+  legacy three-stop palette preserved when the model is disabled.
+\item \code{CharacterSkinGpuSidecar} version 3: 286 vec4 words (4,576\,B),
+  exact layout documented, in-place \code{overwrite()} for sidecar-only
+  material edits, version-aware CPU decoders, legacy 1.5--2.5 212-word prefix
+  decoding and GLSL version validation.
+\item Character anatomy schema 4 with explicit
+  \code{migrateV3ToV4()}, complete missing/1/2/3 chains, legacy-pinned old
+  appearance, canonical JSON/hash v4, future rejection and failure atomicity.
+\item Extended in-place Skin Editor section with chromophore controls,
+  legacy/model state, explicit conversion button, regional multipliers,
+  derived linear-RGB/undertone readout and sidecar-only commit path; four
+  appended diagnostic inspection modes (ids 8--11; 205 modes total).
+\item Tests: new \fpath{tests/human_skin_pigmentation_test.cpp} plus updated
+  existing suites; deterministic Maximum-mode visual matrix; shader cost
+  measurement against the pre-change v2 baseline; compiled PDF report and
+  updated folder README/API files, specifications and handbook chapters.
+\end{enumerate}
+
+\paragraph{Strict non-goals preserved.}
+No ethnicity/race field, classification or preset; no population skin-colour
+distribution; no ANSUR pigmentation use; no Fitzpatrick numerical model or
+phototype slider; no hair colour/type system; no new skeletal/craniofacial
+geometry; no age/wrinkle aging (existing physical deformation wrinkle model is
+preserved); no lesions, scars, moles, birthmarks or tattoos; no UV/tanning
+simulation; no pathology; no second renderer/material pipeline; no new
+character-generation system.
+
+\section{Scientific basis, provenance and units}
+\label{sec:science}
+
+The implementation uses a deliberately small five-band basis rather than a
+full 1\,nm spectral integration because the target is a real-time fragment
+shader. Published extinction \emph{shapes} are used with explicit provenance;
+all amplitude weights that map normalised authoring controls to optical depth
+are artistic calibration constants, not measured concentrations. The model
+never claims that a normalised slider is a molar concentration, melanosome
+volume fraction or population statistic.
+
+\subsection{Chromophore absorption shapes}
+
+\begin{itemize}
+\item \textbf{Eumelanin and pheomelanin.} Jacques (2013) reviews cutaneous
+  optics and gives approximate melanin extinction shapes from Sarna and
+  Swartz (1988):
+  \[
+  \varepsilon_{\mathrm{eum}}(\lambda) \approx 2.37\times10^{4}
+    e^{-0.0056\lambda}\,\mathrm{cm^{-1}M^{-1}},\qquad
+  \varepsilon_{\mathrm{pheo}}(\lambda) \approx 1.01\times10^{5}
+    e^{-0.0087\lambda}\,\mathrm{cm^{-1}M^{-1}},
+  \]
+  with $\lambda$ in nm. We use only their ratios at the five sampled bands
+  normalised to 500\,nm; the relative 500\,nm pheomelanin/eumelanin ratio is
+  $r_{\mathrm{pheo}}=0.9045167$. Literature on melanin chemistry distinguishes
+  brown-black eumelanin from yellow-red pheomelanin (Ito and Wakamatsu, 2003,
+  \emph{Pigment Cell Res.} 16:523--531); we expose these as two independent
+  contributions rather than a hard-coded ratio.
+\item \textbf{Oxyhaemoglobin and deoxyhaemoglobin.} Prahl's OMLC compilation
+  (\url{https://omlc.org/spectra/hemoglobin/summary.html}, based on Gratzer
+  and Kollias) tabulates decadic molar extinction coefficients
+  $[\mathrm{cm^{-1}M^{-1}}]$ at the sampled bands: HbO$_2$ 62,816 / 20,932.8 /
+  43,016 / 3,200 / 368 and Hb 103,292 / 20,862 / 53,412 / 14,677.2 / 3,750.12
+  at 450 / 500 / 550 / 600 / 650\,nm. Normalised shapes use 550\,nm
+  ($r_{\mathrm{oxy}}=0.8053621$). The Soret/blue tail, the 540/577\,nm
+  oxyhaemoglobin Q-band region and the much higher deoxyhaemoglobin red
+  absorption produce the expected bright-red versus darker/purplish blood
+  balance in reflectance.
+\item \textbf{Carotenoids.} The beta-carotene absorption spectrum compiled by
+  PhotochemCAD (Du et al., 1998, \emph{Photochem. Photobiol.} 68:141--142;
+  OMLC PhotochemCAD entry 041, hexane, extinction scaled to
+  139,500\,cm$^{-1}$M$^{-1}$ at 451\,nm) supplies the blue-green absorption
+  shape: normalised to 450\,nm we use relative values 1.0 / 0.2355 / 0.0099 /
+  0.0053 / 0.0040 at 450 / 500 / 550 / 600 / 650\,nm. In vivo skin
+  carotenoids reside mainly in the stratum corneum and deeper lipids and have
+  broadened/shifted absorption in tissue; the reduced basis captures the
+  characteristic blue absorption/yellow bias and explicitly does not claim to
+  reproduce fine carotenoid structure.
+\item \textbf{Tissue scattering/background.} The reduced tissue model uses a
+  wavelength-decreasing scattering weight
+  $(450/550)^{-1},(500/550)^{-1},1,(600/550)^{-1},(650/550)^{-1}$ and a
+  dimensionless residual absorption baseline. The exponent is a simplifying
+  approximation consistent with the broad decrease of dermal reduced
+  scattering with wavelength reported in skin-optics reviews (Jacques, 2013);
+  it is not fitted to a particular subject.
+\item \textbf{Colour matching and illuminant.} CIE 1931 $2^\circ$ colour
+  matching functions are evaluated with the multi-lobe analytic fit of Wyman,
+  Sloan and Shirley (2013, JCGT 2(2):1--11). D65 relative spectral power is
+  taken from CIE Standard Illuminant D65 (CIE 15:2004) and integrated in 5\,nm
+  bins over 380--700\,nm, with linear interpolation of the five band
+  reflectances to band centres. The resulting 3$\times$5 matrix converts
+  five-band reflectance to linear sRGB under the IEC 61966-2-1 D65 transform,
+  normalised so flat unit reflectance maps to (1,1,1):
+  \[
+  \mathbf{M} =
+  \begin{pmatrix}
+   0.04117386 & -0.29209351 & 0.02698411 & 0.83469213 & 0.38924341\\
+  -0.06161750 & 0.34972922 & 0.60551937 & 0.13275580 & -0.02638689\\
+   0.89244281 & 0.20923113 & -0.06363221 & -0.03345236 & -0.00458937
+  \end{pmatrix}.
+  \]
+\end{itemize}
+
+\paragraph{Why not a Fitzpatrick numerical model.}
+Fitzpatrick phototyping is a clinical categorical UV-response construct, not a
+chromophore measurement or reflectance model; it is deliberately absent from
+all numerical skin-colour calculations and from any identity inference. No
+ethnicity/race labels or population averages are used.
+
+\section{Reduced-basis optical model and equations}
+\label{sec:model}
+
+Let bands $i\in\{450,500,550,600,650\}$\,nm. The dimensionless normalised
+authoring controls are $e$ (eumelanin), $p$ (pheomelanin), $o$
+(oxyhaemoglobin), $d$ (deoxyhaemoglobin) and $c$ (carotenoid), all in
+$[0,1]$; effective per-region controls are clamped to $[0,1.5]$. The regional
+eumelanin/pheomelanin controls also multiply the existing legacy regional
+\code{melanin} modifier so existing regional melanin edits remain consistent.
+
+\paragraph{Thickness paths.}
+With epidermis $T_E$ (reference 0.08\,mm), dermis $T_D$ (reference
+1.40\,mm) and total effective thickness $T_{\mathrm{tot}}$,
+\[
+s_T = \mathrm{clamp}\!\left(\frac{T_{\mathrm{tot}}}
+  {0.925(T_E+T_D)},0.35,2.5\right),\quad
+p_E = \mathrm{clamp}\!\left(\frac{T_E}{0.08}s_T,0.25,4\right),\quad
+p_D = \mathrm{clamp}\!\left(\frac{T_D}{1.40}s_T,0.25,4\right).
+\]
+This reuses the existing global/regional thickness model; the 0.925 factor
+approximates the legacy total-thickness elasticity/tension average and is
+identical on CPU and GPU.
+
+\paragraph{Smooth physical masks and local freckle pigment.}
+$P\in[0,1]$ is the smooth palmar/plantar mask derived from the outward
+body-space SDF normal (less active pigment, thicker scattering stratum
+corneum); $V\in[0,1]$ is a smooth facial cheek/nose vascular mask (elevated
+blood in those zones; no universal blush constant); $M\in[-1,1]$ is coherent
+macro variation and $m\in[-1,1]$ coherent micro variation. Freckles are a
+local eumelanin load $f\in[0,1]$, not a global tone mix. The optical inputs
+become:
+\[
+\begin{aligned}
+e' &= \max(0,e+0.35f)(1-0.25P)(1+0.04M),&
+p' &= p(1-0.25P)(1+0.03M),\\
+o' &= o(1+0.10V)(1+0.05M),&
+d' &= d(1+0.08V)(1+0.05M),\\
+c' &= c(1-0.08P)(1+0.02M).&&
+\end{aligned}
+\]
+
+\paragraph{Absorption, scattering and diffuse reflectance.}
+\[
+K_{\mathrm{base}} = 0.12(1+0.15P)(1+0.06M)(1+0.025m),\quad
+S_i = 1.40\left(\frac{\lambda_i}{550}\right)^{-1}(1+0.25P),
+\]
+\[
+K_i = K_{\mathrm{base}}
+ + 4.80\,p_E\!\left(e'\hat\varepsilon_{\mathrm{eum},i}
+      + r_{\mathrm{pheo}}p'\hat\varepsilon_{\mathrm{pheo},i}\right)
+ + 1.50\,p_D\!\left(o'r_{\mathrm{oxy}}\hat\varepsilon_{\mathrm{oxy},i}
+      + d'\hat\varepsilon_{\mathrm{deoxy},i}\right)
+ + 0.70\,p_E c'\hat\varepsilon_{\mathrm{car},i}.
+\]
+With $a_i=\max(K_i/S_i,0)$, the two-flux Kubelka--Munk-style diffuse
+reflectance is
+\[
+R_i = 1+a_i-\sqrt{a_i^2+2a_i}\in[0,1],
+\]
+and linear sRGB reflectance is
+$\mathbf{r}_{\mathrm{lin}}=\mathrm{clamp}(\mathbf{M}\mathbf{R},0,1)$.
+The gains 4.80/1.50/0.70 and baseline 0.12 are artistic optical-depth
+calibrations chosen so the default controls produce a plausible light-medium
+skin reflectance and the extremes remain stable; they are not reported as
+physical constants. The equations are mirrored in
+\code{SkinOpticalModel::evaluate()} and
+\code{rmCharSkinOpticalColor()} with identical constants.
+
+\paragraph{Derived appearance and undertone.}
+\code{SkinDerivedAppearance} returns linear RGB, normalised warmth
+$(r-b)/(r+g+b)$, HSV-like saturation and a pure colour-math undertone class
+(Warm/Cool/Neutral/Olive). It is used only for the readout/swatch and tests,
+never as an identity or population classification; there is no authored
+undertone RGB control. \code{SkinOpticalModel::evaluateLegacyScalar()} returns
+the exact old three-stop linear values for legacy comparison.
+
+\section{Parameter definitions, units, ranges and defaults}
+\label{sec:params}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{A C C C Y}
+\toprule
+Field & Default & Valid range & Unit/meaning & Notes \\
+\midrule
+\code{pigmentation.useChromophoreModel} & true & bool & mode flag & Schema-4 default true; schema 1--3 migrations pin false \\
+\code{eumelanin} & 0.12 & [0,1] & normalised authoring load & not a molar concentration; brown-black pigment \\
+\code{pheomelanin} & 0.07 & [0,1] & normalised authoring load & yellow-red pigment \\
+\code{oxyHaemoglobin} & 0.45 & [0,1] & normalised authoring load & oxygenated dermal blood contribution \\
+\code{deoxyHaemoglobin} & 0.25 & [0,1] & normalised authoring load & deoxygenated dermal blood contribution \\
+\code{carotenoid} & 0.22 & [0,1] & normalised authoring load & blue-absorbing yellow/orange contribution \\
+\code{melanin} (legacy scalar) & 0.35 & [0,1] & normalised scalar & unchanged compatibility field; active only with model flag false \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent The five new regional modifiers are appended to the existing 16 and
+each has range $[0.2,2.5]$ with non-finite values sanitised to 1.0; the
+original 16 fields, defaults and meanings are unchanged. Effective regional
+chromophores are
+$\mathrm{clamp}(\text{global}\times\text{region multiplier}\times
+\text{region legacy melanin for eum/pheo},0,1.5)$.
+
+\paragraph{Legacy compatibility and explicit conversion.}
+Legacy scalar \code{skin.melanin} remains stored and active when
+\code{useChromophoreModel=false}; the old three-stop palette, regional warm,
+fixed blush and freckle tint are retained in the shader legacy branch. Old
+schema-1/2/3 profiles migrate to schema 4 with the model flag pinned false so
+their rendered skin is unchanged. Changing scalar \code{melanin} never
+overwrites stored chromophores. The Studio button (and
+\code{SkinPigmentation::deriveFromLegacyMelanin(float)}) is an explicit
+opt-in conversion: $e=0.10+0.85m$, $p=0.05+0.15(1-m)$, keeping authored
+blood/carotenoid and enabling the model. Repeated load/save is drift-free
+because both scalar and chromophore fields persist independently.
+
+\section{Regional dermatological variation}
+\label{sec:regional}
+
+All 36 stable \code{CharacterRegion} ids are preserved. Explicit anatomical
+regional chromophore defaults include (multipliers on global controls):
+head (0.95 oxy/0.92 deoxy), face (1.14 oxy/1.04 deoxy/0.95 carot), eyes (1.22
+oxy), ears (1.32 oxy/1.10 deoxy), mouth/lips (0.50 eum/pheo, 2.40 oxy, 1.90
+deoxy, 0.85 carot), nose (1.26 oxy), neck/thorax near neutral, forearms/hands
+modestly higher pigment/blood, foot/sole (0.92 oxy/1.06 carot) and digits
+(1.14 oxy). These are authoring defaults, not population statistics. In
+addition the shader computes smooth body-local masks: palmar and plantar
+zones from outward body-space normals reduce active melanin/scattering and
+raise base scattering smoothly; cheek/nose zones add gentle blood; freckles
+add local eumelanin; lips use the Mouth regional multipliers with the
+existing lip material branch (legacy mode keeps the old vermilion palette).
+Existing regional roughness/pore/wrinkle/SSS/oiliness/thickness/follicle/
+freckle controls are untouched. Extreme authored region overrides can still
+produce a parameter step at primitive domain boundaries; the smooth physical
+masks cover the main anatomical zones and the existing region-independent
+body-local noise texture continues across boundaries.
+
+\section{Linear colour-space handling and stability}
+\label{sec:colour}
+
+The renderer consumes linear scene-referred shading inputs; optical
+absorption, Kubelka--Munk reflectance and CIE/D65 matrix conversion all run
+on linear quantities before lighting, tone mapping and display output. No
+Beer--Lambert or reflectance calculation is applied to gamma display RGB.
+All inputs are finite-checked/sanitised, optical depths are non-negative,
+reflectance is clamped to $[0,1]$, the final linear RGB is clamped to
+$[0,1]$, and the CPU grid test checks $5^5$ control combinations plus extreme
+thickness/masks for finite non-negative bounded outputs, monotonic eumelanin
+luminance and small smooth deltas under small chromophore changes. The matrix
+contains negative entries (standard in colour matching); for valid smooth
+reflectance spectra it produces non-negative RGB, and the final clamp guards
+numeric edge cases. The model does not add banding: it is a smooth analytic
+function of the same body-local coherent modulation fields already distance
+faded by camera distance.
+
+\section{GPU sidecar version 3 and CPU/GLSL parity}
+\label{sec:gpu}
+
+\code{CharacterSkinGpuSidecar} continues to append after the combined-field
+words in set-2 binding 7 with the start word offset in
+\code{DynamicSdfBodyGpu::cutMax.z}. The 192\,B body record and combined-field
+packing are unchanged, and the 20$\times$3 nail frames remain at offset 152.
+The exact version-3 layout is 286 vec4 words (4,576\,B):
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{C C C Y}
+\toprule
+Word range & Byte range & Content & Fields \\
+\midrule
+0 & 0--15 & header[0] & version=3, regionCount=36, nailFrameCount=20, flags=1 \\
+1 & 16--31 & header[1] & legacyMelanin, roughness, poreSize, sssStrength \\
+2 & 32--47 & header[2] & oiliness, wrinkleDepth, epidermisMm, dermisMm \\
+3 & 48--63 & header[3] & elasticity, tension, reserved, inspectionModeId 0--11 \\
+4 & 64--79 & header[4] & poreFrequency, poreIntensity, microNormal, fineDetail \\
+5 & 80--95 & header[5] & macroColour, follicle, freckle, reserved \\
+6--7 & 96--127 & header[6..7] & left/right hand/feet nail roughness; lunula visibility \\
+8--151 & 128--2431 & regions[36$\times$4] & roughness/pore/wrinkle/SSS; oiliness/legacyMelanin/thicknessMm/wrinkleDriver; poreFrequency/poreIntensity/microNormal/fineDetail; macroColour/follicle/freckle/reserved \\
+152--211 & 2432--3391 & nailFrames[20$\times$3] & center/halfLength; along/halfWidth; dorsal/halfThickness (offset unchanged) \\
+212 & 3392--3407 & pigGlobalA & useChromophoreModel flag, eumelanin, pheomelanin, oxyHaemoglobin \\
+213 & 3408--3423 & pigGlobalB & deoxyHaemoglobin, carotenoid, reserved, reserved \\
+214--285 & 3424--4575 & pigRegions[36$\times$2] & effective eumelanin, pheomelanin, oxyHaemoglobin, deoxyHaemoglobin; effective carotenoid, reserved$\times$3 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Shader decoding and version validation.}
+\code{rmCharSkinRead()} reads header version; versions $<1.5$ or $>3.5$ or
+truncated blocks are rejected. Versions $\le 2.5$ require only the 212-word
+legacy prefix, force the legacy scalar palette and never read extension
+words; versions $>2.5$ require all 286 words and read words 212--285 into
+\code{pigGlobalA/B} and \code{regPigA/B}. \code{rmCharSkinNailFrame()} uses
+the same version-dependent bounds and the unchanged offset 152. CPU helpers
+\code{decodeSidecarVersion}, \code{decodeRegion}, \code{decodeRegionTexture},
+\code{decodeInspectionMode}, \code{decodeNailAppearance},
+\code{decodeNailFrame}, \code{decodePigmentationGlobal} and
+\code{decodePigmentationRegion} mirror this contract; pigmentation decoders
+return false for legacy 1.5--2.5 arrays without writing output. \code{append}
+writes v3; \code{overwrite} updates an existing block in place preserving
+geometry words. \code{HumanCharacterStudioController::commitSkinMaterialEdit()}
+uses this path for pure material edits so only the sidecar is rewritten.
+
+\paragraph{Build-pipeline size reduction and cold-compile workaround.}
+The v3 sidecar decode, legacy/model branches and five-band reflectance add
+instruction volume to the already large octree solid-shading module. The
+Makefile therefore routes every \code{OctreeRaymarchShade*.frag.spv} target
+through \fpath{scripts/optimize_shade_spirv.sh}, a conservative two-pass
+\code{spirv-opt} pipeline (dead function/branch/constant elimination, CCP,
+simplification, redundancy/duplicate elimination, local single-block and
+single-store cleanup, access-chain combining, vector DCE, dead-insert
+elimination, copy propagation, block merging and CFG cleanup) that preserves
+fragment outputs and function \code{OpName}s. It reduces the flat module from
+1{,}618{,}144 to 1{,}316{,}604\,B and the full module from 1{,}881{,}316 to
+1{,}524{,}940\,B without changing shader semantics (\code{spirv-val} clean;
+\code{glslc -O}/\code{-Os} instead asserts in the SSA rewriter on this module).
+The shader also keeps the exact original wrinkle/dispatch values with
+branchless selects and an early diagnostic return, and preserves all fragment
+outputs. \fpath{scripts/test_stadium_live_procedural_pipeline.sh} applies the
+same pass to its fresh-compile reference hashes.
+
+\emph{RADV Mesa 25.2.8 cold-compile limitation:} the unmodified driver's ACO
+liveness pass overflows a 32-bit \code{monotonic_buffer_resource} capacity
+when the expanded solid-shading module is compiled from a completely cold
+driver/pipeline cache (it requests \code{malloc(0)} after the 4\,GiB bucket
+doubling; the resulting heap corruption causes SIGSEGV in
+\code{vkCreateGraphicsPipelines}). Mesa's disk shader cache cannot help a
+first run. For the Maximum validation and benchmark sessions on this host we
+compiled the final module once with a local, non-repository
+\code{LD_PRELOAD} guard that maps a 4\,GiB allocation for the overflowing
+\code{malloc(0)} call, then ran all rendering/benchmark processes without the
+preload against the warmed pipeline/shader cache. The final module itself
+remains portable SPIR-V (\code{spirv-val} clean; no driver-specific source
+hack), but a clean RADV Mesa 25.2.8 machine without that cache hits the
+pre-existing driver limitation until a cache is populated or Mesa fixes the
+32-bit overflow. This is recorded as an environment limitation rather than
+concealed; all image and timing claims below were produced by the actual GPU
+renderer.
+
+\section{Schema 4 persistence and migration}
+\label{sec:schema}
+
+\code{CharacterAnatomySchema::kCurrentVersion = 4}, supported range 1--4.
+\code{migrateV3ToV4()} validates schema-3 object/region/generation shape,
+copies every field unchanged, stamps 4 and inserts \code{skin.pigmentation}
+with \code{useChromophoreModel:false} plus deterministic default chromophore
+values (creating \code{skin} if absent), preserving old scalar appearance.
+\code{migrateToCurrent()} chains missing/1 $\to$ 2 $\to$ 3 $\to$ 4,
+2 $\to$ 3 $\to$ 4 and 3 $\to$ 4; schema 4 validates \code{skin.pigmentation}
+is an object and copies current documents unchanged. Future versions
+(5+), malformed shapes and out-of-range values are rejected before mutating
+existing profiles/destinations. Canonical JSON includes the pigmentation
+block and the five new fields per each of 36 sorted-id regions; the content
+hash changes to domain \code{vulkan-engine.anatomy-profile.v4} and includes
+all new values. All existing \code{CharacterRegion} ids/order, the 36-region
+map, original 16 modifiers, \code{generation} metadata, anatomy/skin/scene
+data and repository \code{.vkscene} loading are preserved.
+
+\section{Human Character Studio integration}
+\label{sec:studio}
+
+The existing Skin Editor section (no separate window) now contains a
+Dermatological Pigmentation group: chromophore-model checkbox; five
+normalised chromophore sliders; stored legacy scalar readout/legacy-mode
+slider; explicit “Convert Legacy Melanin to Chromophore Model” and “Use Legacy
+Scalar Path” buttons; global/regional chromophore multipliers; and a derived
+appearance swatch/readout showing linear RGB, warmth, saturation and derived
+undertone with an explicit “colour model only, not identity” label. Global
+and regional material edits commit through \code{commitSkinMaterialEdit()}
+(sidecar-only overwrite); geometry-affecting thickness/elasticity/tension/
+gland/strata edits and inspection-mode changes commit through
+\code{commitAnatomyEdit()} as before. The existing controller invalidation
+and word buffer pointer make the rewritten sidecar visible on the next render
+update. Inspection-mode combo now lists 12 states (shaded plus ids 1--11)
+with an updated channel legend.
+
+\section{Diagnostic inspection modes}
+\label{sec:inspection}
+
+Existing ids 1--7 and keys are preserved. Four modes are appended to the end
+of \code{CharacterVisualizationMode} so all previous enum values remain
+stable: \code{SkinEumelanin} (\code{skin-eumelanin}, shader id 8),
+\code{SkinPheomelanin} (\code{skin-pheomelanin}, id 9), \code{SkinBlood}
+(\code{skin-blood}, id 10; R oxy / G deoxy / B total) and
+\code{SkinCarotenoid} (\code{skin-carotenoid}, id 11). Mode 5
+\code{skin-pigmentation} shows model R eumelanin / G pheomelanin / B blood on
+model profiles and the preserved legacy R melanin / G freckles / B blush on
+legacy profiles. Legacy-mode dedicated chromophore views mirror legacy
+melanin as a eumelanin placeholder and zero other channels, explicitly noted
+in the UI/config docs. Total visualization modes become 205.
+
+\section{Tests, visual validation matrix and measured results}
+\label{sec:validation}
+
+\subsection{Contract and regression suites}
+New CPU suite \fpath{scripts/test_human_dermatological_pigmentation.sh}
+(\fpath{tests/human_skin_pigmentation_test.cpp}) reports
+\textbf{91 checks, 0 failures}: model defaults/ranges/sanitize/every 36-region
+modifier; $5^5$ optical stability grid plus smoothness/monotonicity/
+chromophore/regional/freckle/thickness effects and legacy palette; legacy
+compatibility/conversion/no-overwrite/repeated save-load; schema-4 explicit
+chains/future rejection/atomicity/roundtrip/canonical hash sensitivity/scene
+compatibility; sidecar v3 exact layout/global+all-36-region decode/nail
+offset/overwrite/capacity boundary/legacy v1/v2 prefix decoding/truncation/
+future rejection/region bounds; diagnostic ids and shader source contracts.
+
+\textbf{Regression results:} all executed CPU suites passed with zero
+failures: \code{human_anatomy_test} 3,173 checks;
+\code{human_anatomy_validation_test} 2,427 checks;
+\code{human_anatomy_persistence_test} 486 checks;
+\code{human_population_variation_test} 261 checks;
+\code{human_integumentary_system_test} 33 checks;
+\code{human_character_test} 2,050 checks; \code{scene_document_test} 436
+checks; and the new pigmentation suite 91 checks. \code{make -j8 debug}
+completed with exit code 0 and zero warnings in \fpath{logs/build.log}
+(106 log lines; the final shader build and link also completed with
+\code{spirv-val} clean across all rebuilt octree solid/water shade
+modules). The baseline \fpath{scripts/test_human_character.sh} omitted
+\fpath{src/core/animation/LunarBodyReference.cpp} (a pre-existing link
+omission from an earlier commit); adding that source to the script allowed
+the full 2,050-check suite to link and pass. Logs are copied under
+\fpath{logs/human-dermatological-pigmentation/tests/}. The updated
+optimizer/pipeline gate
+(\code{STADIUM_PIPELINE_TEST_OUT=logs/human-dermatological-pigmentation/stadium_pipeline_test scripts/test_stadium_live_procedural_pipeline.sh})
+reports \textbf{ALL PASS}: fresh-compile plus optimizer hashes match the
+built artifacts (flat 1{,}316{,}604\,B, procedural 1{,}524{,}940\,B,
+compact-stadium 1{,}120{,}220\,B), and all rebuilt octree solid/water shade
+modules pass \code{spirv-val --target-env vulkan1.3}.
+
+\subsection{Maximum-mode visual evidence}
+All captures are produced through the existing
+\code{VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation} offline workflow
+with \code{VULKAN_GRAPHICS_QUALITY=maximum}, under the shared build/GPU lock,
+using the generated human anatomy character (not a sphere). Deterministic
+neutral parameter-based profiles in the appended \code{pig_*} sweep cover:
+schema-4 default, legacy schema-3 default, eumelanin low/high, pheomelanin
+low/high, oxy-high/deoxy-low, deoxy-high/oxy-low, carotenoid low/high, mixed
+balanced, mixed with freckles/pores, SSS/thickness, regional face/ear/hand/
+palm/foot/sole, plus multiple Task 03 generated individuals with manually
+authored pigmentation via \code{VULKAN_HUMAN_ANATOMY_INDIVIDUAL=<dataset>:<seed>}.
+Views include front, side/full-body, face close-up, ear, hand/fingers, palm,
+foot/sole and diagnostic chromophore views. Logs, PNGs and inspection notes
+are stored under \fpath{logs/human-dermatological-pigmentation/}.
+
+\textbf{Visual results:} the final capture matrix contains \textbf{49 PNGs in 11 groups}, all 1280$\times$720 Maximum-mode ImageSequence renders of the generated anatomy character, with \textbf{0 validation errors/VUIDs} across all capture logs and manifests reporting every frame complete (\fpath{logs/human-dermatological-pigmentation/visual/}):
+\begin{itemize}
+\item \code{sweep_pig}: 19 frames at \code{closeup-skin-cheek} (first 12) and face/ear/hand/palm/foot/sole regional views: schema-4 default, legacy schema-3 default, eumelanin low/high, pheomelanin low/high, oxy-high/deoxy-low, deoxy-high/oxy-low, carotenoid low/high, mixed balanced, mixed with freckles/pores, SSS+thickness, and regional face/ear/hand/palm/foot/sole;
+\item \code{default_matrix_views}: front, left, three-quarter, face close-up, ear, hand, skin/finger close-up, palm, foot and plantar sole; \code{mixed_matrix_views}: front/left/three-quarter at authored mixed chromophores; \code{legacy_schema3_views}: seven views with scalar legacy melanin 0.35 and the legacy palette;
+\item \code{individual_male}, \code{individual_female}, \code{individual_neutral}: Task 03 generated anatomy individuals with manually authored chromophore controls (two views each);
+\item model-enabled diagnostic close-ups: \code{diag_skin-eumelanin}, \code{diag_skin-pheomelanin}, \code{diag_skin-blood}, \code{diag_skin-carotenoid} (one frame each; the earlier legacy-mode capture was replaced with explicit \code{VULKAN_HUMAN_ANATOMY_USE_PIGMENT_MODEL=1} so the new channels, not the legacy gold placeholder, are shown).
+\end{itemize}
+The central 200$\times$200 pixel mean sRGB values of the 12 controlled same-camera sweep frames (8-bit, saved with the inspection statistics and contact sheets under \fpath{logs/human-dermatological-pigmentation/visual/inspection_stats.txt} and \fpath{.../contact/}) are:
+\begin{center}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Sweep frame (same camera, same lighting) & R & G & B \\
+\midrule
+new schema-4 default & 218.0 & 183.7 & 160.9 \\
+legacy schema-3 default (melanin 0.35) & 204.4 & 169.8 & 151.2 \\
+eumelanin low (0.04) / high (0.92) & 230.2 / 161.9 & 193.4 / 135.8 & 169.7 / 116.8 \\
+pheomelanin low (0.04) / high (0.75) & 210.5 / 180.6 & 178.2 / 145.6 & 156.6 / 119.0 \\
+oxy 0.85 / deoxy 0.08 vs oxy 0.10 / deoxy 0.85 & 214.4 / 207.2 & 174.8 / 173.6 & 152.9 / 146.6 \\
+carotenoid low (0.02) / high (0.90) & 212.5 / 212.9 & 179.2 / 178.4 & 158.0 / 151.5 \\
+mixed balanced / mixed with freckles+pores & 180.1 / 188.7 & 147.9 / 156.5 & 124.9 / 133.6 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Visual inspection confirms the intended parameter directions: high eumelanin strongly darkens the cheek, high pheomelanin shifts toward a warmer/darker tan, oxy-high is redder than the yellower deoxy-high/baseline balance, high carotenoid reduces blue relative to red/green (yellowing), and the mixed profile sits between the light and dark extremes. The freckle/pore frame retains visible local speckles and pore detail rather than flattening into a uniform tint; the legacy frame keeps the old scarlet/rose regional terms; and the mild difference between the new-model default and legacy default is consistent with the stated non-byte-identical default limitation. The regional face/ear/hand/palm/foot/sole frames show explicit regional colour differences (higher vascular colour on ears/nose, lighter palm/sole with ridge fields, feet/hand variation) with smooth transitions and no observed seams, masking rings, banding, negative/clipped patches, holes or detail loss at normal viewing distances. Nails remain ivory/bed-toned; the existing stylized facial geometry/specular highlights are unchanged. Model-enabled diagnostic means are: eumelanin greyscale 94.8 (range 88--97), pheomelanin greyscale 71.7 (67--75), blood R/G/B 192.3/139.1/168.3 (190--198 / 138--142 / 167--173) and carotenoid 124.6 (120--127), demonstrating that the appended diagnostic channels isolate the effective regional chromophores. Contact sheets covering every group were inspected alongside the logs; no validation/device errors or black diagnostic frames remained after the model-enabled diagnostic recapture.
+
+\subsection{Shader cost measurement vs v2 baseline}
+\textbf{Measured shader cost:} the harness ran three alternating pairs of the v2 baseline app (its own warm shader/pipeline cache and v2 shaders) and the final v3 model app (warm final cache), same scene/camera/lighting/1280$\times$720 Maximum close-up skin view, six frames per process (\code{VULKAN_BENCH_REPORT=1 VULKAN_BENCH_EXIT_AFTER=6 VULKAN_HUMAN_ANATOMY_SCENE=1 VULKAN_HUMAN_ANATOMY_VIEW=closeup-skin-cheek VULKAN_HUMAN_ANATOMY_USE_PIGMENT_MODEL=1}), all exit code 0; raw logs and summary are under \fpath{logs/human-dermatological-pigmentation/perf/}. Median (and three-run range) of the per-run \code{[Bench]} GPU/CPU fields, milliseconds:
+\begin{center}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Field & v2 baseline median (range) & v3 model median (range) & v3 $-$ v2 \\
+\midrule
+\code{gpu} mean per frame & 7432.99 (7424.59--7466.21) & 7460.35 (7448.43--7479.75) & +27.36 (+0.37\%) \\
+\code{gpu_median} & 8903.85 (8871.81--8922.84) & 8914.28 (8898.51--8963.88) & +10.42 (+0.12\%) \\
+\code{gpu_p95} & 8962.32 (8958.54--9002.18) & 9000.53 (8996.75--9015.03) & +38.21 (+0.43\%) \\
+\code{solid}/\code{shade_solid} & 1546.94 (1543.35--1548.40) & 1549.55 (1537.60--1551.69) & +2.60 (+0.17\%) \\
+\code{traversal} & 5883.69 (5872.03--5909.52) & 5902.59 (5901.58--5919.43) & +18.90 (+0.32\%) \\
+\code{post} & 1.47 (1.47--1.58) & 1.46 (1.45--1.46) & $-0.01$ \\
+\code{cpu_record} & 4.22 (3.74--4.55) & 4.56 (3.68--5.34) & +0.34 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The added five-band chromophore calculation compiles to 177 SPIR-V instructions in the shared optical helper (0.27\% of the final module's instruction count) plus the compact v3 decode and masks; the measured frame-time deltas are far below the shared-host run-to-run spread and are dominated by traversal variance (the traversal shader is unchanged between v2 and v3). No measurable real-time regression or speedup is claimed: the new skin path is within the noise floor of this benchmark (approximately $\pm0.4\%$ total GPU frame time) at Maximum close-up settings.
+
+\section{Known limitations}
+\label{sec:limitations}
+
+\begin{itemize}
+\item The five-band reduced basis cannot resolve fine spectral features
+  (narrow haemoglobin/carotenoid bands, scattering anisotropy, fluorescence,
+  polarization, water/lipid absorption); it is a documented real-time
+  approximation, not a full radiative-transfer model.
+\item Absolute scales are dimensionless artistic optical gains calibrated for
+  normalised controls, not measured chromophore concentrations, path lengths
+  or validated individual predictions. The default new-model appearance is
+  intentionally close to, but not byte-identical to, the legacy palette; old
+  profiles keep the legacy path pinned.
+\item Kubelka--Munk-style two-flux reflectance with a wavelength power-law
+  scattering weight is a heuristic; there is no layered diffusion solver,
+  finite-element dermis or spectral skin BRDF.
+\item Regional chromophore parameters are stored per anatomical primitive
+  region; extreme authored overrides can still show a step at primitive
+  domain seams despite smooth physical masks and coherent region-independent
+  noise.
+\item Freckles are local deterministic pigment variation, not individual
+  melanocytic lesions; pores/follicles/ridges/wrinkles/nails are preserved
+  procedural patterns. No UV/tanning, aging, lesions, hair diversity,
+  pathology or ethnicity/population statistics are modeled per task scope.
+\item The skin inspection modes show effective model channels, not measured
+  optical properties; derived undertone is a colour-space label, not an
+  identity classifier.
+\end{itemize}
+
+\section{Next-task recommendation}
+\label{sec:next}
+
+Task 04 is complete and verified as reported above. The Task 05 work should
+proceed from the parent sequence only after review; future extensions that
+would need separate, explicit tasks include broader spectral sampling or
+pre-integrated skin BRDF, if real-time budgets allow, and non-goal domains
+(age/lesions/tanning/hair) should remain separate tasks with real supporting
+data and provenance rather than being folded into the chromophore authoring
+controls.
+
+\end{document}

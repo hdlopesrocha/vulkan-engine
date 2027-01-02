@@ -329,6 +329,9 @@ define compile_shader
 	else \
 		glslangValidator -Ishaders/includes -V --target-env vulkan1.3 $(4) $(1) -o $(2); \
 	fi
+	@if [ "$(6)" = "shade" ]; then \
+		scripts/optimize_shade_spirv.sh $(2); \
+	fi
 endef
 
 
@@ -364,14 +367,14 @@ $(OUT_DIR)/shaders/renderer/sdf/SdfRendererSurface.frag.spv: shaders/renderer/sd
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTrace.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShade.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,,shade)
 # Compact live-stadium shading variant for RADV Mesa 25.2.8 (the full 1.85 MB
 # procedural solid-shade module exceeds the ACO cold-compile limit and
 # SIGSEGVs). Keeps live stadium profile microgeometry/weathering/optical/LED
 # evaluation but compiles out dynamic-SDF, Surface Effects/Graph runtime and
 # the generic graph interpreter that the Football Stadium scene never uses.
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1 -DOCTREE_STADIUM_COMPACT_SHADE=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1 --D OCTREE_STADIUM_COMPACT_SHADE=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1 -DOCTREE_STADIUM_COMPACT_SHADE=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1 --D OCTREE_STADIUM_COMPACT_SHADE=1,,shade)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
@@ -400,13 +403,13 @@ $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceFlat.frag.spv: shaders/ren
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceStatsFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_TRAVERSAL_STATS=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_TRAVERSAL_STATS=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,,shade)
 # Compact RADV-safe flat shading module for Vehicle Lab: keeps the flat near
 # shading path (shadows/reflections/GI/transparency/automotive PBR+clearcoat)
 # while compiling out unused dynamic-SDF, Surface Effects/Graph runtime and
 # debug-heavy stubs so RADV ACO cold compilation stays under its crash limit.
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeFlatVehicle.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_STADIUM_COMPACT_SHADE=1 -DOCTREE_AUTOMOTIVE_PBR=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_STADIUM_COMPACT_SHADE=1 --D OCTREE_AUTOMOTIVE_PBR=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_STADIUM_COMPACT_SHADE=1 -DOCTREE_AUTOMOTIVE_PBR=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_STADIUM_COMPACT_SHADE=1 --D OCTREE_AUTOMOTIVE_PBR=1,,shade)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1,--D OCTREE_NO_PROCEDURAL_SDF=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
@@ -422,7 +425,7 @@ $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryFlat.frag.spv: shaders
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceCompressedFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_SDF_COMPRESSION=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_SDF_COMPRESSION=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeCompressedFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_SDF_COMPRESSION=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_SDF_COMPRESSION=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_SDF_COMPRESSION=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_SDF_COMPRESSION=1,,shade)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressedFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_SDF_COMPRESSION=1,--D OCTREE_NO_PROCEDURAL_SDF=1 --D OCTREE_SDF_COMPRESSION=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryCompressedFlat.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)
@@ -430,7 +433,7 @@ $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryCompressedFlat.frag.sp
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTraceCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchTrace.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchTrace.frag,$@,-DOCTREE_SDF_COMPRESSION=1 -DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_SDF_COMPRESSION=1 --D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchShadeCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchShade.frag $(SHADER_INCLUDES)
-	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_SDF_COMPRESSION=1 -DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_SDF_COMPRESSION=1 --D OCTREE_NO_LEGACY_PROCEDURAL=1,)
+	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchShade.frag,$@,-DOCTREE_SDF_COMPRESSION=1 -DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_SDF_COMPRESSION=1 --D OCTREE_NO_LEGACY_PROCEDURAL=1,,shade)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchWaterShadeCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchWaterShade.frag $(SHADER_INCLUDES)
 	$(call compile_shader,shaders/renderer/octree/OctreeRaymarchWaterShade.frag,$@,-DOCTREE_SDF_COMPRESSION=1 -DOCTREE_NO_LEGACY_PROCEDURAL=1,--D OCTREE_SDF_COMPRESSION=1 --D OCTREE_NO_LEGACY_PROCEDURAL=1,)
 $(OUT_DIR)/shaders/renderer/octree/OctreeRaymarchTelemetryCompressed.frag.spv: shaders/renderer/octree/OctreeRaymarchTelemetry.frag $(SHADER_INCLUDES)

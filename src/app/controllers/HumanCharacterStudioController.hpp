@@ -100,6 +100,14 @@ public:
     const CharacterAnatomyProfile& editProfile() const { return editProfile_; }
     bool commitAnatomyEdit(uint64_t dirtyRegionMask =
                                kAllCharacterRegionsMask);
+    // Sidecar-only commit for purely material/skin-appearance edits: validates
+    // the working profile, updates the character profile without marking
+    // geometry dirty, rewrites the existing version-3 skin sidecar in place
+    // (preserving geometry words, nail frames and the 192 B body record) and
+    // returns true when the next renderer update sees the new parameters.
+    // Falls back to commitAnatomyEdit() if no published sidecar exists.
+    bool commitSkinMaterialEdit(uint64_t dirtyRegionMask =
+                                    kAllCharacterRegionsMask);
     // Applies a centralized skeletal morphology preset (Male/Female/Custom),
     // rebuilds the authoritative skeleton/landmarks/geometry and persists the
     // resulting profile through the normal edit pipeline.

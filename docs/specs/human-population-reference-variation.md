@@ -159,16 +159,20 @@ only compact summary statistics are bundled.
 - `parameterCoverage()` returns `Measured`/`Derived`/`Fallback`/`Unsupported`
   records per target parameter.
 
-## Persistence schema 3
+## Persistence schema 3 (current schema 4 in Task 04)
 
 Detailed contract lives in
 [`human-anatomy-persistence.md`](human-anatomy-persistence.md):
-`CharacterAnatomySchema::kCurrentVersion = 3`, supported 1..3; unchanged v1
--> v2 migration; explicit v2 -> v3 inserting neutral `generation` metadata;
-missing/1 chains 1 -> 2 -> 3; future versions rejected without mutation;
-canonical JSON and versioned domain-separated content hash
-(`vulkan-engine.anatomy-profile.v3`) include generation metadata; stable
-`CharacterRegion` ids/order and 212-word GPU sidecar layout unchanged.
+Task 03 introduced schema 3 (`generation` metadata, explicit 1 -> 2 -> 3 and
+2 -> 3 chains, canonical content hash domain
+`vulkan-engine.anatomy-profile.v3`, unchanged 212-word GPU sidecar). Task 04
+extends the current schema to 4 with the explicit pigmentation block and
+per-region chromophore modifiers, explicit 3 -> 4 migration pinning legacy
+scalar-melanin appearance, content hash domain
+`vulkan-engine.anatomy-profile.v4`, and version-3 286-word GPU sidecar; all
+Task 03 `generation` metadata and deterministic regeneration semantics are
+preserved unchanged. See
+[`human-anatomy-persistence.md`](human-anatomy-persistence.md).
 
 ## Tests and verification
 
@@ -182,6 +186,6 @@ canonical JSON and versioned domain-separated content hash
   no-double-scaling/anatomical rejection/geometry/skeleton integration/presets,
   schema-3 migration/round-trip/regeneration and failure atomicity.
 - `tests/human_anatomy_persistence_test.cpp` +
-  `scripts/test_human_anatomy_persistence.sh` (schema 3, migrations,
+  `scripts/test_human_anatomy_persistence.sh` (current schema 4 and preserved schema-3 migration,
   canonical pinned hash, metadata round-trip, repository scenes and unchanged
   GPU skin sidecar).
