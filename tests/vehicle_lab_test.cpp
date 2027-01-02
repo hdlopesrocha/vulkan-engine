@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <array>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -40,6 +41,10 @@
 #include "src/world/vehicles/VehicleParametricRecipe.hpp"
 #include "src/world/vehicles/VehicleStampCache.hpp"
 #include "src/world/vehicles/VehicleAdaptiveDetail.hpp"
+#include "src/world/vehicles/AutomotiveBodyCategory.hpp"
+#include "src/world/vehicles/AutomotiveBodyDesign.hpp"
+#include "src/world/vehicles/AutomotiveBodyModel.hpp"
+#include "src/world/vehicles/AutomotiveBodyRegion.hpp"
 
 namespace {
 
@@ -209,8 +214,8 @@ void testLibrariesAndDefinitions() {
         std::fprintf(stderr, "vehicle library error: %s\n", error.c_str());
         return;
     }
-    check(library.size() == 7, "library contains seven vehicle definitions");
-    check(library.builtinDefinitions().size() == 7,
+    check(library.size() == 11, "library contains eleven vehicle definitions across seven categories");
+    check(library.builtinDefinitions().size() == 11,
           "all built-in vehicles are protected definitions");
     std::set<std::string> categories;
     for (const auto& definition : library.definitions()) {
@@ -220,9 +225,11 @@ void testLibrariesAndDefinitions() {
         check(definition->components.size() > 300,
               "vehicle has complete component count: " + definition->id);
     }
-    check(categories.count("Sedan") && categories.count("Sports Coupé") &&
-              categories.count("SUV"),
-          "library covers sedan, sports coupe and SUV categories");
+    check(categories.count("Hatchback") && categories.count("Sedan") &&
+              categories.count("Sports Coupé") &&
+              categories.count("Station Wagon") && categories.count("SUV") &&
+              categories.count("Pickup") && categories.count("Supercar"),
+          "library covers all seven automotive categories");
     auto sedan = library.find("vehicle.sedan.standard");
     auto sport = library.find("vehicle.sedan.sport");
     auto luxury = library.find("vehicle.sedan.luxury");
@@ -1320,10 +1327,12 @@ void testParametricCreator(const geojson::Value& sceneConfig,
         genAssembly.findComponentIndex("exterior.front-bumper"))).z;
     const float rearBumperZ = genAssembly.worldPosition(static_cast<size_t>(
         genAssembly.findComponentIndex("exterior.rear-bumper"))).z;
-    checkNear(frontBumperZ, newLength * 0.5f - 0.06f, 0.06f,
-              "front bumper follows new length");
-    checkNear(rearBumperZ, -(newLength * 0.5f - 0.06f), 0.06f,
-              "rear bumper follows new length");
+    check(frontBumperZ > newLength * 0.5f - 0.36f &&
+              frontBumperZ < newLength * 0.5f - 0.05f,
+          "front bumper follows new length");
+    check(rearBumperZ < -(newLength * 0.5f - 0.36f) &&
+              rearBumperZ > -(newLength * 0.5f - 0.05f),
+          "rear bumper follows new length");
     const glm::vec3 roofPos = genAssembly.worldPosition(static_cast<size_t>(
         genAssembly.findComponentIndex("exterior.roof")));
     check(roofPos.y > defaults.height - 0.1f &&
@@ -1683,6 +1692,589 @@ void testCacheAdaptiveAndScenario(const geojson::Value& sceneConfig) {
 
 } // namespace
 
+
+void testAutomotiveBodyArchitecture(const geojson::Value& sceneConfig) {
+    std::string error;
+    const std::array<AutomotiveBodyCategory, 7> categories = {
+        AutomotiveBodyCategory::Hatchback, AutomotiveBodyCategory::Sedan,
+        AutomotiveBodyCategory::SportsCoupe,
+        AutomotiveBodyCategory::StationWagon, AutomotiveBodyCategory::Suv,
+        AutomotiveBodyCategory::Pickup, AutomotiveBodyCategory::Supercar};
+
+    // 1. All seven architectures construct, validate and expose distinct
+    //    continuous profile-driven SDF metrics.
+    struct Metrics {
+        float length = 0, width = 0, height = 0, clearance = 0;
+        float hoodFrac = 0, roofLen = 0, rearOverhang = 0;
+        float archRadius = 0, crestAmp = 0, maxTop = 0;
+        bool bed = false, tailDrop = false, quarter = false;
+        float midTop = 0, frontSlope = 0, rearSlope = 0, roofCrown = 0;
+    };
+    std::array<Metrics, 7> metrics{};
+    for (size_t ci = 0; ci < categories.size(); ++ci) {
+        const AutomotiveBodyCategory category = categories[ci];
+        const AutomotiveBodyDesign design =
+            AutomotiveBodyDesign::categoryDefaults(category);
+        check(AutomotiveBodyDesign::validate(design, &error),
+              std::string("category defaults validate: ") +
+                  automotiveBodyCategoryName(category) + " " + error);
+        AutomotiveBodyModel model(design);
+        check(model.valid(), std::string("body model valid: ") +
+                                 automotiveBodyCategoryName(category));
+        if (!model.valid()) continue;
+        checkNear(model.noseZ() - model.tailZ(), design.length, 1.0e-3f,
+                  "body longitudinal envelope matches design length");
+        checkNear(model.axleFrontZ() - model.axleRearZ(), design.wheelbase,
+                  1.0e-3f, "axle separation equals wheelbase");
+        checkNear(model.axleFrontZ(), design.frontAxleZ(), 1.0e-3f,
+                  "front axle position matches overhang");
+        check(model.cowlZ() < model.noseZ() - 0.55f &&
+                  model.cowlZ() > model.axleRearZ(),
+              "hood length defines a coherent cowl position");
+        check(model.roofFrontZ() < model.cowlZ() - 0.16f &&
+                  model.roofRearZ() < model.roofFrontZ() - 0.30f,
+              "windshield, roof and rear glass ordering coherent");
+        check(model.glassBaseZ() < model.roofRearZ() &&
+                  model.glassBaseZ() > model.tailZ() + 0.02f,
+              "rear glass base sits behind the roof and ahead of the tail");
+        check(model.wheelArchRadius() > design.wheelRadius + 0.03f,
+              "integrated wheel arch exposes the tyre with clearance");
+        check(model.beltRearY() > model.hoodRearY() - 0.08f &&
+                  model.beltRearY() < design.height - 0.10f,
+              "beltline/shoulder line lies between cowl and roof");
+        check(model.tailTopY() > design.groundClearance + 0.15f &&
+                  model.tailTopY() < design.height,
+              "rear deck/tail contour within body height");
+
+        // Profile continuity and bounded SDF continuity across the whole body.
+        float prevTop = model.sample(model.tailZ()).top;
+        float prevBelt = model.sample(model.tailZ()).belt;
+        float prevWidth = model.sample(model.tailZ()).halfWidth;
+        float maxTopJump = 0.0f, maxWidthJump = 0.0f;
+        float maxTopValue = 0.0f;
+        const int samples = 320;
+        for (int i = 0; i <= samples; ++i) {
+            const float z = model.tailZ() +
+                            (model.noseZ() - model.tailZ()) * i / samples;
+            const AutomotiveBodyModel::Sample s = model.sample(z);
+            check(std::isfinite(s.top) && std::isfinite(s.belt) &&
+                      std::isfinite(s.bottom) && std::isfinite(s.halfWidth) &&
+                      s.halfWidth > 0.25f,
+                  "profile sample finite and positive width");
+            maxTopJump = std::max(maxTopJump, std::fabs(s.top - prevTop));
+            maxWidthJump = std::max(maxWidthJump,
+                                    std::fabs(s.halfWidth - prevWidth));
+            check(s.belt > s.bottom + 0.05f &&
+                      s.top > s.belt + 0.004f,
+                  "profile ordering bottom < belt < top at every station");
+            maxTopValue = std::max(maxTopValue, s.top);
+            prevTop = s.top;
+            prevBelt = s.belt;
+            prevWidth = s.halfWidth;
+            (void)prevBelt;
+        }
+        check(maxTopJump < 0.12f, "upper contour is continuous along length");
+        check(maxWidthJump < 0.06f, "plan half width is continuous");
+        check(maxTopValue > design.height - 0.03f,
+              "profile reaches the authored roof height");
+
+        // SDF finite-difference continuity: no jumps/discontinuities along a
+        // longitudinal scan just inside/outside the body side.
+        float maxStep = 0.0f;
+        const float scanY = design.groundClearance +
+                            (design.height - design.groundClearance) * 0.42f;
+        glm::vec3 prevPoint(-design.width * 0.5f + 0.02f, scanY, model.tailZ());
+        float prevValue = model.outerDistance(prevPoint);
+        for (int i = 0; i <= 180; ++i) {
+            const float z = model.tailZ() + (model.noseZ() - model.tailZ()) *
+                                                 i / 180.0f;
+            const glm::vec3 p(-design.width * 0.5f + 0.02f, scanY, z);
+            const float d = model.outerDistance(p);
+            check(std::isfinite(d), "outer SDF finite along longitudinal scan");
+            maxStep = std::max(maxStep, std::fabs(d - prevValue));
+            prevPoint = p;
+            prevValue = d;
+        }
+        check(maxStep < 0.20f, "outer body SDF has no longitudinal jumps");
+        check(model.outerDistance(glm::vec3(0.0f, design.height * 0.45f, 0.0f)) < 0.0f,
+              "body centre interior is solid");
+        check(model.outerDistance(glm::vec3(design.width * 3.0f,
+                                            design.height * 2.5f, 0.0f)) > 0.5f,
+              "far exterior point is outside");
+
+        // Window, trim and panel regions exist with finite bounds.
+        check(model.regionDistance(AutomotiveBodyRegion::Shell,
+                                   glm::vec3(0.0f, design.groundClearance +
+                                                     0.22f,
+                                             design.frontAxleZ() + 0.35f)) < 0.0f,
+              "shell region includes lower body");
+        const AutomotiveBodyModel::RegionBounds shellBounds =
+            model.regionBounds(AutomotiveBodyRegion::Shell);
+        check(shellBounds.radius > design.length * 0.35f &&
+                  shellBounds.radius < design.length * 1.2f,
+              "shell bounds conservative and finite");
+        for (AutomotiveBodyRegion region :
+             {AutomotiveBodyRegion::Windshield, AutomotiveBodyRegion::RearWindow,
+              AutomotiveBodyRegion::SideFrontLeft,
+              AutomotiveBodyRegion::SideFrontRight,
+              AutomotiveBodyRegion::HoodPanel,
+              AutomotiveBodyRegion::TailgatePanel}) {
+            check(model.regionDistance(region, glm::vec3(0, 0, 0)) < 1.0e3f,
+                  "analytic region distance is finite");
+            const auto b = model.regionBounds(region);
+            check(std::isfinite(b.radius) && b.radius > 0.02f &&
+                      b.radius < design.length,
+                  "region bounds are tight and finite");
+        }
+        // Analytical SDF wrapper agrees with the model and casts a valid SDF.
+        VehicleGeometry::Node node;
+        node.type = VehicleGeometry::Type::AutomotiveBody;
+        node.automotiveDesign = design;
+        node.automotiveRegion = AutomotiveBodyRegion::Shell;
+        node.position = glm::vec3(0.1f, 0.2f, -0.3f);
+        const geojson::Value geometryJson = VehicleGeometry::nodeToJson(node);
+        VehicleGeometry parsedGeometry;
+        check(VehicleGeometry::parse(geometryJson, parsedGeometry, &error),
+              "automotive body geometry JSON parses: " + error);
+        auto sdf = parsedGeometry.buildSdf(0.02f, &error);
+        check(sdf != nullptr,
+              "automotive geometry compiles to SDF: " + error);
+        if (sdf) {
+            // Wrapper node.position cancels a component translation: sample
+            // at local = world - origin and compare with the world model.
+            const glm::vec3 worldProbe(0.0f, design.height * 0.42f, 0.15f);
+            const glm::vec3 localProbe = worldProbe - node.position;
+            checkNear(sdf->distance(localProbe),
+                      model.regionDistance(AutomotiveBodyRegion::Shell,
+                                           worldProbe),
+                      2.0e-3f,
+                      "compiled body SDF matches analytic model");
+            check(sdf->getBoundingSphere().radius > design.length * 0.3f,
+                  "compiled body SDF bounding sphere conservative");
+        }
+
+        // Wheel clearance: tyre envelope points stay outside the body shell.
+        const float archGap = model.wheelArchRadius() - design.wheelRadius;
+        float minTyreClearance = 1.0e3f;
+        for (int side : {-1, 1}) {
+            for (int axle = 0; axle < 2; ++axle) {
+                const float zAxle = axle == 0 ? design.frontAxleZ()
+                                              : design.rearAxleZ();
+                const float track = axle == 0 ? design.frontTrack
+                                              : design.rearTrack;
+                for (int k = 0; k < 12; ++k) {
+                    const float ang = 2.0f * 3.14159265f * k / 12.0f;
+                    const glm::vec3 p(side * track * 0.5f,
+                                      design.wheelRadius +
+                                          design.wheelRadius * std::sin(ang),
+                                      zAxle + design.wheelRadius * std::cos(ang));
+                    minTyreClearance = std::min(minTyreClearance,
+                                                model.regionDistance(
+                                                    AutomotiveBodyRegion::Shell, p));
+                }
+            }
+        }
+        check(archGap > 0.035f, "wheel arch clearance gap is meaningful");
+        check(minTyreClearance > -0.03f,
+              "tyre surface does not intersect the body shell");
+        // Wheel-arch cutter centre is open (outside body shell).
+        check(model.outerDistance(glm::vec3(design.frontTrack * 0.5f,
+                                             design.wheelRadius,
+                                             design.frontAxleZ())) > 0.0f,
+              "front wheel centre is inside the integrated arch opening");
+        check(model.outerDistance(glm::vec3(-design.rearTrack * 0.5f,
+                                             design.wheelRadius,
+                                             design.rearAxleZ())) > 0.0f,
+              "rear wheel centre is inside the integrated arch opening");
+
+        Metrics m;
+        m.length = design.length;
+        m.width = design.width;
+        m.height = design.height;
+        m.clearance = design.groundClearance;
+        m.hoodFrac = design.hoodLength / design.length;
+        m.roofLen = model.roofFrontZ() - model.roofRearZ();
+        m.rearOverhang = design.rearOverhang;
+        m.archRadius = model.wheelArchRadius();
+        m.crestAmp = model.crestAmp();
+        m.maxTop = maxTopValue;
+        m.bed = model.hasBed();
+        m.tailDrop = model.tailDropRear();
+        m.quarter = model.hasQuarterWindow();
+        m.midTop = model.sample(0.5f * (model.roofFrontZ() + model.roofRearZ())).top;
+        m.frontSlope = design.frontSlope;
+        m.rearSlope = design.rearSlope;
+        m.roofCrown = model.sample(0.5f * (model.roofFrontZ() + model.roofRearZ())).crown;
+        metrics[ci] = m;
+    }
+
+    // 2. Category-specific architectural differences (not one body rescaled).
+    check(metrics[0].length < 4.3f && metrics[0].rearOverhang < 0.75f &&
+              metrics[0].tailDrop,
+          "hatchback: short rear overhang and tail-drop hatch architecture");
+    check(!metrics[1].tailDrop && !metrics[1].bed &&
+              metrics[1].roofLen > 0.9f && metrics[1].roofLen < 1.5f,
+          "sedan: three-box profile with distinct roof/deck");
+    check(metrics[2].height < metrics[1].height - 0.08f &&
+              metrics[2].hoodFrac > metrics[1].hoodFrac + 0.04f &&
+              metrics[2].crestAmp > metrics[1].crestAmp * 1.2f,
+          "sports coupe: lower roof, longer hood, stronger fender sculpting");
+    check(metrics[3].roofLen > metrics[1].roofLen * 1.6f &&
+              metrics[3].quarter && metrics[3].tailDrop,
+          "station wagon: extended roof, extra side glass and tailgate");
+    check(metrics[4].clearance > metrics[1].clearance + 0.04f &&
+              metrics[4].height > metrics[1].height + 0.18f &&
+              metrics[4].archRadius > metrics[1].archRadius + 0.01f,
+          "SUV: raised clearance, elevated cabin and larger wheel arches");
+    check(metrics[5].bed && metrics[5].length > 5.0f &&
+              metrics[5].roofLen < metrics[3].roofLen,
+          "pickup: separate cab and open cargo bed");
+    check(metrics[6].height <= 1.20f && metrics[6].clearance < 0.15f &&
+              metrics[6].width / metrics[6].height > 1.65f &&
+              metrics[6].crestAmp > metrics[2].crestAmp * 1.5f,
+          "supercar: very low silhouette, wide stance, pronounced fenders");
+    // Pairwise normalized silhouette metrics are distinct across all seven.
+    int distinctPairs = 0;
+    for (size_t a = 0; a < 7; ++a) {
+        for (size_t b = a + 1; b < 7; ++b) {
+            const float d = std::fabs(metrics[a].height - metrics[b].height) +
+                            std::fabs(metrics[a].hoodFrac - metrics[b].hoodFrac) * 4.0f +
+                            std::fabs(metrics[a].roofLen - metrics[b].roofLen) * 2.0f +
+                            std::fabs(metrics[a].clearance - metrics[b].clearance) * 3.0f +
+                            (metrics[a].bed != metrics[b].bed ? 2.0f : 0.0f);
+            if (d > 0.15f) ++distinctPairs;
+        }
+    }
+    check(distinctPairs == 21,
+          "all 21 category pairs have distinct proportion/architecture metrics");
+    check(metrics[1].maxTop > 1.40f && metrics[6].midTop < 1.20f,
+          "roof sampling reaches authored heights");
+
+    // 3. Parameter changes coherently move dependent analytic geometry.
+    const AutomotiveBodyDesign base =
+        AutomotiveBodyDesign::categoryDefaults(AutomotiveBodyCategory::Sedan);
+    {
+        AutomotiveBodyDesign d = base;
+        d.hoodLength += 0.18f;
+        check(AutomotiveBodyDesign::validate(d, &error),
+              "longer hood remains valid: " + error);
+        AutomotiveBodyModel m1(d);
+        AutomotiveBodyModel m0(base);
+        check(m1.cowlZ() < m0.cowlZ() - 0.15f,
+              "hoodLength moves windshield base rearward");
+        check(m1.roofFrontZ() < m0.roofFrontZ() - 0.15f,
+              "hoodLength moves roof header coherently");
+        d = base;
+        d.frontSlope = 55.0f;
+        check(AutomotiveBodyDesign::validate(d, &error),
+              "steeper windshield remains valid");
+        AutomotiveBodyModel m2(d);
+        check(m2.roofFrontZ() > m0.roofFrontZ() + 0.2f,
+              "steeper frontSlope shortens windshield run");
+        d = base;
+        d.rearSlope = 55.0f;
+        check(AutomotiveBodyDesign::validate(d, &error),
+              "steeper rear slope remains valid");
+        AutomotiveBodyModel m3(d);
+        check(m3.roofRearZ() < m0.roofRearZ() - 0.2f,
+              "steeper rearSlope shortens rear glass run toward the deck");
+        d = base;
+        d.cabinPosition = 0.12f;
+        check(AutomotiveBodyDesign::validate(d, &error),
+              "cabin shift remains valid");
+        AutomotiveBodyModel m4(d);
+        checkNear(m4.roofFrontZ() - m0.roofFrontZ(), 0.12f, 0.02f,
+                  "cabinPosition shifts roof front coherently");
+        checkNear(m4.roofRearZ() - m0.roofRearZ(), 0.12f, 0.02f,
+                  "cabinPosition shifts roof rear coherently");
+        d = base;
+        d.roofCurvature = 0.10f;
+        check(AutomotiveBodyDesign::validate(d, &error),
+              "roof curvature remains valid");
+        AutomotiveBodyModel m5(d);
+        check(m5.sample(0.0f).crown > m0.sample(0.0f).crown + 0.02f,
+              "roofCurvature increases crown field");
+        d = base;
+        d.fenderShape = 1.0f;
+        check(AutomotiveBodyDesign::validate(d, &error),
+              "fender sculpting remains valid");
+        AutomotiveBodyModel m6(d);
+        check(m6.crestAmp() > 0.0f && m0.fenderCrestAt(1.35f, 0.65f) <
+                                           m6.fenderCrestAt(1.35f, 0.65f),
+              "fenderShape increases fender crest sculpting");
+        d = base;
+        d.rearBodyArchitecture = 0.95f;
+        check(AutomotiveBodyDesign::validate(d, &error),
+              "rear architecture change remains valid");
+        AutomotiveBodyModel m7(d);
+        check(m7.deckStartZ() > m0.deckStartZ() + 0.1f,
+              "sedan rearBodyArchitecture lengthens trunk deck");
+        d = AutomotiveBodyDesign::categoryDefaults(AutomotiveBodyCategory::Pickup);
+        AutomotiveBodyModel p0(d);
+        d.rearBodyArchitecture = 0.15f;
+        check(AutomotiveBodyDesign::validate(d, &error),
+              "pickup rear architecture change remains valid");
+        AutomotiveBodyModel p1(d);
+        check(p1.bedStartZ() < p0.bedStartZ() - 0.15f,
+              "pickup rearBodyArchitecture changes bed length");
+        check(p1.hasBed() && p0.hasBed(),
+              "pickup bed architecture retained");
+    }
+
+    // 4. Invalid parameter combinations are rejected with diagnostics.
+    auto expectInvalid = [&](AutomotiveBodyDesign d, const std::string& what) {
+        std::string err;
+        check(!AutomotiveBodyDesign::validate(d, &err) && !err.empty(),
+              "invalid design rejected: " + what);
+    };
+    {
+        AutomotiveBodyDesign d = base;
+        d.hoodLength = 1.90f;
+        d.frontSlope = 15.0f;
+        expectInvalid(d, "hood/slope consumes the roof span");
+        d = base;
+        d.frontSlope = 5.0f;
+        expectInvalid(d, "frontSlope below range");
+        d = base;
+        d.rearSlope = 89.0f;
+        expectInvalid(d, "rearSlope above range");
+        d = base;
+        d.cabinPosition = 0.9f;
+        expectInvalid(d, "cabinPosition out of range");
+        d = base;
+        d.roofCurvature = -0.1f;
+        expectInvalid(d, "negative roof curvature");
+        d = base;
+        d.fenderShape = 1.5f;
+        expectInvalid(d, "fenderShape out of range");
+        d = base;
+        d.frontTrack = 2.2f;
+        expectInvalid(d, "track wider than body");
+        d = base;
+        d.height = 1.25f;
+        d.wheelRadius = 0.46f;
+        expectInvalid(d, "wheel radius too large for height");
+        d = base;
+        d.frontOverhang = 0.2f;
+        expectInvalid(d, "front overhang below range");
+        d = base;
+        d.length = 9.0f;
+        expectInvalid(d, "length inconsistent with wheelbase/overhangs");
+        // Vehicle geometry JSON validation rejects unknown regions/designs.
+        geojson::Value badRegion;
+        check(geojson::parse(
+                  R"({"type":"automotiveBody","region":"notARegion","design":{}})",
+                  badRegion, error),
+              "invalid body region JSON parses");
+        VehicleGeometry badGeometry;
+        check(!VehicleGeometry::parse(badRegion, badGeometry, &error) &&
+                  !error.empty(),
+              "unknown body region rejected by geometry parser");
+    }
+
+    // 5. Built-in categories expose coherent parametric recipes and regenerate
+    //    their analytic body geometry deterministically.
+    {
+        VehicleLibrary library;
+        check(library.loadDefault(&error), "library loads for body recipes");
+        const std::array<std::string, 7> ids = {
+            "vehicle.hatchback.standard", "vehicle.sedan.standard",
+            "vehicle.sportscoupe.standard", "vehicle.stationwagon.standard",
+            "vehicle.suv.standard", "vehicle.pickup.standard",
+            "vehicle.supercar.standard"};
+        for (size_t i = 0; i < ids.size(); ++i) {
+            auto doc = library.find(ids[i]);
+            check(doc != nullptr, "category builtin resolves: " + ids[i]);
+            if (!doc) continue;
+            VehicleParametricRecipe recipe;
+            check(VehicleParametricRecipe::fromConfiguration(
+                      doc->configuration, recipe, &error),
+                  "body recipe decodes: " + ids[i] + " " + error);
+            check(recipe.bodyCategory == categories[i],
+                  "recipe category matches definition: " + ids[i]);
+            check(recipe.version == VehicleParametricRecipe::kVersion,
+                  "recipe version current");
+            const geojson::Value* parametric =
+                VehicleCompatibility::findConfigValue(doc->configuration,
+                                                      "parametric");
+            check(parametric != nullptr,
+                  "builtin embeds versioned parametric recipe: " + ids[i]);
+            const VehicleComponent* shell = doc->findComponent(
+                "exterior.body-shell");
+            check(shell != nullptr &&
+                      shell->geometry.root.type ==
+                          VehicleGeometry::Type::AutomotiveBody &&
+                      shell->geometry.root.automotiveRegion ==
+                          AutomotiveBodyRegion::Shell,
+                  "builtin body shell is an analytic automotiveBody node: " +
+                      ids[i]);
+            if (shell) {
+                const AutomotiveBodyDesign& design =
+                    shell->geometry.root.automotiveDesign;
+                checkNear(design.length, recipe.length(), 1.0e-3f,
+                          "recipe/core/body length coherence");
+                check(design.category == categories[i],
+                      "analytic design category matches builtin");
+            }
+            // No legacy box foundation remains: the exterior shell, glazing
+            // and moving skin panels are analytic automotiveBody nodes.
+            for (const char* componentId :
+                 {"exterior.body-shell", "exterior.windshield",
+                  "exterior.rear-window", "exterior.door.front-left.skin"}) {
+                const VehicleComponent* c = doc->findComponent(componentId);
+                check(c && !c->isGroup() &&
+                          c->geometry.root.type ==
+                              VehicleGeometry::Type::AutomotiveBody,
+                      std::string("analytic exterior component: ") +
+                          componentId + " (" + ids[i] + ")");
+            }
+            check(doc->findComponent("exterior.fender.front.left") == nullptr &&
+                      doc->findComponent("exterior.cabin-frame") == nullptr,
+                  "legacy box fender/cabin components removed: " + ids[i]);
+        }
+    }
+    {
+        VehicleLibrary library;
+        check(library.loadDefault(&error), "library loads for regeneration");
+        auto sedanDoc = library.find("vehicle.sedan.standard");
+        if (sedanDoc) {
+            VehicleParametricRecipe recipe;
+            check(VehicleParametricRecipe::fromConfiguration(
+                      sedanDoc->configuration, recipe, &error),
+                  "sedan recipe read");
+            recipe.hoodLength = 1.42f;
+            recipe.cabinPosition = -0.06f;
+            recipe.roofCurvature = 0.07f;
+            recipe.frontSlope = 41.0f;
+            recipe.rearSlope = 31.0f;
+            recipe.fenderShape = 0.82f;
+            recipe.rearBodyArchitecture = 0.72f;
+            VehicleDocument generated;
+            VehicleParametricGenerator::Result regen =
+                VehicleParametricGenerator::regenerate(*sedanDoc, recipe,
+                                                       generated);
+            check(regen.ok, "category design regeneration succeeds: " +
+                                regen.error);
+            check(generated.validate(&error),
+                  "regenerated body document validates: " + error);
+            VehicleDocument generatedAgain;
+            check(VehicleParametricGenerator::regenerate(*sedanDoc, recipe,
+                                                         generatedAgain).ok,
+                  "second regeneration succeeds");
+            check(VehicleParametricGenerator::assemblyFingerprint(generated) ==
+                      VehicleParametricGenerator::assemblyFingerprint(generatedAgain),
+                  "design regeneration deterministic");
+            check(VehicleParametricGenerator::assemblyFingerprint(generated) !=
+                      VehicleParametricGenerator::assemblyFingerprint(*sedanDoc),
+                  "design parameter edits change regenerated assembly");
+            const VehicleComponent* shell =
+                generated.findComponent("exterior.body-shell");
+            check(shell != nullptr &&
+                      shell->geometry.root.type ==
+                          VehicleGeometry::Type::AutomotiveBody,
+                  "regenerated body keeps analytic shell node");
+            if (shell) {
+                const AutomotiveBodyDesign& nd =
+                    shell->geometry.root.automotiveDesign;
+                checkNear(nd.hoodLength, 1.42f, 1e-4f, "regenerated hoodLength");
+                checkNear(nd.cabinPosition, -0.06f, 1e-4f, "regenerated cabinPosition");
+                checkNear(nd.roofCurvature, 0.07f, 1e-4f, "regenerated roofCurvature");
+                checkNear(nd.frontSlope, 41.0f, 1e-4f, "regenerated frontSlope");
+                checkNear(nd.rearSlope, 31.0f, 1e-4f, "regenerated rearSlope");
+                checkNear(nd.fenderShape, 0.82f, 1e-4f, "regenerated fenderShape");
+                checkNear(nd.rearBodyArchitecture, 0.72f, 1e-4f, "regenerated rearBodyArchitecture");
+            }
+            const VehicleComponent* windshield =
+                generated.findComponent("exterior.windshield");
+            check(windshield &&
+                      windshield->geometry.root.type ==
+                          VehicleGeometry::Type::AutomotiveBody,
+                  "glazing regenerated as analytic surface region");
+            auto def = std::make_shared<const VehicleDocument>(generated);
+            VehicleAssembly assembly(def);
+            check(assembly.validate(&error),
+                  "regenerated analytic assembly validates: " + error);
+            const float zW = assembly.worldPosition(
+                static_cast<size_t>(
+                    assembly.findComponentIndex("exterior.windshield"))).z;
+            check(zW > 0.15f && zW < recipe.frontAxleZ(),
+                  "regenerated windshield stays in greenhouse");
+            check(assembly.componentById("exterior.door.front-left.skin") &&
+                      assembly.componentById("exterior.door.rear-left.skin") &&
+                      assembly.componentById("exterior.bonnet") &&
+                      assembly.componentById("exterior.boot-lid"),
+                  "body component sockets/panels preserved");
+        }
+        auto hatchDoc = library.find("vehicle.hatchback.standard");
+        if (hatchDoc) {
+            VehicleParametricRecipe recipe;
+            check(VehicleParametricRecipe::fromConfiguration(
+                      hatchDoc->configuration, recipe, &error),
+                  "hatchback recipe read");
+            recipe.rearSlope = 55.0f;
+            recipe.rearBodyArchitecture = 0.72f;
+            recipe.fenderShape = 0.9f;
+            VehicleDocument generated;
+            check(VehicleParametricGenerator::regenerate(*hatchDoc, recipe,
+                                                         generated).ok,
+                  "hatchback design regeneration succeeds");
+            const VehicleComponent* shell =
+                generated.findComponent("exterior.body-shell");
+            check(shell &&
+                      std::fabs(shell->geometry.root.automotiveDesign.rearSlope -
+                                55.0f) < 1e-3f,
+                  "hatchback regeneration updates rear hatch slope");
+        }
+    }
+
+    // 6. Creator integration: category parameters, constraints and
+    //    dependent geometry updates through the controller async workflow.
+    {
+        VehicleLabController controller;
+        check(controller.configure(sceneConfig),
+              "controller configures for body design creator");
+        check(controller.beginCustomization("vehicle.sedan.standard",
+                                            "Body Design Test", &error),
+              "body design customization begins: " + error);
+        check(controller.beginCreatorRecipe(), "creator recipe active");
+        check(controller.setCreatorParameters(
+                  {{"hoodLength", 1.38f}, {"cabinPosition", 0.05f},
+                   {"roofCurvature", 0.06f}, {"frontSlope", 40.0f},
+                   {"rearSlope", 32.0f}, {"fenderShape", 0.8f},
+                   {"rearBodyArchitecture", 0.65f},
+                   {"wheelDiameter", 0.70f}},
+                  &error),
+              "category design parameters accepted: " + error);
+        check(controller.flushCreatorRebuild(60.0),
+              "body design async rebuild completes");
+        VehicleParametricRecipe applied;
+        check(controller.activeRecipe(applied), "applied body recipe readable");
+        checkNear(applied.hoodLength, 1.38f, 1e-3f, "hoodLength applied");
+        checkNear(applied.frontSlope, 40.0f, 1e-3f, "frontSlope applied");
+        checkNear(applied.wheelRadius, 0.35f, 1e-3f,
+                  "wheelDiameter alias updates radius");
+        const VehicleComponent* regenShell =
+            controller.activeAssembly()->componentById("exterior.body-shell");
+        check(regenShell &&
+                  std::fabs(regenShell->geometry.root.automotiveDesign.hoodLength -
+                            1.38f) < 1e-3f,
+              "controller rebuild rewrites analytic body design");
+        // Invalid body parameter combination is rejected without corrupting
+        // the committed recipe.
+        check(!controller.setCreatorParameter("frontSlope", 16.0f, &error) &&
+                  !error.empty(),
+              "incoherent body parameter combination rejected");
+        check(controller.activeRecipe(applied) &&
+                  std::fabs(applied.frontSlope - 40.0f) < 1e-3f,
+              "rejected body parameter leaves recipe intact");
+        check(!controller.setCreatorParameter("rearSlope", 5.0f, &error),
+              "out-of-range rearSlope rejected");
+        check(controller.activeRecipe(applied) &&
+                  std::fabs(applied.rearSlope - 32.0f) < 1e-3f,
+              "out-of-range slope leaves recipe intact");
+    }
+}
+
 int main() {
     // Use a temporary user directory so the test never mutates repository
     // assets (persistence is still exercised through real files).
@@ -1720,6 +2312,7 @@ int main() {
     testParametricCreator(*config, tempRoot.string());
     testCacheAdaptiveAndScenario(*config);
     testOctreeStamping();
+    testAutomotiveBodyArchitecture(*config);
 
     if (std::getenv("VEHICLE_TEST_FULL_STAMP") != nullptr) {
         VehicleLibrary library;

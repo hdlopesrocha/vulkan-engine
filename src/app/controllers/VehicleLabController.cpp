@@ -1703,17 +1703,24 @@ bool VehicleLabController::viewPresetPose(ViewPreset preset, glm::vec3& position
 const std::vector<VehicleLabController::CreatorParameterInfo>&
 VehicleLabController::creatorParameterSpecs() {
     static const std::vector<CreatorParameterInfo> kSpecs = {
-        {"wheelbase", "Wheelbase", "m", 2.20f, 3.40f},
-        {"frontOverhang", "Front Overhang", "m", 0.55f, 1.25f},
-        {"rearOverhang", "Rear Overhang", "m", 0.55f, 1.35f},
-        {"length", "Overall Length", "m", 3.60f, 5.60f},
-        {"width", "Body Width", "m", 1.60f, 2.10f},
-        {"height", "Roof Height", "m", 1.15f, 1.95f},
-        {"frontTrack", "Front Track", "m", 1.30f, 1.90f},
-        {"rearTrack", "Rear Track", "m", 1.30f, 1.90f},
-        {"groundClearance", "Ride / Ground Clearance", "m", 0.10f, 0.35f},
-        {"wheelRadius", "Wheel Radius", "m", 0.28f, 0.45f},
-        {"tireWidth", "Tyre Width", "m", 0.18f, 0.32f},
+        {"wheelbase", "Wheelbase", "m", 2.10f, 3.60f},
+        {"frontOverhang", "Front Overhang", "m", 0.50f, 1.45f},
+        {"rearOverhang", "Rear Overhang", "m", 0.50f, 1.45f},
+        {"length", "Overall Length", "m", 3.40f, 5.90f},
+        {"width", "Body Width", "m", 1.50f, 2.15f},
+        {"height", "Roof Height", "m", 1.05f, 2.05f},
+        {"hoodLength", "Hood Length", "m", 0.55f, 1.95f},
+        {"cabinPosition", "Cabin Position", "m", -0.42f, 0.42f},
+        {"roofCurvature", "Roof / Hood Curvature", "m", 0.0f, 0.14f},
+        {"frontSlope", "Front / Windshield Slope", "deg", 15.0f, 68.0f},
+        {"rearSlope", "Rear Window / Tailgate Slope", "deg", 10.0f, 82.0f},
+        {"fenderShape", "Fender Sculpting", "0..1", 0.0f, 1.0f},
+        {"rearBodyArchitecture", "Rear Body Architecture", "0..1", 0.0f, 1.0f},
+        {"frontTrack", "Front Track", "m", 1.30f, 1.95f},
+        {"rearTrack", "Rear Track", "m", 1.30f, 1.95f},
+        {"groundClearance", "Ride / Ground Clearance", "m", 0.08f, 0.38f},
+        {"wheelDiameter", "Wheel Diameter", "m", 0.52f, 0.94f},
+        {"tireWidth", "Tyre Width", "m", 0.16f, 0.34f},
     };
     return kSpecs;
 }
@@ -1722,7 +1729,8 @@ namespace {
 
 bool sameRecipe(const VehicleParametricRecipe& a,
                 const VehicleParametricRecipe& b) {
-    return std::fabs(a.wheelbase - b.wheelbase) < 1.0e-5f &&
+    return a.bodyCategory == b.bodyCategory &&
+           std::fabs(a.wheelbase - b.wheelbase) < 1.0e-5f &&
            std::fabs(a.frontOverhang - b.frontOverhang) < 1.0e-5f &&
            std::fabs(a.rearOverhang - b.rearOverhang) < 1.0e-5f &&
            std::fabs(a.width - b.width) < 1.0e-5f &&
@@ -1731,7 +1739,14 @@ bool sameRecipe(const VehicleParametricRecipe& a,
            std::fabs(a.rearTrack - b.rearTrack) < 1.0e-5f &&
            std::fabs(a.groundClearance - b.groundClearance) < 1.0e-5f &&
            std::fabs(a.wheelRadius - b.wheelRadius) < 1.0e-5f &&
-           std::fabs(a.tireWidth - b.tireWidth) < 1.0e-5f;
+           std::fabs(a.tireWidth - b.tireWidth) < 1.0e-5f &&
+           std::fabs(a.hoodLength - b.hoodLength) < 1.0e-5f &&
+           std::fabs(a.cabinPosition - b.cabinPosition) < 1.0e-5f &&
+           std::fabs(a.roofCurvature - b.roofCurvature) < 1.0e-5f &&
+           std::fabs(a.frontSlope - b.frontSlope) < 1.0e-5f &&
+           std::fabs(a.rearSlope - b.rearSlope) < 1.0e-5f &&
+           std::fabs(a.fenderShape - b.fenderShape) < 1.0e-5f &&
+           std::fabs(a.rearBodyArchitecture - b.rearBodyArchitecture) < 1.0e-5f;
 }
 
 bool setRecipeParameter(VehicleParametricRecipe& recipe,
@@ -1752,7 +1767,16 @@ bool setRecipeParameter(VehicleParametricRecipe& recipe,
     else if (key == "groundclearance" || key == "rideheight")
         recipe.groundClearance = value;
     else if (key == "wheelradius") recipe.wheelRadius = value;
+    else if (key == "wheeldiameter") recipe.wheelRadius = value * 0.5f;
     else if (key == "tirewidth" || key == "tyrewidth") recipe.tireWidth = value;
+    else if (key == "hoodlength") recipe.hoodLength = value;
+    else if (key == "cabinposition" || key == "cabin") recipe.cabinPosition = value;
+    else if (key == "roofcurvature") recipe.roofCurvature = value;
+    else if (key == "frontslope" || key == "windshieldslope") recipe.frontSlope = value;
+    else if (key == "rearslope" || key == "rearwindowslope") recipe.rearSlope = value;
+    else if (key == "fendershape") recipe.fenderShape = value;
+    else if (key == "rearbodyarchitecture" || key == "reararchitecture")
+        recipe.rearBodyArchitecture = value;
     else if (key == "length") {
         // Overall length is derived from wheelbase + overhangs; editing it
         // adjusts the rear overhang so the dependency stays coherent.

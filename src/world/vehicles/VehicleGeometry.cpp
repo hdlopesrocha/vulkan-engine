@@ -23,6 +23,8 @@
 #include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/TorusDistanceFunction.hpp"
+#include "src/world/vehicles/AutomotiveBodyDistanceFunction.hpp"
+#include "src/world/vehicles/AutomotiveBodyModel.hpp"
 
 namespace {
 
@@ -94,6 +96,8 @@ VehicleGeometry::Type parseType(const std::string& name) {
     if (key == "taperedcapsule") return VehicleGeometry::Type::TaperedCapsule;
     if (key == "torus") return VehicleGeometry::Type::Torus;
     if (key == "prism") return VehicleGeometry::Type::Prism;
+    if (key == "automotivebody" || key == "vehiclebody")
+        return VehicleGeometry::Type::AutomotiveBody;
     if (key == "union") return VehicleGeometry::Type::Union;
     if (key == "smoothunion") return VehicleGeometry::Type::SmoothUnion;
     if (key == "intersection") return VehicleGeometry::Type::Intersection;
@@ -320,6 +324,29 @@ bool parseNode(const geojson::Value& json, VehicleGeometry::Node& out,
             out.sides = static_cast<int>(std::lround(sides));
             if (!positive("radius", out.radius, false, 0.5f)) return false;
             if (!positive("halfDepth", out.prismHalfDepth, false, 0.5f))
+                return false;
+            break;
+        }
+        case VehicleGeometry::Type::AutomotiveBody: {
+            std::string regionName;
+            if (const geojson::Value* region = documentJsonMember(json, "region")) {
+                if (region->type != geojson::Value::Type::String) {
+                    error = context + ".region must be a string";
+                    return false;
+                }
+                regionName = region->string;
+                if (!automotiveBodyRegionFromName(regionName, out.automotiveRegion)) {
+                    error = context + ".region is unknown: " + regionName;
+                    return false;
+                }
+            }
+            const geojson::Value* design = documentJsonMember(json, "design");
+            if (!design) {
+                error = context + " automotiveBody requires a design object";
+                return false;
+            }
+            if (!AutomotiveBodyDesign::readJson(*design, out.automotiveDesign,
+                                                &error))
                 return false;
             break;
         }
@@ -665,6 +692,8 @@ uint64_t hashNode(uint64_t hash, const VehicleGeometry::Node& node) {
     hash = hashMix(hash, static_cast<uint64_t>(node.sides));
     hash = hashFloat(hash, node.prismHalfDepth);
     hash = hashFloat(hash, node.smoothness);
+    hash = hashMix(hash, static_cast<uint64_t>(node.automotiveRegion));
+    hash = hashMix(hash, node.automotiveDesign.contentHash());
     hash = hashMix(hash, node.children.size());
     for (const VehicleGeometry::Node& child : node.children)
         hash = hashNode(hash, child);
@@ -711,6 +740,36 @@ std::unique_ptr<SignedDistanceFunction> buildNode(
         case VehicleGeometry::Type::Prism:
             return std::make_unique<PrismDistanceFunction>(
                 node.sides, node.radius, node.prismHalfDepth, model, bias);
+        case VehicleGeometry::Type::AutomotiveBody: {
+            std::string designError;
+            if (!AutomotiveBodyDesign::validate(node.automotiveDesign,
+                                                &designError)) {
+                error = "invalid automotive body design: " + designError;
+                return nullptr;
+            }
+            if (static_cast<int>(node.automotiveRegion) < 0 ||
+                static_cast<int>(node.automotiveRegion) >=
+                    static_cast<int>(AutomotiveBodyRegion::Count)) {
+                error = "invalid automotive body region";
+                return nullptr;
+            }
+            auto bodyModel = std::make_shared<AutomotiveBodyModel>(
+                node.automotiveDesign);
+            if (!bodyModel->valid()) {
+                error = "invalid automotive body profile: " +
+                        bodyModel->validationError();
+                return nullptr;
+            }
+            auto field = std::make_unique<AutomotiveBodyDistanceFunction>(
+                std::move(bodyModel), node.automotiveRegion, node.position,
+                bias);
+            if (!field->isFiniteRegion()) {
+                // Region absent for this category (e.g. wagon quarter window on
+                // a sedan): emit a far-away empty field rather than an error so
+                // shared templates stay valid.
+            }
+            return field;
+        }
         case VehicleGeometry::Type::Transform: {
             if (node.children.size() != 1) {
                 error = "transform node missing child";
@@ -777,6 +836,7 @@ const char* VehicleGeometry::typeName(Type type) {
         case Type::TaperedCapsule: return "taperedCapsule";
         case Type::Torus: return "torus";
         case Type::Prism: return "prism";
+        case Type::AutomotiveBody: return "automotiveBody";
         case Type::Union: return "union";
         case Type::SmoothUnion: return "smoothUnion";
         case Type::Intersection: return "intersection";
@@ -854,6 +914,12 @@ geojson::Value VehicleGeometry::nodeToJson(const Node& node) {
             addNumber("radius", node.radius);
             addNumber("halfDepth", node.prismHalfDepth);
             break;
+        case Type::AutomotiveBody: {
+            addString("region",
+                      automotiveBodyRegionName(node.automotiveRegion));
+            obj.object.emplace_back("design", node.automotiveDesign.toJson());
+            break;
+        }
         case Type::Transform:
             addVec3("scale", node.scale);
             break;
@@ -919,11 +985,24 @@ bool VehicleGeometry::validate(std::string* error) const {
         if (error) *error = message;
         return false;
     };
+    auto validateNode = [&](const Node& node) -> bool {
+        if (node.type != Type::AutomotiveBody) return true;
+        std::string designError;
+        if (!AutomotiveBodyDesign::validate(node.automotiveDesign, &designError))
+            return fail("invalid automotive body design: " + designError);
+        if (static_cast<int>(node.automotiveRegion) < 0 ||
+            static_cast<int>(node.automotiveRegion) >=
+                static_cast<int>(AutomotiveBodyRegion::Count))
+            return fail("invalid automotive body region");
+        return true;
+    };
+    if (!validateNode(root)) return false;
     if (isCsg(root.type) && root.children.size() < 2)
         return fail("CSG geometry requires at least two children");
     if (root.type == Type::Transform && root.children.size() != 1)
         return fail("transform geometry requires one child");
     for (const auto& child : root.children) {
+        if (!validateNode(child)) return false;
         VehicleGeometry nested;
         nested.root = child;
         nested.source = source;

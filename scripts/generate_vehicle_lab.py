@@ -285,8 +285,8 @@ def palette(paint_hsv, caliper_hsv, leather_hsv, interior_dark=True):
                           roughness=0.07, metallic=1.0),
         "plastic.light": mp((0.0, 0.05, 0.55), albedo=srgb(0.48, 0.48, 0.46),
                             roughness=0.52),
-        "glass.tinted": mp((210.0, 0.62, 0.24), albedo=[0.055, 0.085, 0.082],
-                           roughness=0.035, ior=1.52, transmission=0.78,
+        "glass.tinted": mp((210.0, 0.62, 0.24), albedo=[0.040, 0.065, 0.065],
+                           roughness=0.035, ior=1.52, transmission=0.68,
                            thickness=0.005),
         "rubber.tyre": mp((0.0, 0.35, 0.10), albedo=[0.012, 0.012, 0.013],
                           roughness=0.86),
@@ -345,7 +345,7 @@ def palette(paint_hsv, caliper_hsv, leather_hsv, interior_dark=True):
                        clearcoat_roughness=0.07),
         "int.carpet": mp((0.0, 0.25, 0.12), albedo=[0.016, 0.015, 0.014],
                          roughness=0.94),
-        "int.headliner": mp((40.0, 0.06, 0.56), albedo=srgb(0.54, 0.52, 0.49),
+        "int.headliner": mp((40.0, 0.06, 0.22), albedo=srgb(0.20, 0.19, 0.18),
                             roughness=0.84),
         "display.screen": mp((205.0, 0.5, 0.28), albedo=[0.008, 0.010, 0.014],
                              roughness=0.08, clearcoat=0.85,
@@ -366,6 +366,68 @@ def palette(paint_hsv, caliper_hsv, leather_hsv, interior_dark=True):
         mats["int.fabric"] = mp((leather_hsv[0], 0.30, 0.42),
                                 albedo=srgb(0.55, 0.47, 0.38), roughness=0.88)
     return mats
+
+BODY_STYLE_INFO = {
+    "hatchback": dict(waist_inset=0.06, shell_thickness=0.07, skirt_ratio=0.88, cowl_frac=0.60, nose_drop=0.045, belt_rise=0.045,
+                      nose_lift=0.09, tail_lift=0.10, deck=False,
+                      deck_above_belt=0.0, rear_above_belt=0.04,
+                      tail_drop=0.035, shelf_base=0.20, trunk_base=0.0,
+                      top_tail=0.82, default_hood=1.22, default_front_slope=34.0,
+                      default_rear_slope=48.0, default_fender=0.45,
+                      default_rear_arch=0.55, quarter=False, coupe=False,
+                      side_doors=4, bed_floor_drop=0.0),
+    "sedan": dict(waist_inset=0.085, shell_thickness=0.07, skirt_ratio=0.9, cowl_frac=0.59, nose_drop=0.050, belt_rise=0.065,
+                  nose_lift=0.075, tail_lift=0.085, deck=True,
+                  deck_above_belt=0.030, rear_above_belt=0.0,
+                  tail_drop=0.055, shelf_base=0.0, trunk_base=0.88,
+                  top_tail=0.80, default_hood=1.30, default_front_slope=38.0,
+                  default_rear_slope=34.0, default_fender=0.55,
+                  default_rear_arch=0.55, quarter=False, coupe=False,
+                  side_doors=4, bed_floor_drop=0.0),
+    "sportscoupe": dict(waist_inset=0.11, shell_thickness=0.068, skirt_ratio=0.88, cowl_frac=0.56, nose_drop=0.065, belt_rise=0.050,
+                        nose_lift=0.065, tail_lift=0.08, deck=True,
+                        deck_above_belt=0.025, rear_above_belt=0.0,
+                        tail_drop=0.035, shelf_base=0.0, trunk_base=0.50,
+                        top_tail=0.78, default_hood=1.42,
+                        default_front_slope=32.0, default_rear_slope=29.0,
+                        default_fender=0.78, default_rear_arch=0.45,
+                        quarter=False, coupe=True, side_doors=2,
+                        bed_floor_drop=0.0),
+    "stationwagon": dict(waist_inset=0.07, shell_thickness=0.07, skirt_ratio=0.89, cowl_frac=0.60, nose_drop=0.045, belt_rise=0.050,
+                         nose_lift=0.09, tail_lift=0.10, deck=False,
+                         deck_above_belt=0.0, rear_above_belt=0.030,
+                         tail_drop=0.030, shelf_base=0.10, trunk_base=0.0,
+                         top_tail=0.84, default_hood=1.30,
+                         default_front_slope=33.0, default_rear_slope=64.0,
+                         default_fender=0.50, default_rear_arch=0.60,
+                         quarter=True, coupe=False, side_doors=4,
+                         bed_floor_drop=0.0),
+    "suv": dict(waist_inset=0.05, shell_thickness=0.075, skirt_ratio=0.94, cowl_frac=0.61, nose_drop=0.040, belt_rise=0.060,
+                nose_lift=0.14, tail_lift=0.14, deck=False,
+                deck_above_belt=0.0, rear_above_belt=0.035,
+                tail_drop=0.035, shelf_base=0.09, trunk_base=0.0,
+                top_tail=0.86, default_hood=1.30, default_front_slope=36.0,
+                default_rear_slope=72.0, default_fender=0.55,
+                default_rear_arch=0.60, quarter=True, coupe=False,
+                side_doors=4, bed_floor_drop=0.0),
+    "pickup": dict(waist_inset=0.04, shell_thickness=0.08, skirt_ratio=0.95, cowl_frac=0.62, nose_drop=0.040, belt_rise=0.055,
+                   nose_lift=0.15, tail_lift=0.15, deck=False,
+                   deck_above_belt=0.0, rear_above_belt=0.020,
+                   tail_drop=0.015, shelf_base=0.0, trunk_base=0.0,
+                   top_tail=0.90, default_hood=1.42, default_front_slope=40.0,
+                   default_rear_slope=76.0, default_fender=0.65,
+                   default_rear_arch=0.50, quarter=False, coupe=False,
+                   side_doors=4, bed_floor_drop=0.36),
+    "supercar": dict(waist_inset=0.125, shell_thickness=0.062, skirt_ratio=0.85, cowl_frac=0.54, nose_drop=0.110, belt_rise=0.050,
+                     nose_lift=0.06, tail_lift=0.075, deck=False,
+                     deck_above_belt=0.0, rear_above_belt=0.055,
+                     tail_drop=0.020, shelf_base=0.08, trunk_base=0.0,
+                     top_tail=0.80, default_hood=1.32,
+                     default_front_slope=24.0, default_rear_slope=18.0,
+                     default_fender=0.92, default_rear_arch=0.50,
+                     quarter=False, coupe=True, side_doors=2,
+                     bed_floor_drop=0.0),
+}
 
 def bound_box(length, width, height):
     # Tight door-opening-safe root cube: covers the body plus swung-door
@@ -398,10 +460,40 @@ class VehicleBuilder:
         self.clearance = params["ground_clearance"]
         self.frontR = params.get("front_wheel_radius", self.wheelR)
         self.rearR = params.get("rear_wheel_radius", self.wheelR)
-        self.axleFront = self.wheelbase * 0.5
-        self.axleRear = -self.wheelbase * 0.5
+        self.length = params["length"]
+        self.frontOverhang = params.get(
+            "front_overhang", max(0.5, (self.length - self.wheelbase) * 0.5))
+        self.rearOverhang = params.get(
+            "rear_overhang", max(0.5, (self.length - self.wheelbase) * 0.5))
+        self.axleFront = self.length * 0.5 - self.frontOverhang
+        self.axleRear = -self.length * 0.5 + self.rearOverhang
         self.bodyStyle = params["body_style"]
+        self.bodyCategory = params.get("body_category", "sedan")
+        info = BODY_STYLE_INFO[self.bodyCategory]
+        self.design = {
+            "category": self.bodyCategory,
+            "length": self.length,
+            "width": params["width"],
+            "height": self.height,
+            "wheelbase": self.wheelbase,
+            "frontOverhang": self.frontOverhang,
+            "rearOverhang": self.rearOverhang,
+            "frontTrack": params.get("front_track", self.track),
+            "rearTrack": params.get("rear_track", self.track),
+            "wheelRadius": self.wheelR,
+            "tireWidth": self.wheelW,
+            "groundClearance": self.clearance,
+            "hoodLength": params.get("hood_length", info["default_hood"]),
+            "cabinPosition": params.get("cabin_position", 0.0),
+            "roofCurvature": params.get("roof_curvature", 0.04),
+            "frontSlope": params.get("front_slope", info["default_front_slope"]),
+            "rearSlope": params.get("rear_slope", info["default_rear_slope"]),
+            "fenderShape": params.get("fender_shape", info["default_fender"]),
+            "rearBodyArchitecture": params.get(
+                "rear_body_architecture", info["default_rear_arch"]),
+        }
         self.doors = params["doors"]
+        self.sideDoors = info["side_doors"]
         self.drive = params["drive"]
         self.transverse = self.drive == "FWD"
         self.roofY = self.height - 0.02
@@ -409,8 +501,62 @@ class VehicleBuilder:
         self.cabinRear = params.get("cabin_rear", -1.30 if self.bodyStyle != "suv" else -1.62)
         self.cabinCenter = (self.cabinFront + self.cabinRear) * 0.5
         self.cabinHalf = (self.cabinFront - self.cabinRear) * 0.5
-        self.paintTile = 0.07
+        self.paintTile = 0.05
         self.detailTile = 0.035
+        self.designInfo = info
+
+    def bodyLayout(self):
+        d = self.design
+        info = self.designInfo
+        hL = d["length"] * 0.5
+        hW = d["width"] * 0.5
+        H = d["height"]
+        GC = d["groundClearance"]
+        span = H - GC
+        cowlZ = hL - d["hoodLength"]
+        cowlY = GC + span * info["cowl_frac"]
+        noseTop = cowlY - span * info["nose_drop"]
+        beltFront = cowlY - 0.025
+        beltRear = beltFront + info["belt_rise"]
+        bottomNose = GC + info["nose_lift"]
+        bottomTail = GC + info["tail_lift"]
+        fasciaLo = bottomNose + 0.02
+        fasciaHi = noseTop - 0.015
+        fasciaMid = 0.5 * (fasciaLo + fasciaHi)
+        rearY = min(H - 0.05, beltRear + info["rear_above_belt"])
+        tailTop = rearY - info["tail_drop"]
+        frontRun = max(0.25, (H - cowlY) / math.tan(math.radians(d["frontSlope"])))
+        roofFront = cowlZ - frontRun + d["cabinPosition"]
+        if info["deck"]:
+            trunk = max(0.25, info["trunk_base"] +
+                        (d["rearBodyArchitecture"] - 0.5) * 0.4)
+            glassBaseZ = -hL + trunk
+            rearY = beltRear + info["deck_above_belt"]
+            tailTop = rearY - info["tail_drop"]
+        elif self.bodyCategory == "pickup":
+            bedLen = max(1.0, 1.98 + (d["rearBodyArchitecture"] - 0.5) * 0.60)
+            bedStartZ = -hL + bedLen
+            glassBaseZ = bedStartZ + 0.09
+            rearY = beltRear + info["rear_above_belt"]
+            tailTop = rearY - info["tail_drop"]
+        else:
+            glassBaseZ = -hL + info["shelf_base"]
+            rearY = beltRear + info["rear_above_belt"]
+            tailTop = rearY - info["tail_drop"]
+        rearRun = max(0.12, (H - rearY) / math.tan(math.radians(d["rearSlope"])))
+        roofRear = glassBaseZ + rearRun + d["cabinPosition"]
+        return dict(hL=hL, hW=hW, H=H, GC=GC, cowlZ=cowlZ, cowlY=cowlY,
+                    noseTop=noseTop, beltFront=beltFront, beltRear=beltRear,
+                    bottomNose=bottomNose, bottomTail=bottomTail,
+                    fasciaLo=fasciaLo, fasciaHi=fasciaHi,
+                    fasciaMid=fasciaMid, glassBaseZ=glassBaseZ,
+                    rearY=rearY, tailTop=tailTop, roofFront=roofFront,
+                    roofRear=roofRear)
+
+    def bodyNode(self, region, pos=(0, 0, 0)):
+        node = {"type": "automotiveBody", "region": region,
+                "position": v3(*pos), "design": dict(self.design)}
+        return node
 
     # ------------------------------------------------------------------ helpers
     def add(self, cid, name, category, parent, pos=(0, 0, 0), rot=(0, 0, 0),
@@ -519,18 +665,18 @@ class VehicleBuilder:
                              pos=(sx * (self.halfW - 0.20), radius, axle_z),
                              rot=(0, 0, 90)), k=0.012),
                      material="metal.dark", tile=0.06)
-        if self.bodyStyle == "suv":
+        if self.bodyCategory in ("suv", "pickup"):
             self.add("chassis.skid-plate.front", "Front Skid Plate", "Chassis", g,
                      (0, 0, 0),
-                     geometry=rb(0.42, 0.025, 0.22,
-                                 pos=(0, self.clearance + 0.02,
-                                      self.halfL - 0.18), rot=(0, 8, 0), r=0.02),
+                     geometry=rb(0.36, 0.020, 0.14,
+                                 pos=(0, self.clearance + 0.015,
+                                      self.halfL - 0.48), rot=(0, 5, 0), r=0.018),
                      material="metal.steel", tile=0.05)
             self.add("chassis.skid-plate.rear", "Rear Skid Plate", "Chassis", g,
                      (0, 0, 0),
-                     geometry=rb(0.40, 0.025, 0.18,
-                                 pos=(0, self.clearance + 0.02,
-                                      -self.halfL + 0.22), rot=(0, -8, 0), r=0.02),
+                     geometry=rb(0.34, 0.020, 0.13,
+                                 pos=(0, self.clearance + 0.015,
+                                      -self.halfL + 0.46), rot=(0, -5, 0), r=0.018),
                      material="metal.steel", tile=0.05)
 
     # ------------------------------------------------------------ exterior body
@@ -539,387 +685,266 @@ class VehicleBuilder:
         self.group(g, "Exterior Bodywork", "Exterior", "")
         hw = self.halfW
         hl = self.halfL
-        style = self.bodyStyle
-        roof_h = self.height
+        H = self.height
+        GC = self.clearance
+        lay = self.bodyLayout()
+        design = self.design
 
-        # Main body tub (below the separate outer panels).
-        # Main tub assembled from four overlapping blocks: central body
-        # between the axles, upper shoulder above the tyres, and front/rear
-        # nose blocks. No per-sample boolean wheel cuts are needed; the
-        # fender skins provide the real wheel-arch openings. This keeps the
-        # combined SDF cheap to evaluate in the raymarcher.
-        z_mid = max(0.35, min(self.axleFront - self.frontR,
-                              abs(self.axleRear) - self.rearR) - 0.04)
-        z_front_inner = self.axleFront + self.frontR + 0.05
-        z_rear_inner = self.axleRear - self.rearR - 0.05
-        nose_zc = (z_front_inner + (hl - 0.10)) * 0.5
-        nose_hz = max(0.08, ((hl - 0.10) - z_front_inner) * 0.5)
-        tail_zc = (z_rear_inner + (-(hl - 0.10))) * 0.5
-        tail_hz = max(0.08, ((-(hl - 0.10)) - z_rear_inner) * 0.5)
-        shell_parts = [
-            rb(hw - 0.055, 0.28, z_mid, pos=(0, 0.63, 0.0), r=0.075),
-            rb(hw - 0.045, 0.125, hl - 0.10, pos=(0, 0.835, 0.0), r=0.065),
-            rb(hw - 0.055, 0.28, nose_hz, pos=(0, 0.63, nose_zc), r=0.075),
-            rb(hw - 0.055, 0.28, tail_hz, pos=(0, 0.63, tail_zc), r=0.075),
-        ]
+        # Continuous analytic body shell (painted): lower body, sculpted
+        # fenders, hood curvature, integrated wheel arches, roof/pillars,
+        # bumpers and fascia in one profile-driven SDF.
+        shellPos = (0.0, H * 0.48, 0.0)
         self.add("exterior.body-shell", "Lower Body Structure", "Exterior", g,
-                 (0, 0, 0),
-                 geometry=union(*shell_parts),
+                 shellPos,
+                 geometry=self.bodyNode("shell", shellPos),
                  material="paint.body", tile=self.paintTile)
 
-        # Front fenders with real wheel-arch cut-outs.
-        fender_z_start = 0.64
-        fender_z_end = hl - 0.18
-        fender_z_center = (fender_z_start + fender_z_end) * 0.5
-        fender_hz = (fender_z_end - fender_z_start) * 0.5
+        # Roof representative group (kept for hierarchy/inspection/camera
+        # references; the actual curved roof surface is part of the shell).
+        self.group("exterior.roof", "Roof Panel", "Exterior", g,
+                   (0.0, self.roofY, self.cabinCenter - 0.03))
+
+        # Hood and tailgate/boot lid analytic panels (openable overlays that
+        # follow the same body surface, with hinge pivots).
+        hoodPos = (0.0, lay["cowlY"] - 0.02,
+                   hl - 0.5 * design["hoodLength"])
+        hoodHinge = (0.0, lay["cowlY"], lay["cowlZ"])
+        self.add("exterior.bonnet", "Bonnet / Hood", "Exterior", g, hoodPos,
+                 geometry=self.bodyNode("hoodPanel", hoodPos),
+                 material="paint.body", tile=self.paintTile,
+                 tags=["panel:bonnet"],
+                 pivot=(hoodHinge[0] - hoodPos[0], hoodHinge[1] - hoodPos[1],
+                        hoodHinge[2] - hoodPos[2]),
+                 pivot_axis=(1, 0, 0),
+                 anchors={"hinge": (hoodHinge[0] - hoodPos[0],
+                                    hoodHinge[1] - hoodPos[1],
+                                    hoodHinge[2] - hoodPos[2])})
+        bootZ = 0.5 * (lay["glassBaseZ"] - hl) + 0.25
+        bootPos = (0.0, lay["tailTop"] * 0.92, bootZ)
+        bootHinge = (0.0, lay["beltRear"], lay["glassBaseZ"])
+        self.add("exterior.boot-lid", "Boot Lid / Tailgate", "Exterior", g,
+                 bootPos, geometry=self.bodyNode("tailgatePanel", bootPos),
+                 material="paint.body", tile=self.paintTile,
+                 tags=["panel:boot"],
+                 pivot=(bootHinge[0] - bootPos[0], bootHinge[1] - bootPos[1],
+                        bootHinge[2] - bootPos[2]),
+                 pivot_axis=(1, 0, 0),
+                 anchors={"hinge": (bootHinge[0] - bootPos[0],
+                                    bootHinge[1] - bootPos[1],
+                                    bootHinge[2] - bootPos[2])})
+
+        # Glazing follows the analytic cabin/window surfaces.
+        wsPos = (0.0, GC + (H - GC) * 0.80, lay["cowlZ"] - 0.42)
+        self.add("exterior.windshield", "Front Windshield", "Exterior", g,
+                 wsPos, geometry=self.bodyNode("windshield", wsPos),
+                 material="glass.tinted", tile=0.03)
+        rwPos = (0.0, GC + (H - GC) * 0.76,
+                 -hl + self.rearOverhang * 0.50)
+        self.add("exterior.rear-window", "Rear Windshield", "Exterior", g,
+                 rwPos, geometry=self.bodyNode("rearWindow", rwPos),
+                 material="glass.tinted", tile=0.03)
+
+        # Front/rear bumper fascia reference groups (the painted bumpers are
+        # integrated into the analytic shell); crisp primitive grille, lamps,
+        # intake, diffuser, plates and skirts sit on the sculpted surface.
+        grilleY = lay["fasciaMid"] + 0.025
+        self.group("exterior.front-bumper", "Front Bumper", "Exterior", g,
+                   (0.0, lay["fasciaMid"], hl - 0.06))
+        self.group("exterior.rear-bumper", "Rear Bumper", "Exterior", g,
+                   (0.0, 0.5 * (lay["bottomTail"] + lay["tailTop"]),
+                    -hl + 0.06))
+
+        # Grille: dark recessed slatted panel inside a chrome surround.
+        g_half = hw * (0.32 if self.bodyCategory not in ("suv", "pickup") else 0.35)
+        g_h = 0.072 if self.bodyCategory not in ("suv", "pickup") else 0.088
+        if self.bodyCategory == "supercar":
+            g_half = hw * 0.38
+            g_h = 0.052
+        grille_z = hl - 0.048
+        grille_y_actual = lay["fasciaLo"] + 0.47 * (lay["fasciaHi"] - lay["fasciaLo"])
+        slats = [rb(g_half * 0.94, 0.009, 0.045,
+                    pos=(0, -g_h * 0.62 + i * g_h * 0.31, 0.016), r=0.004)
+                 for i in range(5)]
+        self.add("exterior.grille", "Front Grille", "Exterior", g,
+                 (0.0, grille_y_actual, grille_z),
+                 geometry=sub(rb(g_half, g_h, 0.030, pos=(0, 0, 0), r=0.025),
+                              *slats),
+                 material="trim.gloss", tile=0.03, slot="grille.front")
+        self.socket("grille.front", "exterior",
+                    (0.0, grille_y_actual, grille_z - 0.02))
+        self.add("exterior.grille-trim", "Grille Surround Trim", "Exterior", g,
+                 (0.0, grille_y_actual, grille_z - 0.012),
+                 geometry=union(
+                     rb(g_half + 0.025, 0.014, 0.018, pos=(0, g_h + 0.012, 0), r=0.01),
+                     rb(g_half + 0.025, 0.014, 0.018, pos=(0, -g_h - 0.012, 0), r=0.01),
+                     rb(0.016, g_h + 0.012, 0.018, pos=(-g_half - 0.012, 0, 0), r=0.01),
+                     rb(0.016, g_h + 0.012, 0.018, pos=(g_half + 0.012, 0, 0), r=0.01)),
+                 material="trim.chrome", tile=0.025)
+        intakeY = lay["fasciaLo"] + 0.12 * (lay["fasciaHi"] - lay["fasciaLo"])
+        self.add("exterior.intake-panel", "Lower Front Intake", "Exterior", g,
+                 (0.0, intakeY, hl - 0.075),
+                 geometry=smooth(
+                     rb(hw * 0.48, 0.045, 0.035, pos=(0, 0, 0), r=0.025),
+                     rb(hw * 0.38, 0.028, 0.030, pos=(0, -0.012, 0.008), r=0.02),
+                     k=0.02),
+                 material="trim.dark", tile=0.03)
+        lampY = lay["fasciaHi"] - 0.21 * (lay["fasciaHi"] - lay["fasciaLo"])
         for side, sx in (("left", -1), ("right", 1)):
-            self.add(f"exterior.fender.front.{side}",
-                     f"Front Fender {side.title()}", "Exterior", g,
-                     (sx * (hw - 0.032), 0.74, fender_z_center),
-                     geometry=sub(
+            hlPos = (sx * hw * 0.50, lampY, hl - 0.105)
+            self.add(f"exterior.headlight.{side}", f"Headlight {side.title()}",
+                     "Exterior", g, hlPos,
+                     geometry=transform(
                          smooth(
-                             rb(0.034, 0.245, fender_hz,
-                                pos=(0, 0, 0), r=0.05),
-                             rb(0.026, 0.075, fender_hz * 0.94,
-                                pos=(sx * 0.010, 0.155, 0), r=0.04), k=0.025),
-                         cyl(self.frontR + 0.055, 0.50,
-                             pos=(0, self.frontR - 0.74,
-                                  self.axleFront - fender_z_center),
-                             rot=(0, 0, 90))),
-                     material="paint.body", tile=self.paintTile,
-                     anchors={"archCenter": (0, self.frontR - 0.74,
-                                              self.axleFront - fender_z_center)})
-            # Rear quarter panel / rear fender (covers the rear wheel).
-            rear_start = -0.64
-            rear_end = -(hl - 0.18)
-            rear_zc = (rear_start + rear_end) * 0.5
-            rear_hz = (rear_start - rear_end) * 0.5
-            self.add(f"exterior.fender.rear.{side}",
-                     f"Rear Quarter Panel {side.title()}", "Exterior", g,
-                     (sx * (hw - 0.032), 0.76, rear_zc),
-                     geometry=sub(
+                             rb(hw * 0.175, 0.038, 0.075, pos=(0, 0, 0),
+                                r=0.030),
+                             rb(hw * 0.115, 0.022, 0.052,
+                                pos=(sx * 0.025, 0, -0.028), r=0.020),
+                             k=0.018),
+                         rot=(0, sx * 24.0, 0)),
+                     material="light.head", tile=0.025)
+            tailY = lay["tailTop"] - 0.18
+            tlPos = (sx * hw * 0.48, tailY, -hl + 0.085)
+            self.add(f"exterior.taillight.{side}",
+                     f"Tail Light {side.title()}", "Exterior", g, tlPos,
+                     geometry=transform(
                          smooth(
-                             rb(0.034, 0.27, rear_hz, pos=(0, 0, 0), r=0.06),
-                             rb(0.026, 0.075, rear_hz * 0.92,
-                                pos=(sx * 0.010, 0.17, 0.04), r=0.04), k=0.028),
-                         cyl(self.rearR + 0.055, 0.50,
-                             pos=(0, self.rearR - 0.76,
-                                  self.axleRear - rear_zc),
-                             rot=(0, 0, 90))),
-                     material="paint.body", tile=self.paintTile,
-                     anchors={"archCenter": (0, self.rearR - 0.76,
-                                              self.axleRear - rear_zc)})
+                             rb(hw * 0.185, 0.044, 0.042, pos=(0, 0, 0),
+                                r=0.028),
+                             rb(hw * 0.13, 0.024, 0.035,
+                                pos=(sx * 0.025, 0.0, 0.014), r=0.018),
+                             k=0.016),
+                         rot=(0, -sx * 18.0, 0)),
+                     material="light.tail", tile=0.025)
+        plate_y = lay["fasciaLo"] + 0.26 * (lay["fasciaHi"] - lay["fasciaLo"])
+        self.add("exterior.front-plate", "Front Registration Plate Area",
+                 "Exterior", g,
+                 (0.0, plate_y, hl - 0.035),
+                 geometry=rb(0.21, 0.046, 0.013, pos=(0, 0, 0), r=0.008),
+                 material="plate.white", tile=0.028)
+        self.add("exterior.rear-plate", "Rear Registration Plate Area",
+                 "Exterior", g,
+                 (0.0, lay["bottomTail"] + 0.22, -hl + 0.015),
+                 geometry=rb(0.21, 0.050, 0.013, pos=(0, 0, 0), r=0.008),
+                 material="plate.white", tile=0.028)
+        diffPos = (0.0, lay["bottomTail"] + 0.085, -hl + 0.095)
+        self.add("exterior.rear-diffuser", "Rear Diffuser / Lower Trim",
+                 "Exterior", g, diffPos,
+                 geometry=smooth(
+                     rb(hw * 0.55, 0.045, 0.055, pos=(0, 0, 0), r=0.025),
+                     rb(hw * 0.40, 0.028, 0.045, pos=(0, 0.038, -0.005), r=0.02),
+                     k=0.02),
+                 material="trim.dark", tile=0.035)
+        for side, sx in (("left", -1), ("right", 1)):
+            sk_len = max(0.35, 0.5 * abs(self.axleFront - self.axleRear) -
+                         self.wheelR - 0.22)
             self.add(f"exterior.side-skirt.{side}",
                      f"Side Skirt {side.title()}", "Exterior", g,
-                     (sx * (hw - 0.030), self.clearance + 0.175,
-                      (self.axleFront + self.axleRear) * 0.5),
-                     geometry=rb(0.026, 0.055, 0.92, pos=(0, 0, 0), r=0.025),
-                     material="trim.dark", tile=0.05)
+                     (sx * hw * self.designInfo["skirt_ratio"],
+                      GC + 0.105, 0.5 * (self.axleFront + self.axleRear)),
+                     geometry=rb(0.022, 0.040, sk_len, pos=(0, 0, 0), r=0.020),
+                     material="trim.dark", tile=0.04)
+        if self.bodyCategory == "pickup":
+            bed_c = 0.5 * (lay["glassBaseZ"] + 0.09 - hl)
+            bed_pos = (0.0, lay["tailTop"] - 0.10, bed_c)
+            self.add("exterior.bed-liner", "Cargo Bed Liner", "Exterior", g,
+                     bed_pos,
+                     geometry=self.bodyNode("bedLiner", bed_pos),
+                     material="trim.dark", tile=0.045)
 
-        # Roof and greenhouse core.
-        roof_hz = self.cabinHalf * 0.72
-        roof_center_z = self.cabinCenter - 0.05
-        self.add("exterior.roof", "Roof Panel", "Exterior", g,
-                 (0, roof_h - 0.035, roof_center_z),
-                 geometry=smooth(
-                     rb(hw - 0.09, 0.040, roof_hz, pos=(0, 0, 0), r=0.06),
-                     rb(hw - 0.17, 0.034, roof_hz * 0.88,
-                        pos=(0, 0.012, 0.0), r=0.05), k=0.022),
-                 material="paint.body", tile=self.paintTile)
-        if style == "suv":
+        # Roof rails for SUV / wagon / pickup.
+        if self.bodyCategory == "suv":
+            railLen = max(0.55, self.cabinHalf * 0.78)
             for side, sx in (("left", -1), ("right", 1)):
                 self.add(f"exterior.roof-rail.{side}",
                          f"Roof Rail {side.title()}", "Exterior", g,
-                         (sx * (hw - 0.30), roof_h + 0.045, roof_center_z),
-                         geometry=rb(0.022, 0.022, roof_hz * 0.86, pos=(0, 0, 0),
+                         (sx * (hw - 0.30), self.roofY + 0.045,
+                          self.cabinCenter),
+                         geometry=rb(0.022, 0.022, railLen, pos=(0, 0, 0),
                                      r=0.018),
                          material="metal.steel", tile=0.035)
-                self.add(f"exterior.crossbar.{side}",
-                         f"Roof Rack Crossbar {side.title()}", "Exterior", g,
-                         (sx * 0.0, roof_h + 0.06,
-                          roof_center_z + (0.32 if side == "left" else -0.32)),
-                         geometry=rb(hw - 0.30, 0.014, 0.018, pos=(0, 0, 0),
-                                     r=0.012),
-                         material="metal.steel", tile=0.035)
 
-        # Greenhouse painted core (pillars/frame): tapered block beneath roof.
-        cabin_y_bottom = self.clearance + 0.74
-        cabin_h = max(0.26, roof_h - 0.08 - cabin_y_bottom)
-        frame_parts = []
-        for side, sx in (("left", -1), ("right", 1)):
-            # Roof side rails.
-            frame_parts.append(rb(
-                0.032, 0.032, self.cabinHalf * 0.98,
-                pos=(sx * (hw - 0.075), roof_h - 0.075, self.cabinCenter),
-                r=0.022))
-            # A and C pillars.
-            frame_parts.append(rb(
-                0.034, cabin_h * 0.52, 0.050,
-                pos=(sx * (hw - 0.10), cabin_y_bottom + cabin_h * 0.50,
-                     self.cabinFront - 0.015), r=0.026))
-            frame_parts.append(rb(
-                0.042, cabin_h * 0.52, 0.070,
-                pos=(sx * (hw - 0.10), cabin_y_bottom + cabin_h * 0.50,
-                     self.cabinRear + 0.045), r=0.030))
-            # B pillar between front and rear side windows.
-            b_z = 0.02 if self.doors >= 4 else -0.25
-            frame_parts.append(rb(
-                0.032, cabin_h * 0.50, 0.038,
-                pos=(sx * (hw - 0.085), cabin_y_bottom + cabin_h * 0.50, b_z),
-                r=0.022))
-        self.add("exterior.cabin-frame", "Cabin Pillars and Frame", "Exterior",
-                 g, (0, 0, 0),
-                 geometry=union(*frame_parts),
-                 material="paint.body", tile=self.paintTile)
-
-        # Glazing: windshield, rear window, four/six side windows on doors.
-        ws_tilt = 36.0 if style != "suv" else 32.0
-        ws_half_z = 0.32 if style != "coupe" else 0.37
-        ws_y = roof_h - 0.18
-        ws_z = self.cabinFront - ws_half_z * 0.55
-        self.add("exterior.windshield", "Front Windshield", "Exterior", g,
-                 (0, ws_y - 0.03, ws_z),
-                 rot=(0, 0, 0),
-                 geometry=None, material="glass.tinted", tile=self.detailTile)
-        # Replace with a tilted slab via transform wrapper.
-        self.components[-1]["geometry"] = transform(
-            rb(hw - 0.20, 0.030, ws_half_z, pos=(0, 0, 0), r=0.03),
-            pos=(0, 0, 0), rot=(0, ws_tilt, 0))
-        rw_tilt = -24.0 if style == "suv" else (-38.0 if style == "coupe" else -30.0)
-        rw_half_z = 0.22 if style != "suv" else 0.30
-        rw_z = self.cabinRear + rw_half_z * 0.55
-        rw_y = roof_h - (0.18 if style == "suv" else 0.20)
-        self.add("exterior.rear-window", "Rear Windshield", "Exterior", g,
-                 (0, rw_y, rw_z),
-                 geometry=transform(
-                     rb(hw - 0.24, 0.030, rw_half_z, pos=(0, 0, 0), r=0.03),
-                     pos=(0, 0, 0), rot=(0, rw_tilt, 0)),
-                 material="glass.tinted", tile=self.detailTile)
-
-        # Hood / bonnet with gentle crown and hinge pivot.
-        hood_hz = (hl - 0.24 - 0.56) * 0.5
-        hood_zc = (hl - 0.24 + 0.56) * 0.5
-        hood_y = self.clearance + 0.84
-        hood_geom = transform(
-            smooth(
-                rb(hw - 0.050, 0.032, hood_hz, pos=(0, 0, 0), r=0.05),
-                rb(hw - 0.20, 0.022, hood_hz * 0.92, pos=(0, 0.025, 0),
-                   r=0.04),
-                k=0.025),
-            pos=(0, 0, 0), rot=(0, 3.0, 0))
-        self.add("exterior.bonnet", "Bonnet / Hood", "Exterior", g,
-                 (0, hood_y, hood_zc),
-                 geometry=hood_geom, material="paint.body", tile=self.paintTile,
-                 tags=["panel:bonnet"], pivot=(0, 0, -hood_hz),
-                 pivot_axis=(1, 0, 0),
-                 anchors={"hingeRear": (0, 0, -hood_hz),
-                          "latchFront": (0, 0, hood_hz)})
-        # Front bumper / fascia, grille, splitter, headlights, indicators, plate.
-        bumper_y = self.clearance + 0.26
-        self.add("exterior.front-bumper", "Front Bumper", "Exterior", g,
-                 (0, bumper_y, hl - 0.06),
-                 geometry=smooth(
-                     rb(hw - 0.015, 0.135, 0.13, pos=(0, 0, 0), r=0.09),
-                     rb(hw * 0.62, 0.065, 0.12, pos=(0, -0.085, 0.035), r=0.05),
-                     k=0.05),
-                 material="paint.body", tile=self.paintTile)
-        self.add("exterior.front-splitter", "Front Lower Splitter", "Exterior", g,
-                 (0, self.clearance + 0.07, hl - 0.04),
-                 geometry=rb(hw - 0.06, 0.03, 0.08, pos=(0, 0, 0), r=0.02),
-                 material="trim.gloss", tile=0.04)
-        self.add("exterior.grille", "Front Grille", "Exterior", g,
-                 (0, bumper_y + 0.16, hl - 0.005),
-                 geometry=sub(
-                     rb(0.38, 0.09, 0.035, pos=(0, 0, 0), r=0.03),
-                     union(*[rb(0.375, 0.010, 0.012, pos=(0, -0.06 + i * 0.03, 0.02),
-                                 r=0.004) for i in range(5)])),
-                 material="trim.gloss", tile=self.detailTile, slot="grille.front")
-        self.socket("grille.front", "exterior",
-                    (0, bumper_y + 0.16, hl - 0.005))
-        self.add("exterior.grille-trim", "Grille Surround Trim", "Exterior", g,
-                 (0, bumper_y + 0.16, hl + 0.014),
-                 geometry=rb(0.40, 0.105, 0.022, pos=(0, 0, 0), r=0.04),
-                 material="trim.chrome", tile=self.detailTile,
-                 visible=True)
-        # Keep grille slats visible just in front of surround: hide surround
-        # behind slats by making it a frame (four strips).
-        self.components[-1]["geometry"] = union(
-            rb(0.40, 0.016, 0.026, pos=(0, 0.080, 0), r=0.012),
-            rb(0.40, 0.016, 0.026, pos=(0, -0.080, 0), r=0.012),
-            rb(0.018, 0.085, 0.026, pos=(-0.386, 0, 0), r=0.012),
-            rb(0.018, 0.085, 0.026, pos=(0.386, 0, 0), r=0.012))
-        for side, sx in (("left", -1), ("right", 1)):
-            self.add(f"exterior.headlight.{side}", f"Headlight {side.title()}",
-                     "Exterior", g, (sx * (hw - 0.30), bumper_y + 0.20,
-                                     hl - 0.03),
-                     geometry=smooth(
-                         ell(0.19, 0.062, 0.045, pos=(0, 0, 0)),
-                         rb(0.155, 0.045, 0.035, pos=(sx * 0.01, 0, 0.015),
-                            r=0.025), k=0.02),
-                     material="light.head", tile=self.detailTile)
-            self.add(f"exterior.indicator.front.{side}",
-                     f"Front Indicator {side.title()}", "Exterior", g,
-                     (sx * (hw - 0.09), bumper_y + 0.16, hl - 0.04),
-                     geometry=rb(0.055, 0.045, 0.035, pos=(0, 0, 0), r=0.02),
-                     material="light.amber", tile=self.detailTile)
-        self.add("exterior.front-plate", "Front Registration Plate Area",
-                 "Exterior", g, (0, bumper_y - 0.02, hl + 0.075),
-                 geometry=rb(0.23, 0.055, 0.012, pos=(0, 0, 0), r=0.008),
-                 material="plate.white", tile=0.03)
-        # Rear bumper, boot lid / tailgate, tail lights, plate.
-        self.add("exterior.rear-bumper", "Rear Bumper", "Exterior", g,
-                 (0, bumper_y, -(hl - 0.06)),
-                 geometry=smooth(
-                     rb(hw - 0.015, 0.135, 0.13, pos=(0, 0, 0), r=0.09),
-                     rb(hw * 0.62, 0.06, 0.12, pos=(0, -0.085, -0.03), r=0.05),
-                     k=0.05),
-                 material="paint.body", tile=self.paintTile)
-        self.add("exterior.rear-diffuser", "Rear Diffuser / Lower Trim",
-                 "Exterior", g, (0, self.clearance + 0.07, -(hl - 0.06)),
-                 geometry=rb(hw - 0.10, 0.05, 0.07, pos=(0, 0, 0), r=0.025),
-                 material="trim.dark", tile=0.04)
-        boot_hz = 0.34 if style != "suv" else 0.30
-        boot_zc = -(hl - 0.20) + boot_hz * 0.6
-        boot_y = self.clearance + 0.84 if style != "suv" else roof_h - 0.22
-        if style == "suv":
-            boot_zc = -(hl - 0.09)
-            boot_y = (self.clearance + 0.74 + roof_h - 0.12) * 0.5
-            boot_geom = transform(
-                rb(hw - 0.18, max(0.2, (roof_h - 0.12 -
-                                        (self.clearance + 0.74)) * 0.5),
-                   0.045, pos=(0, 0, 0), r=0.06),
-                pos=(0, 0, 0), rot=(0, -8, 0))
-            boot_pivot = (0, 0.28, 0)
-            boot_axis = (1, 0, 0)
+        # Doors: analytic skins and side glass attached to hinged door groups.
+        zB = self.cabinRear + 0.58 * (self.cabinFront - self.cabinRear)
+        door_y = GC + 0.45 * (H - GC)
+        if self.sideDoors == 4:
+            door_specs = [
+                ("front-left", "Front Left Door", -1,
+                 0.5 * (self.cabinFront + zB),
+                 max(0.28, 0.5 * (self.cabinFront - zB) - 0.025),
+                 "panel:driver-door", "door.fl", "doorFrontLeft", "sideFrontLeft"),
+                ("front-right", "Front Right Door", 1,
+                 0.5 * (self.cabinFront + zB),
+                 max(0.28, 0.5 * (self.cabinFront - zB) - 0.025),
+                 "panel:passenger-door", "door.fr", "doorFrontRight", "sideFrontRight"),
+                ("rear-left", "Rear Left Door", -1,
+                 0.5 * (zB + self.cabinRear),
+                 max(0.24, 0.5 * (zB - self.cabinRear) - 0.025),
+                 "panel:rear-left-door", "door.rl", "doorRearLeft", "sideRearLeft"),
+                ("rear-right", "Rear Right Door", 1,
+                 0.5 * (zB + self.cabinRear),
+                 max(0.24, 0.5 * (zB - self.cabinRear) - 0.025),
+                 "panel:rear-right-door", "door.rr", "doorRearRight", "sideRearRight"),
+            ]
         else:
-            boot_geom = transform(
-                smooth(
-                    rb(hw - 0.050, 0.032, boot_hz, pos=(0, 0, 0), r=0.05),
-                    rb(hw - 0.18, 0.022, boot_hz * 0.90, pos=(0, 0.022, 0),
-                       r=0.04), k=0.025),
-                pos=(0, 0, 0), rot=(0, -4.0, 0))
-            boot_pivot = (0, 0, boot_hz)
-            boot_axis = (1, 0, 0)
-        self.add("exterior.boot-lid", "Boot Lid / Tailgate", "Exterior", g,
-                 (0, boot_y, boot_zc), geometry=boot_geom,
-                 material="paint.body", tile=self.paintTile,
-                 tags=["panel:boot"], pivot=boot_pivot, pivot_axis=boot_axis,
-                 anchors={"hinge": boot_pivot})
-        for side, sx in (("left", -1), ("right", 1)):
-            self.add(f"exterior.taillight.{side}", f"Tail Light {side.title()}",
-                     "Exterior", g, (sx * (hw - 0.25), self.clearance + 0.67,
-                                     -(hl - 0.095)),
-                     geometry=smooth(
-                         rb(0.155, 0.050, 0.026, pos=(0, 0, 0), r=0.025),
-                         rb(0.085, 0.031, 0.022, pos=(sx * -0.05, 0.0, 0.012),
-                            r=0.018), k=0.015),
-                     material="light.tail", tile=self.detailTile)
-            self.add(f"exterior.indicator.rear.{side}",
-                     f"Rear Indicator {side.title()}", "Exterior", g,
-                     (sx * (hw - 0.065), self.clearance + 0.67,
-                      -(hl - 0.100)),
-                     geometry=rb(0.045, 0.035, 0.024, pos=(0, 0, 0), r=0.015),
-                     material="light.amber", tile=self.detailTile)
-        self.add("exterior.rear-plate", "Rear Registration Plate Area", "Exterior",
-                 g, (0, self.clearance + 0.36, -(hl + 0.072)),
-                 geometry=rb(0.21, 0.052, 0.010, pos=(0, 0, 0), r=0.008),
-                 material="plate.white", tile=0.03)
-        self.add("exterior.rear-reverse-light", "Rear Reverse Light", "Exterior",
-                 g, (0, self.clearance + 0.29, -(hl + 0.073)),
-                 geometry=rb(0.065, 0.022, 0.010, pos=(0, 0, 0), r=0.010),
-                 material="light.white", tile=self.detailTile)
-
-        # Doors (group per door with hinge pivot; children move with the door).
-        if self.doors == 4:
+            dz = max(0.42, 0.5 * (self.cabinFront - self.cabinRear) - 0.06)
+            zc = 0.5 * (self.cabinFront + self.cabinRear) + 0.10
             door_specs = [
-                ("front-left", "Front Left Door", -1, 0.265, 0.415,
-                 "panel:driver-door", "wheel.fl.corner", "door.fl"),
-                ("front-right", "Front Right Door", 1, 0.265, 0.415,
-                 "panel:passenger-door", "wheel.fr.corner", "door.fr"),
-                ("rear-left", "Rear Left Door", -1, -0.365, 0.335,
-                 "panel:rear-left-door", "wheel.rl.corner", "door.rl"),
-                ("rear-right", "Rear Right Door", 1, -0.365, 0.335,
-                 "panel:rear-right-door", "wheel.rr.corner", "door.rr"),
+                ("front-left", "Left Door", -1, zc, dz,
+                 "panel:driver-door", "door.fl", "doorFrontLeft", "sideFrontLeft"),
+                ("front-right", "Right Door", 1, zc, dz,
+                 "panel:passenger-door", "door.fr", "doorFrontRight", "sideFrontRight"),
             ]
-        elif self.doors == 2:
-            door_specs = [
-                ("front-left", "Left Door", -1, 0.03, 0.62,
-                 "panel:driver-door", "wheel.fl.corner", "door.fl"),
-                ("front-right", "Right Door", 1, 0.03, 0.62,
-                 "panel:passenger-door", "wheel.fr.corner", "door.fr"),
-            ]
-        else:  # SUV 5 doors: four side doors + tailgate already built
-            door_specs = [
-                ("front-left", "Front Left Door", -1, 0.24, 0.42,
-                 "panel:driver-door", "wheel.fl.corner", "door.fl"),
-                ("front-right", "Front Right Door", 1, 0.24, 0.42,
-                 "panel:passenger-door", "wheel.fr.corner", "door.fr"),
-                ("rear-left", "Rear Left Door", -1, -0.39, 0.37,
-                 "panel:rear-left-door", "wheel.rl.corner", "door.rl"),
-                ("rear-right", "Rear Right Door", 1, -0.39, 0.37,
-                 "panel:rear-right-door", "wheel.rr.corner", "door.rr"),
-            ]
-        for code, label, sx, zc, dz, tag, _parent_hint, _slot in door_specs:
+        for code, label, sx, zc, dz, tag, slot, doorRegion, windowRegion in door_specs:
             gid = f"exterior.door.{code}"
-            self.group(gid, label, "Exterior", g,
-                       (sx * (hw - 0.035), self.clearance + 0.58, zc),
+            gpos = (sx * (hw - 0.035), door_y, zc)
+            self.group(gid, label, "Exterior", g, gpos,
                        tags=["openable", tag],
                        pivot=(0, 0, dz), pivot_axis=(0, 1 if sx < 0 else -1, 0),
                        anchors={"hinge": (0, 0, dz),
                                 "handle": (0, 0.07, -dz * 0.72)})
-            door_skin = smooth(
-                rb(0.022, 0.20, dz - 0.025, pos=(0, 0, 0), r=0.035),
-                rb(0.016, 0.06, dz * 0.9, pos=(sx * 0.012, 0.10, 0), r=0.03),
-                k=0.025)
             self.add(f"{gid}.skin", f"{label} Panel", "Exterior", gid,
-                     (0, 0, 0), geometry=door_skin,
-                     material="paint.body", tile=0.055)
+                     (0, 0, 0),
+                     geometry=self.bodyNode(doorRegion, gpos),
+                     material="paint.body", tile=self.paintTile)
+            self.add(f"{gid}.window", f"{label} Window Glass", "Exterior",
+                     gid, (0, 0, 0),
+                     geometry=self.bodyNode(windowRegion, gpos),
+                     material="glass.tinted", tile=0.03)
             self.add(f"{gid}.handle", f"{label} Handle", "Exterior", gid,
                      (sx * 0.03, 0.085, -dz * 0.62),
                      geometry=rb(0.018, 0.018, 0.075, pos=(0, 0, 0), r=0.012),
                      material="metal.chrome", tile=0.025)
-            window_h = 0.17
-            window_y = self.roofY - self.clearance - 0.58 - 0.25
-            self.add(f"{gid}.window", f"{label} Window Glass", "Exterior", gid,
-                     (-sx * 0.060, window_y, -0.02),
-                     geometry=rb(0.024, window_h, dz * 0.76, pos=(0, 0, 0),
-                                 r=0.04),
-                     material="glass.tinted", tile=self.detailTile)
-            self.add(f"{gid}.window-frame", f"{label} Window Frame", "Exterior",
-                     gid, (-sx * 0.055, window_y, -0.02),
-                     geometry=sub(
-                         rb(0.026, window_h + 0.045, dz * 0.88, pos=(0, 0, 0),
-                            r=0.045),
-                         rb(0.032, window_h, dz * 0.76, pos=(0, 0, 0), r=0.04)),
-                     material="trim.dark", tile=0.035)
-            # Interior door card and trim (moves with door).
+            waist_ratio = 1.0 - self.designInfo["waist_inset"] * \
+                self.design["fenderShape"]
+            inner_x = hw * waist_ratio - self.designInfo["shell_thickness"] - 0.040
+            card_in = max(0.10, (hw - 0.035) - inner_x)
+            card_x = -sx * card_in
             self.add(f"{gid}.card", f"{label} Interior Trim Panel", "Interior",
-                     gid, (-sx * 0.042, -0.02, -0.02),
+                     gid, (card_x, -0.02, -0.02),
                      geometry=smooth(
-                         rb(0.018, 0.20, dz - 0.04, pos=(0, 0, 0), r=0.03),
-                         rb(0.028, 0.05, dz * 0.6, pos=(-sx * 0.035, -0.10, 0),
-                            r=0.03), k=0.02),
+                         rb(0.014, 0.20, dz - 0.04, pos=(0, 0, 0), r=0.028),
+                         rb(0.020, 0.05, dz * 0.6, pos=(-sx * 0.025, -0.10, 0),
+                            r=0.024), k=0.02),
                      material="int.leather", tile=0.045)
             self.add(f"{gid}.armrest", f"{label} Armrest", "Interior", gid,
-                     (-sx * 0.08, -0.07, -0.04),
-                     geometry=rb(0.035, 0.028, dz * 0.52, pos=(0, 0, 0),
+                     (card_x - sx * 0.040, -0.07, -0.04),
+                     geometry=rb(0.030, 0.028, dz * 0.52, pos=(0, 0, 0),
                                  r=0.02),
                      material="int.leather", tile=0.04)
-            self.add(f"{gid}.speaker", f"{label} Speaker Grille", "Interior", gid,
-                     (-sx * 0.062, -0.16, dz * 0.55),
-                     geometry=torus(0.055, 0.010, pos=(0, 0, 0),
+            self.add(f"{gid}.speaker", f"{label} Speaker Grille", "Interior",
+                     gid, (card_x - sx * 0.022, -0.16, dz * 0.55),
+                     geometry=torus(0.050, 0.010, pos=(0, 0, 0),
                                     rot=(0, 0, 90)),
                      material="trim.dark", tile=0.025)
-            self.add(f"{gid}.window-switch", f"{label} Window Switch", "Interior",
-                     gid, (-sx * 0.075, -0.035, -0.04),
+            self.add(f"{gid}.window-switch", f"{label} Window Switch",
+                     "Interior", gid, (card_x - sx * 0.032, -0.035, -0.04),
                      geometry=rb(0.012, 0.012, 0.045, pos=(0, 0, 0), r=0.006),
                      material="trim.gloss", tile=0.025)
-            self.add(f"{gid}.pocket", f"{label} Door Storage Pocket", "Interior",
-                     gid, (-sx * 0.06, -0.145, -dz * 0.35),
-                     geometry=rb(0.028, 0.055, dz * 0.38, pos=(0, 0, 0), r=0.02),
+            self.add(f"{gid}.pocket", f"{label} Door Storage Pocket",
+                     "Interior", gid, (card_x - sx * 0.020, -0.145, -dz * 0.35),
+                     geometry=rb(0.024, 0.055, dz * 0.38, pos=(0, 0, 0), r=0.02),
                      material="int.dashboard", tile=0.04)
             if code.startswith("front"):
-                # Side mirror mounted on the front door.
                 mirror_gid = f"{gid}.mirror"
                 self.group(mirror_gid, f"{label} Side Mirror", "Exterior", gid,
                            (sx * 0.11, 0.25, dz * 0.78))
@@ -938,37 +963,30 @@ class VehicleBuilder:
                                      r=0.015),
                          material="metal.chrome", tile=0.025)
 
-        # Windscreen wipers.
-        for i, (wx, wz, angled) in enumerate(((-0.28, 0.68, 12.0),
-                                             (0.20, 0.68, 12.0))):
+        # Quarter windows behind the rear doors (wagon / SUV).
+        if self.designInfo["quarter"]:
+            qz = max(self.cabinRear + 0.25,
+                     0.5 * (self.cabinRear + lay["glassBaseZ"]) + 0.35)
+            for side, sx in (("left", -1), ("right", 1)):
+                qpos = (sx * (hw - 0.06), GC + (H - GC) * 0.78, qz)
+                self.add(f"exterior.quarter-window.{side}",
+                         f"Rear Quarter Window {side.title()}", "Exterior", g,
+                         qpos,
+                         geometry=self.bodyNode(
+                             "quarterLeft" if sx < 0 else "quarterRight",
+                             qpos),
+                         material="glass.tinted", tile=0.03)
+
+        # Windscreen wipers resting at the base of the windshield.
+        for i, (wx, wz, angled) in enumerate(((-0.24, lay["cowlZ"] - 0.055, 8.0),
+                                             (0.18, lay["cowlZ"] - 0.055, 8.0))):
             self.add(f"exterior.wiper.{i+1}", f"Windscreen Wiper {i+1}",
-                     "Exterior", g, (wx, self.clearance + 0.83, wz),
+                     "Exterior", g, (wx, lay["cowlY"] + 0.012, wz),
                      rot=(0, 0, angled),
                      geometry=union(
-                         capsule_between((0, 0, -0.20), (0, 0, 0.20), 0.010),
-                         rb(0.010, 0.015, 0.065, pos=(0.35, 0, 0.04), r=0.006)),
-                     material="rubber.trim", tile=0.025)
-
-        # SUV rear spoiler / sedan subtle lip; coupe rear spoiler.
-        if style in ("coupe", "suv"):
-            self.add("exterior.rear-spoiler", "Rear Spoiler", "Exterior", g,
-                     (0, roof_h - 0.02, self.cabinRear - 0.02),
-                     geometry=rb(hw - 0.28, 0.022, 0.12, pos=(0, 0, 0), r=0.02),
-                     material="paint.body", tile=0.04)
-        # Front air intake details.
-        self.add("exterior.intake-panel", "Lower Front Intake", "Exterior", g,
-                 (0, bumper_y - 0.075, hl + 0.075),
-                 geometry=rb(hw * 0.55, 0.055, 0.018, pos=(0, 0, 0), r=0.02),
-                 material="trim.gloss", tile=0.04)
-        # Chrome belt-line trim.
-        for side, sx in (("left", -1), ("right", 1)):
-            self.add(f"exterior.belt-trim.{side}", f"Belt-line Trim {side.title()}",
-                     "Exterior", g,
-                     (sx * (hw - 0.040), self.clearance + 0.62,
-                      self.cabinCenter),
-                     geometry=rb(0.018, 0.018, self.cabinHalf * 0.95,
-                                 pos=(0, 0, 0), r=0.012),
-                     material="trim.chrome", tile=0.035)
+                         capsule_between((0, 0, -0.15), (0, 0, 0.15), 0.006),
+                         rb(0.007, 0.010, 0.050, pos=(0.26, 0, 0.03), r=0.004)),
+                     material="trim.dark", tile=0.022)
 
     # -------------------------------------------------------- wheels and brakes
     def build_wheel(self, code, label, sx, axle_z, radius, front):
@@ -1130,7 +1148,8 @@ class VehicleBuilder:
     # -------------------------------------------------- suspension / steering
     def build_suspension_steering(self):
         self.group("suspension", "Suspension", "Suspension", "")
-        top_y = self.clearance + 0.78 if self.bodyStyle != "suv" else self.clearance + 0.88
+        top_y = self.clearance + (0.88 if self.bodyStyle == "suv" else 0.78)
+        top_y = min(top_y, self.height - 0.56)
         for code, label, sx, axle_z, radius, front in (
                 ("fl", "Front Left", -1, self.axleFront, self.frontR, True),
                 ("fr", "Front Right", 1, self.axleFront, self.frontR, True),
@@ -1517,7 +1536,7 @@ class VehicleBuilder:
     def build_engine_and_systems(self):
         self.group("engine", "Engine Assembly", "Engine", "")
         transverse = self.transverse
-        ecy = self.clearance + 0.43
+        ecy = self.clearance + 0.30
         ecz = 1.15
         ecx = 0.10 if transverse else 0.0
         if transverse:
@@ -2265,21 +2284,21 @@ class VehicleBuilder:
                  "Safety", "interior.seat.rear",
                  (0, 0, 0),
                  geometry=capsule_between(
-                     (-bench_half + 0.06, self.roofY - 0.32, rear_z - 0.35),
+                     (-bench_half + 0.06, self.roofY - 0.38, rear_z - 0.35),
                      (-0.30, seat_y + 0.12, rear_z - 0.05), 0.016),
                  material="trim.dark", tile=0.03)
         self.add("interior.rear-seat.belt-right", "Rear Right Seat Belt",
                  "Safety", "interior.seat.rear",
                  (0, 0, 0),
                  geometry=capsule_between(
-                     (bench_half - 0.06, self.roofY - 0.32, rear_z - 0.35),
+                     (bench_half - 0.06, self.roofY - 0.38, rear_z - 0.35),
                      (0.30, seat_y + 0.12, rear_z - 0.05), 0.016),
                  material="trim.dark", tile=0.03)
         self.add("interior.rear-seat.belt-center", "Rear Centre Seat Belt",
                  "Safety", "interior.seat.rear",
                  (0, 0, 0),
                  geometry=capsule_between(
-                     (0.0, self.roofY - 0.34, rear_z - 0.38),
+                     (0.0, self.roofY - 0.40, rear_z - 0.38),
                      (0.0, seat_y + 0.12, rear_z - 0.05), 0.014),
                  material="trim.dark", tile=0.03)
         self.socket("seat.rear", "interior.seat.rear", (0, 0, 0))
@@ -2327,69 +2346,69 @@ class VehicleBuilder:
                  material="plastic.dark", tile=0.03)
         # Interior headliner, pillar trims, sun visors, rear-view mirror,
         # dome light, grab handles, parcel shelf.
+        roof_inner_half = max(0.27, self.halfW * 0.52)
         self.add("interior.headliner", "Roof Headliner", "Interior", g,
-                 (0, self.roofY - 0.075, self.cabinCenter - 0.03),
-                 geometry=rb(self.halfW - 0.26, 0.012,
-                             self.cabinHalf * 0.82, r=0.02),
+                 (0, self.roofY - 0.105, self.cabinCenter - 0.03),
+                 geometry=rb(roof_inner_half, 0.012,
+                             max(0.35, self.cabinHalf * 0.76), r=0.02),
                  material="int.headliner", tile=0.055)
+        zB_trim = self.cabinRear + 0.58 * (self.cabinFront - self.cabinRear)
+        trim_x = self.halfW - 0.38
         for side, sx in (("left", -1), ("right", 1)):
             self.add(f"interior.pillar-a.{side}", f"A-Pillar Trim {side.title()}",
                      "Interior", g,
-                     (sx * (self.halfW - 0.22),
-                      (self.clearance + 0.86 + self.roofY - 0.12) * 0.5,
-                      self.cabinFront - 0.16),
-                     rot=(0, 40 if self.bodyStyle != "suv" else 28,
-                          sx * -12),
-                     geometry=rb(0.028, 0.035, 0.39, r=0.02),
+                     (sx * trim_x,
+                      self.roofY - 0.30,
+                      self.cabinFront - 0.20),
+                     rot=(0, 34 if self.bodyCategory not in ("suv", "pickup") else 28,
+                          sx * -10),
+                     geometry=rb(0.022, 0.026, 0.28, r=0.018),
                      material="int.headliner", tile=0.04)
             self.add(f"interior.pillar-b.{side}", f"B-Pillar Trim {side.title()}",
                      "Interior", g,
-                     (sx * (self.halfW - 0.21),
-                      (self.clearance + 0.78 + self.roofY - 0.12) * 0.5,
-                      -0.06),
-                     geometry=rb(0.03, 0.28, 0.05, r=0.025),
+                     (sx * trim_x, self.roofY - 0.30, zB_trim),
+                     geometry=rb(0.022, 0.24, 0.035, r=0.02),
                      material="int.headliner", tile=0.04)
             self.add(f"interior.pillar-c.{side}", f"C-Pillar Trim {side.title()}",
                      "Interior", g,
-                     (sx * (self.halfW - 0.23),
-                      (self.clearance + 0.80 + self.roofY - 0.16) * 0.5,
-                      self.cabinRear + 0.18),
-                     geometry=rb(0.03, 0.24, 0.08, r=0.025),
+                     (sx * trim_x, self.roofY - 0.32,
+                      self.cabinRear + 0.20),
+                     geometry=rb(0.022, 0.22, 0.055, r=0.022),
                      material="int.headliner", tile=0.04)
             self.add(f"interior.sun-visor.{side}",
                      f"Sun Visor {side.title()}", "Interior", g,
-                     (sx * 0.28, self.roofY - 0.095,
-                      self.cabinFront - 0.42),
+                     (sx * 0.25, self.roofY - 0.135,
+                      self.cabinFront - 0.44),
                      rot=(0, 12, 0),
-                     geometry=rb(0.20, 0.014, 0.095, r=0.02),
+                     geometry=rb(0.18, 0.012, 0.085, r=0.018),
                      material="int.headliner", tile=0.04)
             self.add(f"interior.grab-handle.{side}",
                      f"Grab Handle {side.title()}", "Interior", g,
-                     (sx * (self.halfW - 0.28), self.roofY - 0.13,
+                     (sx * (roof_inner_half - 0.04), self.roofY - 0.15,
                       self.cabinCenter - 0.1),
-                     geometry=capsule_between((-0.12, 0, 0), (0.12, 0, 0),
-                                             0.022),
+                     geometry=capsule_between((-0.10, 0, 0), (0.10, 0, 0),
+                                             0.020),
                      material="int.leather", tile=0.03)
         self.add("interior.rear-view-mirror", "Interior Rear-View Mirror",
                  "Interior", g,
-                 (0, self.roofY - 0.13, self.cabinFront - 0.26),
+                 (0, self.roofY - 0.17, self.cabinFront - 0.30),
                  geometry=union(
-                     rb(0.11, 0.035, 0.02, r=0.02),
-                     capsule_between((0, 0.03, 0), (0, 0.11, 0.02), 0.010)),
+                     rb(0.10, 0.032, 0.018, r=0.018),
+                     capsule_between((0, 0.03, 0), (0, 0.10, 0.02), 0.009)),
                  material="trim.gloss", tile=0.03)
         self.add("interior.dome-light", "Dome Light Housing", "Interior", g,
-                 (0, self.roofY - 0.09, self.cabinCenter - 0.05),
+                 (0, self.roofY - 0.125, self.cabinCenter - 0.05),
                  geometry=union(rb(0.09, 0.012, 0.06, r=0.02),
                                 rb(0.07, 0.008, 0.04, pos=(0, -0.008, 0),
                                    r=0.015)),
                  material="light.white", tile=0.03)
-        if self.bodyStyle != "suv":
+        if self.bodyCategory in ("sedan", "sportscoupe"):
             self.add("interior.parcel-shelf", "Rear Parcel Shelf", "Interior", g,
                      (0, self.clearance + 0.79,
                       self.cabinRear + 0.10),
                      geometry=rb(self.halfW - 0.26, 0.015, 0.18, r=0.02),
                      material="int.dashboard", tile=0.045)
-        else:
+        elif self.bodyCategory in ("suv", "stationwagon"):
             self.add("interior.cargo-cover", "Rear Cargo Cover", "Interior", g,
                      (0, self.clearance + 0.79, self.cabinRear + 0.35),
                      geometry=rb(self.halfW - 0.24, 0.018, 0.30, r=0.02),
@@ -2406,6 +2425,25 @@ class VehicleBuilder:
         self.build_interior()
         p = self.p
         seat_y = self.clearance + 0.28
+        if self.bodyCategory == "supercar":
+            for comp in self.components:
+                if comp["id"].startswith("engine.") or comp["id"].startswith("transmission."):
+                    px, py, pz = comp["position"]
+                    comp["position"] = v3(px, py, pz - 1.75)
+                elif comp["id"].startswith("fuelair.air-filter") or comp["id"].startswith("fuelair.intake"):
+                    px, py, pz = comp["position"]
+                    comp["position"] = v3(px, py, pz - 1.75)
+                elif comp["id"].startswith("cooling."):
+                    px, py, pz = comp["position"]
+                    comp["position"] = v3(px, py - 0.04, pz - 2.95)
+        # Squash/offset low-clearance engine assemblies under the sculpted bonnet.
+        engine_scale_y = {"sportscoupe": 0.72, "supercar": 0.72, "hatchback": 0.90}.get(self.bodyCategory, 1.0)
+        engine_offset_y = {"sportscoupe": 0.10, "supercar": 0.16}.get(self.bodyCategory, 0.0)
+        if engine_scale_y != 1.0 or engine_offset_y != 0.0:
+            for comp in self.components:
+                if comp["id"] == "engine":
+                    comp["position"] = v3(0.0, engine_offset_y, 0.0)
+                    comp["scale"] = v3(1.0, engine_scale_y, 1.0)
         for comp in self.components:
             if comp["id"].startswith("interior.seat.driver.") and "geometry" in comp:
                 comp["slot"] = "seat.driver"
@@ -2422,7 +2460,12 @@ class VehicleBuilder:
                 "height": p["height"],
                 "wheelbase": p["wheelbase"],
                 "trackWidth": p["track"],
+                "frontTrack": self.design["frontTrack"],
+                "rearTrack": self.design["rearTrack"],
+                "frontOverhang": self.frontOverhang,
+                "rearOverhang": self.rearOverhang,
                 "groundClearance": p["ground_clearance"],
+                "rideHeight": p["ground_clearance"],
                 "wheelRadius": p["wheel_radius"],
                 "frontWheelRadius": self.frontR,
                 "rearWheelRadius": self.rearR,
@@ -2436,6 +2479,7 @@ class VehicleBuilder:
             "transmission": p["transmission"],
             "variant": p["variant"],
             "wheelDesign": p["wheel_design"],
+            "parametric": dict({"version": 2}, **self.design),
             "sockets": self.sockets,
         }
         doc = {
@@ -2463,12 +2507,35 @@ class VehicleBuilder:
 def vehicle_params():
     return [
         dict(
+            id="vehicle.hatchback.standard", name="Metro Hatch",
+            variant="Standard", category="Hatchback", body_style="hatchback",
+            body_category="hatchback", doors=5, seats=5,
+            description="Compact five-door hatchback with short rear overhang, "
+                        "tall tapering hatch and city-friendly wheelbase.",
+            length=4.10, width=1.78, height=1.48, wheelbase=2.58,
+            front_overhang=0.86, rear_overhang=0.66,
+            track=1.53, front_track=1.54, rear_track=1.52,
+            wheel_radius=0.32, wheel_width=0.205, ground_clearance=0.16,
+            drive="FWD", engine="inline-4", transmission="automatic",
+            wheel_design="multi",
+            paint_hsv=(12.0, 0.68, 0.46), caliper_hsv=(0.0, 0.25, 0.45),
+            leather_hsv=(20.0, 0.30, 0.16), trim_wood=False,
+            cabin_front=0.55, cabin_rear=-1.45,
+            hood_length=1.22, front_slope=34.0, rear_slope=48.0,
+            roof_curvature=0.05, fender_shape=0.45,
+            rear_body_architecture=0.55,
+            engine_cover_material="plastic.dark",
+        ),
+        dict(
             id="vehicle.sedan.standard", name="Atlas Sedan", variant="Standard",
-            category="Sedan", body_style="sedan", doors=4, seats=5,
-            description="Complete four-door passenger sedan with front-wheel drive, "
-                        "transverse four-cylinder engine, automatic transmission and "
-                        "full interior and exterior assemblies.",
-            length=4.62, width=1.82, height=1.46, wheelbase=2.75, track=1.56,
+            category="Sedan", body_style="sedan", body_category="sedan",
+            doors=4, seats=5,
+            description="Complete four-door passenger sedan with distinct hood, "
+                        "cabin and trunk proportions, transverse four-cylinder "
+                        "engine and full interior and exterior assemblies.",
+            length=4.62, width=1.82, height=1.46, wheelbase=2.75,
+            front_overhang=0.935, rear_overhang=0.935,
+            track=1.56, front_track=1.56, rear_track=1.56,
             wheel_radius=0.34, wheel_width=0.235, ground_clearance=0.18,
             drive="FWD", engine="inline-4", transmission="automatic",
             wheel_design="multi",
@@ -2479,57 +2546,78 @@ def vehicle_params():
         ),
         dict(
             id="vehicle.sedan.sport", name="Atlas Sedan Sport",
-            variant="Sport", category="Sedan", body_style="sedan", doors=4,
-            seats=5,
-            description="Sport variant: lower/stiffer suspension, larger multi-spoke "
-                        "wheels, performance brakes, red paint and sport interior trim.",
-            length=4.62, width=1.82, height=1.44, wheelbase=2.75, track=1.58,
+            variant="Sport", category="Sedan", body_style="sedan",
+            body_category="sedan", doors=4, seats=5,
+            description="Sport variant: lower/stiffer suspension, larger "
+                        "multi-spoke wheels, performance brakes, red paint and "
+                        "sport interior trim.",
+            length=4.62, width=1.82, height=1.44, wheelbase=2.75,
+            front_overhang=0.935, rear_overhang=0.935,
+            track=1.58, front_track=1.58, rear_track=1.58,
             wheel_radius=0.36, wheel_width=0.245, ground_clearance=0.16,
             drive="FWD", engine="inline-4 turbo", transmission="automatic",
             wheel_design="multi", performance_brakes=True,
             paint_hsv=(2.0, 0.78, 0.42), caliper_hsv=(0.0, 0.82, 0.42),
             leather_hsv=(0.0, 0.20, 0.12), trim_wood=False,
+            hood_length=1.32, front_slope=39.0, rear_slope=36.0,
+            roof_curvature=0.038, fender_shape=0.60,
+            rear_body_architecture=0.50,
             cabin_front=0.70, cabin_rear=-1.30,
             engine_cover_material="trim.gloss",
             base_template="vehicle.sedan.standard",
         ),
         dict(
             id="vehicle.sedan.luxury", name="Atlas Sedan Luxury",
-            variant="Luxury", category="Sedan", body_style="sedan", doors=4,
-            seats=5,
-            description="Luxury variant with deep green metallic paint, chrome trim, "
-                        "wood dashboard inlay and tan leather upholstery.",
-            length=4.66, width=1.82, height=1.47, wheelbase=2.78, track=1.56,
+            variant="Luxury", category="Sedan", body_style="sedan",
+            body_category="sedan", doors=4, seats=5,
+            description="Executive luxury sedan with long rear deck, deep green "
+                        "metallic paint, chrome trim, wood inlay and tan leather.",
+            length=4.66, width=1.82, height=1.47, wheelbase=2.78,
+            front_overhang=0.93, rear_overhang=0.95,
+            track=1.56, front_track=1.56, rear_track=1.56,
             wheel_radius=0.35, wheel_width=0.235, ground_clearance=0.18,
             drive="FWD", engine="inline-4", transmission="automatic",
             wheel_design="multi", trim_wood=True,
             paint_hsv=(150.0, 0.55, 0.22), caliper_hsv=(0.0, 0.02, 0.75),
             leather_hsv=(32.0, 0.48, 0.46), interior_dark=False,
             cabin_front=0.70, cabin_rear=-1.34,
+            hood_length=1.34, front_slope=39.0, rear_slope=32.0,
+            roof_curvature=0.04, fender_shape=0.50,
+            rear_body_architecture=0.68,
+            engine_cover_material="trim.chrome",
             base_template="vehicle.sedan.standard",
         ),
         dict(
             id="vehicle.sportscoupe.standard", name="Veloce Sports Coupé",
-            variant="Standard", category="Sports Coupé", body_style="coupe",
-            doors=2, seats=4,
-            description="Low, wide two-door sports coupé with rear-wheel drive, "
-                        "longitudinal engine, rear differential and fastback roofline.",
-            length=4.40, width=1.88, height=1.28, wheelbase=2.58, track=1.62,
+            variant="Standard", category="Sports Coupé",
+            body_style="coupe", body_category="sportscoupe", doors=2,
+            seats=4,
+            description="Low, wide two-door sports coupé with long sculpted hood, "
+                        "compact two-seat cabin and fastback rear quarters.",
+            length=4.40, width=1.88, height=1.28, wheelbase=2.58,
+            front_overhang=0.95, rear_overhang=0.87,
+            track=1.63, front_track=1.62, rear_track=1.64,
             wheel_radius=0.355, wheel_width=0.265, ground_clearance=0.13,
-            drive="RWD", engine="V6", transmission="dual-clutch", wheel_design="multi",
-            performance_brakes=True,
+            drive="RWD", engine="V6", transmission="dual-clutch",
+            wheel_design="multi", performance_brakes=True,
             paint_hsv=(42.0, 0.85, 0.55), caliper_hsv=(0.0, 0.82, 0.42),
             leather_hsv=(0.0, 0.20, 0.10), trim_wood=False,
             cabin_front=0.45, cabin_rear=-1.15,
+            hood_length=1.42, front_slope=32.0, rear_slope=29.0,
+            roof_curvature=0.035, fender_shape=0.78,
+            rear_body_architecture=0.45,
             engine_cover_material="trim.gloss",
         ),
         dict(
-            id="vehicle.sportscoupe.performance", name="Veloce Sports Coupé Performance",
-            variant="Performance", category="Sports Coupé", body_style="coupe",
-            doors=2, seats=4,
-            description="Performance variant with wider rear tyres, larger brakes, "
+            id="vehicle.sportscoupe.performance",
+            name="Veloce Sports Coupé Performance", variant="Performance",
+            category="Sports Coupé", body_style="coupe",
+            body_category="sportscoupe", doors=2, seats=4,
+            description="Performance coupé with wider rear tyres, larger brakes, "
                         "graphite paint, dark wheels and race-striped trim.",
-            length=4.40, width=1.90, height=1.27, wheelbase=2.58, track=1.64,
+            length=4.40, width=1.90, height=1.27, wheelbase=2.58,
+            front_overhang=0.95, rear_overhang=0.87,
+            track=1.65, front_track=1.64, rear_track=1.66,
             wheel_radius=0.355, wheel_width=0.275, ground_clearance=0.12,
             front_wheel_radius=0.355, rear_wheel_radius=0.365,
             drive="RWD", engine="V6 twin-turbo", transmission="dual-clutch",
@@ -2537,38 +2625,116 @@ def vehicle_params():
             paint_hsv=(215.0, 0.18, 0.26), caliper_hsv=(42.0, 0.85, 0.52),
             leather_hsv=(0.0, 0.25, 0.08), trim_wood=False,
             cabin_front=0.45, cabin_rear=-1.15,
+            hood_length=1.44, front_slope=32.0, rear_slope=30.0,
+            roof_curvature=0.032, fender_shape=0.84,
+            rear_body_architecture=0.42,
             engine_cover_material="trim.chrome",
             base_template="vehicle.sportscoupe.standard",
         ),
         dict(
+            id="vehicle.stationwagon.standard", name="Atlas Touring Wagon",
+            variant="Standard", category="Station Wagon",
+            body_style="wagon", body_category="stationwagon", doors=5,
+            seats=5,
+            description="Extended-roof station wagon with long cargo glazing, "
+                        "steep integrated tailgate and three-window side band.",
+            length=4.80, width=1.84, height=1.50, wheelbase=2.85,
+            front_overhang=0.97, rear_overhang=0.98,
+            track=1.58, front_track=1.58, rear_track=1.58,
+            wheel_radius=0.345, wheel_width=0.235, ground_clearance=0.17,
+            drive="FWD", engine="inline-4", transmission="automatic",
+            wheel_design="multi",
+            paint_hsv=(202.0, 0.52, 0.34), caliper_hsv=(0.0, 0.25, 0.45),
+            leather_hsv=(24.0, 0.34, 0.18), trim_wood=True,
+            cabin_front=0.62, cabin_rear=-1.75,
+            hood_length=1.30, front_slope=33.0, rear_slope=64.0,
+            roof_curvature=0.04, fender_shape=0.50,
+            rear_body_architecture=0.60,
+            engine_cover_material="plastic.dark",
+        ),
+        dict(
             id="vehicle.suv.standard", name="Trailhead SUV", variant="Standard",
-            category="SUV", body_style="suv", doors=5, seats=5,
-            description="Five-door SUV with all-wheel drive, taller body, increased "
-                        "ground clearance, four-wheel drivetrain and upright tailgate.",
-            length=4.68, width=1.92, height=1.72, wheelbase=2.82, track=1.66,
+            category="SUV", body_style="suv", body_category="suv", doors=5,
+            seats=5,
+            description="Five-door SUV with elevated cabin, tall upright "
+                        "greenhouse, substantial sculpted arches, all-wheel drive "
+                        "and four-wheel drivetrain.",
+            length=4.68, width=1.92, height=1.72, wheelbase=2.82,
+            front_overhang=0.93, rear_overhang=0.93,
+            track=1.66, front_track=1.66, rear_track=1.66,
             wheel_radius=0.38, wheel_width=0.255, ground_clearance=0.24,
             drive="AWD", engine="inline-4 turbo", transmission="automatic",
             wheel_design="multi", performance_brakes=True,
             paint_hsv=(145.0, 0.42, 0.24), caliper_hsv=(0.0, 0.25, 0.45),
             leather_hsv=(28.0, 0.30, 0.22), trim_wood=False,
-            cabin_front=0.68, cabin_rear=-1.66,
+            cabin_front=0.62, cabin_rear=-1.75,
+            hood_length=1.30, front_slope=36.0, rear_slope=72.0,
+            roof_curvature=0.05, fender_shape=0.55,
+            rear_body_architecture=0.60,
             engine_cover_material="plastic.dark",
         ),
         dict(
             id="vehicle.suv.offroad", name="Trailhead SUV Off-road",
-            variant="Off-road", category="SUV", body_style="suv", doors=5,
-            seats=5,
-            description="Off-road variant with raised suspension, larger all-terrain "
-                        "tyres, skid plates, sand/olive paint and durable interior.",
-            length=4.68, width=1.94, height=1.78, wheelbase=2.82, track=1.68,
+            variant="Off-road", category="SUV", body_style="suv",
+            body_category="suv", doors=5, seats=5,
+            description="Off-road SUV with raised suspension, larger all-terrain "
+                        "tyres, skid plates, olive paint and durable interior.",
+            length=4.68, width=1.94, height=1.78, wheelbase=2.82,
+            front_overhang=0.93, rear_overhang=0.93,
+            track=1.68, front_track=1.68, rear_track=1.68,
             wheel_radius=0.40, wheel_width=0.27, ground_clearance=0.27,
             drive="AWD", engine="inline-4 turbo", transmission="automatic",
             wheel_design="multi", performance_brakes=False,
             paint_hsv=(78.0, 0.42, 0.28), caliper_hsv=(0.0, 0.20, 0.32),
             leather_hsv=(30.0, 0.35, 0.25), trim_wood=False,
-            cabin_front=0.68, cabin_rear=-1.66,
+            cabin_front=0.62, cabin_rear=-1.75,
+            hood_length=1.30, front_slope=35.0, rear_slope=73.0,
+            roof_curvature=0.05, fender_shape=0.62,
+            rear_body_architecture=0.58,
             engine_cover_material="plastic.dark",
             base_template="vehicle.suv.standard",
+        ),
+        dict(
+            id="vehicle.pickup.standard", name="Ridgecrest Pickup",
+            variant="Crew Cab", category="Pickup", body_style="pickup",
+            body_category="pickup", doors=5, seats=5,
+            description="Four-door crew-cab pickup with distinct cab and open "
+                        "cargo bed, sculpted bed walls, tailgate and chassis "
+                        "integration.",
+            length=5.35, width=1.98, height=1.84, wheelbase=3.30,
+            front_overhang=0.96, rear_overhang=1.09,
+            track=1.68, front_track=1.68, rear_track=1.68,
+            wheel_radius=0.40, wheel_width=0.275, ground_clearance=0.27,
+            drive="AWD", engine="V6", transmission="automatic",
+            wheel_design="multi", performance_brakes=True,
+            paint_hsv=(210.0, 0.48, 0.30), caliper_hsv=(0.0, 0.25, 0.45),
+            leather_hsv=(26.0, 0.32, 0.20), trim_wood=False,
+            cabin_front=0.70, cabin_rear=-0.42,
+            hood_length=1.42, front_slope=40.0, rear_slope=76.0,
+            roof_curvature=0.035, fender_shape=0.65,
+            rear_body_architecture=0.50,
+            engine_cover_material="plastic.dark",
+        ),
+        dict(
+            id="vehicle.supercar.standard", name="Apex Supercar",
+            variant="Standard", category="Supercar", body_style="supercar",
+            body_category="supercar", doors=2, seats=2,
+            description="Very low mid-engine supercar with sculpted high-haunch "
+                        "fenders, low teardrop cabin, long rear deck and "
+                        "aerodynamic wedge front fascia.",
+            length=4.55, width=1.98, height=1.16, wheelbase=2.66,
+            front_overhang=0.97, rear_overhang=0.92,
+            track=1.72, front_track=1.70, rear_track=1.74,
+            wheel_radius=0.36, wheel_width=0.295, ground_clearance=0.11,
+            drive="RWD", engine="V8", transmission="dual-clutch",
+            wheel_design="multi", performance_brakes=True,
+            paint_hsv=(0.0, 0.85, 0.58), caliper_hsv=(45.0, 0.85, 0.55),
+            leather_hsv=(0.0, 0.20, 0.09), trim_wood=False,
+            cabin_front=0.35, cabin_rear=-0.80,
+            hood_length=1.32, front_slope=24.0, rear_slope=18.0,
+            roof_curvature=0.035, fender_shape=0.92,
+            rear_body_architecture=0.50,
+            engine_cover_material="trim.chrome",
         ),
     ]
 
@@ -2922,7 +3088,7 @@ def build_scene():
             "description": "Independent Automotive Design & Engineering Studio: neutral "
                            "cyclorama, soft key/fill/rim studio lighting, seamless display "
                            "pad and the complete markup-free vehicle assembly library "
-                           "(sedan, sports coupé, SUV and variants).",
+                           "(hatchback, executive sedan, sports coupé, station wagon, SUV, pickup and supercar).",
             "engineVersion": "0.1.0",
             "createdUtc": "2026-12-29T00:00:00Z",
         },

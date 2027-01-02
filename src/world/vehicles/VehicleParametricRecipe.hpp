@@ -3,6 +3,8 @@
 #include <string>
 
 #include "src/core/io/GeoJsonValue.hpp"
+#include "src/world/vehicles/AutomotiveBodyCategory.hpp"
+#include "src/world/vehicles/AutomotiveBodyDesign.hpp"
 
 class JsonWriter;
 
@@ -12,7 +14,7 @@ class JsonWriter;
 // real regenerated component geometry/placements in
 // VehicleParametricGenerator. Constraints are validated before regeneration.
 struct VehicleParametricRecipe {
-    static constexpr int kVersion = 1;
+    static constexpr int kVersion = 2;
 
     int version = kVersion;
     float wheelbase = 2.75f;       // m, axle to axle
@@ -25,6 +27,19 @@ struct VehicleParametricRecipe {
     float groundClearance = 0.18f; // m, chassis underside above ground
     float wheelRadius = 0.34f;     // m, tyre radius
     float tireWidth = 0.235f;      // m, tyre section width
+
+    // Phase 14 automotive design controls (category-specific profiles).
+    AutomotiveBodyCategory bodyCategory = AutomotiveBodyCategory::Sedan;
+    float hoodLength = 1.30f;           // m, nose to windshield base
+    float cabinPosition = 0.0f;         // m, cabin longitudinal shift
+    float roofCurvature = 0.04f;        // m, roof/hood crown
+    float frontSlope = 38.0f;           // deg, windshield rake from horizontal
+    float rearSlope = 34.0f;            // deg, rear glass/tailgate rake
+    float fenderShape = 0.55f;          // 0..1 fender/haunch sculpting
+    float rearBodyArchitecture = 0.55f; // 0..1 trunk/deck/bed/hatch mix
+
+    AutomotiveBodyDesign bodyDesign() const;
+    void applyBodyDefaults(AutomotiveBodyCategory category);
 
     float length() const { return wheelbase + frontOverhang + rearOverhang; }
     // Axle Z positions in vehicle-local coordinates (front +Z).

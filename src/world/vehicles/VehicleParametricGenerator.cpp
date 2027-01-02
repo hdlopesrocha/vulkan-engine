@@ -8,6 +8,7 @@
 
 #include "src/core/io/DocumentJson.hpp"
 #include "src/world/vehicles/VehicleAssembly.hpp"
+#include "src/world/vehicles/AutomotiveBodyModel.hpp"
 #include "src/world/vehicles/VehicleCompatibility.hpp"
 
 namespace {
@@ -241,14 +242,28 @@ VehicleParametricGenerator::Result VehicleParametricGenerator::regenerate(
     VehicleDocument generated = referenceTemplate;
     generated.configuration = referenceTemplate.configuration;
     std::vector<VehicleComponent> newComponents = referenceTemplate.components;
+    const AutomotiveBodyDesign newBodyDesign = recipe.bodyDesign();
+    const AutomotiveBodyModel newBodyModel(newBodyDesign);
 
     for (size_t i = 0; i < newComponents.size(); ++i) {
         VehicleComponent& comp = newComponents[i];
-        if (!comp.isGroup() && comp.geometry.present()) {
+        const bool analyticBody =
+            !comp.isGroup() && comp.geometry.present() &&
+            comp.geometry.root.type == VehicleGeometry::Type::AutomotiveBody;
+        if (analyticBody) {
+            // Analytic body components are regenerated directly from the new
+            // design instead of wrapping their previous SDF in scale maps.
+            comp.geometry.root.automotiveDesign = newBodyDesign;
+            comp.geometry.syncSourceFromRoot();
+            if (!comp.geometry.validate(&result.error)) {
+                result.error = "component '" + comp.id + "': " + result.error;
+                return result;
+            }
+        } else if (!comp.isGroup() && comp.geometry.present()) {
             const VehicleComponent* templateComp = refAssembly.component(i);
+            (void)templateComp;
             const glm::vec3 localCenter =
                 approximateGeometryCenter(comp.geometry.root);
-            (void)templateComp;
             const glm::vec3 oldCenterWorld = oldWorld[i] + localCenter;
             const glm::vec3 newCenterWorld =
                 mapWorld(oldCenterWorld, zones[i], fronts[i]);
@@ -294,6 +309,38 @@ VehicleParametricGenerator::Result VehicleParametricGenerator::regenerate(
                        : glm::vec3(0.0f));
         comp.position = newWorld[i] - parentWorld;
         comp.scale = glm::vec3(1.0f);
+        if (analyticBody) {
+            // Re-centre analytic components on their new region bounds while
+            // keeping the design in vehicle coordinates: node.position is the
+            // component origin offset used by the SDF adapter.
+            const AutomotiveBodyRegion region =
+                comp.geometry.root.automotiveRegion;
+            const AutomotiveBodyModel::RegionBounds bounds =
+                newBodyModel.regionBounds(region);
+            glm::vec3 target = bounds.center;
+            glm::vec3 mappedPivotWorld(0.0f);
+            if (region == AutomotiveBodyRegion::HoodPanel) {
+                mappedPivotWorld = glm::vec3(0.0f, newBodyModel.hoodRearY(),
+                                             newBodyModel.cowlZ());
+            } else if (region == AutomotiveBodyRegion::TailgatePanel) {
+                mappedPivotWorld = glm::vec3(0.0f,
+                                             newBodyModel.beltRearY(),
+                                             newBodyModel.glassBaseZ());
+            }
+            comp.geometry.root.position = target;
+            comp.position = target - parentWorld;
+            comp.rotationDeg = glm::vec3(0.0f);
+            if (region == AutomotiveBodyRegion::HoodPanel ||
+                region == AutomotiveBodyRegion::TailgatePanel) {
+                comp.hasPivot = true;
+                comp.pivot = mappedPivotWorld - target;
+                comp.pivotAxis = glm::vec3(1.0f, 0.0f, 0.0f);
+                comp.anchors.clear();
+                comp.anchors["hinge"] = comp.pivot;
+            }
+            comp.geometry.syncSourceFromRoot();
+            continue;
+        }
         // Anchor/pivot local points follow the same dependency map.
         auto mapLocalPoint = [&](const glm::vec3& local) {
             return mapWorld(oldWorld[i] + local, zones[i], fronts[i]) -

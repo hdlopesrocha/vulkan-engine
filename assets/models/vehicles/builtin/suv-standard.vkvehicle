@@ -3,7 +3,7 @@
   "version": 1,
   "metadata": {
     "name": "Trailhead SUV",
-    "description": "Five-door SUV with all-wheel drive, taller body, increased ground clearance, four-wheel drivetrain and upright tailgate.",
+    "description": "Five-door SUV with elevated cabin, tall upright greenhouse, substantial sculpted arches, all-wheel drive and four-wheel drivetrain.",
     "engineVersion": "0.1.0",
     "createdUtc": "2026-12-29T00:00:00Z"
   },
@@ -27,7 +27,12 @@
       "height": 1.72,
       "wheelbase": 2.82,
       "trackWidth": 1.66,
+      "frontTrack": 1.66,
+      "rearTrack": 1.66,
+      "frontOverhang": 0.93,
+      "rearOverhang": 0.93,
       "groundClearance": 0.24,
+      "rideHeight": 0.24,
       "wheelRadius": 0.38,
       "frontWheelRadius": 0.38,
       "rearWheelRadius": 0.38,
@@ -41,13 +46,35 @@
     "transmission": "automatic",
     "variant": "Standard",
     "wheelDesign": "multi",
+    "parametric": {
+      "version": 2,
+      "category": "suv",
+      "length": 4.68,
+      "width": 1.92,
+      "height": 1.72,
+      "wheelbase": 2.82,
+      "frontOverhang": 0.93,
+      "rearOverhang": 0.93,
+      "frontTrack": 1.66,
+      "rearTrack": 1.66,
+      "wheelRadius": 0.38,
+      "tireWidth": 0.255,
+      "groundClearance": 0.24,
+      "hoodLength": 1.3,
+      "cabinPosition": 0.0,
+      "roofCurvature": 0.05,
+      "frontSlope": 36.0,
+      "rearSlope": 72.0,
+      "fenderShape": 0.55,
+      "rearBodyArchitecture": 0.6
+    },
     "sockets": {
       "grille.front": {
         "parent": "exterior",
         "position": [
           0.0,
-          0.66,
-          2.335
+          0.71424,
+          2.272
         ]
       },
       "steering.fl": {
@@ -359,16 +386,16 @@
       ],
       "painterScale": 1.0,
       "albedo": [
-        0.055,
-        0.085,
-        0.082
+        0.04,
+        0.065,
+        0.065
       ],
       "roughness": 0.035,
       "metallic": 0.0,
       "clearcoat": 0.0,
       "clearcoatRoughness": 0.08,
       "ior": 1.52,
-      "transmission": 0.78,
+      "transmission": 0.68,
       "thickness": 0.005,
       "microVariation": 0.0
     },
@@ -935,13 +962,13 @@
       "hsv": [
         40.0,
         0.06,
-        0.56
+        0.22
       ],
       "painterScale": 1.0,
       "albedo": [
-        0.25295,
-        0.23302,
-        0.2049
+        0.0331,
+        0.03007,
+        0.02721
       ],
       "roughness": 0.84,
       "metallic": 0.0,
@@ -1890,20 +1917,20 @@
         "type": "roundedBox",
         "position": [
           0.0,
-          0.26,
-          2.16
+          0.255,
+          1.86
         ],
         "rotationDeg": [
           0.0,
-          8.0,
+          5.0,
           0.0
         ],
         "half": [
-          0.42,
-          0.025,
-          0.22
+          0.36,
+          0.02,
+          0.14
         ],
-        "cornerRadius": 0.018000000000000002
+        "cornerRadius": 0.0162
       },
       "material": "metal.steel"
     },
@@ -1934,20 +1961,20 @@
         "type": "roundedBox",
         "position": [
           0.0,
-          0.26,
-          -2.12
+          0.255,
+          -1.88
         ],
         "rotationDeg": [
           0.0,
-          -8.0,
+          -5.0,
           0.0
         ],
         "half": [
-          0.4,
-          0.025,
-          0.18
+          0.34,
+          0.02,
+          0.13
         ],
-        "cornerRadius": 0.018000000000000002
+        "cornerRadius": 0.0162
       },
       "material": "metal.steel"
     },
@@ -1982,7 +2009,7 @@
       "parent": "exterior",
       "position": [
         0.0,
-        0.0,
+        0.8256,
         0.0
       ],
       "rotationDeg": [
@@ -1997,561 +2024,38 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.07,
+      "tile": 0.05,
       "geometry": {
-        "type": "union",
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.63,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.905,
-              0.28,
-              0.99
-            ],
-            "cornerRadius": 0.0675
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.835,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.915,
-              0.125,
-              2.24
-            ],
-            "cornerRadius": 0.0585
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.63,
-              2.04
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.905,
-              0.28,
-              0.2
-            ],
-            "cornerRadius": 0.0675
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.63,
-              -2.04
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.905,
-              0.28,
-              0.08
-            ],
-            "cornerRadius": 0.0675
-          }
-        ]
+        "type": "automotiveBody",
+        "region": "shell",
+        "position": [
+          0.0,
+          0.8256,
+          0.0
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
       },
       "material": "paint.body"
-    },
-    {
-      "id": "exterior.fender.front.left",
-      "name": "Front Fender Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.928,
-        0.74,
-        1.4
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.07,
-      "geometry": {
-        "type": "subtraction",
-        "children": [
-          {
-            "type": "smoothUnion",
-            "smoothness": 0.025,
-            "children": [
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.034,
-                  0.245,
-                  0.76
-                ],
-                "cornerRadius": 0.030600000000000002
-              },
-              {
-                "type": "roundedBox",
-                "position": [
-                  -0.01,
-                  0.155,
-                  0.0
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.026,
-                  0.075,
-                  0.7144
-                ],
-                "cornerRadius": 0.0234
-              }
-            ]
-          },
-          {
-            "type": "cylinder",
-            "position": [
-              0.0,
-              -0.36,
-              0.01
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              90.0
-            ],
-            "radius": 0.435,
-            "height": 0.5
-          }
-        ]
-      },
-      "material": "paint.body",
-      "anchors": {
-        "archCenter": [
-          0.0,
-          -0.36,
-          0.01
-        ]
-      }
-    },
-    {
-      "id": "exterior.fender.rear.left",
-      "name": "Rear Quarter Panel Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.928,
-        0.76,
-        -1.4
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.07,
-      "geometry": {
-        "type": "subtraction",
-        "children": [
-          {
-            "type": "smoothUnion",
-            "smoothness": 0.028,
-            "children": [
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.034,
-                  0.27,
-                  0.76
-                ],
-                "cornerRadius": 0.030600000000000002
-              },
-              {
-                "type": "roundedBox",
-                "position": [
-                  -0.01,
-                  0.17,
-                  0.04
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.026,
-                  0.075,
-                  0.6992
-                ],
-                "cornerRadius": 0.0234
-              }
-            ]
-          },
-          {
-            "type": "cylinder",
-            "position": [
-              0.0,
-              -0.38,
-              -0.01
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              90.0
-            ],
-            "radius": 0.435,
-            "height": 0.5
-          }
-        ]
-      },
-      "material": "paint.body",
-      "anchors": {
-        "archCenter": [
-          0.0,
-          -0.38,
-          -0.01
-        ]
-      }
-    },
-    {
-      "id": "exterior.side-skirt.left",
-      "name": "Side Skirt Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.93,
-        0.415,
-        0.0
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.05,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.026,
-          0.055,
-          0.92
-        ],
-        "cornerRadius": 0.022500000000000003
-      },
-      "material": "trim.dark"
-    },
-    {
-      "id": "exterior.fender.front.right",
-      "name": "Front Fender Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.928,
-        0.74,
-        1.4
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.07,
-      "geometry": {
-        "type": "subtraction",
-        "children": [
-          {
-            "type": "smoothUnion",
-            "smoothness": 0.025,
-            "children": [
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.034,
-                  0.245,
-                  0.76
-                ],
-                "cornerRadius": 0.030600000000000002
-              },
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.01,
-                  0.155,
-                  0.0
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.026,
-                  0.075,
-                  0.7144
-                ],
-                "cornerRadius": 0.0234
-              }
-            ]
-          },
-          {
-            "type": "cylinder",
-            "position": [
-              0.0,
-              -0.36,
-              0.01
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              90.0
-            ],
-            "radius": 0.435,
-            "height": 0.5
-          }
-        ]
-      },
-      "material": "paint.body",
-      "anchors": {
-        "archCenter": [
-          0.0,
-          -0.36,
-          0.01
-        ]
-      }
-    },
-    {
-      "id": "exterior.fender.rear.right",
-      "name": "Rear Quarter Panel Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.928,
-        0.76,
-        -1.4
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.07,
-      "geometry": {
-        "type": "subtraction",
-        "children": [
-          {
-            "type": "smoothUnion",
-            "smoothness": 0.028,
-            "children": [
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.034,
-                  0.27,
-                  0.76
-                ],
-                "cornerRadius": 0.030600000000000002
-              },
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.01,
-                  0.17,
-                  0.04
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.026,
-                  0.075,
-                  0.6992
-                ],
-                "cornerRadius": 0.0234
-              }
-            ]
-          },
-          {
-            "type": "cylinder",
-            "position": [
-              0.0,
-              -0.38,
-              -0.01
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              90.0
-            ],
-            "radius": 0.435,
-            "height": 0.5
-          }
-        ]
-      },
-      "material": "paint.body",
-      "anchors": {
-        "archCenter": [
-          0.0,
-          -0.38,
-          -0.01
-        ]
-      }
-    },
-    {
-      "id": "exterior.side-skirt.right",
-      "name": "Side Skirt Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.93,
-        0.415,
-        0.0
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.05,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.026,
-          0.055,
-          0.92
-        ],
-        "cornerRadius": 0.022500000000000003
-      },
-      "material": "trim.dark"
     },
     {
       "id": "exterior.roof",
@@ -2560,8 +2064,8 @@
       "parent": "exterior",
       "position": [
         0.0,
-        1.685,
-        -0.54
+        1.7,
+        -0.595
       ],
       "rotationDeg": [
         0.0,
@@ -2575,526 +2079,7 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.07,
-      "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.022,
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.87,
-              0.04,
-              0.8424
-            ],
-            "cornerRadius": 0.036000000000000004
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.012,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.79,
-              0.034,
-              0.74131
-            ],
-            "cornerRadius": 0.030600000000000002
-          }
-        ]
-      },
-      "material": "paint.body"
-    },
-    {
-      "id": "exterior.roof-rail.left",
-      "name": "Roof Rail Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.66,
-        1.765,
-        -0.54
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.022,
-          0.022,
-          0.72446
-        ],
-        "cornerRadius": 0.0162
-      },
-      "material": "metal.steel"
-    },
-    {
-      "id": "exterior.crossbar.left",
-      "name": "Roof Rack Crossbar Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.0,
-        1.78,
-        -0.22
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.66,
-          0.014,
-          0.018
-        ],
-        "cornerRadius": 0.0108
-      },
-      "material": "metal.steel"
-    },
-    {
-      "id": "exterior.roof-rail.right",
-      "name": "Roof Rail Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.66,
-        1.765,
-        -0.54
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.022,
-          0.022,
-          0.72446
-        ],
-        "cornerRadius": 0.0162
-      },
-      "material": "metal.steel"
-    },
-    {
-      "id": "exterior.crossbar.right",
-      "name": "Roof Rack Crossbar Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.0,
-        1.78,
-        -0.86
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.66,
-          0.014,
-          0.018
-        ],
-        "cornerRadius": 0.0108
-      },
-      "material": "metal.steel"
-    },
-    {
-      "id": "exterior.cabin-frame",
-      "name": "Cabin Pillars and Frame",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.07,
-      "geometry": {
-        "type": "union",
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              -0.885,
-              1.645,
-              -0.49
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.032,
-              0.032,
-              1.1466
-            ],
-            "cornerRadius": 0.019799999999999998
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              -0.86,
-              1.31,
-              0.665
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.034,
-              0.3432,
-              0.05
-            ],
-            "cornerRadius": 0.0234
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              -0.86,
-              1.31,
-              -1.615
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.042,
-              0.3432,
-              0.07
-            ],
-            "cornerRadius": 0.027
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              -0.875,
-              1.31,
-              0.02
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.032,
-              0.33,
-              0.038
-            ],
-            "cornerRadius": 0.019799999999999998
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.885,
-              1.645,
-              -0.49
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.032,
-              0.032,
-              1.1466
-            ],
-            "cornerRadius": 0.019799999999999998
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.86,
-              1.31,
-              0.665
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.034,
-              0.3432,
-              0.05
-            ],
-            "cornerRadius": 0.0234
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.86,
-              1.31,
-              -1.615
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.042,
-              0.3432,
-              0.07
-            ],
-            "cornerRadius": 0.027
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.875,
-              1.31,
-              0.02
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.032,
-              0.33,
-              0.038
-            ],
-            "cornerRadius": 0.019799999999999998
-          }
-        ]
-      },
-      "material": "paint.body"
-    },
-    {
-      "id": "exterior.windshield",
-      "name": "Front Windshield",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.0,
-        1.51,
-        0.504
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "material": "glass.tinted",
-      "geometry": {
-        "type": "transform",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          32.0,
-          0.0
-        ],
-        "scale": 1.0,
-        "child": {
-          "type": "roundedBox",
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotationDeg": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "half": [
-            0.76,
-            0.03,
-            0.32
-          ],
-          "cornerRadius": 0.027
-        }
-      }
-    },
-    {
-      "id": "exterior.rear-window",
-      "name": "Rear Windshield",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.0,
-        1.54,
-        -1.495
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "transform",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          -24.0,
-          0.0
-        ],
-        "scale": 1.0,
-        "child": {
-          "type": "roundedBox",
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotationDeg": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "half": [
-            0.72,
-            0.03,
-            0.3
-          ],
-          "cornerRadius": 0.027
-        }
-      },
-      "material": "glass.tinted"
+      "tile": 0.05
     },
     {
       "id": "exterior.bonnet",
@@ -3103,8 +2088,8 @@
       "parent": "exterior",
       "position": [
         0.0,
-        1.08,
-        1.33
+        1.1228,
+        1.69
       ],
       "rotationDeg": [
         0.0,
@@ -3118,63 +2103,35 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.07,
+      "tile": 0.05,
       "geometry": {
-        "type": "transform",
+        "type": "automotiveBody",
+        "region": "hoodPanel",
         "position": [
           0.0,
-          0.0,
-          0.0
+          1.1228,
+          1.69
         ],
-        "rotationDeg": [
-          0.0,
-          3.0,
-          0.0
-        ],
-        "scale": 1.0,
-        "child": {
-          "type": "smoothUnion",
-          "smoothness": 0.025,
-          "children": [
-            {
-              "type": "roundedBox",
-              "position": [
-                0.0,
-                0.0,
-                0.0
-              ],
-              "rotationDeg": [
-                0.0,
-                0.0,
-                0.0
-              ],
-              "half": [
-                0.91,
-                0.032,
-                0.77
-              ],
-              "cornerRadius": 0.028800000000000003
-            },
-            {
-              "type": "roundedBox",
-              "position": [
-                0.0,
-                0.025,
-                0.0
-              ],
-              "rotationDeg": [
-                0.0,
-                0.0,
-                0.0
-              ],
-              "half": [
-                0.76,
-                0.022,
-                0.7084
-              ],
-              "cornerRadius": 0.019799999999999998
-            }
-          ]
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
         }
       },
       "material": "paint.body",
@@ -3183,8 +2140,8 @@
       ],
       "pivot": [
         0.0,
-        0.0,
-        -0.77
+        0.02,
+        -0.65
       ],
       "pivotAxis": [
         1.0,
@@ -3192,17 +2149,197 @@
         0.0
       ],
       "anchors": {
-        "hingeRear": [
+        "hinge": [
           0.0,
-          0.0,
-          -0.77
-        ],
-        "latchFront": [
-          0.0,
-          0.0,
-          0.77
+          0.02,
+          -0.65
         ]
       }
+    },
+    {
+      "id": "exterior.boot-lid",
+      "name": "Boot Lid / Tailgate",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        0.0,
+        1.08358,
+        -2.045
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.05,
+      "geometry": {
+        "type": "automotiveBody",
+        "region": "tailgatePanel",
+        "position": [
+          0.0,
+          1.08358,
+          -2.045
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
+      },
+      "material": "paint.body",
+      "tags": [
+        "panel:boot"
+      ],
+      "pivot": [
+        0.0,
+        0.09422,
+        -0.205
+      ],
+      "pivotAxis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "anchors": {
+        "hinge": [
+          0.0,
+          0.09422,
+          -0.205
+        ]
+      }
+    },
+    {
+      "id": "exterior.windshield",
+      "name": "Front Windshield",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        0.0,
+        1.424,
+        0.62
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.03,
+      "geometry": {
+        "type": "automotiveBody",
+        "region": "windshield",
+        "position": [
+          0.0,
+          1.424,
+          0.62
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
+      },
+      "material": "glass.tinted"
+    },
+    {
+      "id": "exterior.rear-window",
+      "name": "Rear Windshield",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        0.0,
+        1.3648,
+        -1.875
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.03,
+      "geometry": {
+        "type": "automotiveBody",
+        "region": "rearWindow",
+        "position": [
+          0.0,
+          1.3648,
+          -1.875
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
+      },
+      "material": "glass.tinted"
     },
     {
       "id": "exterior.front-bumper",
@@ -3211,7 +2348,7 @@
       "parent": "exterior",
       "position": [
         0.0,
-        0.5,
+        0.7343,
         2.28
       ],
       "rotationDeg": [
@@ -3226,62 +2363,17 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.07,
-      "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.05,
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.945,
-              0.135,
-              0.13
-            ],
-            "cornerRadius": 0.081
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              -0.085,
-              0.035
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.5952,
-              0.065,
-              0.12
-            ],
-            "cornerRadius": 0.045000000000000005
-          }
-        ]
-      },
-      "material": "paint.body"
+      "tile": 0.05
     },
     {
-      "id": "exterior.front-splitter",
-      "name": "Front Lower Splitter",
+      "id": "exterior.rear-bumper",
+      "name": "Rear Bumper",
       "category": "Exterior",
       "parent": "exterior",
       "position": [
         0.0,
-        0.31,
-        2.3
+        0.7789,
+        -2.28
       ],
       "rotationDeg": [
         0.0,
@@ -3295,27 +2387,7 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.04,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.9,
-          0.03,
-          0.08
-        ],
-        "cornerRadius": 0.018000000000000002
-      },
-      "material": "trim.gloss"
+      "tile": 0.05
     },
     {
       "id": "exterior.grille",
@@ -3324,8 +2396,8 @@
       "parent": "exterior",
       "position": [
         0.0,
-        0.66,
-        2.335
+        0.71424,
+        2.292
       ],
       "rotationDeg": [
         0.0,
@@ -3339,7 +2411,7 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.035,
+      "tile": 0.03,
       "geometry": {
         "type": "subtraction",
         "children": [
@@ -3356,111 +2428,106 @@
               0.0
             ],
             "half": [
-              0.38,
-              0.09,
-              0.035
+              0.336,
+              0.088,
+              0.03
             ],
-            "cornerRadius": 0.027
+            "cornerRadius": 0.022500000000000003
           },
           {
-            "type": "union",
-            "children": [
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.0,
-                  -0.06,
-                  0.02
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.375,
-                  0.01,
-                  0.012
-                ],
-                "cornerRadius": 0.0036000000000000003
-              },
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.0,
-                  -0.03,
-                  0.02
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.375,
-                  0.01,
-                  0.012
-                ],
-                "cornerRadius": 0.0036000000000000003
-              },
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.0,
-                  0.0,
-                  0.02
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.375,
-                  0.01,
-                  0.012
-                ],
-                "cornerRadius": 0.0036000000000000003
-              },
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.0,
-                  0.03,
-                  0.02
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.375,
-                  0.01,
-                  0.012
-                ],
-                "cornerRadius": 0.0036000000000000003
-              },
-              {
-                "type": "roundedBox",
-                "position": [
-                  0.0,
-                  0.06,
-                  0.02
-                ],
-                "rotationDeg": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "half": [
-                  0.375,
-                  0.01,
-                  0.012
-                ],
-                "cornerRadius": 0.0036000000000000003
-              }
-            ]
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.05456,
+              0.016
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.31584,
+              0.009,
+              0.045
+            ],
+            "cornerRadius": 0.0036000000000000003
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.02728,
+              0.016
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.31584,
+              0.009,
+              0.045
+            ],
+            "cornerRadius": 0.0036000000000000003
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.0,
+              0.016
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.31584,
+              0.009,
+              0.045
+            ],
+            "cornerRadius": 0.0036000000000000003
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.02728,
+              0.016
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.31584,
+              0.009,
+              0.045
+            ],
+            "cornerRadius": 0.0036000000000000003
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.05456,
+              0.016
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.31584,
+              0.009,
+              0.045
+            ],
+            "cornerRadius": 0.0036000000000000003
           }
         ]
       },
@@ -3474,8 +2541,8 @@
       "parent": "exterior",
       "position": [
         0.0,
-        0.66,
-        2.354
+        0.71424,
+        2.28
       ],
       "rotationDeg": [
         0.0,
@@ -3489,7 +2556,7 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.035,
+      "tile": 0.025,
       "geometry": {
         "type": "union",
         "children": [
@@ -3497,7 +2564,7 @@
             "type": "roundedBox",
             "position": [
               0.0,
-              0.08,
+              0.1,
               0.0
             ],
             "rotationDeg": [
@@ -3506,17 +2573,55 @@
               0.0
             ],
             "half": [
-              0.4,
+              0.361,
+              0.014,
+              0.018
+            ],
+            "cornerRadius": 0.009000000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              -0.1,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.361,
+              0.014,
+              0.018
+            ],
+            "cornerRadius": 0.009000000000000001
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              -0.348,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
               0.016,
-              0.026
+              0.1,
+              0.018
             ],
-            "cornerRadius": 0.0108
+            "cornerRadius": 0.009000000000000001
           },
           {
             "type": "roundedBox",
             "position": [
+              0.348,
               0.0,
-              -0.08,
               0.0
             ],
             "rotationDeg": [
@@ -3525,287 +2630,25 @@
               0.0
             ],
             "half": [
-              0.4,
               0.016,
-              0.026
+              0.1,
+              0.018
             ],
-            "cornerRadius": 0.0108
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              -0.386,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.018,
-              0.085,
-              0.026
-            ],
-            "cornerRadius": 0.0108
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.386,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.018,
-              0.085,
-              0.026
-            ],
-            "cornerRadius": 0.0108
+            "cornerRadius": 0.009000000000000001
           }
         ]
       },
       "material": "trim.chrome"
     },
     {
-      "id": "exterior.headlight.left",
-      "name": "Headlight Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.66,
-        0.7,
-        2.31
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.02,
-        "children": [
-          {
-            "type": "ellipsoid",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "radii": [
-              0.19,
-              0.062,
-              0.045
-            ]
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              -0.01,
-              0.0,
-              0.015
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.155,
-              0.045,
-              0.035
-            ],
-            "cornerRadius": 0.022500000000000003
-          }
-        ]
-      },
-      "material": "light.head"
-    },
-    {
-      "id": "exterior.indicator.front.left",
-      "name": "Front Indicator Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.87,
-        0.66,
-        2.3
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.055,
-          0.045,
-          0.035
-        ],
-        "cornerRadius": 0.018000000000000002
-      },
-      "material": "light.amber"
-    },
-    {
-      "id": "exterior.headlight.right",
-      "name": "Headlight Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.66,
-        0.7,
-        2.31
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.02,
-        "children": [
-          {
-            "type": "ellipsoid",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "radii": [
-              0.19,
-              0.062,
-              0.045
-            ]
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.01,
-              0.0,
-              0.015
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.155,
-              0.045,
-              0.035
-            ],
-            "cornerRadius": 0.022500000000000003
-          }
-        ]
-      },
-      "material": "light.head"
-    },
-    {
-      "id": "exterior.indicator.front.right",
-      "name": "Front Indicator Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.87,
-        0.66,
-        2.3
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.055,
-          0.045,
-          0.035
-        ],
-        "cornerRadius": 0.018000000000000002
-      },
-      "material": "light.amber"
-    },
-    {
-      "id": "exterior.front-plate",
-      "name": "Front Registration Plate Area",
+      "id": "exterior.intake-panel",
+      "name": "Lower Front Intake",
       "category": "Exterior",
       "parent": "exterior",
       "position": [
         0.0,
-        0.48,
-        2.415
+        0.48023,
+        2.265
       ],
       "rotationDeg": [
         0.0,
@@ -3821,52 +2664,8 @@
       "enabled": true,
       "tile": 0.03,
       "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.23,
-          0.055,
-          0.012
-        ],
-        "cornerRadius": 0.007200000000000001
-      },
-      "material": "plate.white"
-    },
-    {
-      "id": "exterior.rear-bumper",
-      "name": "Rear Bumper",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.0,
-        0.5,
-        -2.28
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.07,
-      "geometry": {
         "type": "smoothUnion",
-        "smoothness": 0.05,
+        "smoothness": 0.02,
         "children": [
           {
             "type": "roundedBox",
@@ -3881,18 +2680,18 @@
               0.0
             ],
             "half": [
-              0.945,
-              0.135,
-              0.13
+              0.4608,
+              0.045,
+              0.035
             ],
-            "cornerRadius": 0.081
+            "cornerRadius": 0.022500000000000003
           },
           {
             "type": "roundedBox",
             "position": [
               0.0,
-              -0.085,
-              -0.03
+              -0.012,
+              0.008
             ],
             "rotationDeg": [
               0.0,
@@ -3900,15 +2699,435 @@
               0.0
             ],
             "half": [
-              0.5952,
-              0.06,
-              0.12
+              0.3648,
+              0.028,
+              0.03
             ],
-            "cornerRadius": 0.045000000000000005
+            "cornerRadius": 0.018000000000000002
           }
         ]
       },
-      "material": "paint.body"
+      "material": "trim.dark"
+    },
+    {
+      "id": "exterior.headlight.left",
+      "name": "Headlight Left",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        -0.48,
+        0.92819,
+        2.235
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.025,
+      "geometry": {
+        "type": "transform",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotationDeg": [
+          0.0,
+          -24.0,
+          0.0
+        ],
+        "scale": 1.0,
+        "child": {
+          "type": "smoothUnion",
+          "smoothness": 0.018,
+          "children": [
+            {
+              "type": "roundedBox",
+              "position": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "half": [
+                0.168,
+                0.038,
+                0.075
+              ],
+              "cornerRadius": 0.027
+            },
+            {
+              "type": "roundedBox",
+              "position": [
+                -0.025,
+                0.0,
+                -0.028
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "half": [
+                0.1104,
+                0.022,
+                0.052
+              ],
+              "cornerRadius": 0.018000000000000002
+            }
+          ]
+        }
+      },
+      "material": "light.head"
+    },
+    {
+      "id": "exterior.taillight.left",
+      "name": "Tail Light Left",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        -0.4608,
+        0.9978,
+        -2.255
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.025,
+      "geometry": {
+        "type": "transform",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotationDeg": [
+          0.0,
+          18.0,
+          0.0
+        ],
+        "scale": 1.0,
+        "child": {
+          "type": "smoothUnion",
+          "smoothness": 0.016,
+          "children": [
+            {
+              "type": "roundedBox",
+              "position": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "half": [
+                0.1776,
+                0.044,
+                0.042
+              ],
+              "cornerRadius": 0.0252
+            },
+            {
+              "type": "roundedBox",
+              "position": [
+                -0.025,
+                0.0,
+                0.014
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "half": [
+                0.1248,
+                0.024,
+                0.035
+              ],
+              "cornerRadius": 0.0162
+            }
+          ]
+        }
+      },
+      "material": "light.tail"
+    },
+    {
+      "id": "exterior.headlight.right",
+      "name": "Headlight Right",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        0.48,
+        0.92819,
+        2.235
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.025,
+      "geometry": {
+        "type": "transform",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotationDeg": [
+          0.0,
+          24.0,
+          0.0
+        ],
+        "scale": 1.0,
+        "child": {
+          "type": "smoothUnion",
+          "smoothness": 0.018,
+          "children": [
+            {
+              "type": "roundedBox",
+              "position": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "half": [
+                0.168,
+                0.038,
+                0.075
+              ],
+              "cornerRadius": 0.027
+            },
+            {
+              "type": "roundedBox",
+              "position": [
+                0.025,
+                0.0,
+                -0.028
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "half": [
+                0.1104,
+                0.022,
+                0.052
+              ],
+              "cornerRadius": 0.018000000000000002
+            }
+          ]
+        }
+      },
+      "material": "light.head"
+    },
+    {
+      "id": "exterior.taillight.right",
+      "name": "Tail Light Right",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        0.4608,
+        0.9978,
+        -2.255
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.025,
+      "geometry": {
+        "type": "transform",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotationDeg": [
+          0.0,
+          -18.0,
+          0.0
+        ],
+        "scale": 1.0,
+        "child": {
+          "type": "smoothUnion",
+          "smoothness": 0.016,
+          "children": [
+            {
+              "type": "roundedBox",
+              "position": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "half": [
+                0.1776,
+                0.044,
+                0.042
+              ],
+              "cornerRadius": 0.0252
+            },
+            {
+              "type": "roundedBox",
+              "position": [
+                0.025,
+                0.0,
+                0.014
+              ],
+              "rotationDeg": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "half": [
+                0.1248,
+                0.024,
+                0.035
+              ],
+              "cornerRadius": 0.0162
+            }
+          ]
+        }
+      },
+      "material": "light.tail"
+    },
+    {
+      "id": "exterior.front-plate",
+      "name": "Front Registration Plate Area",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        0.0,
+        0.57384,
+        2.305
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.028,
+      "geometry": {
+        "type": "roundedBox",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "half": [
+          0.21,
+          0.046,
+          0.013
+        ],
+        "cornerRadius": 0.007200000000000001
+      },
+      "material": "plate.white"
+    },
+    {
+      "id": "exterior.rear-plate",
+      "name": "Rear Registration Plate Area",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        0.0,
+        0.6,
+        -2.325
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.028,
+      "geometry": {
+        "type": "roundedBox",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "half": [
+          0.21,
+          0.05,
+          0.013
+        ],
+        "cornerRadius": 0.007200000000000001
+      },
+      "material": "plate.white"
     },
     {
       "id": "exterior.rear-diffuser",
@@ -3917,8 +3136,77 @@
       "parent": "exterior",
       "position": [
         0.0,
-        0.31,
-        -2.28
+        0.465,
+        -2.245
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.035,
+      "geometry": {
+        "type": "smoothUnion",
+        "smoothness": 0.02,
+        "children": [
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.528,
+              0.045,
+              0.055
+            ],
+            "cornerRadius": 0.022500000000000003
+          },
+          {
+            "type": "roundedBox",
+            "position": [
+              0.0,
+              0.038,
+              -0.005
+            ],
+            "rotationDeg": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "half": [
+              0.384,
+              0.028,
+              0.045
+            ],
+            "cornerRadius": 0.018000000000000002
+          }
+        ]
+      },
+      "material": "trim.dark"
+    },
+    {
+      "id": "exterior.side-skirt.left",
+      "name": "Side Skirt Left",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        -0.9024,
+        0.345,
+        0.0
       ],
       "rotationDeg": [
         0.0,
@@ -3946,23 +3234,23 @@
           0.0
         ],
         "half": [
-          0.86,
-          0.05,
-          0.07
+          0.022,
+          0.04,
+          0.81
         ],
-        "cornerRadius": 0.022500000000000003
+        "cornerRadius": 0.018000000000000002
       },
       "material": "trim.dark"
     },
     {
-      "id": "exterior.boot-lid",
-      "name": "Boot Lid / Tailgate",
+      "id": "exterior.side-skirt.right",
+      "name": "Side Skirt Right",
       "category": "Exterior",
       "parent": "exterior",
       "position": [
-        0.0,
-        1.29,
-        -2.25
+        0.9024,
+        0.345,
+        0.0
       ],
       "rotationDeg": [
         0.0,
@@ -3976,154 +3264,7 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.07,
-      "geometry": {
-        "type": "transform",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          -8.0,
-          0.0
-        ],
-        "scale": 1.0,
-        "child": {
-          "type": "roundedBox",
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotationDeg": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "half": [
-            0.78,
-            0.31,
-            0.045
-          ],
-          "cornerRadius": 0.0405
-        }
-      },
-      "material": "paint.body",
-      "tags": [
-        "panel:boot"
-      ],
-      "pivot": [
-        0.0,
-        0.28,
-        0.0
-      ],
-      "pivotAxis": [
-        1.0,
-        0.0,
-        0.0
-      ],
-      "anchors": {
-        "hinge": [
-          0.0,
-          0.28,
-          0.0
-        ]
-      }
-    },
-    {
-      "id": "exterior.taillight.left",
-      "name": "Tail Light Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.71,
-        0.91,
-        -2.245
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.015,
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.155,
-              0.05,
-              0.026
-            ],
-            "cornerRadius": 0.022500000000000003
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.05,
-              0.0,
-              0.012
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.085,
-              0.031,
-              0.022
-            ],
-            "cornerRadius": 0.0162
-          }
-        ]
-      },
-      "material": "light.tail"
-    },
-    {
-      "id": "exterior.indicator.rear.left",
-      "name": "Rear Indicator Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.895,
-        0.91,
-        -2.24
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
+      "tile": 0.04,
       "geometry": {
         "type": "roundedBox",
         "position": [
@@ -4137,214 +3278,101 @@
           0.0
         ],
         "half": [
-          0.045,
-          0.035,
-          0.024
-        ],
-        "cornerRadius": 0.0135
-      },
-      "material": "light.amber"
-    },
-    {
-      "id": "exterior.taillight.right",
-      "name": "Tail Light Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.71,
-        0.91,
-        -2.245
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.015,
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.155,
-              0.05,
-              0.026
-            ],
-            "cornerRadius": 0.022500000000000003
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              -0.05,
-              0.0,
-              0.012
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.085,
-              0.031,
-              0.022
-            ],
-            "cornerRadius": 0.0162
-          }
-        ]
-      },
-      "material": "light.tail"
-    },
-    {
-      "id": "exterior.indicator.rear.right",
-      "name": "Rear Indicator Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.895,
-        0.91,
-        -2.24
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.045,
-          0.035,
-          0.024
-        ],
-        "cornerRadius": 0.0135
-      },
-      "material": "light.amber"
-    },
-    {
-      "id": "exterior.rear-plate",
-      "name": "Rear Registration Plate Area",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.0,
-        0.6,
-        -2.412
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.03,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.21,
-          0.052,
-          0.01
-        ],
-        "cornerRadius": 0.007200000000000001
-      },
-      "material": "plate.white"
-    },
-    {
-      "id": "exterior.rear-reverse-light",
-      "name": "Rear Reverse Light",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.0,
-        0.53,
-        -2.413
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.065,
           0.022,
-          0.01
+          0.04,
+          0.81
         ],
-        "cornerRadius": 0.009000000000000001
+        "cornerRadius": 0.018000000000000002
       },
-      "material": "light.white"
+      "material": "trim.dark"
+    },
+    {
+      "id": "exterior.roof-rail.left",
+      "name": "Roof Rail Left",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        -0.66,
+        1.745,
+        -0.565
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.035,
+      "geometry": {
+        "type": "roundedBox",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "half": [
+          0.022,
+          0.022,
+          0.9243
+        ],
+        "cornerRadius": 0.0162
+      },
+      "material": "metal.steel"
+    },
+    {
+      "id": "exterior.roof-rail.right",
+      "name": "Roof Rail Right",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        0.66,
+        1.745,
+        -0.565
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.035,
+      "geometry": {
+        "type": "roundedBox",
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotationDeg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "half": [
+          0.022,
+          0.022,
+          0.9243
+        ],
+        "cornerRadius": 0.0162
+      },
+      "material": "metal.steel"
     },
     {
       "id": "exterior.door.front-left",
@@ -4353,8 +3381,8 @@
       "parent": "exterior",
       "position": [
         -0.925,
-        0.82,
-        0.24
+        0.906,
+        0.1223
       ],
       "rotationDeg": [
         0.0,
@@ -4376,7 +3404,7 @@
       "pivot": [
         0.0,
         0.0,
-        0.42
+        0.4727
       ],
       "pivotAxis": [
         0.0,
@@ -4387,12 +3415,12 @@
         "hinge": [
           0.0,
           0.0,
-          0.42
+          0.4727
         ],
         "handle": [
           0.0,
           0.07,
-          -0.3024
+          -0.34034
         ]
       }
     },
@@ -4418,52 +3446,93 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.055,
+      "tile": 0.05,
       "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.025,
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.022,
-              0.2,
-              0.395
-            ],
-            "cornerRadius": 0.019799999999999998
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              -0.012,
-              0.1,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.016,
-              0.06,
-              0.378
-            ],
-            "cornerRadius": 0.014400000000000001
-          }
-        ]
+        "type": "automotiveBody",
+        "region": "doorFrontLeft",
+        "position": [
+          -0.925,
+          0.906,
+          0.1223
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
       },
       "material": "paint.body"
+    },
+    {
+      "id": "exterior.door.front-left.window",
+      "name": "Front Left Door Window Glass",
+      "category": "Exterior",
+      "parent": "exterior.door.front-left",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.03,
+      "geometry": {
+        "type": "automotiveBody",
+        "region": "sideFrontLeft",
+        "position": [
+          -0.925,
+          0.906,
+          0.1223
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
+      },
+      "material": "glass.tinted"
     },
     {
       "id": "exterior.door.front-left.handle",
@@ -4473,7 +3542,7 @@
       "position": [
         -0.03,
         0.085,
-        -0.2604
+        -0.29307
       ],
       "rotationDeg": [
         0.0,
@@ -4510,124 +3579,12 @@
       "material": "metal.chrome"
     },
     {
-      "id": "exterior.door.front-left.window",
-      "name": "Front Left Door Window Glass",
-      "category": "Exterior",
-      "parent": "exterior.door.front-left",
-      "position": [
-        0.06,
-        0.63,
-        -0.02
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.024,
-          0.17,
-          0.3192
-        ],
-        "cornerRadius": 0.0216
-      },
-      "material": "glass.tinted"
-    },
-    {
-      "id": "exterior.door.front-left.window-frame",
-      "name": "Front Left Door Window Frame",
-      "category": "Exterior",
-      "parent": "exterior.door.front-left",
-      "position": [
-        0.055,
-        0.63,
-        -0.02
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "subtraction",
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.026,
-              0.215,
-              0.3696
-            ],
-            "cornerRadius": 0.0234
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.032,
-              0.17,
-              0.3192
-            ],
-            "cornerRadius": 0.028800000000000003
-          }
-        ]
-      },
-      "material": "trim.dark"
-    },
-    {
       "id": "exterior.door.front-left.card",
       "name": "Front Left Door Interior Trim Panel",
       "category": "Interior",
       "parent": "exterior.door.front-left",
       "position": [
-        0.042,
+        0.1064,
         -0.02,
         -0.02
       ],
@@ -4661,16 +3618,16 @@
               0.0
             ],
             "half": [
-              0.018,
+              0.014,
               0.2,
-              0.38
+              0.4327
             ],
-            "cornerRadius": 0.0162
+            "cornerRadius": 0.0126
           },
           {
             "type": "roundedBox",
             "position": [
-              0.035,
+              0.025,
               -0.1,
               0.0
             ],
@@ -4680,11 +3637,11 @@
               0.0
             ],
             "half": [
-              0.028,
+              0.02,
               0.05,
-              0.252
+              0.28362
             ],
-            "cornerRadius": 0.0252
+            "cornerRadius": 0.018000000000000002
           }
         ]
       },
@@ -4696,7 +3653,7 @@
       "category": "Interior",
       "parent": "exterior.door.front-left",
       "position": [
-        0.08,
+        0.1464,
         -0.07,
         -0.04
       ],
@@ -4726,9 +3683,9 @@
           0.0
         ],
         "half": [
-          0.035,
+          0.03,
           0.028,
-          0.2184
+          0.2458
         ],
         "cornerRadius": 0.018000000000000002
       },
@@ -4740,9 +3697,9 @@
       "category": "Interior",
       "parent": "exterior.door.front-left",
       "position": [
-        0.062,
+        0.1284,
         -0.16,
-        0.231
+        0.25999
       ],
       "rotationDeg": [
         0.0,
@@ -4769,7 +3726,7 @@
           0.0,
           90.0
         ],
-        "majorRadius": 0.055,
+        "majorRadius": 0.05,
         "minorRadius": 0.01
       },
       "material": "trim.dark"
@@ -4780,7 +3737,7 @@
       "category": "Interior",
       "parent": "exterior.door.front-left",
       "position": [
-        0.075,
+        0.1384,
         -0.035,
         -0.04
       ],
@@ -4824,9 +3781,9 @@
       "category": "Interior",
       "parent": "exterior.door.front-left",
       "position": [
-        0.06,
+        0.1264,
         -0.145,
-        -0.147
+        -0.16544
       ],
       "rotationDeg": [
         0.0,
@@ -4854,9 +3811,9 @@
           0.0
         ],
         "half": [
-          0.028,
+          0.024,
           0.055,
-          0.1596
+          0.17963
         ],
         "cornerRadius": 0.018000000000000002
       },
@@ -4870,7 +3827,7 @@
       "position": [
         -0.11,
         0.25,
-        0.3276
+        0.36871
       ],
       "rotationDeg": [
         0.0,
@@ -5005,8 +3962,8 @@
       "parent": "exterior",
       "position": [
         0.925,
-        0.82,
-        0.24
+        0.906,
+        0.1223
       ],
       "rotationDeg": [
         0.0,
@@ -5028,7 +3985,7 @@
       "pivot": [
         0.0,
         0.0,
-        0.42
+        0.4727
       ],
       "pivotAxis": [
         0.0,
@@ -5039,12 +3996,12 @@
         "hinge": [
           0.0,
           0.0,
-          0.42
+          0.4727
         ],
         "handle": [
           0.0,
           0.07,
-          -0.3024
+          -0.34034
         ]
       }
     },
@@ -5070,52 +4027,93 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.055,
+      "tile": 0.05,
       "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.025,
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.022,
-              0.2,
-              0.395
-            ],
-            "cornerRadius": 0.019799999999999998
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.012,
-              0.1,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.016,
-              0.06,
-              0.378
-            ],
-            "cornerRadius": 0.014400000000000001
-          }
-        ]
+        "type": "automotiveBody",
+        "region": "doorFrontRight",
+        "position": [
+          0.925,
+          0.906,
+          0.1223
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
       },
       "material": "paint.body"
+    },
+    {
+      "id": "exterior.door.front-right.window",
+      "name": "Front Right Door Window Glass",
+      "category": "Exterior",
+      "parent": "exterior.door.front-right",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.03,
+      "geometry": {
+        "type": "automotiveBody",
+        "region": "sideFrontRight",
+        "position": [
+          0.925,
+          0.906,
+          0.1223
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
+      },
+      "material": "glass.tinted"
     },
     {
       "id": "exterior.door.front-right.handle",
@@ -5125,7 +4123,7 @@
       "position": [
         0.03,
         0.085,
-        -0.2604
+        -0.29307
       ],
       "rotationDeg": [
         0.0,
@@ -5162,124 +4160,12 @@
       "material": "metal.chrome"
     },
     {
-      "id": "exterior.door.front-right.window",
-      "name": "Front Right Door Window Glass",
-      "category": "Exterior",
-      "parent": "exterior.door.front-right",
-      "position": [
-        -0.06,
-        0.63,
-        -0.02
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.024,
-          0.17,
-          0.3192
-        ],
-        "cornerRadius": 0.0216
-      },
-      "material": "glass.tinted"
-    },
-    {
-      "id": "exterior.door.front-right.window-frame",
-      "name": "Front Right Door Window Frame",
-      "category": "Exterior",
-      "parent": "exterior.door.front-right",
-      "position": [
-        -0.055,
-        0.63,
-        -0.02
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "subtraction",
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.026,
-              0.215,
-              0.3696
-            ],
-            "cornerRadius": 0.0234
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.032,
-              0.17,
-              0.3192
-            ],
-            "cornerRadius": 0.028800000000000003
-          }
-        ]
-      },
-      "material": "trim.dark"
-    },
-    {
       "id": "exterior.door.front-right.card",
       "name": "Front Right Door Interior Trim Panel",
       "category": "Interior",
       "parent": "exterior.door.front-right",
       "position": [
-        -0.042,
+        -0.1064,
         -0.02,
         -0.02
       ],
@@ -5313,16 +4199,16 @@
               0.0
             ],
             "half": [
-              0.018,
+              0.014,
               0.2,
-              0.38
+              0.4327
             ],
-            "cornerRadius": 0.0162
+            "cornerRadius": 0.0126
           },
           {
             "type": "roundedBox",
             "position": [
-              -0.035,
+              -0.025,
               -0.1,
               0.0
             ],
@@ -5332,11 +4218,11 @@
               0.0
             ],
             "half": [
-              0.028,
+              0.02,
               0.05,
-              0.252
+              0.28362
             ],
-            "cornerRadius": 0.0252
+            "cornerRadius": 0.018000000000000002
           }
         ]
       },
@@ -5348,7 +4234,7 @@
       "category": "Interior",
       "parent": "exterior.door.front-right",
       "position": [
-        -0.08,
+        -0.1464,
         -0.07,
         -0.04
       ],
@@ -5378,9 +4264,9 @@
           0.0
         ],
         "half": [
-          0.035,
+          0.03,
           0.028,
-          0.2184
+          0.2458
         ],
         "cornerRadius": 0.018000000000000002
       },
@@ -5392,9 +4278,9 @@
       "category": "Interior",
       "parent": "exterior.door.front-right",
       "position": [
-        -0.062,
+        -0.1284,
         -0.16,
-        0.231
+        0.25999
       ],
       "rotationDeg": [
         0.0,
@@ -5421,7 +4307,7 @@
           0.0,
           90.0
         ],
-        "majorRadius": 0.055,
+        "majorRadius": 0.05,
         "minorRadius": 0.01
       },
       "material": "trim.dark"
@@ -5432,7 +4318,7 @@
       "category": "Interior",
       "parent": "exterior.door.front-right",
       "position": [
-        -0.075,
+        -0.1384,
         -0.035,
         -0.04
       ],
@@ -5476,9 +4362,9 @@
       "category": "Interior",
       "parent": "exterior.door.front-right",
       "position": [
-        -0.06,
+        -0.1264,
         -0.145,
-        -0.147
+        -0.16544
       ],
       "rotationDeg": [
         0.0,
@@ -5506,9 +4392,9 @@
           0.0
         ],
         "half": [
-          0.028,
+          0.024,
           0.055,
-          0.1596
+          0.17963
         ],
         "cornerRadius": 0.018000000000000002
       },
@@ -5522,7 +4408,7 @@
       "position": [
         0.11,
         0.25,
-        0.3276
+        0.36871
       ],
       "rotationDeg": [
         0.0,
@@ -5657,8 +4543,8 @@
       "parent": "exterior",
       "position": [
         -0.925,
-        0.82,
-        -0.39
+        0.906,
+        -1.0627
       ],
       "rotationDeg": [
         0.0,
@@ -5680,7 +4566,7 @@
       "pivot": [
         0.0,
         0.0,
-        0.37
+        0.6623
       ],
       "pivotAxis": [
         0.0,
@@ -5691,12 +4577,12 @@
         "hinge": [
           0.0,
           0.0,
-          0.37
+          0.6623
         ],
         "handle": [
           0.0,
           0.07,
-          -0.2664
+          -0.47686
         ]
       }
     },
@@ -5722,52 +4608,93 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.055,
+      "tile": 0.05,
       "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.025,
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.022,
-              0.2,
-              0.345
-            ],
-            "cornerRadius": 0.019799999999999998
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              -0.012,
-              0.1,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.016,
-              0.06,
-              0.333
-            ],
-            "cornerRadius": 0.014400000000000001
-          }
-        ]
+        "type": "automotiveBody",
+        "region": "doorRearLeft",
+        "position": [
+          -0.925,
+          0.906,
+          -1.0627
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
       },
       "material": "paint.body"
+    },
+    {
+      "id": "exterior.door.rear-left.window",
+      "name": "Rear Left Door Window Glass",
+      "category": "Exterior",
+      "parent": "exterior.door.rear-left",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.03,
+      "geometry": {
+        "type": "automotiveBody",
+        "region": "sideRearLeft",
+        "position": [
+          -0.925,
+          0.906,
+          -1.0627
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
+      },
+      "material": "glass.tinted"
     },
     {
       "id": "exterior.door.rear-left.handle",
@@ -5777,7 +4704,7 @@
       "position": [
         -0.03,
         0.085,
-        -0.2294
+        -0.41063
       ],
       "rotationDeg": [
         0.0,
@@ -5814,124 +4741,12 @@
       "material": "metal.chrome"
     },
     {
-      "id": "exterior.door.rear-left.window",
-      "name": "Rear Left Door Window Glass",
-      "category": "Exterior",
-      "parent": "exterior.door.rear-left",
-      "position": [
-        0.06,
-        0.63,
-        -0.02
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.024,
-          0.17,
-          0.2812
-        ],
-        "cornerRadius": 0.0216
-      },
-      "material": "glass.tinted"
-    },
-    {
-      "id": "exterior.door.rear-left.window-frame",
-      "name": "Rear Left Door Window Frame",
-      "category": "Exterior",
-      "parent": "exterior.door.rear-left",
-      "position": [
-        0.055,
-        0.63,
-        -0.02
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "subtraction",
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.026,
-              0.215,
-              0.3256
-            ],
-            "cornerRadius": 0.0234
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.032,
-              0.17,
-              0.2812
-            ],
-            "cornerRadius": 0.028800000000000003
-          }
-        ]
-      },
-      "material": "trim.dark"
-    },
-    {
       "id": "exterior.door.rear-left.card",
       "name": "Rear Left Door Interior Trim Panel",
       "category": "Interior",
       "parent": "exterior.door.rear-left",
       "position": [
-        0.042,
+        0.1064,
         -0.02,
         -0.02
       ],
@@ -5965,16 +4780,16 @@
               0.0
             ],
             "half": [
-              0.018,
+              0.014,
               0.2,
-              0.33
+              0.6223
             ],
-            "cornerRadius": 0.0162
+            "cornerRadius": 0.0126
           },
           {
             "type": "roundedBox",
             "position": [
-              0.035,
+              0.025,
               -0.1,
               0.0
             ],
@@ -5984,11 +4799,11 @@
               0.0
             ],
             "half": [
-              0.028,
+              0.02,
               0.05,
-              0.222
+              0.39738
             ],
-            "cornerRadius": 0.0252
+            "cornerRadius": 0.018000000000000002
           }
         ]
       },
@@ -6000,7 +4815,7 @@
       "category": "Interior",
       "parent": "exterior.door.rear-left",
       "position": [
-        0.08,
+        0.1464,
         -0.07,
         -0.04
       ],
@@ -6030,9 +4845,9 @@
           0.0
         ],
         "half": [
-          0.035,
+          0.03,
           0.028,
-          0.1924
+          0.3444
         ],
         "cornerRadius": 0.018000000000000002
       },
@@ -6044,9 +4859,9 @@
       "category": "Interior",
       "parent": "exterior.door.rear-left",
       "position": [
-        0.062,
+        0.1284,
         -0.16,
-        0.2035
+        0.36427
       ],
       "rotationDeg": [
         0.0,
@@ -6073,7 +4888,7 @@
           0.0,
           90.0
         ],
-        "majorRadius": 0.055,
+        "majorRadius": 0.05,
         "minorRadius": 0.01
       },
       "material": "trim.dark"
@@ -6084,7 +4899,7 @@
       "category": "Interior",
       "parent": "exterior.door.rear-left",
       "position": [
-        0.075,
+        0.1384,
         -0.035,
         -0.04
       ],
@@ -6128,9 +4943,9 @@
       "category": "Interior",
       "parent": "exterior.door.rear-left",
       "position": [
-        0.06,
+        0.1264,
         -0.145,
-        -0.1295
+        -0.2318
       ],
       "rotationDeg": [
         0.0,
@@ -6158,9 +4973,9 @@
           0.0
         ],
         "half": [
-          0.028,
+          0.024,
           0.055,
-          0.1406
+          0.25167
         ],
         "cornerRadius": 0.018000000000000002
       },
@@ -6173,8 +4988,8 @@
       "parent": "exterior",
       "position": [
         0.925,
-        0.82,
-        -0.39
+        0.906,
+        -1.0627
       ],
       "rotationDeg": [
         0.0,
@@ -6196,7 +5011,7 @@
       "pivot": [
         0.0,
         0.0,
-        0.37
+        0.6623
       ],
       "pivotAxis": [
         0.0,
@@ -6207,12 +5022,12 @@
         "hinge": [
           0.0,
           0.0,
-          0.37
+          0.6623
         ],
         "handle": [
           0.0,
           0.07,
-          -0.2664
+          -0.47686
         ]
       }
     },
@@ -6238,52 +5053,93 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.055,
+      "tile": 0.05,
       "geometry": {
-        "type": "smoothUnion",
-        "smoothness": 0.025,
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.022,
-              0.2,
-              0.345
-            ],
-            "cornerRadius": 0.019799999999999998
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.012,
-              0.1,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.016,
-              0.06,
-              0.333
-            ],
-            "cornerRadius": 0.014400000000000001
-          }
-        ]
+        "type": "automotiveBody",
+        "region": "doorRearRight",
+        "position": [
+          0.925,
+          0.906,
+          -1.0627
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
       },
       "material": "paint.body"
+    },
+    {
+      "id": "exterior.door.rear-right.window",
+      "name": "Rear Right Door Window Glass",
+      "category": "Exterior",
+      "parent": "exterior.door.rear-right",
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.03,
+      "geometry": {
+        "type": "automotiveBody",
+        "region": "sideRearRight",
+        "position": [
+          0.925,
+          0.906,
+          -1.0627
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
+      },
+      "material": "glass.tinted"
     },
     {
       "id": "exterior.door.rear-right.handle",
@@ -6293,7 +5149,7 @@
       "position": [
         0.03,
         0.085,
-        -0.2294
+        -0.41063
       ],
       "rotationDeg": [
         0.0,
@@ -6330,124 +5186,12 @@
       "material": "metal.chrome"
     },
     {
-      "id": "exterior.door.rear-right.window",
-      "name": "Rear Right Door Window Glass",
-      "category": "Exterior",
-      "parent": "exterior.door.rear-right",
-      "position": [
-        -0.06,
-        0.63,
-        -0.02
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.024,
-          0.17,
-          0.2812
-        ],
-        "cornerRadius": 0.0216
-      },
-      "material": "glass.tinted"
-    },
-    {
-      "id": "exterior.door.rear-right.window-frame",
-      "name": "Rear Right Door Window Frame",
-      "category": "Exterior",
-      "parent": "exterior.door.rear-right",
-      "position": [
-        -0.055,
-        0.63,
-        -0.02
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "subtraction",
-        "children": [
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.026,
-              0.215,
-              0.3256
-            ],
-            "cornerRadius": 0.0234
-          },
-          {
-            "type": "roundedBox",
-            "position": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "rotationDeg": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "half": [
-              0.032,
-              0.17,
-              0.2812
-            ],
-            "cornerRadius": 0.028800000000000003
-          }
-        ]
-      },
-      "material": "trim.dark"
-    },
-    {
       "id": "exterior.door.rear-right.card",
       "name": "Rear Right Door Interior Trim Panel",
       "category": "Interior",
       "parent": "exterior.door.rear-right",
       "position": [
-        -0.042,
+        -0.1064,
         -0.02,
         -0.02
       ],
@@ -6481,16 +5225,16 @@
               0.0
             ],
             "half": [
-              0.018,
+              0.014,
               0.2,
-              0.33
+              0.6223
             ],
-            "cornerRadius": 0.0162
+            "cornerRadius": 0.0126
           },
           {
             "type": "roundedBox",
             "position": [
-              -0.035,
+              -0.025,
               -0.1,
               0.0
             ],
@@ -6500,11 +5244,11 @@
               0.0
             ],
             "half": [
-              0.028,
+              0.02,
               0.05,
-              0.222
+              0.39738
             ],
-            "cornerRadius": 0.0252
+            "cornerRadius": 0.018000000000000002
           }
         ]
       },
@@ -6516,7 +5260,7 @@
       "category": "Interior",
       "parent": "exterior.door.rear-right",
       "position": [
-        -0.08,
+        -0.1464,
         -0.07,
         -0.04
       ],
@@ -6546,9 +5290,9 @@
           0.0
         ],
         "half": [
-          0.035,
+          0.03,
           0.028,
-          0.1924
+          0.3444
         ],
         "cornerRadius": 0.018000000000000002
       },
@@ -6560,9 +5304,9 @@
       "category": "Interior",
       "parent": "exterior.door.rear-right",
       "position": [
-        -0.062,
+        -0.1284,
         -0.16,
-        0.2035
+        0.36427
       ],
       "rotationDeg": [
         0.0,
@@ -6589,7 +5333,7 @@
           0.0,
           90.0
         ],
-        "majorRadius": 0.055,
+        "majorRadius": 0.05,
         "minorRadius": 0.01
       },
       "material": "trim.dark"
@@ -6600,7 +5344,7 @@
       "category": "Interior",
       "parent": "exterior.door.rear-right",
       "position": [
-        -0.075,
+        -0.1384,
         -0.035,
         -0.04
       ],
@@ -6644,9 +5388,9 @@
       "category": "Interior",
       "parent": "exterior.door.rear-right",
       "position": [
-        -0.06,
+        -0.1264,
         -0.145,
-        -0.1295
+        -0.2318
       ],
       "rotationDeg": [
         0.0,
@@ -6674,13 +5418,123 @@
           0.0
         ],
         "half": [
-          0.028,
+          0.024,
           0.055,
-          0.1406
+          0.25167
         ],
         "cornerRadius": 0.018000000000000002
       },
       "material": "int.dashboard"
+    },
+    {
+      "id": "exterior.quarter-window.left",
+      "name": "Rear Quarter Window Left",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        -0.9,
+        1.3944,
+        -1.5
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.03,
+      "geometry": {
+        "type": "automotiveBody",
+        "region": "quarterLeft",
+        "position": [
+          -0.9,
+          1.3944,
+          -1.5
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
+      },
+      "material": "glass.tinted"
+    },
+    {
+      "id": "exterior.quarter-window.right",
+      "name": "Rear Quarter Window Right",
+      "category": "Exterior",
+      "parent": "exterior",
+      "position": [
+        0.9,
+        1.3944,
+        -1.5
+      ],
+      "rotationDeg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "visible": true,
+      "enabled": true,
+      "tile": 0.03,
+      "geometry": {
+        "type": "automotiveBody",
+        "region": "quarterRight",
+        "position": [
+          0.9,
+          1.3944,
+          -1.5
+        ],
+        "design": {
+          "category": "suv",
+          "length": 4.68,
+          "width": 1.92,
+          "height": 1.72,
+          "wheelbase": 2.82,
+          "frontOverhang": 0.93,
+          "rearOverhang": 0.93,
+          "frontTrack": 1.66,
+          "rearTrack": 1.66,
+          "wheelRadius": 0.38,
+          "tireWidth": 0.255,
+          "groundClearance": 0.24,
+          "hoodLength": 1.3,
+          "cabinPosition": 0.0,
+          "roofCurvature": 0.05,
+          "frontSlope": 36.0,
+          "rearSlope": 72.0,
+          "fenderShape": 0.55,
+          "rearBodyArchitecture": 0.6
+        }
+      },
+      "material": "glass.tinted"
     },
     {
       "id": "exterior.wiper.1",
@@ -6688,14 +5542,14 @@
       "category": "Exterior",
       "parent": "exterior",
       "position": [
-        -0.28,
-        1.07,
-        0.68
+        -0.24,
+        1.1548,
+        0.985
       ],
       "rotationDeg": [
         0.0,
         0.0,
-        12.0
+        8.0
       ],
       "scale": [
         1.0,
@@ -6704,7 +5558,7 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.025,
+      "tile": 0.022,
       "geometry": {
         "type": "union",
         "children": [
@@ -6720,15 +5574,15 @@
               -90.0,
               0.0
             ],
-            "radius": 0.01,
-            "halfLength": 0.19
+            "radius": 0.006,
+            "halfLength": 0.144
           },
           {
             "type": "roundedBox",
             "position": [
-              0.35,
+              0.26,
               0.0,
-              0.04
+              0.03
             ],
             "rotationDeg": [
               0.0,
@@ -6736,15 +5590,15 @@
               0.0
             ],
             "half": [
+              0.007,
               0.01,
-              0.015,
-              0.065
+              0.05
             ],
-            "cornerRadius": 0.0054
+            "cornerRadius": 0.0036000000000000003
           }
         ]
       },
-      "material": "rubber.trim"
+      "material": "trim.dark"
     },
     {
       "id": "exterior.wiper.2",
@@ -6752,14 +5606,14 @@
       "category": "Exterior",
       "parent": "exterior",
       "position": [
-        0.2,
-        1.07,
-        0.68
+        0.18,
+        1.1548,
+        0.985
       ],
       "rotationDeg": [
         0.0,
         0.0,
-        12.0
+        8.0
       ],
       "scale": [
         1.0,
@@ -6768,7 +5622,7 @@
       ],
       "visible": true,
       "enabled": true,
-      "tile": 0.025,
+      "tile": 0.022,
       "geometry": {
         "type": "union",
         "children": [
@@ -6784,15 +5638,15 @@
               -90.0,
               0.0
             ],
-            "radius": 0.01,
-            "halfLength": 0.19
+            "radius": 0.006,
+            "halfLength": 0.144
           },
           {
             "type": "roundedBox",
             "position": [
-              0.35,
+              0.26,
               0.0,
-              0.04
+              0.03
             ],
             "rotationDeg": [
               0.0,
@@ -6800,191 +5654,15 @@
               0.0
             ],
             "half": [
+              0.007,
               0.01,
-              0.015,
-              0.065
+              0.05
             ],
-            "cornerRadius": 0.0054
+            "cornerRadius": 0.0036000000000000003
           }
         ]
       },
-      "material": "rubber.trim"
-    },
-    {
-      "id": "exterior.rear-spoiler",
-      "name": "Rear Spoiler",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.0,
-        1.7,
-        -1.68
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.04,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.68,
-          0.022,
-          0.12
-        ],
-        "cornerRadius": 0.018000000000000002
-      },
-      "material": "paint.body"
-    },
-    {
-      "id": "exterior.intake-panel",
-      "name": "Lower Front Intake",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.0,
-        0.425,
-        2.415
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.04,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.528,
-          0.055,
-          0.018
-        ],
-        "cornerRadius": 0.0162
-      },
-      "material": "trim.gloss"
-    },
-    {
-      "id": "exterior.belt-trim.left",
-      "name": "Belt-line Trim Left",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        -0.92,
-        0.86,
-        -0.49
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.018,
-          0.018,
-          1.1115
-        ],
-        "cornerRadius": 0.0108
-      },
-      "material": "trim.chrome"
-    },
-    {
-      "id": "exterior.belt-trim.right",
-      "name": "Belt-line Trim Right",
-      "category": "Exterior",
-      "parent": "exterior",
-      "position": [
-        0.92,
-        0.86,
-        -0.49
-      ],
-      "rotationDeg": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "scale": [
-        1.0,
-        1.0,
-        1.0
-      ],
-      "visible": true,
-      "enabled": true,
-      "tile": 0.035,
-      "geometry": {
-        "type": "roundedBox",
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotationDeg": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "half": [
-          0.018,
-          0.018,
-          1.1115
-        ],
-        "cornerRadius": 0.0108
-      },
-      "material": "trim.chrome"
+      "material": "trim.dark"
     },
     {
       "id": "wheels",
@@ -15747,7 +14425,7 @@
               -104.38139
             ],
             "radius": 0.012,
-            "halfLength": 0.19423105973640334
+            "halfLength": 0.19423105973640345
           },
           {
             "type": "sphere",
@@ -15973,7 +14651,7 @@
               104.38139
             ],
             "radius": 0.012,
-            "halfLength": 0.19423105973640334
+            "halfLength": 0.19423105973640345
           },
           {
             "type": "sphere",
@@ -16634,7 +15312,7 @@
           -110.95578
         ],
         "radius": 0.018,
-        "height": 1.0927945827098522
+        "height": 1.092794582709852
       },
       "material": "metal.steel"
     },
@@ -16794,7 +15472,7 @@
           110.95578
         ],
         "radius": 0.018,
-        "height": 1.0927945827098522
+        "height": 1.092794582709852
       },
       "material": "metal.steel"
     },
@@ -17042,7 +15720,7 @@
               165.96376
             ],
             "radius": 0.028,
-            "height": 1.5721641135708448
+            "height": 1.5721641135708446
           },
           {
             "type": "sphere",
@@ -17507,7 +16185,7 @@
       "parent": "engine",
       "position": [
         0.0,
-        0.67,
+        0.54,
         1.15
       ],
       "rotationDeg": [
@@ -17592,7 +16270,7 @@
       "parent": "engine",
       "position": [
         0.0,
-        0.67,
+        0.54,
         1.15
       ],
       "rotationDeg": [
@@ -17636,7 +16314,7 @@
       "parent": "engine",
       "position": [
         0.0,
-        0.67,
+        0.54,
         1.15
       ],
       "rotationDeg": [
@@ -17705,7 +16383,7 @@
       "parent": "engine",
       "position": [
         0.0,
-        0.67,
+        0.54,
         1.15
       ],
       "rotationDeg": [
@@ -17749,7 +16427,7 @@
       "parent": "engine",
       "position": [
         0.0,
-        0.67,
+        0.54,
         1.15
       ],
       "rotationDeg": [
@@ -17809,7 +16487,7 @@
       "parent": "engine",
       "position": [
         0.0,
-        0.67,
+        0.54,
         1.15
       ],
       "rotationDeg": [
@@ -17951,7 +16629,7 @@
       "parent": "engine",
       "position": [
         0.0,
-        0.67,
+        0.54,
         1.15
       ],
       "rotationDeg": [
@@ -18090,7 +16768,7 @@
       "parent": "engine",
       "position": [
         0.0,
-        0.86,
+        0.73,
         1.48
       ],
       "rotationDeg": [
@@ -18154,7 +16832,7 @@
       "parent": "engine",
       "position": [
         -0.22,
-        0.65,
+        0.52,
         0.85
       ],
       "rotationDeg": [
@@ -18198,7 +16876,7 @@
       "parent": "engine",
       "position": [
         0.22,
-        0.65,
+        0.52,
         1.45
       ],
       "rotationDeg": [
@@ -18242,7 +16920,7 @@
       "parent": "engine",
       "position": [
         -0.16,
-        0.63,
+        0.5,
         1.56
       ],
       "rotationDeg": [
@@ -18321,7 +16999,7 @@
       "parent": "engine",
       "position": [
         0.14,
-        0.5,
+        0.37,
         1.37
       ],
       "rotationDeg": [
@@ -18381,7 +17059,7 @@
       "parent": "engine",
       "position": [
         0.14,
-        0.65,
+        0.52,
         1.55
       ],
       "rotationDeg": [
@@ -18441,7 +17119,7 @@
       "parent": "engine",
       "position": [
         0.17,
-        0.47,
+        0.34,
         1.25
       ],
       "rotationDeg": [
@@ -18504,7 +17182,7 @@
             "type": "cylinder",
             "position": [
               0.1,
-              0.67,
+              0.54,
               1.64
             ],
             "rotationDeg": [
@@ -18519,7 +17197,7 @@
             "type": "cylinder",
             "position": [
               0.28,
-              0.63,
+              0.5,
               1.64
             ],
             "rotationDeg": [
@@ -18534,7 +17212,7 @@
             "type": "cylinder",
             "position": [
               0.12,
-              0.65,
+              0.52,
               1.64
             ],
             "rotationDeg": [
@@ -18579,7 +17257,7 @@
             "type": "sphere",
             "position": [
               0.295,
-              0.655,
+              0.525,
               1.66
             ],
             "rotationDeg": [
@@ -18593,7 +17271,7 @@
             "type": "sphere",
             "position": [
               0.28093,
-              0.6925,
+              0.5625,
               1.66
             ],
             "rotationDeg": [
@@ -18607,7 +17285,7 @@
             "type": "sphere",
             "position": [
               0.2425,
-              0.71995,
+              0.58995,
               1.66
             ],
             "rotationDeg": [
@@ -18621,7 +17299,7 @@
             "type": "sphere",
             "position": [
               0.19,
-              0.73,
+              0.6,
               1.66
             ],
             "rotationDeg": [
@@ -18635,7 +17313,7 @@
             "type": "sphere",
             "position": [
               0.1375,
-              0.71995,
+              0.58995,
               1.66
             ],
             "rotationDeg": [
@@ -18649,7 +17327,7 @@
             "type": "sphere",
             "position": [
               0.09907,
-              0.6925,
+              0.5625,
               1.66
             ],
             "rotationDeg": [
@@ -18663,7 +17341,7 @@
             "type": "sphere",
             "position": [
               0.085,
-              0.655,
+              0.525,
               1.66
             ],
             "rotationDeg": [
@@ -18677,7 +17355,7 @@
             "type": "sphere",
             "position": [
               0.09907,
-              0.6175,
+              0.4875,
               1.66
             ],
             "rotationDeg": [
@@ -18691,7 +17369,7 @@
             "type": "sphere",
             "position": [
               0.1375,
-              0.59005,
+              0.46005,
               1.66
             ],
             "rotationDeg": [
@@ -18705,7 +17383,7 @@
             "type": "sphere",
             "position": [
               0.19,
-              0.58,
+              0.45,
               1.66
             ],
             "rotationDeg": [
@@ -18719,7 +17397,7 @@
             "type": "sphere",
             "position": [
               0.2425,
-              0.59005,
+              0.46005,
               1.66
             ],
             "rotationDeg": [
@@ -18733,7 +17411,7 @@
             "type": "sphere",
             "position": [
               0.28093,
-              0.6175,
+              0.4875,
               1.66
             ],
             "rotationDeg": [
@@ -18754,7 +17432,7 @@
       "parent": "engine",
       "position": [
         0.22,
-        0.745,
+        0.615,
         1.6
       ],
       "rotationDeg": [
@@ -18818,7 +17496,7 @@
       "parent": "engine",
       "position": [
         0.15,
-        0.87,
+        0.74,
         1.05
       ],
       "rotationDeg": [
@@ -19449,31 +18127,31 @@
             "type": "capsule",
             "position": [
               0.07,
-              0.925,
+              0.81,
               1.6575
             ],
             "rotationDeg": [
-              -53.70051,
-              -64.11039,
-              77.90524
+              -43.7649,
+              -62.69163,
+              66.80141
             ],
             "radius": 0.026,
-            "halfLength": 0.13795502432069592
+            "halfLength": 0.14000075301034026
           },
           {
             "type": "capsule",
             "position": [
               0.21,
-              0.875,
+              0.825,
               1.9525
             ],
             "rotationDeg": [
-              -102.54491,
-              -57.07185,
-              132.8789
+              -75.52368,
+              -64.11039,
+              102.09476
             ],
             "radius": 0.024,
-            "halfLength": 0.1517306177078997
+            "halfLength": 0.13995502432069593
           }
         ]
       },
@@ -19481,7 +18159,7 @@
       "anchors": {
         "engineEnd": [
           0.0,
-          0.91,
+          0.78,
           1.51
         ],
         "radiatorEnd": [
@@ -19521,31 +18199,31 @@
             "type": "capsule",
             "position": [
               -0.07,
-              0.47,
+              0.37,
               1.785
             ],
             "rotationDeg": [
-              105.51543,
-              -74.71451,
-              -119.74488
+              84.5603,
+              -76.52067,
+              -98.1301
             ],
             "radius": 0.024,
-            "halfLength": 0.2818185736674603
+            "halfLength": 0.27935622624235007
           },
           {
             "type": "capsule",
             "position": [
               -0.21,
-              0.44,
+              0.405,
               2.09
             ],
             "rotationDeg": [
-              6.98411,
-              -8.04947,
-              -81.8699
+              3.74414,
+              -6.85228,
+              -57.26477
             ],
             "radius": 0.022,
-            "halfLength": 0.04941428428542851
+            "halfLength": 0.06181527307120104
           }
         ]
       },
@@ -19710,7 +18388,7 @@
       "parent": "fuelair",
       "position": [
         0.32,
-        0.83,
+        0.7,
         1.33
       ],
       "rotationDeg": [
@@ -19802,7 +18480,7 @@
             "type": "capsule",
             "position": [
               0.24,
-              0.8675,
+              0.7375,
               1.2925
             ],
             "rotationDeg": [
@@ -19817,7 +18495,7 @@
             "type": "capsule",
             "position": [
               0.08,
-              0.8625,
+              0.7325,
               1.4175
             ],
             "rotationDeg": [
@@ -19834,12 +18512,12 @@
       "anchors": {
         "airbox": [
           0.32,
-          0.87,
+          0.74,
           1.23
         ],
         "throttle": [
           0.0,
-          0.86,
+          0.73,
           1.48
         ]
       }
@@ -19871,7 +18549,7 @@
         "type": "capsule",
         "position": [
           0.48,
-          0.89,
+          0.76,
           1.635
         ],
         "rotationDeg": [
@@ -19914,7 +18592,7 @@
             "type": "cylinder",
             "position": [
               0.26,
-              0.87,
+              0.74,
               1.15
             ],
             "rotationDeg": [
@@ -19929,7 +18607,7 @@
             "type": "capsule",
             "position": [
               0.28,
-              0.84,
+              0.71,
               0.89
             ],
             "rotationDeg": [
@@ -19944,7 +18622,7 @@
             "type": "capsule",
             "position": [
               0.28,
-              0.84,
+              0.71,
               0.99
             ],
             "rotationDeg": [
@@ -19959,7 +18637,7 @@
             "type": "capsule",
             "position": [
               0.28,
-              0.84,
+              0.71,
               1.09
             ],
             "rotationDeg": [
@@ -19974,7 +18652,7 @@
             "type": "capsule",
             "position": [
               0.28,
-              0.84,
+              0.71,
               1.19
             ],
             "rotationDeg": [
@@ -19989,7 +18667,7 @@
             "type": "capsule",
             "position": [
               0.28,
-              0.84,
+              0.71,
               1.29
             ],
             "rotationDeg": [
@@ -20004,7 +18682,7 @@
             "type": "capsule",
             "position": [
               0.28,
-              0.84,
+              0.71,
               1.39
             ],
             "rotationDeg": [
@@ -20021,7 +18699,7 @@
       "anchors": {
         "inlet": [
           0.26,
-          0.87,
+          0.74,
           0.87
         ]
       }
@@ -20155,16 +18833,16 @@
             "type": "capsule",
             "position": [
               0.35,
-              0.745,
+              0.68,
               1.045
             ],
             "rotationDeg": [
-              5.17401,
-              -75.24656,
-              -6.70984
+              24.85682,
+              -86.06413,
+              -26.56505
             ],
             "radius": 0.008,
-            "halfLength": 0.32808034753612114
+            "halfLength": 0.3177683225852384
           }
         ]
       },
@@ -20224,16 +18902,16 @@
             "type": "capsule",
             "position": [
               -0.24,
-              0.5125,
+              0.4475,
               0.92
             ],
             "rotationDeg": [
-              44.35994,
-              39.58729,
-              97.12502
+              13.51351,
+              31.03351,
+              46.21888
             ],
             "radius": 0.03,
-            "halfLength": 0.04846177413237607
+            "halfLength": 0.0669858237063541
           },
           {
             "type": "capsule",
@@ -20256,7 +18934,7 @@
       "anchors": {
         "manifold": [
           -0.3,
-          0.52,
+          0.39,
           0.97
         ],
         "catalyst": [
@@ -20745,7 +19423,7 @@
       "parent": "engine",
       "position": [
         0.0,
-        1.06,
+        0.93,
         1.37
       ],
       "rotationDeg": [
@@ -20785,7 +19463,7 @@
       "parent": "engine",
       "position": [
         -0.24,
-        0.7,
+        0.57,
         1.33
       ],
       "rotationDeg": [
@@ -20854,7 +19532,7 @@
       "parent": "engine",
       "position": [
         -0.02,
-        0.75,
+        0.62,
         0.9
       ],
       "rotationDeg": [
@@ -20943,7 +19621,7 @@
       "position": [
         0.0,
         0.82,
-        0.56
+        0.5
       ],
       "rotationDeg": [
         0.0,
@@ -21048,7 +19726,7 @@
       "position": [
         0.0,
         0.84,
-        0.38
+        0.32
       ],
       "rotationDeg": [
         0.0,
@@ -21092,7 +19770,7 @@
       "position": [
         -0.36,
         0.68,
-        0.48
+        0.42
       ],
       "rotationDeg": [
         0.0,
@@ -21136,7 +19814,7 @@
       "position": [
         0.36,
         0.68,
-        0.48
+        0.42
       ],
       "rotationDeg": [
         0.0,
@@ -21180,7 +19858,7 @@
       "position": [
         0.38,
         0.79,
-        0.37
+        0.31
       ],
       "rotationDeg": [
         0.0,
@@ -21224,7 +19902,7 @@
       "position": [
         0.38,
         0.81,
-        0.33
+        0.27
       ],
       "rotationDeg": [
         0.0,
@@ -21268,7 +19946,7 @@
       "position": [
         -0.36,
         0.89,
-        0.44
+        0.38
       ],
       "rotationDeg": [
         0.0,
@@ -21869,7 +20547,7 @@
       "position": [
         -0.1,
         0.83,
-        0.375
+        0.315
       ],
       "rotationDeg": [
         0.0,
@@ -21956,7 +20634,7 @@
       "position": [
         0.1,
         0.83,
-        0.375
+        0.315
       ],
       "rotationDeg": [
         0.0,
@@ -22043,7 +20721,7 @@
       "position": [
         -0.62,
         0.85,
-        0.375
+        0.315
       ],
       "rotationDeg": [
         0.0,
@@ -22130,7 +20808,7 @@
       "position": [
         0.62,
         0.85,
-        0.375
+        0.315
       ],
       "rotationDeg": [
         0.0,
@@ -22217,7 +20895,7 @@
       "position": [
         0.0,
         0.895,
-        0.39
+        0.33
       ],
       "rotationDeg": [
         0.0,
@@ -22261,7 +20939,7 @@
       "position": [
         0.0,
         0.895,
-        0.38
+        0.32
       ],
       "rotationDeg": [
         0.0,
@@ -22329,7 +21007,7 @@
       "position": [
         0.0,
         0.805,
-        0.385
+        0.325
       ],
       "rotationDeg": [
         0.0,
@@ -22453,7 +21131,7 @@
       "position": [
         0.36,
         0.87,
-        0.41
+        0.35
       ],
       "rotationDeg": [
         0.0,
@@ -24542,7 +23220,7 @@
       "position": [
         0.0,
         0.5,
-        -1.11
+        -1.2
       ],
       "rotationDeg": [
         0.0,
@@ -24611,7 +23289,7 @@
       "position": [
         0.0,
         0.86,
-        -1.38
+        -1.47
       ],
       "rotationDeg": [
         0.0,
@@ -24680,7 +23358,7 @@
       "position": [
         -0.4,
         1.21,
-        -1.42
+        -1.51
       ],
       "rotationDeg": [
         0.0,
@@ -24744,7 +23422,7 @@
       "position": [
         0.0,
         1.21,
-        -1.42
+        -1.51
       ],
       "rotationDeg": [
         0.0,
@@ -24808,7 +23486,7 @@
       "position": [
         0.4,
         1.21,
-        -1.42
+        -1.51
       ],
       "rotationDeg": [
         0.0,
@@ -24891,16 +23569,16 @@
         "type": "capsule",
         "position": [
           -0.45,
-          1.01,
-          -1.31
+          0.98,
+          -1.4
         ],
         "rotationDeg": [
-          -85.94268,
-          -20.59146,
-          157.9321
+          -85.31163,
+          -21.98098,
+          156.19406
         ],
         "radius": 0.016,
-        "halfLength": 0.41049736224272243
+        "halfLength": 0.3847492981902774
       },
       "material": "trim.dark"
     },
@@ -24931,16 +23609,16 @@
         "type": "capsule",
         "position": [
           0.45,
-          1.01,
-          -1.31
+          0.98,
+          -1.4
         ],
         "rotationDeg": [
-          85.94268,
-          -20.59146,
-          -157.9321
+          85.31163,
+          -21.98098,
+          -156.19406
         ],
         "radius": 0.016,
-        "halfLength": 0.41049736224272243
+        "halfLength": 0.3847492981902774
       },
       "material": "trim.dark"
     },
@@ -24971,16 +23649,16 @@
         "type": "capsule",
         "position": [
           0.0,
-          1.0,
-          -1.325
+          0.97,
+          -1.415
         ],
         "rotationDeg": [
           180.0,
-          -24.62356,
+          -26.56505,
           180.0
         ],
         "radius": 0.014,
-        "halfLength": 0.38201136347332243
+        "halfLength": 0.35495121628746523
       },
       "material": "trim.dark"
     },
@@ -25407,8 +24085,8 @@
       "parent": "interior",
       "position": [
         0.0,
-        1.625,
-        -0.52
+        1.595,
+        -0.595
       ],
       "rotationDeg": [
         0.0,
@@ -25436,9 +24114,9 @@
           0.0
         ],
         "half": [
-          0.7,
+          0.4992,
           0.012,
-          0.9594
+          0.9006
         ],
         "cornerRadius": 0.0108
       },
@@ -25450,14 +24128,14 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        -0.74,
-        1.34,
-        0.52
+        -0.58,
+        1.4,
+        0.42
       ],
       "rotationDeg": [
         0.0,
         28.0,
-        12.0
+        10.0
       ],
       "scale": [
         1.0,
@@ -25480,11 +24158,11 @@
           0.0
         ],
         "half": [
-          0.028,
-          0.035,
-          0.39
+          0.022,
+          0.026,
+          0.28
         ],
-        "cornerRadius": 0.018000000000000002
+        "cornerRadius": 0.0162
       },
       "material": "int.headliner"
     },
@@ -25494,9 +24172,9 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        -0.75,
-        1.3,
-        -0.06
+        -0.58,
+        1.4,
+        -0.3754
       ],
       "rotationDeg": [
         0.0,
@@ -25524,11 +24202,11 @@
           0.0
         ],
         "half": [
-          0.03,
-          0.28,
-          0.05
+          0.022,
+          0.24,
+          0.035
         ],
-        "cornerRadius": 0.022500000000000003
+        "cornerRadius": 0.018000000000000002
       },
       "material": "int.headliner"
     },
@@ -25538,9 +24216,9 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        -0.73,
-        1.29,
-        -1.48
+        -0.58,
+        1.38,
+        -1.55
       ],
       "rotationDeg": [
         0.0,
@@ -25568,11 +24246,11 @@
           0.0
         ],
         "half": [
-          0.03,
-          0.24,
-          0.08
+          0.022,
+          0.22,
+          0.055
         ],
-        "cornerRadius": 0.022500000000000003
+        "cornerRadius": 0.019799999999999998
       },
       "material": "int.headliner"
     },
@@ -25582,9 +24260,9 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        -0.28,
-        1.605,
-        0.26
+        -0.25,
+        1.565,
+        0.18
       ],
       "rotationDeg": [
         0.0,
@@ -25612,11 +24290,11 @@
           0.0
         ],
         "half": [
-          0.2,
-          0.014,
-          0.095
+          0.18,
+          0.012,
+          0.085
         ],
-        "cornerRadius": 0.0126
+        "cornerRadius": 0.0108
       },
       "material": "int.headliner"
     },
@@ -25626,9 +24304,9 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        -0.68,
-        1.57,
-        -0.59
+        -0.4592,
+        1.55,
+        -0.665
       ],
       "rotationDeg": [
         0.0,
@@ -25655,8 +24333,8 @@
           -0.0,
           90.0
         ],
-        "radius": 0.022,
-        "halfLength": 0.098
+        "radius": 0.02,
+        "halfLength": 0.08
       },
       "material": "int.leather"
     },
@@ -25666,14 +24344,14 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        0.74,
-        1.34,
-        0.52
+        0.58,
+        1.4,
+        0.42
       ],
       "rotationDeg": [
         0.0,
         28.0,
-        -12.0
+        -10.0
       ],
       "scale": [
         1.0,
@@ -25696,11 +24374,11 @@
           0.0
         ],
         "half": [
-          0.028,
-          0.035,
-          0.39
+          0.022,
+          0.026,
+          0.28
         ],
-        "cornerRadius": 0.018000000000000002
+        "cornerRadius": 0.0162
       },
       "material": "int.headliner"
     },
@@ -25710,9 +24388,9 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        0.75,
-        1.3,
-        -0.06
+        0.58,
+        1.4,
+        -0.3754
       ],
       "rotationDeg": [
         0.0,
@@ -25740,11 +24418,11 @@
           0.0
         ],
         "half": [
-          0.03,
-          0.28,
-          0.05
+          0.022,
+          0.24,
+          0.035
         ],
-        "cornerRadius": 0.022500000000000003
+        "cornerRadius": 0.018000000000000002
       },
       "material": "int.headliner"
     },
@@ -25754,9 +24432,9 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        0.73,
-        1.29,
-        -1.48
+        0.58,
+        1.38,
+        -1.55
       ],
       "rotationDeg": [
         0.0,
@@ -25784,11 +24462,11 @@
           0.0
         ],
         "half": [
-          0.03,
-          0.24,
-          0.08
+          0.022,
+          0.22,
+          0.055
         ],
-        "cornerRadius": 0.022500000000000003
+        "cornerRadius": 0.019799999999999998
       },
       "material": "int.headliner"
     },
@@ -25798,9 +24476,9 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        0.28,
-        1.605,
-        0.26
+        0.25,
+        1.565,
+        0.18
       ],
       "rotationDeg": [
         0.0,
@@ -25828,11 +24506,11 @@
           0.0
         ],
         "half": [
-          0.2,
-          0.014,
-          0.095
+          0.18,
+          0.012,
+          0.085
         ],
-        "cornerRadius": 0.0126
+        "cornerRadius": 0.0108
       },
       "material": "int.headliner"
     },
@@ -25842,9 +24520,9 @@
       "category": "Interior",
       "parent": "interior",
       "position": [
-        0.68,
-        1.57,
-        -0.59
+        0.4592,
+        1.55,
+        -0.665
       ],
       "rotationDeg": [
         0.0,
@@ -25871,8 +24549,8 @@
           -0.0,
           90.0
         ],
-        "radius": 0.022,
-        "halfLength": 0.098
+        "radius": 0.02,
+        "halfLength": 0.08
       },
       "material": "int.leather"
     },
@@ -25883,8 +24561,8 @@
       "parent": "interior",
       "position": [
         0.0,
-        1.57,
-        0.42
+        1.53,
+        0.32
       ],
       "rotationDeg": [
         0.0,
@@ -25915,26 +24593,26 @@
               0.0
             ],
             "half": [
-              0.11,
-              0.035,
-              0.02
+              0.1,
+              0.032,
+              0.018
             ],
-            "cornerRadius": 0.018000000000000002
+            "cornerRadius": 0.0162
           },
           {
             "type": "capsule",
             "position": [
               0.0,
-              0.07,
+              0.065,
               0.01
             ],
             "rotationDeg": [
               0.0,
-              -14.03624,
+              -15.9454,
               0.0
             ],
-            "radius": 0.01,
-            "halfLength": 0.031231056256176608
+            "radius": 0.009,
+            "halfLength": 0.02740054944640259
           }
         ]
       },
@@ -25947,8 +24625,8 @@
       "parent": "interior",
       "position": [
         0.0,
-        1.61,
-        -0.54
+        1.575,
+        -0.615
       ],
       "rotationDeg": [
         0.0,
@@ -26016,7 +24694,7 @@
       "position": [
         0.0,
         1.03,
-        -1.31
+        -1.4
       ],
       "rotationDeg": [
         0.0,

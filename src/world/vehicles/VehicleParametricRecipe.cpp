@@ -64,47 +64,89 @@ bool setRecipeNumber(const geojson::Value& node, const char* key, float& out,
 
 void VehicleParametricRecipe::parameterSpecs() {}
 
+AutomotiveBodyDesign VehicleParametricRecipe::bodyDesign() const {
+    AutomotiveBodyDesign design;
+    design.category = bodyCategory;
+    design.length = length();
+    design.width = width;
+    design.height = height;
+    design.wheelbase = wheelbase;
+    design.frontOverhang = frontOverhang;
+    design.rearOverhang = rearOverhang;
+    design.frontTrack = frontTrack;
+    design.rearTrack = rearTrack;
+    design.wheelRadius = wheelRadius;
+    design.tireWidth = tireWidth;
+    design.groundClearance = groundClearance;
+    design.hoodLength = hoodLength;
+    design.cabinPosition = cabinPosition;
+    design.roofCurvature = roofCurvature;
+    design.frontSlope = frontSlope;
+    design.rearSlope = rearSlope;
+    design.fenderShape = fenderShape;
+    design.rearBodyArchitecture = rearBodyArchitecture;
+    return design;
+}
+
+void VehicleParametricRecipe::applyBodyDefaults(AutomotiveBodyCategory category) {
+    bodyCategory = category;
+    const AutomotiveBodyDesign defaults =
+        AutomotiveBodyDesign::categoryDefaults(category);
+    hoodLength = defaults.hoodLength;
+    cabinPosition = defaults.cabinPosition;
+    roofCurvature = defaults.roofCurvature;
+    frontSlope = defaults.frontSlope;
+    rearSlope = defaults.rearSlope;
+    fenderShape = defaults.fenderShape;
+    rearBodyArchitecture = defaults.rearBodyArchitecture;
+}
+
 bool VehicleParametricRecipe::validate(const VehicleParametricRecipe& recipe,
                                        std::string* error) {
     auto fail = [&](const std::string& message) {
         if (error) *error = message;
         return false;
     };
-    if (recipe.version != kVersion)
+    if (recipe.version < 1 || recipe.version > kVersion)
         return fail("parametric recipe version is unsupported");
-    if (!inRange(recipe.wheelbase, 2.20f, 3.40f))
-        return fail("wheelbase must be within 2.20..3.40 m");
-    if (!inRange(recipe.frontOverhang, 0.55f, 1.25f))
-        return fail("frontOverhang must be within 0.55..1.25 m");
-    if (!inRange(recipe.rearOverhang, 0.55f, 1.35f))
-        return fail("rearOverhang must be within 0.55..1.35 m");
-    if (!inRange(recipe.length(), 3.60f, 5.60f))
-        return fail("length (wheelbase+overhangs) must be within 3.60..5.60 m");
-    if (!inRange(recipe.width, 1.60f, 2.10f))
-        return fail("width must be within 1.60..2.10 m");
-    if (!inRange(recipe.height, 1.15f, 1.95f))
-        return fail("height must be within 1.15..1.95 m");
-    if (!inRange(recipe.frontTrack, 1.30f, 1.90f))
-        return fail("frontTrack must be within 1.30..1.90 m");
-    if (!inRange(recipe.rearTrack, 1.30f, 1.90f))
-        return fail("rearTrack must be within 1.30..1.90 m");
-    if (!inRange(recipe.groundClearance, 0.10f, 0.35f))
-        return fail("groundClearance must be within 0.10..0.35 m");
-    if (!inRange(recipe.wheelRadius, 0.28f, 0.45f))
-        return fail("wheelRadius must be within 0.28..0.45 m");
-    if (!inRange(recipe.tireWidth, 0.18f, 0.32f))
-        return fail("tireWidth must be within 0.18..0.32 m");
-    if (recipe.frontTrack + recipe.tireWidth > recipe.width + 0.14f ||
-        recipe.rearTrack + recipe.tireWidth > recipe.width + 0.14f)
+    if (!inRange(recipe.wheelbase, 2.10f, 3.60f))
+        return fail("wheelbase must be within 2.10..3.60 m");
+    if (!inRange(recipe.frontOverhang, 0.50f, 1.45f))
+        return fail("frontOverhang must be within 0.50..1.45 m");
+    if (!inRange(recipe.rearOverhang, 0.50f, 1.45f))
+        return fail("rearOverhang must be within 0.50..1.45 m");
+    if (!inRange(recipe.length(), 3.40f, 5.90f))
+        return fail("length (wheelbase+overhangs) must be within 3.40..5.90 m");
+    if (!inRange(recipe.width, 1.50f, 2.15f))
+        return fail("width must be within 1.50..2.15 m");
+    if (!inRange(recipe.height, 1.05f, 2.05f))
+        return fail("height must be within 1.05..2.05 m");
+    if (!inRange(recipe.frontTrack, 1.30f, 1.95f))
+        return fail("frontTrack must be within 1.30..1.95 m");
+    if (!inRange(recipe.rearTrack, 1.30f, 1.95f))
+        return fail("rearTrack must be within 1.30..1.95 m");
+    if (!inRange(recipe.groundClearance, 0.08f, 0.38f))
+        return fail("groundClearance must be within 0.08..0.38 m");
+    if (!inRange(recipe.wheelRadius, 0.26f, 0.47f))
+        return fail("wheelRadius must be within 0.26..0.47 m");
+    if (!inRange(recipe.tireWidth, 0.16f, 0.34f))
+        return fail("tireWidth must be within 0.16..0.34 m");
+    if (recipe.frontTrack + recipe.tireWidth > recipe.width + 0.18f ||
+        recipe.rearTrack + recipe.tireWidth > recipe.width + 0.18f)
         return fail("track + tyre width exceeds body width clearance");
-    if (recipe.wheelRadius * 2.0f > recipe.height * 0.62f)
-        return fail("wheel radius is too large for the body height");
-    if (recipe.groundClearance >= recipe.wheelRadius)
-        return fail("ground clearance must be below the wheel centre");
-    if (recipe.groundClearance >= recipe.height - 0.35f)
-        return fail("ground clearance leaves no body height");
     if (recipe.frontAxleZ() <= recipe.rearAxleZ())
         return fail("axle placement is invalid");
+    const AutomotiveBodyDesign design = recipe.bodyDesign();
+    std::string designError;
+    if (!AutomotiveBodyDesign::validate(design, &designError)) {
+        // Preserve the historical diagnostic substrings for common errors.
+        if (!inRange(recipe.wheelRadius * 2.0f, 0.0f, recipe.height * 0.70f))
+            return fail("wheel radius is too large for the body height");
+        if (recipe.groundClearance >= recipe.wheelRadius)
+            return fail("ground clearance must be below the wheel centre");
+        return fail(designError.empty() ? std::string("invalid automotive design")
+                                        : designError);
+    }
     return true;
 }
 
@@ -138,6 +180,38 @@ bool VehicleParametricRecipe::readJson(const geojson::Value& node,
         if (error) *error = localError;
         return false;
     }
+    if (const geojson::Value* category = documentJsonMember(node, "category")) {
+        std::string text;
+        if (category->type != geojson::Value::Type::String) {
+            if (error) *error = "parametric.category must be a string";
+            return false;
+        }
+        text = category->string;
+        if (!automotiveBodyCategoryFromName(text, recipe.bodyCategory)) {
+            if (error) *error = "parametric.category is unknown: " + text;
+            return false;
+        }
+        // Fill category defaults first, then overwrite explicit fields below.
+        AutomotiveBodyDesign defaults =
+            AutomotiveBodyDesign::categoryDefaults(recipe.bodyCategory);
+        recipe.hoodLength = defaults.hoodLength;
+        recipe.roofCurvature = defaults.roofCurvature;
+        recipe.frontSlope = defaults.frontSlope;
+        recipe.rearSlope = defaults.rearSlope;
+        recipe.fenderShape = defaults.fenderShape;
+        recipe.rearBodyArchitecture = defaults.rearBodyArchitecture;
+    }
+    if (!setRecipeNumber(node, "hoodLength", recipe.hoodLength, localError) ||
+        !setRecipeNumber(node, "cabinPosition", recipe.cabinPosition, localError) ||
+        !setRecipeNumber(node, "roofCurvature", recipe.roofCurvature, localError) ||
+        !setRecipeNumber(node, "frontSlope", recipe.frontSlope, localError) ||
+        !setRecipeNumber(node, "rearSlope", recipe.rearSlope, localError) ||
+        !setRecipeNumber(node, "fenderShape", recipe.fenderShape, localError) ||
+        !setRecipeNumber(node, "rearBodyArchitecture",
+                         recipe.rearBodyArchitecture, localError)) {
+        if (error) *error = localError;
+        return false;
+    }
     if (!validate(recipe, error)) return false;
     out = recipe;
     return true;
@@ -167,6 +241,22 @@ void VehicleParametricRecipe::writeJson(JsonWriter& writer) const {
     writer.number(wheelRadius);
     writer.key("tireWidth");
     writer.number(tireWidth);
+    writer.key("category");
+    writer.string(automotiveBodyCategoryName(bodyCategory));
+    writer.key("hoodLength");
+    writer.number(hoodLength);
+    writer.key("cabinPosition");
+    writer.number(cabinPosition);
+    writer.key("roofCurvature");
+    writer.number(roofCurvature);
+    writer.key("frontSlope");
+    writer.number(frontSlope);
+    writer.key("rearSlope");
+    writer.number(rearSlope);
+    writer.key("fenderShape");
+    writer.number(fenderShape);
+    writer.key("rearBodyArchitecture");
+    writer.number(rearBodyArchitecture);
     writer.endObject();
 }
 
@@ -202,6 +292,16 @@ void VehicleParametricRecipe::writeToConfiguration(
     vehicleJsonSetNumber(*parametric, "groundClearance", groundClearance);
     vehicleJsonSetNumber(*parametric, "wheelRadius", wheelRadius);
     vehicleJsonSetNumber(*parametric, "tireWidth", tireWidth);
+    vehicleJsonSetString(*parametric, "category",
+                         automotiveBodyCategoryName(bodyCategory));
+    vehicleJsonSetNumber(*parametric, "hoodLength", hoodLength);
+    vehicleJsonSetNumber(*parametric, "cabinPosition", cabinPosition);
+    vehicleJsonSetNumber(*parametric, "roofCurvature", roofCurvature);
+    vehicleJsonSetNumber(*parametric, "frontSlope", frontSlope);
+    vehicleJsonSetNumber(*parametric, "rearSlope", rearSlope);
+    vehicleJsonSetNumber(*parametric, "fenderShape", fenderShape);
+    vehicleJsonSetNumber(*parametric, "rearBodyArchitecture",
+                         rearBodyArchitecture);
     geojson::Value* dims = findOrCreateObject("dimensions");
     vehicleJsonSetNumber(*dims, "length", length());
     vehicleJsonSetNumber(*dims, "width", width);
@@ -240,6 +340,12 @@ bool VehicleParametricRecipe::fromConfiguration(
         return false;
     }
     VehicleParametricRecipe recipe;
+    std::string categoryText;
+    if (documentJsonReadString(configuration, "category", categoryText)) {
+        AutomotiveBodyCategory category = AutomotiveBodyCategory::Sedan;
+        if (automotiveBodyCategoryFromName(categoryText, category))
+            recipe.applyBodyDefaults(category);
+    }
     float length = recipe.length();
     float track = 1.56f;
     auto read = [&](const char* key, float& target, float fallback) {
@@ -259,6 +365,15 @@ bool VehicleParametricRecipe::fromConfiguration(
     read("trackWidth", track, 1.56f);
     read("frontTrack", recipe.frontTrack, track);
     read("rearTrack", recipe.rearTrack, track);
+    // Recompute category-correct defaults now that dimensions are loaded.
+    const AutomotiveBodyDesign defaults =
+        AutomotiveBodyDesign::categoryDefaults(recipe.bodyCategory);
+    recipe.hoodLength = defaults.hoodLength;
+    recipe.roofCurvature = defaults.roofCurvature;
+    recipe.frontSlope = defaults.frontSlope;
+    recipe.rearSlope = defaults.rearSlope;
+    recipe.fenderShape = defaults.fenderShape;
+    recipe.rearBodyArchitecture = defaults.rearBodyArchitecture;
     const float overhang = std::max(0.55f, (length - recipe.wheelbase) * 0.5f);
     float front = overhang, rear = overhang;
     read("frontOverhang", front, overhang);

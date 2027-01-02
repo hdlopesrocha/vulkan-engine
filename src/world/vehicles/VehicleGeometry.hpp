@@ -9,6 +9,8 @@
 
 #include "src/core/io/GeoJsonValue.hpp"
 #include "src/geometry/sdf/core/SignedDistanceFunction.hpp"
+#include "src/world/vehicles/AutomotiveBodyDesign.hpp"
+#include "src/world/vehicles/AutomotiveBodyRegion.hpp"
 
 class BoundingSphere;
 
@@ -31,6 +33,7 @@ public:
         TaperedCapsule,
         Torus,
         Prism,
+        AutomotiveBody,
         Union,
         SmoothUnion,
         Intersection,
@@ -59,6 +62,11 @@ public:
         int sides = 6;
         float prismHalfDepth = 0.5f;
         float smoothness = 0.02f;
+        // Analytic automotive body surface (AutomotiveBody type): design
+        // parameters (vehicle coordinates), selected material region and the
+        // origin offset carried in `position` (see AutomotiveBodyDistanceFunction).
+        AutomotiveBodyDesign automotiveDesign;
+        AutomotiveBodyRegion automotiveRegion = AutomotiveBodyRegion::Shell;
 
         std::vector<Node> children;
     };

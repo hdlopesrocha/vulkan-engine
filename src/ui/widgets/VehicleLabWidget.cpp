@@ -830,10 +830,17 @@ void VehicleLabWidget::renderCreator() {
             else if (key == "rearOverhang") value = recipe.rearOverhang;
             else if (key == "width") value = recipe.width;
             else if (key == "height") value = recipe.height;
+            else if (key == "hoodLength") value = recipe.hoodLength;
+            else if (key == "cabinPosition") value = recipe.cabinPosition;
+            else if (key == "roofCurvature") value = recipe.roofCurvature;
+            else if (key == "frontSlope") value = recipe.frontSlope;
+            else if (key == "rearSlope") value = recipe.rearSlope;
+            else if (key == "fenderShape") value = recipe.fenderShape;
+            else if (key == "rearBodyArchitecture") value = recipe.rearBodyArchitecture;
             else if (key == "frontTrack") value = recipe.frontTrack;
             else if (key == "rearTrack") value = recipe.rearTrack;
             else if (key == "groundClearance") value = recipe.groundClearance;
-            else if (key == "wheelRadius") value = recipe.wheelRadius;
+            else if (key == "wheelDiameter") value = recipe.wheelRadius * 2.0f;
             else if (key == "tireWidth") value = recipe.tireWidth;
             ImGui::PushID(spec.key);
             char label[128];
@@ -846,8 +853,10 @@ void VehicleLabWidget::renderCreator() {
             ImGui::TextUnformatted(label);
             ImGui::PopTextWrapPos();
             ImGui::SetNextItemWidth(-FLT_MIN);
+            const char* format = std::string(spec.unit) == "deg" ? "%.1f deg" :
+                                 (std::string(spec.unit) == "0..1" ? "%.2f" : "%.3f m");
             if (ImGui::SliderFloat("##value", &value, spec.minValue,
-                                   spec.maxValue, "%.3f m")) {
+                                   spec.maxValue, format)) {
                 std::string error;
                 if (!controller_->setCreatorParameter(spec.key, value, &error))
                     status_ = "Parameter rejected: " + error;
@@ -860,6 +869,8 @@ void VehicleLabWidget::renderCreator() {
                                   spec.minValue, spec.maxValue, spec.unit);
             ImGui::PopID();
         }
+        ImGui::TextWrapped("Category: %s",
+                           automotiveBodyCategoryName(recipe.bodyCategory));
         ImGui::TextWrapped("Derived dimensions: length %.3f m, front axle Z %.3f m, "
                            "rear axle Z %.3f m",
                            recipe.length(), recipe.frontAxleZ(),
