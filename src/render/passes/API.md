@@ -17,12 +17,14 @@ public:
         uint32_t totalSnapshotAnimals, visibleAnimals, culledAnimals,
                  nearLodAnimals, midLodAnimals, farLodAnimals,
                  aggregateMarkers, bodyCount, updatedAnimals, reusedAnimals,
-                 capSkippedAnimals;
+                 capSkippedAnimals, poseSolves; // Task 05 ground/contact/cache diagnostics see wildlife/API.md
     };
     void build(const WildlifeRenderSnapshot& snapshot,
                const std::vector<WildlifeSpeciesProfile>& profiles,
                const glm::mat4& viewProj, const glm::vec3& cameraPosition,
-               std::vector<DynamicSdfBodyGpu>& outBodies);
+               std::vector<DynamicSdfBodyGpu>& outBodies,
+               const std::vector<WildlifeSpeciesAnatomy>* anatomyOverrides = nullptr,
+               const WildlifeGroundProvider* groundProvider = nullptr);
     const Stats& stats() const;
     void reset();
 };

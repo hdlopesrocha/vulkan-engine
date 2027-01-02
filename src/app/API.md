@@ -288,7 +288,7 @@ Phase 15: `MyApp::updateWildlifeRuntime(float deltaTime)` reads the active Open
 World builder's `wildlifeWorld()`/`wildlifeRenderSnapshot()`, accumulates
 bounded runtime simulation time, refreshes an immutable snapshot on state
 revision change, and builds shared dynamic-SDF bodies through
-`WildlifeRenderer::build()`. `MyApp::syncOpenWorldTerrainWidget()` publishes
+`WildlifeRenderer::build()`; Task 05 forwards the authoritative Open World `terrainHeightSurface()` through a read-only `WildlifeHeightFunctionGroundProvider` (map bounds from `EnvironmentalField`) and resets the renderer cache on surface change; `WildlifeBaselineRuntime` supports diagnostic terrain patch scenes and `wterrain/wposx/wposz` `/render` overrides. `MyApp::syncOpenWorldTerrainWidget()` publishes
 the active builder's `wildlifeWorld()` via
 `OpenWorldTerrainWidget::setWildlifeWorld()` (cleared when inactive).
 

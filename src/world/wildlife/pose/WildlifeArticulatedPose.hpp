@@ -49,6 +49,15 @@ struct WildlifeArticulatedPose {
     std::uint8_t stanceFootCount = 0u;
     std::uint8_t swingFootCount = 0u;
 
+    // Task 05 support/contact summary (explicit planar vs terrain diagnostics).
+    bool terrainContactActive = false;
+    std::uint8_t supportContactCount = 0u;
+    bool supportPartial = false;
+    bool supportValid = false;
+    float supportElevationMeters = 0.0f;
+    float supportPitchDeg = 0.0f;
+    float supportRollDeg = 0.0f;
+
     // Legacy Task 03 builder inputs preserved for the inactive rest fallback.
     bool legacyResting = false;
     bool legacyGrazing = false;

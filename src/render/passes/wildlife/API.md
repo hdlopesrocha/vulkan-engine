@@ -1,6 +1,8 @@
 # `src/render/passes/wildlife/` API
 
 ```cpp
+`Stats` additionally exposes Task 05 terrain diagnostics: `groundQueries`, `groundQuerySuccess`, `groundQueryFailures`, `duplicateGroundQueriesSaved`, `planarContacts`, `terrainContacts`, `midTangentContacts`, `invalidTargets`, `unreachableTargets`, `solverIterations`, `jointLimitClamps`, `jointLimitViolations`, `maxSegmentLengthError`, `contactChanges`, `cacheFastPathReuses`, `cachePoseHashReuses`, `cacheInvalidations`, `nearGroundQueries`, `midGroundQueries`, `farGroundQueries`, `aggregateGroundQueries`, `terrainContactAnimals`, `planarFallbackAnimals`, `groundProviderActive`.
+
 class WildlifeRenderer {
 public:
     struct Stats {

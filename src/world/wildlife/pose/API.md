@@ -53,6 +53,10 @@ struct WildlifeFootPose {
     float stanceFraction, swingProgress, liftMeters, strideMeters;
     glm::vec3 position, supportPoint;
     glm::quat rotation;
+    // Task 05 terrain/contact diagnostics:
+    glm::vec3 desiredPoint, desiredWorldPoint, groundNormal;
+    uint8_t groundStatus; // WildlifeGroundStatus value
+    bool terrainSampleValid, terrainDirectSample, terrainContact, unreachable;
 };
 struct WildlifeLimbPose {
     std::array<glm::vec3, kWildlifeMaxLimbNodes> nodes{};
@@ -127,6 +131,11 @@ struct WildlifeArticulatedPose {
           gaitStrength, postureGrazing, postureAlert, bodyBobMeters,
           bodyPitchDeg, bodyRollDeg;
     uint8_t stanceFootCount, swingFootCount;
+    // Task 05 support summary:
+    bool terrainContactActive;
+    uint8_t supportContactCount;
+    bool supportPartial, supportValid;
+    float supportElevationMeters, supportPitchDeg, supportRollDeg;
     bool legacyResting, legacyGrazing, legacyAlert, legacyFlying;
     float legacyLocomotionPhase, legacyGaitAmplitude;
     WildlifeTransform rootTransform;
@@ -161,17 +170,31 @@ is the exact Task 03 rest/static builder fallback.
 ```cpp
 class WildlifePoseSolver {
 public:
-    static WildlifeArticulatedPose solve(const WildlifePoseInput&,
-                                         const WildlifeGaitSelection&,
-                                         const WildlifeSpeciesAnatomy&,
-                                         int lod);
+    static WildlifeArticulatedPose solve(
+        const WildlifePoseInput&, const WildlifeGaitSelection&,
+        const WildlifeSpeciesAnatomy&, int lod,
+        const WildlifeGroundProvider* groundProvider = nullptr,
+        WildlifePoseSolveStats* stats = nullptr);
 };
 ```
 
+`WildlifePoseSolveStats.hpp` (one public struct) carries bounded constant-time
+diagnostics per solve: `groundQueries`, `groundQuerySuccess/Failures`,
+`duplicateQueriesSaved`, `terrainContacts`, `planarContacts`,
+`midTangentContacts`, `invalidTargets`, `unreachableTargets`,
+`solverIterations`, `jointLimitClamps`, `jointLimitViolations`,
+`maxSegmentLengthError`.
+
 Deterministic, bounded, allocation-free pose evaluation: computes root/torso
 transforms, head/neck stabilisation and grazing/alert posture, ear/antenna
-secondary, tail wave, stance/swing limbs with analytic 2-bone solve (rigid
-distal chain for >2 segments), wings (folded/extended/flap/4-wing bee), insect
-body secondary, joint hierarchy population, LOD simplification and blended
-pose length re-projection. Returns an inactive rest pose when only zero-speed
-idle/rest/sleep applies.
+secondary, tail wave, terrain-aware or planar stance/swing limbs, bounded
+multi-segment limb solve (analytic 2-bone for 3-node vertebrate chains;
+bounded FABRIK + joint-limit/bend-plane projection for 4/5-node chains and
+insect legs; full chain solve applies on both terrain and provider-free
+planar fallback targets), support adaptation
+(pitch/roll/elevation/shoulder-hip through torso, neck/head stabilisation),
+wings (folded/extended/flap/4-wing bee), insect body secondary, joint
+hierarchy population, LOD simplification and blended-pose length
+re-projection. Null provider keeps the exact Task 04 planar support-plane
+path. Returns an inactive rest pose when only zero-speed idle/rest/sleep
+applies (no provider queries, no geometry change).

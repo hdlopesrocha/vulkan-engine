@@ -33,4 +33,12 @@ struct AgentRenderRequest {
     float wildlifeAltitude = 0.0f;
     bool hasWildlifeBehavior = false;
     std::string wildlifeBehavior;
+    // Diagnostic-only Task 05 terrain validation override (wterrain, wposx,
+    // wposz). Ignored by non-diagnostic scenes.
+    bool hasWildlifeTerrain = false;
+    std::string wildlifeTerrain;
+    bool hasWildlifePosX = false;
+    float wildlifePosX = 0.0f;
+    bool hasWildlifePosZ = false;
+    float wildlifePosZ = 0.0f;
 };

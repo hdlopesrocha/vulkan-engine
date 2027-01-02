@@ -12,6 +12,7 @@
 #include "src/geometry/octree/Octree.hpp"
 
 class EnvironmentalField;
+class HeightFunction;
 class VegetationDensityField;
 class LinearFeatureNetwork;
 class HydrologyField;
@@ -119,6 +120,14 @@ public:
     // disabled. Borrowed as immutable shared state by UI/diagnostics/future
     // consumers; the loader owns its lifetime.
     virtual std::shared_ptr<const EnvironmentalField> environmentField() const {
+        return {};
+    }
+
+    // Authoritative global terrain height surface (HeightFunction) used to
+    // build this scene's terrain/environment field. Read-only shared state for
+    // renderer/consumer ground-query adapters; null for scenes without a
+    // global height surface. Never exposes a second terrain representation.
+    virtual std::shared_ptr<const HeightFunction> terrainHeightSurface() const {
         return {};
     }
 

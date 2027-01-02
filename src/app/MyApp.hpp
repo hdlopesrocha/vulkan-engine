@@ -417,6 +417,9 @@ double percentile(std::vector<double> values, double p);
 
 class SceneDocument;
 
+class WildlifeGroundProvider;
+class HeightFunction;
+
 class MyApp : public VulkanApp, public IEventHandler, public scene::SceneHost {
 public:
     // ── S1 staged bring-up ────────────────────────────────────────────────
@@ -766,6 +769,8 @@ public:
     // from the active scene type every frame.
     std::shared_ptr<OpenWorldTerrainWidget> openWorldTerrainWidget;
     WildlifeRenderer wildlifeRenderer_;
+    std::shared_ptr<const WildlifeGroundProvider> wildlifeGroundProvider_;
+    std::shared_ptr<const HeightFunction> wildlifeGroundSurface_;
     // Diagnostic-only isolated-capture runtime for the
     // `wildlife-anatomy-baseline` scene (unmodified WildlifeRenderer path).
     WildlifeBaselineRuntime wildlifeBaselineRuntime_;
@@ -3546,12 +3551,17 @@ public:
                 .captureFrame = [this](const AgentRenderRequest& request, AgentRenderResult& out,
                                        std::string& error) {
                     if (request.hasWildlifeBehavior || request.hasWildlifePhase ||
-                        request.hasWildlifeSpeed || request.hasWildlifeAltitude) {
+                        request.hasWildlifeSpeed || request.hasWildlifeAltitude ||
+                        request.hasWildlifeTerrain || request.hasWildlifePosX ||
+                        request.hasWildlifePosZ) {
                         wildlifeBaselineRuntime_.setDiagnosticPoseOverride(
                             request.hasWildlifeBehavior, request.wildlifeBehavior,
                             request.hasWildlifePhase, request.wildlifePhase,
                             request.hasWildlifeSpeed, request.wildlifeSpeed,
-                            request.hasWildlifeAltitude, request.wildlifeAltitude);
+                            request.hasWildlifeAltitude, request.wildlifeAltitude,
+                            request.hasWildlifeTerrain, request.wildlifeTerrain,
+                            request.hasWildlifePosX, request.wildlifePosX,
+                            request.hasWildlifePosZ, request.wildlifePosZ);
                     } else {
                         wildlifeBaselineRuntime_.clearDiagnosticPoseOverride();
                     }

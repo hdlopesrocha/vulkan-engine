@@ -54,7 +54,8 @@ per-animal GPU allocations are created by this module.
 | `WildlifeDebugChannel.hpp` | 12 CPU diagnostic channels: animal positions, movement directions, home ranges, herd/flock boundaries, migration routes, perception ranges, food availability, habitat suitability, predator-prey relationships, population density, health/energy and water availability. |
 | `WildlifeDebugMap.hpp/.cpp` | CPU PPM/preview renderer over real persistent wildlife/environment state for all 12 channels. |
 | `anatomy/` | Data-driven species-specific anatomy schema (Task 03) + explicit per-species gait profiles (Task 04): normalized body-plan/head/muzzle-beak-jaw-eyes-ears-antennae-tusks-antlers/horns/limb-topology/feet-wings/tail/spines/insect descriptors, bounded `WildlifeGaitProfile` modes/limits, `WildlifeSpeciesAnatomy::sanitize()`/explicit-field `contentHash()`, immutable 13-species explicit anatomy+gait catalogue and profile-flag/override resolver; no GPU emission (see [anatomy/README.md](anatomy/README.md) and [anatomy/API.md](anatomy/API.md)). |
-| `pose/` | Hierarchical CPU procedural articulation and species gait layer (Task 04): `WildlifePoseInput` motion extraction from the immutable snapshot, `WildlifeGaitController` smooth species mode/flight selection, bounded `WildlifeArticulatedPose` joint hierarchy/limb/foot/wing/tail transforms and `WildlifePoseSolver` (stance/swing support-plane foot cycles, 2-bone analytic limb solve with rigid distal `>2`-segment approximation, body/head/neck/tail/wing/antenna/spine secondary, LOD simplification, explicit effective `cacheHash()`); no skeletal mesh/physics/GPU resource. See [pose/README.md](pose/README.md) and [pose/API.md](pose/API.md). |
+| `pose/` | Hierarchical CPU procedural articulation and species gait layer (Task 04/05): `WildlifePoseInput` motion extraction from the immutable snapshot, `WildlifeGaitController` smooth species mode/flight selection, bounded `WildlifeArticulatedPose` joint hierarchy/limb/foot/wing/tail transforms and `WildlifePoseSolver` (terrain-aware or planar stance/swing foot cycles, bounded multi-segment limb chains, support adaptation, body/head/neck/tail/wing/antenna/spine secondary, LOD simplification, explicit effective `cacheHash()`); no skeletal mesh/physics/GPU resource. See [pose/README.md](pose/README.md) and [pose/API.md](pose/API.md). |
+| `ground/` | Task 05 Vulkan-free read-only ground-query boundary and adapters (`WildlifeGroundProvider` + HeightFunction, TerrainColumnGrid, SDF octree, analytic diagnostic patches). See [ground/README.md](ground/README.md) and [ground/API.md](ground/API.md). |
 | `WildlifeWorld.hpp/.cpp` | Persistent deterministic simulation owner: initialization from existing environment/ecology and profiles, cached environment/forage/habitat queries, needs-driven deterministic utility/hierarchical decisions with hysteresis, terrain-aware movement/traversability, groups/cohesion/separation/alignment/alarm/defence, predator-prey detection/stalking/pursuit/escape/kills/carcasses/scavenging, bounded per-cell ecological impacts (grazing/browsing/fruit/seed/insect/aquatic, seed dispersal/pollination/rooting/nutrients/litter), reproduction/gestation/birth/parental care/ageing/growth/starvation/dehydration/disease/injury/age mortality, density-dependent carrying regulation, migration/routes/region-boundary transfers, hierarchical detailed/cohort/statistical conversions preserving count/biomass/age distributions, climate/disturbance response, cached metrics, samples/inspection, snapshots, versioned serialization/deserialization, checkpoints/reset/replay/pause/resume/cancel/progress and memory accounting. `renderScaleForMass(bodyMassKg, adultReferenceMassKg)` computes the independent renderer growth scale as `clamp(cbrt(bodyMass / adultReferenceMass), 1e-3, 16)` with a finite adult reference mapping to 1.0 and no biological 0.02 kg floor. |
 
 ## Integration points
@@ -159,11 +160,11 @@ per-animal GPU allocations are created by this module.
   torso, limbs, head, ears/antlers/horns/tail/wings) with near/mid/far LOD and
   no skeletal/triangle meshes, skinning, muscle/physics or fur/feather/scale
   microtextures; Task 04 adds bounded hierarchical procedural articulation and
-  species gaits (foot support is plane-based from snapshot ground normal/
-  elevation, not per-foot terrain queries or terrain-following IK; snapshot
-  lacks elapsed transition/explicit wing phase, so those use documented
-  deterministic derivations; `>2`-segment distal limb chains use a bounded
-  rigid approximation). Visual detail is intentionally simplified.
+  species gaits (Task 05 adds optional read-only terrain ground providers and
+  bounded multi-segment limb contact; provider-free scenes keep Task 04 planar
+  fallback; snapshot lacks elapsed transition/explicit wing phase, so those use
+  documented deterministic derivations; cliffs/walls/ceilings/climbing are not
+  traversable). Visual detail is intentionally simplified.
 - Phase 7 geological material formation remains absent and is not fabricated.
 
 
@@ -180,3 +181,6 @@ out-of-bounds read in `WildlifeWorld::runStepImpl()` was found and fixed
 (`i >= deadMask.size() || !deadMask[i]`), making coexistence deterministic
 independent of heap layout. See
 `docs/specs/insect-ecology-pollination-soil-networks.md`.
+
+
+Task 05 adds the Vulkan-free read-only `ground/` provider boundary (`WildlifeGroundProvider` + adapters) consumed by `WildlifePoseSolver`/`WildlifeRenderer` through explicit injection; without a provider the Task 04 planar support-plane fallback is preserved.

@@ -4,6 +4,7 @@
 #include "src/core/settings/document/SettingsDocumentKind.hpp"
 #include "src/server/AnimationEditorApi.hpp"
 #include "src/app/MyApp.hpp"
+#include "src/world/wildlife/ground/WildlifeHeightFunctionGroundProvider.hpp"
 #include "src/geometry/octree/raymarch/progressive/ProgressiveOctreeCapture.hpp"
 
 #include "src/world/vehicles/VehicleOctreeStamper.hpp"
@@ -7200,9 +7201,50 @@ void MyApp::updateWildlifeRuntime(float deltaTime) {
         wildlifeSnapshotRevision_ = wildlifeWorld->stateRevision();
     }
     wildlifeRuntimeSnapshot_ = snapshot;
+    // Authoritative Open World terrain height surface -> read-only ground
+    // provider adapter. Null surface keeps the documented Task 04 planar
+    // fallback. Provider lifetime is owned here and never points at a scene
+    // that could be freed mid-build.
+    std::shared_ptr<const HeightFunction> heightSurface =
+        tab && tab->builder() ? tab->builder()->terrainHeightSurface() : nullptr;
+    if (heightSurface && heightSurface != wildlifeGroundSurface_) {
+        std::optional<BoundingBox> bounds;
+        if (tab && tab->builder()) {
+            if (const auto env = tab->builder()->environmentField();
+                env && env->valid())
+                bounds = env->bounds();
+        }
+        wildlifeGroundProvider_ =
+            std::make_shared<WildlifeHeightFunctionGroundProvider>(
+                heightSurface, bounds, 1u, 0.50f);
+        wildlifeGroundSurface_ = heightSurface;
+        wildlifeRenderer_.reset();
+    } else if (!heightSurface) {
+        wildlifeGroundProvider_.reset();
+        wildlifeGroundSurface_.reset();
+    }
     wildlifeRenderer_.build(*snapshot, wildlifeWorld->profiles(),
                             camera.getViewProjectionMatrix(),
-                            camera.getPosition(), wildlifeRenderBodies_);
+                            camera.getPosition(), wildlifeRenderBodies_,
+                            nullptr, wildlifeGroundProvider_.get());
+    if (std::getenv("VULKAN_WILDLIFE_GROUND_DIAGNOSTICS") != nullptr &&
+        wildlifeRenderer_.stats().poseSolves > 0u) {
+        const WildlifeRenderer::Stats& s = wildlifeRenderer_.stats();
+        std::cout << "[WildlifeGround] open-world provider="
+                  << (wildlifeGroundProvider_ ? wildlifeGroundProvider_->name() : "none")
+                  << " queries=" << s.groundQueries
+                  << " ok=" << s.groundQuerySuccess
+                  << " fail=" << s.groundQueryFailures
+                  << " terrain=" << s.terrainContacts
+                  << " moderate=" << s.midTangentContacts
+                  << " planar=" << s.planarContacts
+                  << " invalid=" << s.invalidTargets
+                  << " unreachable=" << s.unreachableTargets
+                  << " iterations=" << s.solverIterations
+                  << " maxSegErr=" << s.maxSegmentLengthError
+                  << " contactMaskChanges=" << s.contactChanges
+                  << std::endl;
+    }
 }
 
 void MyApp::updateInsectEcologyRuntime(float deltaTime) {

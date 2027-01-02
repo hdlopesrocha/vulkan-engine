@@ -16,6 +16,7 @@
 // view such as the Test shape picker / Procedural Texture Lab viewer). This
 // class dispatches those generic components in deterministic order.
 class EarthGlobalScene;
+class HeightFunction;
 class WildlifeWorld;
 class WildlifeRenderSnapshot;
 class InsectEcologyWorld;
@@ -42,6 +43,7 @@ public:
     // fog-map bridge see the same data whether the scene was generated
     // procedurally or loaded from a .vkscene document.
     std::shared_ptr<const EnvironmentalField> environmentField() const override;
+    std::shared_ptr<const HeightFunction> terrainHeightSurface() const override;
     std::shared_ptr<const VegetationDensityField> vegetationDensityField() const override;
     std::shared_ptr<const LinearFeatureNetwork> linearFeatureNetwork() const override;
     std::shared_ptr<const HydrologyField> hydrologyField() const override;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -10,6 +11,7 @@
 #include "src/render/passes/wildlife/WildlifeRenderer.hpp"
 #include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
 #include "src/world/wildlife/WildlifeSpeciesProfile.hpp"
+#include "src/world/wildlife/ground/WildlifeGroundProvider.hpp"
 
 class SceneDocument;
 
@@ -36,6 +38,7 @@ public:
         float farLodDistanceMeters = 4000.0f;
         int maxRenderBodies = 2048;
         std::string layoutNote;
+        bool terrainPatches = false;
     };
 
     bool configure(const SceneDocument* document);
@@ -51,7 +54,11 @@ public:
                                    const std::string& behaviorKey,
                                    bool hasPhase, float phaseRad,
                                    bool hasSpeed, float speedMps,
-                                   bool hasAltitude, float altitudeMeters);
+                                   bool hasAltitude, float altitudeMeters,
+                                   bool hasTerrainPatch = false,
+                                   const std::string& terrainPatch = "",
+                                   bool hasPosX = false, float posX = 0.0f,
+                                   bool hasPosZ = false, float posZ = 0.0f);
     void clearDiagnosticPoseOverride();
 
     bool configured() const { return configured_; }
@@ -78,6 +85,12 @@ private:
         float speedMps = 0.0f;
         bool hasAltitude = false;
         float altitudeMeters = 0.0f;
+        bool hasTerrainPatch = false;
+        std::string terrainPatch;
+        bool hasPosX = false;
+        float posX = 0.0f;
+        bool hasPosZ = false;
+        float posZ = 0.0f;
     };
 
     std::mutex diagnosticOverrideMutex_;
@@ -91,6 +104,10 @@ private:
     std::vector<WildlifeRenderAnimal> animals_;
     std::vector<const WildlifeSpeciesProfile*> animalProfiles_;
     WildlifeRenderer renderer_;
+    std::shared_ptr<const WildlifeGroundProvider> groundProvider_;
+    std::vector<WildlifeSpeciesProfile> displayProfiles_;
+    float displayProfileScale_ = 0.0f;
+    std::uint64_t lastDiagSignature_ = 0u;
     std::size_t bodyCount_ = 0u;
     glm::vec3 boundsMin_{0.0f};
     glm::vec3 boundsMax_{0.0f};

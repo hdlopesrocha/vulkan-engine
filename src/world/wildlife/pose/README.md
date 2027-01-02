@@ -33,7 +33,8 @@ anatomy catalogue.
 | `WildlifeGaitSelection.hpp` | Result of gait selection: up to two active mode/family/weight entries, idle weight, flight mode/weight, normalized phase/cycle fraction. |
 | `WildlifeGaitController.hpp/.cpp` | Deterministic smooth speed-range mode blending (`smoothstep`, normalized weights), explicit species family selection and flight selection. |
 | `WildlifeArticulatedPose.hpp/.cpp` | Complete bounded pose value passed to the builder: posed group transforms, neck points, limb/foot/wing/tail/insect/spine data, joint array, diagnostic selection/transition metadata, explicit-field effective `cacheHash()`. |
-| `WildlifePoseSolver.hpp/.cpp` | Hierarchical solver: root/torso bob-pitch-roll-sway-shoulder, lateral undulation, neck/head stabilisation and grazing/alert posture, rigid head children, ear/antenna secondary, tail delayed/damped wave, stance/swing foot-cycle solver with plane support, 2-bone analytic limb solver (distal rigid-chain approximation for >2 segments), wing fold/extend/flap/4-wing bee, joint hierarchy population, LOD simplification and pose blending with length re-projection. |
+| `WildlifePoseSolveStats.hpp` | Bounded per-solve diagnostics counters (ground queries/success/fail/duplicates, terrain/planar/mid-tangent contacts, invalid/unreachable targets, solver iterations, joint clamps/violations, max segment error). |
+| `WildlifePoseSolver.hpp/.cpp` | Hierarchical solver: root/torso bob-pitch-roll-sway-shoulder, lateral undulation, neck/head stabilisation and grazing/alert posture, rigid head children, ear/antenna secondary, tail delayed/damped wave, stance/swing foot-cycle solver with optional read-only terrain ground provider (or Task 04 planar fallback), bounded multi-segment limb solver (analytic 2-bone for 3-node vertebrate chains; bounded FABRIK + joint-limit/bend-plane for 4/5-node and insect chains), support adaptation, wing fold/extend/flap/4-wing bee, joint hierarchy population, LOD simplification and pose blending with length re-projection. |
 
 ## Hierarchy and attachment
 
@@ -61,19 +62,22 @@ modes and idle.
 
 The reusable foot-cycle solver gives each limb a phase offset (per explicit
 limb pair + side), stance fraction and stride. During stance the foot follows a
-linear support-plane trajectory opposite the body's world advance
-(`speed * cycleSeconds * stanceFraction`) when within reach, keeping the world
-contact coordinate constant; swing uses a smooth bounded `sin²(πs)` lift,
-smooth forward transfer, species swing foot pitch and zero lift/pitch at
-boundaries. Support is a plane in animal-local ground coordinates (world
-`groundNormal`/`heading`/`elevation` applied by the existing world transform);
-there are **no per-foot terrain height queries** and this is plane-based foot
-contact, not terrain-following IK. Stride is reach-clamped so the analytic
-2-bone solver never singularizes; limb segment lengths and hip/knee limits are
-enforced, and unreachable/degenerate chains fall back finitely. For limbs with
-more than two segments, the first two segments are solved analytically and the
-distal chain is a rigid length-preserving extension of the parent-rotated rest
-chain (documented bounded multi-segment approximation).
+support trajectory opposite the body's world advance (`speed * cycleSeconds *
+stanceFraction`) when within reach, keeping the world contact coordinate
+constant; swing uses a smooth bounded `sin²(πs)` lift, smooth forward transfer,
+species swing foot pitch and zero lift/pitch at boundaries. With no ground
+provider this is the explicit Task 04 planar support-plane fallback (world
+`groundNormal`/`heading`/`elevation` applied by the existing world transform).
+With a read-only `WildlifeGroundProvider` injected (see
+`../ground/README.md`), Near LOD queries actual world ground per foot, plants
+stance at sampled world contact/normal, keeps swing non-contact until a valid
+traversable landing is confirmed, and reports invalid/out-of-bounds/steep/
+unreachable targets explicitly; Mid uses one shared real tangent sample per
+solve. Bounded multi-segment solving replaces the Task 04 rigid distal
+extension for all 4/5-node and insect chains (3-node vertebrate chains keep
+analytic two-bone): segment lengths and hip/knee limits are enforced, bend
+side is preserved by rest-plane reflection and unreachable/degenerate chains
+clamp/fall back finitely without stretching.
 
 ## Body, head, tail, wings and transitions
 
@@ -114,13 +118,65 @@ re-solves the cheap pose to compare the effective hash when raw inputs change,
 so stationary idle phase noise still reuses cached bodies while any effective
 gait/contact/wing change invalidates.
 
+
+## Task 05 terrain-conforming locomotion and full limb chains
+
+`WildlifePoseSolver::solve(..., const WildlifeGroundProvider* groundProvider = nullptr, WildlifePoseSolveStats* stats = nullptr)`
+adds optional read-only ground sampling without depending on Octree, LocalScene,
+renderer or Vulkan. With `groundProvider == nullptr` the exact Task 04 planar
+support-plane behavior is preserved (planar contacts, ≥2-segment analytic
+distal approximation and idle/rest byte-identical legacy path). With a
+provider and grounded Near/Mid LOD:
+
+- each foot derives its desired stance/swing target from the explicit gait
+  profile, transforms it to world via the animal root frame, queries the
+  ground provider once per foot per accumulated pose mode (shared per-solve
+  query cache deduplicates identical X/Z), transforms the real surface point
+  and normal back local, orients the foot with the local ground normal plus
+  species rest yaw and solves the limb to the confirmed contact; swing stays
+  non-contact with a continuous take-off→landing path and only enters contact
+  when a valid traversable surface is confirmed; invalid/out-of-bounds/steep
+  samples remain explicit (no fabricated zero height/normal/contact);
+- stance contact is planted at the sampled world contact (world X/Z locked
+  while the body advances), independent feet can have different elevations
+  and normals, and small surface changes update contacts continuously/bounded
+  by limb reach; snapshots contain no previous-foot history, so temporal
+  smoothing is a deterministic bounded reach clamp rather than hidden state;
+- 4/5-node vertebrate chains (3/4 segments) and all insect legs use a bounded
+  deterministic FABRIK + multi-pass joint-limit (hip/knee interior angle)
+  and rest-bend-plane projection solver (fixed maximum iterations with
+  deterministic convergence exit), preserving segment lengths exactly,
+  rejecting unreachable targets without stretching, preserving the parent
+  torso attachment and species knee bend side; 3-node vertebrate chains keep
+  the analytic two-bone solve (regression); degenerate/near-collinear chains
+  fall back finitely; no heap allocation per animal/limb;
+- support adaptation gathers valid stance contacts (including Mid tangent
+  samples) and derives bounded restrained torso pitch/roll/elevation plus
+  head stabilisation through the existing profile limits; partial support
+  (one missing/invalid sample) remains stable, zero contacts disables
+  adaptation, and hop/flight mode uses existing gait/flight state instead of
+  artificial four-foot support;
+- LOD: Near direct per-foot queries (up to 2 blended poses × limb count);
+  Mid one shared root tangent-plane query per pose solve applied to all feet
+  (measured meaningful slope/cross-slope adaptation with reduced queries);
+  Far, flight, culled and aggregate animals issue zero queries.
+- Diagnostic counters in `WildlifePoseSolveStats`/`WildlifeRenderer::Stats`
+  separate real terrain contacts (`terrainContact`, direct vs Mid tangent)
+  from Task 04 planar contacts; verbose logging is gated by
+  `VULKAN_WILDLIFE_GROUND_DIAGNOSTICS=1`.
+
 ## Limitations
 
-No skeletal/triangle mesh, skinning, muscle/soft tissue, physics simulation or
-terrain-following foot queries; plane-based support only; snapshot lacks
-explicit elapsed-time transition state and explicit wing phase (deterministic
-derivations documented); >2-segment distal chains use the bounded rigid
-approximation; reach-clamped stride means an extreme speed/cycle combination
-can under-travel the support plane; discrete posture changes are not eased over
-elapsed time. See Task 04 report/evidence for measurements, captures and
-limitations.
+No skeletal/triangle mesh, skinning, muscle/soft tissue or physics simulation.
+Terrain contact is only active when a read-only provider is injected; scenes
+without a valid provider keep documented Task 04 planar fallback. The snapshot
+lacks previous-foot/elapsed-transition state, so no hidden temporal smoothing
+or stateful planting is kept: identical inputs/samples give identical poses,
+and a provider surface change updates contacts bounded by reach/limits. SDF
+octree providers have resolution/scan-search limits and reject ceilings;
+steep surfaces (>56.6° from vertical) are not claimed traversable and
+cliffs/walls/climbing are not supported. Mid LOD uses one shared tangent-plane
+sample, not per-foot detail. The Task 04 rigid distal extension is replaced by the bounded multi-segment
+solver for all supported chains (terrain and planar fallback); provider-free
+planar scenes still use the Task 04 support-plane targets. See Task 04 and Task
+05 reports/evidence for measurements, captures and limitations.

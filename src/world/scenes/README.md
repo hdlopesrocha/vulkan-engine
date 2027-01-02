@@ -215,3 +215,6 @@ fallback bindings under the documented legacy raw policy; its foreground
 layer stamping uses the same per-unit transactional mutation/publication
 boundary (layer root reset is layer preparation before the stamp
 transaction).
+
+
+Task 05: `SceneContentBuilder::terrainHeightSurface()` exposes the authoritative read-only terrain `HeightFunction` selected by a loader (`OpenWorldTerrain` implements it; `SceneDocumentScene` forwards the active component); `WildlifeRenderer`/MyApp consumes it through the read-only `WildlifeHeightFunctionGroundProvider` adapter. `SceneDocumentScene` also accepts generic `heightmap` objects backed by `WildlifeAnalyticTerrain` + the existing `HeightMapDistanceFunction` SDF for the Task 05 diagnostic terrain scene.

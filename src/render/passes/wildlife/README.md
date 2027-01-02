@@ -116,3 +116,6 @@ limb swing (no foot contact solve); aggregate markers are single representative
 bodies; camera LOD/frustum is unchanged from Task 01/02; AMD Radeon 680M
 integration uses the existing shared body budget (max 2048 records). See the
 Task 03/04 reports for per-species budget/perf measurements and limitations.
+
+
+Task 05 additions: `WildlifeRenderer::build(..., const std::vector<WildlifeSpeciesAnatomy>* anatomyOverrides = nullptr, const WildlifeGroundProvider* groundProvider = nullptr)` injects an optional read-only ground provider into the pose solver and includes provider surface identity/revision plus terrain contact state in raw/effective cache signatures; cache reuse/invalidation, per-LOD query counts, real terrain vs planar contacts, invalid/unreachable targets, solver iterations/limit diagnostics and segment-length errors are exposed in `Stats`. Provider-free builds preserve the Task 04 planar behavior and idle/rest byte-identical output.

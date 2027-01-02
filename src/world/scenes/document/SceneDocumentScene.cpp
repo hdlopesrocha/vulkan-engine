@@ -42,6 +42,11 @@
 #include "src/geometry/sdf/operations/PaintSignedDistanceOperation.hpp"
 #include "src/geometry/sdf/operations/SubtractedDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/BoxDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/HeightMapDistanceFunction.hpp"
+#include "src/core/math/HeightMap.hpp"
+#include "src/world/wildlife/ground/WildlifeAnalyticTerrain.hpp"
+#include "src/world/wildlife/ground/WildlifeTerrainShape.hpp"
+#include "src/world/wildlife/ground/WildlifeTerrainPatchProvider.hpp"
 #include "src/geometry/sdf/primitives/CapsuleDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/CylinderDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/PyramidDistanceFunction.hpp"
@@ -879,9 +884,67 @@ bool SceneDocumentScene::Impl::stampObject(const geojson::Value& object,
 
     std::vector<std::unique_ptr<SignedDistanceFunction>> owned;
     std::vector<std::unique_ptr<SignedDistanceEffect>> effects;
+    std::vector<std::unique_ptr<HeightFunction>> ownedHeightFunctions;
+    std::vector<std::unique_ptr<HeightMap>> ownedHeightMaps;
     const SignedDistanceFunction* shapePtr = nullptr;
 
-    if (shapeName == "box") {
+    if (shapeName == "heightmap") {
+        // Diagnostic analytic heightfield rendered through the existing
+        // HeightMapDistanceFunction SDF + finite box clip. Used only by the
+        // Task 05 terrain validation scene (not a production terrain path).
+        glm::vec3 half(1.0f);
+        readVec3Member(object, "halfExtents", half);
+        std::string terrainShapeName;
+        documentJsonReadString(object, "terrainShape", terrainShapeName);
+        auto terrain = std::make_unique<WildlifeAnalyticTerrain>();
+        if (terrainShapeName == "uphill") terrain->shape = WildlifeTerrainShape::Uphill;
+        else if (terrainShapeName == "downhill") terrain->shape = WildlifeTerrainShape::Downhill;
+        else if (terrainShapeName == "cross_slope" || terrainShapeName == "cross-slope") terrain->shape = WildlifeTerrainShape::CrossSlope;
+        else if (terrainShapeName == "uneven") terrain->shape = WildlifeTerrainShape::Uneven;
+        else if (terrainShapeName == "step") terrain->shape = WildlifeTerrainShape::Step;
+        else terrain->shape = WildlifeTerrainShape::Flat;
+        terrain->originX = center.x;
+        terrain->originZ = center.z;
+        double number = 0.0;
+        if (documentJsonReadNumber(object, "slope", number))
+            terrain->slope = static_cast<float>(number);
+        else
+            terrain->slope = WildlifeTerrainPatchProvider::kSlope;
+        if (documentJsonReadNumber(object, "unevenAmplitude", number))
+            terrain->unevenAmplitude = static_cast<float>(number);
+        else
+            terrain->unevenAmplitude = WildlifeTerrainPatchProvider::kUnevenAmplitude;
+        if (documentJsonReadNumber(object, "stepHeight", number))
+            terrain->stepHeight = static_cast<float>(number);
+        else
+            terrain->stepHeight = WildlifeTerrainPatchProvider::kStepHeight;
+        double heightStep = 0.03;
+        documentJsonReadNumber(object, "heightStep", heightStep);
+        const float clampHalfX = std::max(0.05f, std::fabs(half.x));
+        const float clampHalfY = std::max(0.05f, std::fabs(half.y));
+        const float clampHalfZ = std::max(0.05f, std::fabs(half.z));
+        const glm::vec3 halfExt(clampHalfX, clampHalfY, clampHalfZ);
+        const BoundingBox mapBox(center - halfExt, center + halfExt);
+        auto heightFunction = std::move(terrain);
+        HeightFunction* heightPtr = heightFunction.get();
+        ownedHeightFunctions.push_back(std::move(heightFunction));
+        auto heightMap = std::make_unique<HeightMap>(
+            *heightPtr, mapBox, static_cast<float>(heightStep));
+        HeightMap* heightMapPtr = heightMap.get();
+        ownedHeightMaps.push_back(std::move(heightMap));
+        auto heightSdf = std::make_unique<HeightMapDistanceFunction>(heightMapPtr);
+        const SignedDistanceFunction* heightSdfPtr = heightSdf.get();
+        owned.push_back(std::move(heightSdf));
+        const Transformation clipModel(halfExt, center, rotation.x, rotation.y,
+                                       rotation.z);
+        auto clip = std::make_unique<BoxDistanceFunction>(clipModel, tileSize);
+        const SignedDistanceFunction* clipPtr = clip.get();
+        owned.push_back(std::move(clip));
+        auto intersected = std::make_unique<IntersectedDistanceFunction>(
+            *heightSdfPtr, *clipPtr);
+        shapePtr = intersected.get();
+        owned.push_back(std::move(intersected));
+    } else if (shapeName == "box") {
         glm::vec3 half(1.0f), mn(0.0f), mx(0.0f);
         if (readVec3Member(object, "min", mn) &&
             readVec3Member(object, "max", mx)) {
@@ -1771,6 +1834,12 @@ std::shared_ptr<const EnvironmentalField>
 SceneDocumentScene::environmentField() const {
     return impl_ && impl_->activeComponent
         ? impl_->activeComponent->environmentField() : nullptr;
+}
+
+std::shared_ptr<const HeightFunction>
+SceneDocumentScene::terrainHeightSurface() const {
+    return impl_ && impl_->activeComponent
+        ? impl_->activeComponent->terrainHeightSurface() : nullptr;
 }
 
 std::shared_ptr<const VegetationDensityField>

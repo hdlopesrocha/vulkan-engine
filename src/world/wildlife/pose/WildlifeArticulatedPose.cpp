@@ -88,6 +88,13 @@ std::uint64_t WildlifeArticulatedPose::cacheHash() const {
     h = hashFloat(h, bodyRollDeg);
     h = hashCombine(h, stanceFootCount);
     h = hashCombine(h, swingFootCount);
+    h = hashCombine(h, terrainContactActive ? 1u : 0u);
+    h = hashCombine(h, supportContactCount);
+    h = hashCombine(h, supportPartial ? 1u : 0u);
+    h = hashCombine(h, supportValid ? 1u : 0u);
+    h = hashFloat(h, supportElevationMeters);
+    h = hashFloat(h, supportPitchDeg);
+    h = hashFloat(h, supportRollDeg);
 
     h = hashTransform(h, rootTransform);
     for (std::uint8_t i = 0; i < kWildlifeMaxTorsoParts; ++i)
@@ -137,6 +144,14 @@ std::uint64_t WildlifeArticulatedPose::cacheHash() const {
         h = hashVec3(h, f.position);
         h = hashVec3(h, f.supportPoint);
         h = hashQuat(h, f.rotation);
+        h = hashVec3(h, f.desiredPoint);
+        h = hashVec3(h, f.desiredWorldPoint);
+        h = hashVec3(h, f.groundNormal);
+        h = hashCombine(h, f.groundStatus);
+        h = hashCombine(h, f.terrainSampleValid ? 1u : 0u);
+        h = hashCombine(h, f.terrainDirectSample ? 1u : 0u);
+        h = hashCombine(h, f.terrainContact ? 1u : 0u);
+        h = hashCombine(h, f.unreachable ? 1u : 0u);
     }
 
     for (std::uint8_t i = 0; i < kWildlifeMaxWingPairs * 2; ++i) {

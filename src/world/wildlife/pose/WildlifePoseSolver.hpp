@@ -5,15 +5,20 @@
 #include "src/world/wildlife/pose/WildlifeGaitSelection.hpp"
 #include "src/world/wildlife/pose/WildlifePoseInput.hpp"
 
-// Deterministic CPU hierarchical pose solver. Separates body/neck/head/tail/
-// limb/wing/antenna articulation, stance/swing foot support, analytic two-bone
-// limb solving (documented rigid distal-chain approximation for >2 segments)
-// and LOD simplification. No skeletal/triangle mesh, no physics, no mutable
-// renderer/simulation state and no heap allocation per animal.
+class WildlifeGroundProvider;
+struct WildlifePoseSolveStats;
+
+// Deterministic bounded hierarchical pose solver. The optional read-only
+// ground provider is injected explicitly; null preserves the exact Task 04
+// planar support-plane fallback. The solver never includes Octree/LocalScene/
+// renderer/Vulkan types and never mutates simulation or terrain state.
 class WildlifePoseSolver {
 public:
-    static WildlifeArticulatedPose solve(const WildlifePoseInput& input,
-                                         const WildlifeGaitSelection& selection,
-                                         const WildlifeSpeciesAnatomy& anatomy,
-                                         int lod);
+    static WildlifeArticulatedPose solve(
+        const WildlifePoseInput& input,
+        const WildlifeGaitSelection& selection,
+        const WildlifeSpeciesAnatomy& anatomy,
+        int lod,
+        const WildlifeGroundProvider* groundProvider = nullptr,
+        WildlifePoseSolveStats* stats = nullptr);
 };

@@ -883,6 +883,24 @@ void WebServer::sendAgentRender(int fd, const std::string& query) {
         request.hasWildlifeBehavior = true;
         request.wildlifeBehavior = *behavior;
     }
+    if (const std::string* terrain = get("wterrain")) {
+        request.hasWildlifeTerrain = true;
+        request.wildlifeTerrain = *terrain;
+    }
+    if (const std::string* posx = get("wposx")) {
+        if (!parseSingleFloat(*posx, request.wildlifePosX)) {
+            sendError(400, "Bad Request", "wposx must be a number");
+            return;
+        }
+        request.hasWildlifePosX = true;
+    }
+    if (const std::string* posz = get("wposz")) {
+        if (!parseSingleFloat(*posz, request.wildlifePosZ)) {
+            sendError(400, "Bad Request", "wposz must be a number");
+            return;
+        }
+        request.hasWildlifePosZ = true;
+    }
 
     AgentRenderResult result;
     std::string error;

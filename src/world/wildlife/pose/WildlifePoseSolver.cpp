@@ -8,7 +8,11 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "src/world/wildlife/anatomy/WildlifeAnatomyLimits.hpp"
+#include "src/world/wildlife/ground/WildlifeGroundProvider.hpp"
+#include "src/world/wildlife/ground/WildlifeGroundSample.hpp"
+#include "src/world/wildlife/ground/WildlifeGroundStatus.hpp"
 #include "src/world/wildlife/pose/WildlifePoseLimits.hpp"
+#include "src/world/wildlife/pose/WildlifePoseSolveStats.hpp"
 #include "src/world/wildlife/pose/WildlifeTransform.hpp"
 
 namespace {
@@ -16,6 +20,11 @@ namespace {
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTwoPi = 6.28318530717958647692f;
 constexpr float kEps = 1.0e-5f;
+// Traversability cut-off for terrain-backed foot contact (~56.6 degrees from
+// vertical). Steeper walls/cliffs stay valid provider samples but are not
+// claimed as foot contact.
+constexpr float kMinTraversableNormalY = 0.55f;
+constexpr float kSupportRestraintScale = 1.0f;
 
 float finiteOr(float value, float fallback) {
     return std::isfinite(value) ? value : fallback;
@@ -277,6 +286,369 @@ TwoBoneResult solveTwoBone(const glm::vec3& root, const glm::vec3& target,
     return out;
 }
 
+
+// Same animal root world frame as WildlifeRenderer's builder: forward heading
+// on world XZ, up = snapshot ground normal (world Y while flying), origin at
+// elevation + altitude. Terrain queries are expressed in this exact frame.
+glm::quat basisQuatWorld(const glm::vec3& forwardIn, const glm::vec3& upIn) {
+    glm::vec3 up = safeNormalize(upIn, glm::vec3(0.0f, 1.0f, 0.0f));
+    glm::vec3 f = forwardIn - up * glm::dot(forwardIn, up);
+    if (glm::length(f) < 1.0e-5f)
+        f = glm::vec3(1.0f, 0.0f, 0.0f) - up * up.x;
+    if (glm::length(f) < 1.0e-5f) f = glm::vec3(0.0f, 0.0f, 1.0f);
+    f = glm::normalize(f);
+    const glm::vec3 r = glm::normalize(glm::cross(f, up));
+    const glm::mat3 m(f, up, r);
+    return glm::normalize(glm::quat_cast(m));
+}
+
+struct FootGroundPlan {
+    bool active = false;
+    bool degenerate = false;
+    bool stance = false;
+    bool swing = false;
+    bool idle = false;
+    float beta = 0.62f;
+    float stride = 0.0f;
+    float lift = 0.0f;
+    float swingProgress = 0.0f;
+    float footPitchRad = 0.0f;
+    glm::vec3 restFoot{0.0f};
+    glm::vec3 desiredLocal{0.0f};
+    glm::vec3 desiredWorld{0.0f};
+    glm::vec3 supportLocal{0.0f};
+    glm::vec3 localNormal{0.0f, 1.0f, 0.0f};
+    bool terrainUsed = false;
+    bool sampleValid = false;
+    bool traversable = false;
+    bool direct = false;
+    WildlifeGroundStatus status = WildlifeGroundStatus::Unavailable;
+};
+
+struct GroundQueryCache {
+    struct Entry {
+        float x = 0.0f;
+        float z = 0.0f;
+        WildlifeGroundSample sample;
+        bool used = false;
+    };
+    std::array<Entry, 16> entries{};
+    const WildlifeGroundProvider* provider = nullptr;
+    WildlifePoseSolveStats* stats = nullptr;
+
+    WildlifeGroundSample query(float x, float z) {
+        WildlifeGroundSample invalid;
+        invalid.status = WildlifeGroundStatus::InvalidQuery;
+        if (!provider) {
+            invalid.status = WildlifeGroundStatus::Unavailable;
+            return invalid;
+        }
+        if (!std::isfinite(x) || !std::isfinite(z)) {
+            if (stats) {
+                ++stats->groundQueries;
+                ++stats->groundQueryFailures;
+            }
+            return invalid;
+        }
+        for (const Entry& e : entries) {
+            if (e.used && e.x == x && e.z == z) {
+                if (stats) ++stats->duplicateQueriesSaved;
+                return e.sample;
+            }
+        }
+        const WildlifeGroundSample sample = provider->sampleGround(x, z);
+        if (stats) {
+            ++stats->groundQueries;
+            if (sample.valid()) ++stats->groundQuerySuccess;
+            else ++stats->groundQueryFailures;
+        }
+        for (Entry& e : entries) {
+            if (!e.used) {
+                e.used = true;
+                e.x = x;
+                e.z = z;
+                e.sample = sample;
+                break;
+            }
+        }
+        return sample;
+    }
+};
+
+struct SupportEstimate {
+    bool valid = false;
+    bool partial = false;
+    std::uint8_t contactCount = 0u;
+    float elevationOffset = 0.0f;
+    float pitchDeg = 0.0f;
+    float rollDeg = 0.0f;
+};
+
+// Bounded deterministic multi-segment chain solver (FABRIK with fixed passes
+// plus joint-limit/bend-plane projection). Used for 4/5-node vertebrate limbs
+// and all insect legs, replacing Task 04's rigid distal extension. No heap
+// allocation; fixed bounded iterations; exact segment lengths; finite fallback.
+struct ChainSolveResult {
+    std::array<glm::vec3, kWildlifeMaxLimbNodes> nodes{};
+    bool reached = false;
+    bool limited = false;
+    bool limitViolated = false;
+    std::uint32_t iterations = 0u;
+};
+
+ChainSolveResult solveMultiSegmentChain(
+    const std::array<glm::vec3, kWildlifeMaxLimbNodes>& rest,
+    const std::array<glm::vec3, kWildlifeMaxLimbNodes>& initialPosed,
+    std::uint8_t count, const glm::vec3& rootPos, const glm::vec3& target,
+    const glm::vec3& restDirWorld, const glm::vec3& restBendWorld,
+    float hipLimitRad, float kneeMinRad, float kneeMaxRad, bool insect,
+    WildlifePoseSolveStats* stats) {
+    ChainSolveResult out;
+    if (count < 2u || count > kWildlifeMaxLimbNodes) return out;
+    std::array<float, kWildlifeMaxLimbNodes> lengths{};
+    float total = 0.0f;
+    for (std::uint8_t i = 0; i + 1u < count; ++i) {
+        lengths[i] = std::max(1.0e-4f,
+            glm::length(rest[i + 1u] - rest[i]));
+        total += lengths[i];
+    }
+    for (std::uint8_t i = 0; i < count; ++i)
+        out.nodes[i] = initialPosed[i];
+    out.nodes[0] = rootPos;
+    // Ensure the initial chain uses exact rest lengths.
+    for (std::uint8_t i = 0; i + 1u < count; ++i) {
+        glm::vec3 d = out.nodes[i + 1u] - out.nodes[i];
+        if (glm::length(d) < 1.0e-5f)
+            d = glm::vec3(0.0f, -1.0f, 0.0f);
+        out.nodes[i + 1u] = out.nodes[i] + glm::normalize(d) * lengths[i];
+    }
+    const glm::vec3 restDir = safeNormalize(restDirWorld,
+                                            glm::vec3(0.0f, -1.0f, 0.0f));
+    glm::vec3 targetClamped = target;
+    glm::vec3 toTarget = targetClamped - rootPos;
+    float dist = glm::length(toTarget);
+    glm::vec3 dir = dist > 1.0e-6f ? toTarget / dist : restDir;
+    bool hipClamped = false;
+    if (hipLimitRad > 1.0e-4f) {
+        const float angle = std::acos(std::clamp(glm::dot(restDir, dir),
+                                                 -1.0f, 1.0f));
+        if (angle > hipLimitRad) {
+            glm::vec3 axis = glm::cross(restDir, dir);
+            if (glm::length(axis) > 1.0e-5f)
+                dir = glm::normalize(glm::angleAxis(hipLimitRad,
+                                                    glm::normalize(axis)) *
+                                     restDir);
+            else
+                dir = restDir;
+            hipClamped = true;
+            out.limited = true;
+        }
+    }
+    const float maxReach = total - 1.0e-4f;
+    bool unreachable = false;
+    if (dist > maxReach) {
+        unreachable = true;
+        dist = maxReach;
+        out.limited = true;
+    }
+    if (hipClamped) {
+        targetClamped = rootPos + dir * std::min(dist,
+            glm::length(target - rootPos));
+    } else {
+        targetClamped = rootPos + dir * dist;
+    }
+    if (dist < 1.0e-4f) targetClamped = rootPos + dir * 1.0e-4f;
+    if (unreachable) {
+        // Fully extended straight chain toward the target direction preserves
+        // every segment length without stretching; limit clamping below may
+        // bend the knee slightly within its anatomical range.
+        float acc = 0.0f;
+        out.nodes[0] = rootPos;
+        for (std::uint8_t i = 0; i + 1u < count; ++i) {
+            acc += lengths[i];
+            out.nodes[i + 1u] = rootPos + dir * acc;
+        }
+        targetClamped = out.nodes[count - 1u];
+    }
+
+    const float kneeMin = std::clamp(std::min(kneeMinRad, kneeMaxRad),
+                                     0.0f, kPi);
+    const float kneeMax = std::clamp(std::max(kneeMinRad, kneeMaxRad),
+                                     kneeMin, kPi);
+    // Insect legs use a relaxed splay/chain constraint instead of the
+    // mammalian knee interior-angle model.
+    const float interiorMin = insect ? std::min(kneeMin, degToRad(15.0f))
+                                     : kneeMin;
+    const float interiorMax = insect ? kPi
+                                     : std::min(kneeMax, degToRad(178.0f));
+
+    auto enforceLengthsForward = [&]() {
+        out.nodes[0] = rootPos;
+        for (std::uint8_t i = 0; i + 1u < count; ++i) {
+            glm::vec3 d = out.nodes[i + 1u] - out.nodes[i];
+            if (glm::length(d) < 1.0e-6f) d = dir;
+            out.nodes[i + 1u] = out.nodes[i] +
+                glm::normalize(d) * lengths[i];
+        }
+    };
+    auto fabrikPass = [&](bool& changedAngle) {
+        // Backward pass: end at (clamped) target.
+        out.nodes[count - 1u] = targetClamped;
+        for (int i = static_cast<int>(count) - 2; i >= 0; --i) {
+            glm::vec3 d = out.nodes[i] - out.nodes[i + 1];
+            if (glm::length(d) < 1.0e-6f) d = -dir;
+            out.nodes[i] = out.nodes[i + 1] +
+                glm::normalize(d) * lengths[static_cast<std::uint8_t>(i)];
+        }
+        // Forward pass: root fixed.
+        out.nodes[0] = rootPos;
+        for (std::uint8_t i = 0; i + 1u < count; ++i) {
+            glm::vec3 d = out.nodes[i + 1u] - out.nodes[i];
+            if (glm::length(d) < 1.0e-6f) d = dir;
+            out.nodes[i + 1u] = out.nodes[i] +
+                glm::normalize(d) * lengths[i];
+        }
+        (void)changedAngle;
+    };
+    const std::uint8_t innerPasses = 8u;
+    const std::uint8_t outerPasses = 8u;
+    for (std::uint8_t outer = 0; outer < outerPasses; ++outer) {
+        for (std::uint8_t k = 0; k < innerPasses; ++k) {
+            bool dummy = false;
+            fabrikPass(dummy);
+            ++out.iterations;
+            if (unreachable) break;
+        }
+        const bool hadLimited = out.limited;
+        if (!insect && !unreachable) {
+            // Hip limit projection.
+            if (hipLimitRad > 1.0e-4f) {
+                glm::vec3 v1 = out.nodes[1] - out.nodes[0];
+                const float l1 = glm::length(v1);
+                if (l1 > 1.0e-6f) {
+                    v1 /= l1;
+                    const float angle = std::acos(std::clamp(
+                        glm::dot(restDir, v1), -1.0f, 1.0f));
+                    if (angle > hipLimitRad + 1.0e-4f) {
+                        glm::vec3 axis = glm::cross(v1, restDir);
+                        if (glm::length(axis) > 1.0e-5f) {
+                            const glm::quat q = glm::angleAxis(
+                                angle - hipLimitRad,
+                                glm::normalize(axis));
+                            for (std::uint8_t i = 1; i < count; ++i)
+                                out.nodes[i] = rootPos +
+                                    q * (out.nodes[i] - rootPos);
+                            out.limited = true;
+                        }
+                    }
+                }
+            }
+            // Interior joint angle limits. Rotate downstream subtree around
+            // the joint to the nearest allowed interior angle.
+            for (std::uint8_t i = 1; i + 1u < count; ++i) {
+                glm::vec3 v1 = out.nodes[i - 1u] - out.nodes[i];
+                glm::vec3 v2 = out.nodes[i + 1u] - out.nodes[i];
+                const float l1 = glm::length(v1);
+                const float l2 = glm::length(v2);
+                if (l1 < 1.0e-6f || l2 < 1.0e-6f) continue;
+                v1 /= l1;
+                v2 /= l2;
+                const float angle = std::acos(
+                    std::clamp(glm::dot(v1, v2), -1.0f, 1.0f));
+                float targetAngle = angle;
+                if (angle < interiorMin) targetAngle = interiorMin;
+                if (angle > interiorMax) targetAngle = interiorMax;
+                if (std::fabs(targetAngle - angle) > 1.0e-4f) {
+                    glm::vec3 axis = glm::cross(v1, v2);
+                    if (glm::length(axis) < 1.0e-5f) {
+                        glm::vec3 pref = restBendWorld;
+                        pref -= v1 * glm::dot(pref, v1);
+                        if (glm::length(pref) < 1.0e-5f) {
+                            axis = glm::cross(v1, glm::vec3(1.0f, 0.0f, 0.0f));
+                            if (glm::length(axis) < 1.0e-5f)
+                                axis = glm::cross(v1, glm::vec3(0.0f, 0.0f, 1.0f));
+                        } else {
+                            axis = glm::cross(v1, pref);
+                        }
+                    }
+                    if (glm::length(axis) > 1.0e-5f) {
+                        const glm::quat q = glm::angleAxis(
+                            targetAngle - angle, glm::normalize(axis));
+                        for (std::uint8_t j = i + 1u; j < count; ++j)
+                            out.nodes[j] = out.nodes[i] +
+                                q * (out.nodes[j] - out.nodes[i]);
+                        out.limited = true;
+                    }
+                }
+            }
+            if (count >= 4u) {
+                // Preserve anatomical bend direction: if the main knee offset
+                // relative to the root->end chord lies opposite the parent-
+                // transformed rest bend, mirror the interior chain across the
+                // rest bend plane (isometry: lengths and endpoints preserved).
+                glm::vec3 chord = out.nodes[count - 1u] - out.nodes[0];
+                const float chordLen = glm::length(chord);
+                if (chordLen > 1.0e-5f) {
+                    const glm::vec3 chordDir = chord / chordLen;
+                    glm::vec3 bendDir = restBendWorld -
+                        chordDir * glm::dot(restBendWorld, chordDir);
+                    if (glm::length(bendDir) > 1.0e-5f) {
+                        bendDir = glm::normalize(bendDir);
+                        const glm::vec3 kneeOffset = out.nodes[1] - out.nodes[0];
+                        if (glm::dot(kneeOffset, bendDir) < -1.0e-5f) {
+                            for (std::uint8_t i = 1; i + 1u < count; ++i) {
+                                const glm::vec3 rel = out.nodes[i] - out.nodes[0];
+                                out.nodes[i] = out.nodes[i] -
+                                    2.0f * glm::dot(rel, bendDir) * bendDir;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!insect && !unreachable) enforceLengthsForward();
+        const float innerErr = glm::length(out.nodes[count - 1u] - targetClamped);
+        const bool clamped = out.limited != hadLimited;
+        if (!unreachable && !clamped &&
+            innerErr <= 1.0e-4f * std::max(total, 0.05f))
+            break;
+    }
+    // Final length preservation and reach evaluation.
+    enforceLengthsForward();
+    const glm::vec3 end = out.nodes[count - 1u];
+    const float endError = glm::length(end - target);
+    // Small reach saturation (for example gait body bob pushing a stance
+    // target a few millimetres past full extension) is still a valid planted
+    // contact at the reach-clamped endpoint; materially unreachable targets
+    // remain explicit (reached=false, no stretching).
+    const float reachTol = 0.02f * std::max(total, 0.05f);
+    out.reached = !hipClamped && endError <= reachTol;
+    // Check for unresolved hip/knee violations for diagnostics.
+    if (!insect) {
+        const glm::vec3 v1 = glm::normalize(out.nodes[1] - out.nodes[0]);
+        if (hipLimitRad > 1.0e-4f &&
+            std::acos(std::clamp(glm::dot(restDir, v1), -1.0f, 1.0f)) >
+                hipLimitRad + degToRad(2.0f))
+            out.limitViolated = true;
+        for (std::uint8_t i = 1; i + 1u < count; ++i) {
+            const glm::vec3 a = out.nodes[i - 1u] - out.nodes[i];
+            const glm::vec3 b = out.nodes[i + 1u] - out.nodes[i];
+            if (glm::length(a) < 1.0e-6f || glm::length(b) < 1.0e-6f) continue;
+            const float angle = std::acos(std::clamp(glm::dot(
+                glm::normalize(a), glm::normalize(b)), -1.0f, 1.0f));
+            if (angle < interiorMin - degToRad(2.0f) ||
+                angle > interiorMax + degToRad(2.0f))
+                out.limitViolated = true;
+        }
+    }
+    if (stats) {
+        stats->solverIterations += out.iterations;
+        if (out.limited) ++stats->jointLimitClamps;
+        if (out.limitViolated) ++stats->jointLimitViolations;
+    }
+    return out;
+}
+
 struct LimbRest {
     std::array<glm::vec3, kWildlifeMaxLimbNodes> nodes{};
     std::uint8_t count = 0u;
@@ -362,7 +734,9 @@ WildlifeGaitMode modeFor(const WildlifeSpeciesAnatomy& anatomy,
 WildlifeArticulatedPose solveSingleMode(
     const WildlifePoseInput& input, const WildlifeGaitSelection& selection,
     const WildlifeSpeciesAnatomy& anatomy, WildlifeGaitFamily family,
-    std::uint8_t modeIndex, bool idleBase, int lod) {
+    std::uint8_t modeIndex, bool idleBase, int lod,
+    const WildlifeGroundProvider* groundProvider,
+    WildlifePoseSolveStats* stats, GroundQueryCache* sharedCache) {
     WildlifeArticulatedPose pose;
     pose.active = true;
     pose.lod = static_cast<std::uint8_t>(std::clamp(lod, 0, 2));
@@ -385,19 +759,267 @@ WildlifeArticulatedPose solveSingleMode(
         return glm::vec3(norm.x * L, norm.y * H, norm.z * L);
     };
 
+    // ----- Terrain ground sampling pre-pass (single query per foot/animal) --
+    const bool builderFlying = input.canFly && input.hasWings &&
+        (input.altitudeMeters > 0.35f || input.escaping);
+    const bool contactAltitudeOk =
+        input.altitudeMeters <= 0.02f * std::max(H, 1.0e-4f);
+    const bool terrainMode = groundProvider != nullptr && pose.lod < 2 &&
+        !isFlight && !builderFlying && contactAltitudeOk;
+    WildlifeTransform rootWorld;
+    rootWorld.rotation = basisQuatWorld(
+        glm::vec3(input.heading.x, 0.0f, input.heading.y),
+        builderFlying ? glm::vec3(0.0f, 1.0f, 0.0f) : input.groundNormal);
+    rootWorld.translation = glm::vec3(
+        input.position.x,
+        input.elevationMeters + std::max(0.0f, input.altitudeMeters),
+        input.position.y);
+    const WildlifeTransform rootWorldInv = wildlifeTransformInverse(rootWorld);
+    auto toWorld = [&](const glm::vec3& p) { return rootWorld.applyPoint(p); };
+    auto toLocal = [&](const glm::vec3& p) { return rootWorldInv.applyPoint(p); };
+    auto toLocalDir = [&](const glm::vec3& v) {
+        return rootWorldInv.applyVector(v);
+    };
+    GroundQueryCache localQueryCache;
+    localQueryCache.provider = groundProvider;
+    localQueryCache.stats = stats;
+    GroundQueryCache& queryCache =
+        sharedCache != nullptr ? *sharedCache : localQueryCache;
+    bool midQueried = false;
+    WildlifeGroundSample midSample;
+    std::array<FootGroundPlan, kWildlifeMaxLimbPairs * 2> plans{};
+    std::array<glm::vec3, kWildlifeMaxTorsoParts * 2> supportPositions{};
+    std::array<glm::vec3, kWildlifeMaxTorsoParts * 2> supportNormals{};
+    std::uint8_t supportContactCount = 0u;
+    std::uint32_t groundFootCount = 0u;
+
+    for (std::uint8_t p = 0; p < anatomy.limbPairCount &&
+                            p < kWildlifeMaxLimbPairs; ++p) {
+        const WildlifeLimbPairSpec& spec = anatomy.limbs[p];
+        if (spec.nodeCount < 2u) continue;
+        for (int s = 0; s < 2; ++s) {
+            const float sideSign = s == 0 ? 1.0f : -1.0f;
+            const LimbRest rest = limbRestMeters(spec, L, H, sideSign);
+            if (rest.count < 2u) continue;
+            const std::uint8_t idx = static_cast<std::uint8_t>(p * 2u + s);
+            FootGroundPlan& plan = plans[idx];
+            plan.active = true;
+            plan.restFoot = rest.nodes[rest.count - 1u];
+            plan.desiredLocal = plan.restFoot;
+            plan.desiredWorld = toWorld(plan.desiredLocal);
+            plan.supportLocal = plan.desiredLocal;
+            plan.localNormal = glm::vec3(0.0f, 1.0f, 0.0f);
+            plan.status = WildlifeGroundStatus::Unavailable;
+            for (std::uint8_t n = 0; n + 1u < rest.count; ++n) {
+                if (glm::length(rest.nodes[n + 1u] - rest.nodes[n]) < 1.0e-4f)
+                    plan.degenerate = true;
+            }
+            if (isFlight) {
+                plan.idle = false;
+                plan.stance = false;
+                plan.swing = false;
+                continue;
+            }
+            ++groundFootCount;
+            const float limbPhase =
+                phase + mode.limbPhaseRad[p] + (s == 1 ? mode.sidePhaseRad : 0.0f);
+            const float u = wrapFraction(limbPhase / kTwoPi);
+            const float beta = clampFinite(mode.stanceFraction[p], 0.62f,
+                                           0.22f, 0.88f);
+            const float totalLen = chainLengthMeters(rest);
+            float stride = input.speedMps * mode.cycleSeconds * beta;
+            stride = std::clamp(stride, 0.0f, 0.25f * totalLen);
+            plan.beta = beta;
+            plan.stride = stride;
+            float lift = 0.0f;
+            float swingProgress = 0.0f;
+            float footPitchRad = 0.0f;
+            bool stance = true;
+            if (idleBase) {
+                plan.idle = true;
+                stance = true;
+                plan.desiredLocal = plan.restFoot;
+                plan.lift = 0.0f;
+                plan.swingProgress = 0.0f;
+                plan.footPitchRad = 0.0f;
+            } else {
+                stance = u < beta;
+                if (stance) {
+                    const float sFrac = u / std::max(beta, 1.0e-4f);
+                    glm::vec3 target = rest.nodes[rest.count - 1u];
+                    target.x += stride * (0.5f - sFrac);
+                    target.y = rest.nodes[rest.count - 1u].y;
+                    plan.desiredLocal = target;
+                    plan.lift = 0.0f;
+                } else {
+                    swingProgress = (u - beta) /
+                        std::max(1.0f - beta, 1.0e-4f);
+                    const float ss = smoothstep01(0.0f, 1.0f, swingProgress);
+                    lift = mode.footLiftNorm * H * mode.liftScale[p] *
+                           (0.8f + 0.2f * mode.strideScale[p]) *
+                           std::sin(kPi * swingProgress) *
+                           std::sin(kPi * swingProgress) * gaitScale;
+                    const float swingPitch = degToRad(clampFinite(
+                        mode.footSwingPitchDeg, 10.0f, 0.0f, 60.0f)) *
+                        std::sin(kTwoPi * swingProgress);
+                    footPitchRad = std::clamp(swingPitch,
+                        -degToRad(profile.ankleLimitDeg),
+                        degToRad(profile.ankleLimitDeg));
+                    glm::vec3 target = rest.nodes[rest.count - 1u];
+                    target.x += stride * (-0.5f + ss);
+                    target.y = rest.nodes[rest.count - 1u].y + lift;
+                    plan.desiredLocal = target;
+                    plan.lift = lift;
+                }
+            }
+            plan.stance = stance;
+            plan.swing = !stance;
+            plan.swingProgress = swingProgress;
+            plan.footPitchRad = footPitchRad;
+            plan.desiredWorld = toWorld(plan.desiredLocal);
+            if (!terrainMode || plan.degenerate) continue;
+
+            const float restFootOffsetY = rest.nodes[rest.count - 1u].y;
+            if (pose.lod == 0) {
+                const WildlifeGroundSample sample =
+                    queryCache.query(plan.desiredWorld.x, plan.desiredWorld.z);
+                plan.status = sample.status;
+                plan.direct = true;
+                plan.sampleValid = sample.valid();
+                if (sample.valid()) {
+                    plan.traversable = sample.normal.y >= kMinTraversableNormalY;
+                    plan.terrainUsed = true;
+                    if (plan.traversable) {
+                        glm::vec3 localP = toLocal(sample.position);
+                        localP.y += restFootOffsetY;
+                        plan.supportLocal = localP;
+                        glm::vec3 n = toLocalDir(sample.normal);
+                        const float nl = glm::length(n);
+                        plan.localNormal = nl > 1.0e-5f
+                            ? n / nl : glm::vec3(0.0f, 1.0f, 0.0f);
+                    } else {
+                        if (stats) ++stats->invalidTargets;
+                    }
+                } else {
+                    if (stats) ++stats->invalidTargets;
+                }
+            } else {
+                // Mid LOD: one real terrain tangent-plane sample per animal
+                // (measured reduced query policy), applied to every foot.
+                if (!midQueried) {
+                    midQueried = true;
+                    const glm::vec3 bodyXZ = rootWorld.translation;
+                    midSample = queryCache.query(bodyXZ.x, bodyXZ.z);
+                }
+                plan.status = midSample.status;
+                plan.direct = false;
+                plan.sampleValid = midSample.valid();
+                if (midSample.valid()) {
+                    plan.traversable = midSample.normal.y >=
+                        kMinTraversableNormalY;
+                    plan.terrainUsed = true;
+                    if (plan.traversable) {
+                        const float sx = midSample.position.x;
+                        const float sy = midSample.position.y;
+                        const float sz = midSample.position.z;
+                        const float nx = midSample.normal.x;
+                        const float ny = midSample.normal.y;
+                        const float nz = midSample.normal.z;
+                        const float px = plan.desiredWorld.x;
+                        const float pz = plan.desiredWorld.z;
+                        const float py = sy -
+                            (nx * (px - sx) + nz * (pz - sz)) /
+                            std::max(ny, 1.0e-3f);
+                        glm::vec3 localP = toLocal(glm::vec3(px, py, pz));
+                        localP.y += restFootOffsetY;
+                        plan.supportLocal = localP;
+                        glm::vec3 n = toLocalDir(midSample.normal);
+                        const float nl = glm::length(n);
+                        plan.localNormal = nl > 1.0e-5f
+                            ? n / nl : glm::vec3(0.0f, 1.0f, 0.0f);
+                    } else {
+                        if (stats) ++stats->invalidTargets;
+                    }
+                } else {
+                    if (stats) ++stats->invalidTargets;
+                }
+            }
+            if (plan.stance && plan.terrainUsed && plan.sampleValid &&
+                plan.traversable && supportContactCount < supportPositions.size()) {
+                const std::uint8_t k = supportContactCount++;
+                supportPositions[k] = plan.supportLocal -
+                    glm::vec3(0.0f, restFootOffsetY, 0.0f);
+                supportNormals[k] = plan.localNormal;
+            }
+        }
+    }
+
+    SupportEstimate support;
+    if (supportContactCount > 0u) {
+        support.valid = true;
+        support.contactCount = supportContactCount;
+        const std::uint32_t fullNeed =
+            std::min<std::uint32_t>(3u, std::max<std::uint32_t>(1u, groundFootCount));
+        support.partial = supportContactCount < fullNeed;
+        float meanOffset = 0.0f;
+        glm::vec3 normalSum(0.0f);
+        for (std::uint8_t i = 0; i < supportContactCount; ++i) {
+            // supportPositions store terrain elevation relative to the root
+            // base ground plane. On a flat plane this is zero.
+            meanOffset += supportPositions[i].y;
+            normalSum += supportNormals[i];
+        }
+        meanOffset /= static_cast<float>(supportContactCount);
+        glm::vec3 supportNormal = normalSum;
+        if (glm::length(supportNormal) < 1.0e-4f)
+            supportNormal = glm::vec3(0.0f, 1.0f, 0.0f);
+        supportNormal = glm::normalize(supportNormal);
+        if (supportNormal.y < 0.05f)
+            supportNormal = glm::vec3(0.0f, 1.0f, 0.0f);
+        const float confidence = std::clamp(
+            static_cast<float>(supportContactCount) / 3.0f, 0.0f, 1.0f);
+        const float restraint = anatomy.insect.enabled
+            ? 0.15f : (profile.bodyPitchLimitDeg <= 12.0f ? 0.22f : 0.35f);
+        const float rawPitch = std::atan2(-supportNormal.x, supportNormal.y);
+        const float rawRoll = std::atan2(supportNormal.z, supportNormal.y);
+        const float pitchCap = std::min(degToRad(profile.bodyPitchLimitDeg) * 0.5f,
+                                        degToRad(8.0f));
+        const float rollCap = std::min(degToRad(profile.bodyRollLimitDeg) * 0.5f,
+                                       degToRad(8.0f));
+        support.pitchDeg = std::clamp(rawPitch * restraint * confidence *
+                                          kSupportRestraintScale,
+                                      -pitchCap, pitchCap) * (180.0f / kPi);
+        support.rollDeg = std::clamp(rawRoll * restraint * confidence *
+                                         kSupportRestraintScale,
+                                     -rollCap, rollCap) * (180.0f / kPi);
+        support.elevationOffset = std::clamp(
+            meanOffset * restraint * confidence,
+            -0.10f * H, 0.10f * H);
+        if (!std::isfinite(support.elevationOffset)) support.elevationOffset = 0.0f;
+    }
+    pose.terrainContactActive = terrainMode && supportContactCount > 0u;
+    pose.supportContactCount = supportContactCount;
+    pose.supportPartial = support.partial;
+    pose.supportValid = support.valid;
+    pose.supportElevationMeters = support.elevationOffset;
+    pose.supportPitchDeg = support.pitchDeg;
+    pose.supportRollDeg = support.rollDeg;
+
     // ----- Body root: bob/crouch/sway/pitch/roll. -------------------------
     const float bob = mode.bodyBobNorm * H *
         std::sin(mode.bodyBobFrequency * phase + mode.bodyBobPhaseRad);
     const float crouchPulse = mode.bodyCrouchPulseNorm * H *
         (0.5f + 0.5f * std::sin(phase - 0.5f * kPi));
     const float crouch = mode.bodyCrouchNorm * H + crouchPulse;
-    const float bodyY = (bob - crouch) * gaitScale;
+    const float bodyY = (bob - crouch) * gaitScale + support.elevationOffset;
     const float rawPitch = mode.bodyPitchBaseDeg +
-        mode.bodyPitchAmpDeg * std::sin(phase + mode.bodyPitchPhaseRad);
+        mode.bodyPitchAmpDeg * std::sin(phase + mode.bodyPitchPhaseRad) +
+        support.pitchDeg;
     const float pitchDeg = std::clamp(rawPitch, -profile.bodyPitchLimitDeg,
                                       profile.bodyPitchLimitDeg);
     const float rawRoll =
-        mode.bodyRollAmpDeg * std::sin(phase + mode.bodyRollPhaseRad);
+        mode.bodyRollAmpDeg * std::sin(phase + mode.bodyRollPhaseRad) +
+        support.rollDeg;
     const float rollDeg = std::clamp(rawRoll, -profile.bodyRollLimitDeg,
                                      profile.bodyRollLimitDeg);
     const float swayZ = mode.bodySwayLateralNorm * L *
@@ -645,9 +1267,7 @@ WildlifeArticulatedPose solveSingleMode(
         }
     }
 
-    // ----- Limbs: stance/swing + 2-bone analytic solver + far simplify. ---
-    std::array<glm::vec3, kWildlifeMaxLimbPairs * 2> limbRestRoots{};
-    std::array<std::uint8_t, kWildlifeMaxLimbPairs * 2> limbParentTorso{};
+    // ----- Limbs: terrain-aware stance/swing + full multi-segment solve. ----
     bool anyGroundContact = false;
     for (std::uint8_t p = 0; p < anatomy.limbPairCount &&
                             p < kWildlifeMaxLimbPairs; ++p) {
@@ -655,25 +1275,43 @@ WildlifeArticulatedPose solveSingleMode(
         if (spec.nodeCount < 2u) continue;
         for (int s = 0; s < 2; ++s) {
             const float sideSign = s == 0 ? 1.0f : -1.0f;
-            const LimbRest rest =
-                limbRestMeters(spec, L, H, sideSign);
+            const LimbRest rest = limbRestMeters(spec, L, H, sideSign);
             if (rest.count < 2u) continue;
             const std::uint8_t idx = static_cast<std::uint8_t>(p * 2u + s);
+            const FootGroundPlan& plan = plans[idx];
             const TorsoFrame tf = nearestTorso(
                 pose, torsoRestCenters, anatomy.torsoPartCount, rest.nodes[0]);
             const WildlifeTransform& parentXf = tf.transform;
-            limbRestRoots[idx] = rest.nodes[0];
-            limbParentTorso[idx] = static_cast<std::uint8_t>(tf.index);
 
             WildlifeLimbPose& limbPose = pose.limbs[idx];
             limbPose.valid = true;
             limbPose.nodeCount = rest.count;
             limbPose.limbPairIndex = p;
             limbPose.side = static_cast<int8_t>(sideSign);
+            limbPose.contactSolved = false;
 
             WildlifeFootPose& foot = pose.feet[idx];
             foot.valid = true;
             foot.supportPoint = rest.nodes[rest.count - 1u];
+            foot.desiredPoint = plan.desiredLocal;
+            foot.desiredWorldPoint = plan.desiredWorld;
+            foot.groundNormal = plan.localNormal;
+            foot.groundStatus = static_cast<std::uint8_t>(plan.status);
+            foot.terrainSampleValid = plan.sampleValid;
+            foot.terrainDirectSample = plan.direct;
+            foot.terrainContact = false;
+            foot.unreachable = false;
+            foot.contact = false;
+            foot.liftMeters = plan.lift;
+            foot.strideMeters = plan.stride;
+            foot.stanceFraction = plan.beta;
+            foot.swingProgress = plan.swingProgress;
+
+            auto setPlanarSupport = [&]() {
+                foot.supportPoint = glm::vec3(
+                    plan.desiredLocal.x, rest.nodes[rest.count - 1u].y,
+                    plan.desiredLocal.z);
+            };
 
             if (isFlight) {
                 WildlifeTransform xf = parentXf;
@@ -689,47 +1327,23 @@ WildlifeArticulatedPose solveSingleMode(
                     limbPose.nodes[n] = xf.applyPoint(rest.nodes[n]);
                 limbPose.contactSolved = false;
                 foot.position = limbPose.nodes[rest.count - 1u];
-                foot.rotation = xf.rotation;
+                foot.rotation = normalizeQuat(xf.rotation);
                 foot.stance = false;
                 foot.swing = false;
                 foot.contact = false;
                 foot.contactSolved = false;
+                foot.terrainSampleValid = false;
+                foot.terrainContact = false;
                 foot.supportPoint = foot.position;
-                foot.rotation = normalizeQuat(foot.rotation);
                 continue;
             }
-
-            if (idleBase) {
-                for (std::uint8_t n = 0; n < rest.count; ++n)
-                    limbPose.nodes[n] = parentXf.applyPoint(rest.nodes[n]);
-                limbPose.contactSolved = pose.lod < 2;
-                foot.position = limbPose.nodes[rest.count - 1u];
-                foot.rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-                foot.contactSolved = pose.lod < 2;
-                foot.stance = pose.lod < 2;
-                foot.swing = false;
-                foot.contact = pose.lod < 2;
-                foot.supportPoint = foot.position;
-                if (pose.lod < 2) anyGroundContact = true;
-                continue;
-            }
-
-            const float limbPhase =
-                phase + mode.limbPhaseRad[p] + (s == 1 ? mode.sidePhaseRad : 0.0f);
-            const float u = wrapFraction(limbPhase / kTwoPi);
-            const float beta = clampFinite(mode.stanceFraction[p], 0.62f,
-                                           0.22f, 0.88f);
-            const float totalLen = chainLengthMeters(rest);
-            // Planted-foot stance travel matches the body's world advance
-            // over the stance fraction exactly (speed * cycle * beta), so the
-            // support-plane contact stays locked when the simulation advances
-            // the animal; strideScale only shapes swing/lift and far LOD.
-            float stride = input.speedMps * mode.cycleSeconds * beta;
-            stride = std::clamp(stride, 0.0f, 0.25f * totalLen);
 
             if (pose.lod >= 2) {
-                // Far LOD: bounded rigid limb swing approximation, no IK or
-                // per-foot support solve.
+                // Far LOD: bounded rigid limb swing approximation, no ground
+                // query or per-foot contact solve.
+                const float limbPhase =
+                    phase + mode.limbPhaseRad[p] +
+                    (s == 1 ? mode.sidePhaseRad : 0.0f);
                 const float swingDeg = std::clamp(
                     14.0f * mode.strideScale[p] *
                         (0.55f + 0.45f * input.speedNorm), 0.0f, 32.0f);
@@ -741,61 +1355,68 @@ WildlifeArticulatedPose solveSingleMode(
                     limbPose.nodes[n] = xf.applyPoint(rest.nodes[n]);
                 limbPose.contactSolved = false;
                 foot.position = limbPose.nodes[rest.count - 1u];
-                foot.rotation = xf.rotation;
+                foot.rotation = normalizeQuat(xf.rotation);
                 foot.stance = false;
                 foot.swing = false;
                 foot.contact = false;
                 foot.contactSolved = false;
+                foot.terrainSampleValid = false;
+                foot.terrainContact = false;
                 foot.supportPoint = rest.nodes[rest.count - 1u];
-                foot.stanceFraction = beta;
-                foot.strideMeters = stride;
+                foot.stanceFraction = plan.beta;
+                foot.strideMeters = plan.stride;
+                foot.strideMeters = plan.stride;
                 continue;
             }
 
-            const bool stance = u < beta;
-            float lift = 0.0f;
-            float swingProgress = 0.0f;
-            glm::vec3 target = rest.nodes[rest.count - 1u];
-            float footPitchRad = 0.0f;
-            if (stance) {
-                const float sFrac = u / std::max(beta, 1.0e-4f);
-                target.x += stride * (0.5f - sFrac);
-                target.y = rest.nodes[rest.count - 1u].y;
-            } else {
-                swingProgress = (u - beta) / std::max(1.0f - beta, 1.0e-4f);
-                const float ss = smoothstep01(0.0f, 1.0f, swingProgress);
-                target.x += stride * (-0.5f + ss);
-                lift = mode.footLiftNorm * H * mode.liftScale[p] *
-                       (0.8f + 0.2f * mode.strideScale[p]) *
-                       std::sin(kPi * swingProgress) *
-                       std::sin(kPi * swingProgress) * gaitScale;
-                target.y = rest.nodes[rest.count - 1u].y + lift;
-                const float swingPitch = degToRad(clampFinite(
-                    mode.footSwingPitchDeg, 10.0f, 0.0f, 60.0f)) *
-                    std::sin(kTwoPi * swingProgress);
-                footPitchRad = std::clamp(swingPitch,
-                    -degToRad(profile.ankleLimitDeg),
-                    degToRad(profile.ankleLimitDeg));
+            const bool stance = plan.stance;
+            const float lift = plan.lift;
+            glm::vec3 target = plan.desiredLocal;
+            if (plan.terrainUsed && plan.sampleValid && plan.traversable) {
+                target = plan.supportLocal;
+                if (!stance && !idleBase) target.y += lift;
             }
-            foot.rotation = pitchQuat(footPitchRad);
             foot.stance = stance;
             foot.swing = !stance;
-            foot.contact = stance;
-            foot.contactSolved = true;
-            foot.stanceFraction = beta;
-            foot.swingProgress = swingProgress;
             foot.liftMeters = lift;
-            foot.strideMeters = stride;
-            foot.supportPoint = glm::vec3(target.x,
-                                          rest.nodes[rest.count - 1u].y,
-                                          target.z);
+            foot.strideMeters = plan.stride;
+            if (plan.terrainUsed && plan.sampleValid && plan.traversable) {
+                // supportPoint is the confirmed sampled ground target; the
+                // desired gait target remains separately recorded.
+                foot.supportPoint = plan.supportLocal;
+            } else {
+                setPlanarSupport();
+            }
+            if (plan.terrainUsed && plan.sampleValid && plan.traversable) {
+                // Foot orientation: local ground normal + species rest yaw.
+                const float yaw = degToRad(spec.foot.yawDeg) * sideSign;
+                const glm::vec3 restForward = glm::angleAxis(
+                    yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(1.0f, 0.0f, 0.0f);
+                const glm::quat restFootBasis = basisQuatWorld(
+                    restForward, glm::vec3(0.0f, 1.0f, 0.0f));
+                glm::vec3 localForward = restForward -
+                    plan.localNormal * glm::dot(restForward, plan.localNormal);
+                if (glm::length(localForward) < 1.0e-5f)
+                    localForward = glm::vec3(1.0f, 0.0f, 0.0f) -
+                        plan.localNormal * plan.localNormal.x;
+                if (glm::length(localForward) < 1.0e-5f)
+                    localForward = glm::vec3(0.0f, 0.0f, 1.0f);
+                localForward = glm::normalize(localForward);
+                glm::quat desiredBasis = basisQuatWorld(
+                    localForward, plan.localNormal);
+                if (std::fabs(plan.footPitchRad) > 1.0e-6f) {
+                    desiredBasis = normalizeQuat(
+                        desiredBasis * glm::angleAxis(plan.footPitchRad,
+                                                      glm::vec3(0.0f, 0.0f, 1.0f)));
+                }
+                foot.rotation = normalizeQuat(
+                    desiredBasis * glm::inverse(restFootBasis));
+            } else {
+                foot.rotation = normalizeQuat(pitchQuat(plan.footPitchRad));
+            }
             anyGroundContact = true;
 
-            bool degenerateLimb = false;
-            for (std::uint8_t n = 0; n + 1u < rest.count; ++n) {
-                if (glm::length(rest.nodes[n + 1u] - rest.nodes[n]) < 1.0e-4f)
-                    degenerateLimb = true;
-            }
+            bool degenerateLimb = plan.degenerate;
             if (degenerateLimb) {
                 for (std::uint8_t n = 0; n < rest.count; ++n)
                     limbPose.nodes[n] = parentXf.applyPoint(rest.nodes[n]);
@@ -806,21 +1427,29 @@ WildlifeArticulatedPose solveSingleMode(
                 foot.swing = false;
                 foot.contact = false;
                 foot.contactSolved = false;
+                foot.terrainContact = false;
                 foot.supportPoint = foot.position;
                 foot.liftMeters = 0.0f;
                 continue;
             }
             const glm::vec3 rootPos = parentXf.applyPoint(rest.nodes[0]);
-            limbPose.contactSolved = true;
+            const float totalLen = chainLengthMeters(rest);
+            bool reached = true;
+            bool hipClamped = false;
+            bool limitViolated = false;
             if (rest.count == 2u) {
                 const float len = glm::length(rest.nodes[1] - rest.nodes[0]);
-                glm::vec3 dir = target - rootPos;
-                if (glm::length(dir) < 1.0e-6f)
-                    dir = parentXf.applyVector(rest.nodes[1] - rest.nodes[0]);
-                dir = glm::normalize(dir);
+                glm::vec3 d = target - rootPos;
+                const float dist = glm::length(d);
+                if (dist < 1.0e-6f)
+                    d = parentXf.applyVector(rest.nodes[1] - rest.nodes[0]);
+                else if (dist > len + 1.0e-4f)
+                    reached = false;
+                d = safeNormalize(d, glm::vec3(0.0f, -1.0f, 0.0f));
                 limbPose.nodes[0] = rootPos;
-                limbPose.nodes[1] = rootPos + dir * len;
-            } else if (rest.count == 3u) {
+                limbPose.nodes[1] = rootPos + d * len;
+            } else if (rest.count == 3u &&
+                       !(groundProvider != nullptr && anatomy.insect.enabled)) {
                 const float l1 = glm::length(rest.nodes[1] - rest.nodes[0]);
                 const float l2 = glm::length(rest.nodes[2] - rest.nodes[1]);
                 const glm::vec3 restAnkle = parentXf.applyPoint(rest.nodes[2]);
@@ -834,8 +1463,16 @@ WildlifeArticulatedPose solveSingleMode(
                     (rest.nodes[1] - rest.nodes[0]) -
                     restDirLocal *
                         glm::dot(rest.nodes[1] - rest.nodes[0], restDirLocal);
-                const glm::vec3 restBend =
-                    parentXf.applyVector(restBendLocal);
+                const glm::vec3 restBend = parentXf.applyVector(restBendLocal);
+                const glm::vec3 toTarget = target - rootPos;
+                const float targetDist = glm::length(toTarget);
+                hipClamped = false;
+                if (targetDist > l1 + l2 - 1.0e-4f) reached = false;
+                if (targetDist > 1.0e-6f && profile.hipSwingLimitDeg > 0.0f) {
+                    const float angle = std::acos(std::clamp(
+                        glm::dot(rd, toTarget / targetDist), -1.0f, 1.0f));
+                    hipClamped = angle > degToRad(profile.hipSwingLimitDeg);
+                }
                 const TwoBoneResult r = solveTwoBone(
                     rootPos, target, l1, l2, rd, restBend,
                     degToRad(profile.hipSwingLimitDeg),
@@ -844,38 +1481,105 @@ WildlifeArticulatedPose solveSingleMode(
                 limbPose.nodes[0] = rootPos;
                 limbPose.nodes[1] = r.mid;
                 limbPose.nodes[2] = r.end;
+                if (r.clamped || hipClamped) {
+                    reached = false;
+                    hipClamped = true;
+                }
+                if (glm::length(r.end - target) > 2.0e-3f * std::max(totalLen, 0.05f)) {
+                    reached = false;
+                    if (!r.clamped && !hipClamped) hipClamped = true;
+                }
+                if (stats && (r.clamped || hipClamped)) ++stats->jointLimitClamps;
             } else {
-                const float l1 = glm::length(rest.nodes[1] - rest.nodes[0]);
-                const float l2 = glm::length(rest.nodes[2] - rest.nodes[1]);
-                const glm::vec3 distalOffset = parentXf.applyVector(
-                    rest.nodes[rest.count - 1u] - rest.nodes[2]);
-                const glm::vec3 ankleTarget = target - distalOffset;
-                const glm::vec3 restAnkle = parentXf.applyPoint(rest.nodes[2]);
-                const glm::vec3 restDir = restAnkle - rootPos;
-                const glm::vec3 rd = glm::length(restDir) > 1.0e-5f
-                    ? restDir / glm::length(restDir)
-                    : glm::vec3(0.0f, -1.0f, 0.0f);
+                std::array<glm::vec3, kWildlifeMaxLimbNodes> restArr{};
+                std::array<glm::vec3, kWildlifeMaxLimbNodes> initArr{};
+                for (std::uint8_t n = 0; n < rest.count; ++n) {
+                    restArr[n] = rest.nodes[n];
+                    initArr[n] = parentXf.applyPoint(rest.nodes[n]);
+                }
                 const glm::vec3 restDirLocal = safeNormalize(
-                    rest.nodes[2] - rest.nodes[0], glm::vec3(0.0f, -1.0f, 0.0f));
+                    rest.nodes[1] - rest.nodes[0], glm::vec3(0.0f, -1.0f, 0.0f));
+                const glm::vec3 restDir = parentXf.applyVector(restDirLocal);
+                const glm::vec3 endRestLocal = rest.nodes[rest.count - 1u];
+                const glm::vec3 restChord = safeNormalize(
+                    endRestLocal - rest.nodes[0], glm::vec3(0.0f, -1.0f, 0.0f));
                 const glm::vec3 restBendLocal =
                     (rest.nodes[1] - rest.nodes[0]) -
-                    restDirLocal *
-                        glm::dot(rest.nodes[1] - rest.nodes[0], restDirLocal);
-                const glm::vec3 restBend =
-                    parentXf.applyVector(restBendLocal);
-                const TwoBoneResult r = solveTwoBone(
-                    rootPos, ankleTarget, l1, l2, rd, restBend,
+                    restChord *
+                        glm::dot(rest.nodes[1] - rest.nodes[0], restChord);
+                // Keep a non-zero preferred bend even for nearly straight rest
+                // chains (e.g. stretched legs) so the plane is deterministic.
+                glm::vec3 restBend = parentXf.applyVector(restBendLocal);
+                if (glm::length(restBend) < 1.0e-5f) {
+                    restBend = parentXf.applyVector(
+                        glm::vec3(0.0f, 0.0f, 1.0f));
+                }
+                ChainSolveResult r = solveMultiSegmentChain(
+                    restArr, initArr, rest.count, rootPos, target, restDir,
+                    restBend,
                     degToRad(profile.hipSwingLimitDeg),
                     degToRad(profile.kneeMinInteriorDeg),
-                    degToRad(profile.kneeMaxInteriorDeg));
-                limbPose.nodes[0] = rootPos;
-                limbPose.nodes[1] = r.mid;
-                limbPose.nodes[2] = r.end;
-                for (std::uint8_t n = 3u; n < rest.count; ++n)
-                    limbPose.nodes[n] = limbPose.nodes[2] +
-                        parentXf.applyVector(rest.nodes[n] - rest.nodes[2]);
+                    degToRad(profile.kneeMaxInteriorDeg),
+                    anatomy.insect.enabled, stats);
+                for (std::uint8_t n = 0; n < rest.count; ++n)
+                    limbPose.nodes[n] = r.nodes[n];
+                reached = r.reached;
+                hipClamped = false; // r.reached already includes reach/hip checks
+                limitViolated = r.limitViolated;
+                if (stats && limitViolated) ++stats->jointLimitViolations;
             }
             foot.position = limbPose.nodes[rest.count - 1u];
+            foot.unreachable = !reached || hipClamped;
+            limbPose.contactSolved = true;
+            if (stance) {
+                if (terrainMode) {
+                    if (plan.terrainUsed && plan.sampleValid &&
+                        plan.traversable && reached && !foot.unreachable) {
+                        foot.contact = true;
+                        foot.contactSolved = true;
+                        foot.terrainContact = true;
+                        if (stats) {
+                            ++stats->terrainContacts;
+                            if (!plan.direct) ++stats->midTangentContacts;
+                        }
+                    } else {
+                        // Provider present but sample invalid/untraversable or
+                        // target unreachable: no fabricated contact.
+                        foot.contact = false;
+                        foot.contactSolved = false;
+                        foot.terrainContact = false;
+                        if (foot.unreachable && stats)
+                            ++stats->unreachableTargets;
+                    }
+                } else {
+                    // Task 04 explicit planar support-plane fallback path.
+                    foot.contact = true;
+                    foot.contactSolved = true;
+                    foot.terrainContact = false;
+                    if (stats) ++stats->planarContacts;
+                }
+            } else {
+                foot.contact = false;
+                foot.terrainContact = false;
+                if (groundProvider != nullptr && terrainMode &&
+                    !(plan.terrainUsed && plan.sampleValid && plan.traversable)) {
+                    foot.contactSolved = false;
+                } else {
+                    foot.contactSolved = true;
+                }
+                if (foot.unreachable && stats) ++stats->unreachableTargets;
+            }
+            if (stats) {
+                for (std::uint8_t n = 0; n + 1u < rest.count; ++n) {
+                    const float restLen = glm::length(
+                        rest.nodes[n + 1u] - rest.nodes[n]);
+                    const float posedLen = glm::length(
+                        limbPose.nodes[n + 1u] - limbPose.nodes[n]);
+                    stats->maxSegmentLengthError = std::max(
+                        stats->maxSegmentLengthError,
+                        std::fabs(posedLen - restLen));
+                }
+            }
         }
     }
     pose.contactSolved = anyGroundContact && pose.lod < 2;
@@ -1314,6 +2018,14 @@ void blendPose(WildlifeArticulatedPose& a, const WildlifeArticulatedPose& b,
         fa.strideMeters = glm::mix(fa.strideMeters, fb.strideMeters, t);
         blendVec(fa.position, fb.position);
         blendVec(fa.supportPoint, fb.supportPoint);
+        blendVec(fa.desiredPoint, fb.desiredPoint);
+        blendVec(fa.desiredWorldPoint, fb.desiredWorldPoint);
+        blendVec(fa.groundNormal, fb.groundNormal);
+        fa.groundStatus = useB ? fb.groundStatus : fa.groundStatus;
+        fa.terrainSampleValid = useB ? fb.terrainSampleValid : fa.terrainSampleValid;
+        fa.terrainDirectSample = useB ? fb.terrainDirectSample : fa.terrainDirectSample;
+        fa.terrainContact = useB ? fb.terrainContact : fa.terrainContact;
+        fa.unreachable = useB ? fb.unreachable : fa.unreachable;
         fa.rotation = nlerpQuat(fa.rotation, fb.rotation, t);
     }
 
@@ -1355,6 +2067,16 @@ void blendPose(WildlifeArticulatedPose& a, const WildlifeArticulatedPose& b,
     a.bodyPitchDeg = glm::mix(a.bodyPitchDeg, b.bodyPitchDeg, t);
     a.bodyRollDeg = glm::mix(a.bodyRollDeg, b.bodyRollDeg, t);
     a.contactSolved = t >= 0.5f ? b.contactSolved : a.contactSolved;
+    a.terrainContactActive = t >= 0.5f ? b.terrainContactActive
+                                       : a.terrainContactActive;
+    a.supportContactCount = t >= 0.5f ? b.supportContactCount
+                                      : a.supportContactCount;
+    a.supportPartial = t >= 0.5f ? b.supportPartial : a.supportPartial;
+    a.supportValid = t >= 0.5f ? b.supportValid : a.supportValid;
+    a.supportElevationMeters = glm::mix(a.supportElevationMeters,
+                                        b.supportElevationMeters, t);
+    a.supportPitchDeg = glm::mix(a.supportPitchDeg, b.supportPitchDeg, t);
+    a.supportRollDeg = glm::mix(a.supportRollDeg, b.supportRollDeg, t);
 }
 
 void enforceLimbLengths(WildlifeArticulatedPose& pose,
@@ -1394,7 +2116,10 @@ void enforceLimbLengths(WildlifeArticulatedPose& pose,
 
 WildlifeArticulatedPose WildlifePoseSolver::solve(
     const WildlifePoseInput& input, const WildlifeGaitSelection& selection,
-    const WildlifeSpeciesAnatomy& anatomy, int lod) {
+    const WildlifeSpeciesAnatomy& anatomy, int lod,
+    const WildlifeGroundProvider* groundProvider,
+    WildlifePoseSolveStats* stats) {
+    if (stats) *stats = WildlifePoseSolveStats{};
     const int clampedLod = std::clamp(lod, 0, 2);
     const float grazeW = input.grazing ? 1.0f : 0.0f;
     const float alertW = input.alert ? (input.escaping ? 0.5f : 1.0f) : 0.0f;
@@ -1425,11 +2150,15 @@ WildlifeArticulatedPose WildlifePoseSolver::solve(
 
     WildlifeArticulatedPose accum;
     float accumWeight = 0.0f;
+    GroundQueryCache sharedQueryCache;
+    sharedQueryCache.provider = groundProvider;
+    sharedQueryCache.stats = stats;
     bool hasAccum = false;
     if (selection.idleWeight > 1.0e-5f || !anyActiveMode) {
         accum = solveSingleMode(input, selection, anatomy,
                                 WildlifeGaitFamily::Idle, 255u, true,
-                                clampedLod);
+                                clampedLod, groundProvider, stats,
+                                &sharedQueryCache);
         accumWeight = std::max(selection.idleWeight, 0.0f);
         if (!anyActiveMode) accumWeight = 1.0f;
         hasAccum = true;
@@ -1440,7 +2169,8 @@ WildlifeArticulatedPose WildlifePoseSolver::solve(
         if (w <= 1.0e-5f) continue;
         WildlifeArticulatedPose modePose = solveSingleMode(
             input, selection, anatomy, selection.families[i],
-            selection.modeIndices[i], false, clampedLod);
+            selection.modeIndices[i], false, clampedLod, groundProvider,
+            stats, &sharedQueryCache);
         if (!hasAccum) {
             accum = modePose;
             accumWeight = w;

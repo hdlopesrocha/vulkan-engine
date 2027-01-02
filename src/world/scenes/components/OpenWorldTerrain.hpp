@@ -235,6 +235,11 @@ public:
     wildlifeRenderSnapshot() const override {
         return wildlifeRenderSnapshot_;
     }
+    // Authoritative final terrain height surface (base/geological/eroded/road
+    // wrapper selected during loadScene) shared with the environment field.
+    std::shared_ptr<const HeightFunction> terrainHeightSurface() const override {
+        return terrainHeightSurface_;
+    }
     std::shared_ptr<InsectEcologyWorld> insectEcologyWorld() const override {
         return insectEcologyWorld_;
     }
@@ -539,6 +544,7 @@ public:
         worldGenerationData_.reset();
         worldGenerationManifest_.reset();
         worldGenerationProgress_.reset();
+        terrainHeightSurface_.reset();
         bool generatedByWorldGenesis = false;
         if (settings.worldGenesis.enabled) {
             WorldGenerationConfig worldConfig =
@@ -1842,6 +1848,7 @@ public:
         }
 
         buildForest(heightSurface, mapBox, octrees);
+        terrainHeightSurface_ = heightSurface;
     }
 
     SceneCameraPose cameraPose() const override {
@@ -2038,6 +2045,7 @@ private:
 
     int terrainBrushIndex_ = -1;
     OpenWorldTerrainSettings terrainSettings_;
+    std::shared_ptr<const HeightFunction> terrainHeightSurface_;
     std::shared_ptr<const EnvironmentalField> environmentField_;
     std::shared_ptr<const VegetationDensityField> vegetationDensityField_;
     std::shared_ptr<const LinearFeatureNetwork> linearFeatureNetwork_;

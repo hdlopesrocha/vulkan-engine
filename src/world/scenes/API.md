@@ -219,3 +219,6 @@ intensity | variation<<8 | enabled<<16)` stored in
 - `void beginWholeTreeOperation()`, `void endWholeTreeOperation()`, `bool wholeTreeOperationActive() const` — whole-tree save/export guard queried by the gate.
 - `void withLayerTreeReadLock(Layer&, const std::function<void()>& fn)` — one coherent shared `treeMutex` scope; nested `requestSDFCubes`/`requestBoundingBoxes`/`reemitLayer` reuse it.
 - `save()` now holds shared tree locks for all serialized layers plus a whole-tree operation guard across serialization/SDF compression; format unchanged.
+
+
+Task 05: `SceneContentBuilder::terrainHeightSurface()` exposes the authoritative read-only terrain `HeightFunction` selected by a loader (`OpenWorldTerrain` implements it; `SceneDocumentScene` forwards the active component); `WildlifeRenderer`/MyApp consumes it through the read-only `WildlifeHeightFunctionGroundProvider` adapter. `SceneDocumentScene` also accepts generic `heightmap` objects backed by `WildlifeAnalyticTerrain` + the existing `HeightMapDistanceFunction` SDF for the Task 05 diagnostic terrain scene.

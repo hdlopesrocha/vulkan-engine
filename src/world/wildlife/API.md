@@ -1,5 +1,8 @@
 # `src/world/wildlife/` API
 
+Ground-query boundary/adapters: see [`ground/API.md`](ground/API.md).
+Pose/contact solve: see [`pose/API.md`](pose/API.md).
+
 All types live in the global namespace (no project namespaces). Simulation is
 CPU-only and renderer-independent.
 
@@ -151,14 +154,23 @@ class WildlifeGaitController {
     static float wrapPhaseFraction(float);
 };
 class WildlifePoseSolver {
-    static WildlifeArticulatedPose solve(const WildlifePoseInput&,
-                                         const WildlifeGaitSelection&,
-                                         const WildlifeSpeciesAnatomy&, int lod);
+    static WildlifeArticulatedPose solve(
+        const WildlifePoseInput&, const WildlifeGaitSelection&,
+        const WildlifeSpeciesAnatomy&, int lod,
+        const WildlifeGroundProvider* groundProvider = nullptr,
+        WildlifePoseSolveStats* stats = nullptr); // Task 05
 };
 struct WildlifeArticulatedPose { /* root/torso/neck/head/ear-antenna-local/
     insect/spine transforms, limb/foot/wing/tail poses, bounded joint array,
-    diagnostics + effective cacheHash() + findJoint(role,pair,segment,side) */ };
+    Task 05 terrain/support summary, diagnostics + effective cacheHash() +
+    findJoint(role,pair,segment,side) */ };
 ```
+Task 05 ground contract/adapters live in `src/world/wildlife/ground/`
+(`WildlifeGroundProvider`, `WildlifeGroundSample`, `WildlifeGroundStatus`,
+`WildlifeGroundProviderKind`, `WildlifeHeightFunctionGroundProvider`,
+`WildlifeColumnGridGroundProvider`, `WildlifeSdfOctreeGroundProvider`,
+`WildlifeAnalyticTerrain`, `WildlifeTerrainPatchProvider`); see
+[`ground/API.md`](ground/API.md) and [`pose/API.md`](pose/API.md).
 
 Supporting types one per header: `WildlifeTransform`, `WildlifeJointRole`,
 `WildlifeJoint`, `WildlifeFootPose`, `WildlifeLimbPose`, `WildlifeWingPose`,

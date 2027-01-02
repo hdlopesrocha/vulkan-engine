@@ -12,6 +12,8 @@
 #include "src/world/wildlife/WildlifeSpeciesProfile.hpp"
 #include "src/world/wildlife/anatomy/WildlifeSpeciesAnatomy.hpp"
 
+class WildlifeGroundProvider;
+
 // CPU-side wildlife rendering path integrated with the existing shared
 // dynamic-SDF body buffer (OctreeRaymarchRenderer setDynamicSdfBodiesOverride).
 // It batches near/mid/far LOD procedural animal primitives by species and
@@ -35,6 +37,34 @@ public:
         // Number of visible non-aggregate animals whose (cheap) procedural
         // pose was evaluated this frame (culled/capped animals are not solved).
         std::uint32_t poseSolves = 0u;
+
+        // Task 05 terrain-ground diagnostics (constant-time counters; verbose
+        // logging is gated). Planar contacts are Task 04 support-plane
+        // fallback; terrain contacts are backed by a real provider sample.
+        std::uint32_t groundQueries = 0u;
+        std::uint32_t groundQuerySuccess = 0u;
+        std::uint32_t groundQueryFailures = 0u;
+        std::uint32_t duplicateGroundQueriesSaved = 0u;
+        std::uint32_t planarContacts = 0u;
+        std::uint32_t terrainContacts = 0u;
+        std::uint32_t midTangentContacts = 0u;
+        std::uint32_t invalidTargets = 0u;
+        std::uint32_t unreachableTargets = 0u;
+        std::uint32_t solverIterations = 0u;
+        std::uint32_t jointLimitClamps = 0u;
+        std::uint32_t jointLimitViolations = 0u;
+        float maxSegmentLengthError = 0.0f;
+        std::uint32_t contactChanges = 0u;
+        std::uint32_t cacheFastPathReuses = 0u;
+        std::uint32_t cachePoseHashReuses = 0u;
+        std::uint32_t cacheInvalidations = 0u;
+        std::uint32_t nearGroundQueries = 0u;
+        std::uint32_t midGroundQueries = 0u;
+        std::uint32_t farGroundQueries = 0u;
+        std::uint32_t aggregateGroundQueries = 0u;
+        std::uint32_t terrainContactAnimals = 0u;
+        std::uint32_t planarFallbackAnimals = 0u;
+        bool groundProviderActive = false;
     };
 
     // Optional anatomyOverrides (same indexing as profiles) replaces the
@@ -46,7 +76,8 @@ public:
                const glm::mat4& viewProj, const glm::vec3& cameraPosition,
                std::vector<DynamicSdfBodyGpu>& outBodies,
                const std::vector<WildlifeSpeciesAnatomy>*
-                   anatomyOverrides = nullptr);
+                   anatomyOverrides = nullptr,
+               const WildlifeGroundProvider* groundProvider = nullptr);
 
     // Resolves one profile RGB palette slot with finite [0,1] sanitization
     // (falls back to the slot's default colour only for non-finite values).
@@ -64,6 +95,8 @@ private:
     struct CachedPose {
         std::uint64_t signature = 0u;      // effective pose + shared inputs
         std::uint64_t inputSignature = 0u; // raw snapshot pose inputs fast path
+        std::uint32_t contactMask = 0u;    // previous stance/contact state
+        std::uint32_t terrainContactMask = 0u;
         std::vector<DynamicSdfBodyGpu> bodies;
     };
     std::unordered_map<std::uint64_t, CachedPose> poseCache_;

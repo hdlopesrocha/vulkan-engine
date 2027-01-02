@@ -105,3 +105,6 @@ float spotSoftness = 0.35f;` Optional JSON member `spot` on directional
 lights with required `position` and `beamAngleDeg` (softness defaults to 0.35);
 `validate()` checks finite values and open beam-angle range; `writeJson()`
 round-trips the block only when `spot` is true.
+
+
+Task 05: `SceneContentBuilder::terrainHeightSurface()` exposes the authoritative read-only terrain `HeightFunction` selected by a loader (`OpenWorldTerrain` implements it; `SceneDocumentScene` forwards the active component); `WildlifeRenderer`/MyApp consumes it through the read-only `WildlifeHeightFunctionGroundProvider` adapter. `SceneDocumentScene` also accepts generic `heightmap` objects backed by `WildlifeAnalyticTerrain` + the existing `HeightMapDistanceFunction` SDF for the Task 05 diagnostic terrain scene.

@@ -13,6 +13,7 @@
 #include "src/world/wildlife/WildlifeBehavior.hpp"
 #include "src/world/wildlife/WildlifeDevelopmentalStage.hpp"
 #include "src/world/wildlife/WildlifeSpeciesCatalog.hpp"
+#include "src/world/wildlife/ground/WildlifeTerrainPatchProvider.hpp"
 
 namespace {
 
@@ -82,11 +83,14 @@ std::string keyFromBehavior(std::uint8_t behavior) {
 void WildlifeBaselineRuntime::setDiagnosticPoseOverride(
     bool hasBehavior, const std::string& behaviorKey, bool hasPhase,
     float phaseRad, bool hasSpeed, float speedMps, bool hasAltitude,
-    float altitudeMeters) {
+    float altitudeMeters, bool hasTerrainPatch,
+    const std::string& terrainPatch, bool hasPosX, float posX,
+    bool hasPosZ, float posZ) {
     std::lock_guard<std::mutex> lock(diagnosticOverrideMutex_);
     diagnosticOverride_ = DiagnosticOverride{};
     diagnosticOverride_.enabled = hasBehavior || hasPhase || hasSpeed ||
-                                  hasAltitude;
+                                  hasAltitude || hasTerrainPatch || hasPosX ||
+                                  hasPosZ;
     diagnosticOverride_.hasBehavior = hasBehavior;
     diagnosticOverride_.behavior = behaviorFromKey(behaviorKey);
     diagnosticOverride_.hasPhase = hasPhase;
@@ -97,6 +101,12 @@ void WildlifeBaselineRuntime::setDiagnosticPoseOverride(
     diagnosticOverride_.hasAltitude = hasAltitude;
     diagnosticOverride_.altitudeMeters = std::isfinite(altitudeMeters)
         ? std::max(0.0f, altitudeMeters) : 0.0f;
+    diagnosticOverride_.hasTerrainPatch = hasTerrainPatch;
+    diagnosticOverride_.terrainPatch = terrainPatch;
+    diagnosticOverride_.hasPosX = hasPosX;
+    diagnosticOverride_.posX = std::isfinite(posX) ? posX : 0.0f;
+    diagnosticOverride_.hasPosZ = hasPosZ;
+    diagnosticOverride_.posZ = std::isfinite(posZ) ? posZ : 0.0f;
 }
 
 void WildlifeBaselineRuntime::clearDiagnosticPoseOverride() {
@@ -114,6 +124,8 @@ void WildlifeBaselineRuntime::reset() {
     animals_.clear();
     animalProfiles_.clear();
     renderer_.reset();
+    groundProvider_.reset();
+    lastDiagSignature_ = 0u;
     bodyCount_ = 0u;
     boundsMin_ = glm::vec3(0.0f);
     boundsMax_ = glm::vec3(0.0f);
@@ -137,6 +149,8 @@ WildlifeBaselineRuntime::parseConfig(const SceneDocument* document) {
                 config.behavior = value;
             if (documentJsonReadString(*block, "layoutNote", value))
                 config.layoutNote = value;
+            if (documentJsonReadString(*block, "terrain", value))
+                config.terrainPatches = value == "patches";
             double number = 0.0;
             if (documentJsonReadNumber(*block, "scale", number)) {
                 config.scale = static_cast<float>(number);
@@ -207,6 +221,31 @@ bool WildlifeBaselineRuntime::configure(const SceneDocument* document) {
     if (!document || !document->configObject("wildlifeBaseline")) return false;
     configuredDocument_ = document;
     config_ = parseConfig(document);
+    if (config_.terrainPatches)
+        groundProvider_ = std::make_shared<WildlifeTerrainPatchProvider>();
+    displayProfiles_.clear();
+    displayProfileScale_ = 0.0f;
+    if (config_.terrainPatches) {
+        const char* dl = std::getenv("VULKAN_WILDLIFE_TERRAIN_DISPLAY_LENGTH");
+        const float targetLength = dl && *dl ? std::strtof(dl, nullptr) : 0.0f;
+        if (std::isfinite(targetLength) && targetLength > 0.01f) {
+            const auto& baseProfiles = defaultWildlifeSpeciesProfiles();
+            displayProfiles_ = baseProfiles;
+            // Per-species normalization keeps displayed body length constant
+            // across the catalogue and scales dimensions + speeds together so
+            // normalized gait ratios/mode selection are preserved.
+            for (std::size_t i = 0; i < displayProfiles_.size(); ++i) {
+                const float f = targetLength /
+                    std::max(0.001f, baseProfiles[i].bodyLengthMeters);
+                WildlifeSpeciesProfile& p = displayProfiles_[i];
+                p.bodyLengthMeters *= f;
+                p.bodyHeightMeters *= f;
+                p.walkSpeedMps *= f;
+                p.runSpeedMps *= f;
+                p.maxSpeedMps *= f;
+            }
+        }
+    }
     const auto& profiles = defaultWildlifeSpeciesProfiles();
     const std::uint8_t behavior = behaviorFromKey(config_.behavior);
 
@@ -324,15 +363,20 @@ bool WildlifeBaselineRuntime::configure(const SceneDocument* document) {
     const std::size_t resolved =
         wildlifeSpeciesIndexById(config_.speciesId.c_str());
     const auto& profile = profiles[resolved];
+    const glm::vec2 singlePosition = config_.terrainPatches
+        ? WildlifeTerrainPatchProvider::patchCenter(0) : glm::vec2(0.0f);
     animals_.push_back(makeAnimal(
         static_cast<std::uint32_t>(resolved),
         0xBA5E1000ull + static_cast<std::uint64_t>(resolved) + 1u,
-        glm::vec2(0.0f), 1.0f));
+        singlePosition, 1.0f));
     animalProfiles_.push_back(&profile);
     config_.speciesId = profile.id;
     config_.layout = "single";
-    config_.layoutNote = "isolated_specimen: single animal at origin, "
-                         "scale=1.0, heading +X, ground y=0";
+    config_.layoutNote = config_.terrainPatches
+        ? "isolated_specimen on Task 05 analytic terrain patch #0 (flat); "
+          "diagnostic display scale from env/camera config"
+        : "isolated_specimen: single animal at origin, "
+          "scale=1.0, heading +X, ground y=0";
     std::ostringstream log;
     log << "[WildlifeBaseline] configured layout=single species="
         << profile.id << " [" << profile.commonName << " / "
@@ -367,15 +411,17 @@ void WildlifeBaselineRuntime::build(const glm::mat4& viewProj,
                                     std::vector<DynamicSdfBodyGpu>& outBodies) {
     outBodies.clear();
     if (!configured_ || animals_.empty()) return;
-    const auto& profiles = defaultWildlifeSpeciesProfiles();
+    const auto& defaultProfiles = defaultWildlifeSpeciesProfiles();
+    const auto& profiles = displayProfiles_.empty() ? defaultProfiles
+                                                    : displayProfiles_;
+    const bool displayNormalized = !displayProfiles_.empty();
     DiagnosticOverride override;
     {
         std::lock_guard<std::mutex> lock(diagnosticOverrideMutex_);
         override = diagnosticOverride_;
     }
-    std::vector<WildlifeRenderAnimal> effectiveAnimals;
+    std::vector<WildlifeRenderAnimal> effectiveAnimals = animals_;
     if (override.enabled) {
-        effectiveAnimals = animals_;
         for (WildlifeRenderAnimal& animal : effectiveAnimals) {
             if (override.hasBehavior)
                 animal.behavior = override.behavior;
@@ -385,14 +431,64 @@ void WildlifeBaselineRuntime::build(const glm::mat4& viewProj,
                 animal.speedMps = override.speedMps;
             if (override.hasAltitude)
                 animal.altitudeMeters = override.altitudeMeters;
+            if (override.hasTerrainPatch) {
+                int patch = -1;
+                for (int i = 0;
+                     i < static_cast<int>(WildlifeTerrainPatchProvider::kPatchCount);
+                     ++i) {
+                    if (std::string(WildlifeTerrainPatchProvider::patchName(i)) ==
+                        override.terrainPatch) {
+                        patch = i;
+                        break;
+                    }
+                }
+                if (patch < 0) {
+                    char* end = nullptr;
+                    const long v = std::strtol(
+                        override.terrainPatch.c_str(), &end, 10);
+                    if (end && end != override.terrainPatch.c_str())
+                        patch = static_cast<int>(v);
+                }
+                if (patch >= 0 &&
+                    patch < static_cast<int>(WildlifeTerrainPatchProvider::kPatchCount)) {
+                    const glm::vec2 c =
+                        WildlifeTerrainPatchProvider::patchCenter(patch);
+                    animal.position = glm::vec2(c.x, c.y);
+                }
+            }
+            if (override.hasPosX) animal.position.x = override.posX;
+            if (override.hasPosZ) animal.position.y = override.posZ;
+        }
+    }
+    if (displayNormalized) {
+        for (WildlifeRenderAnimal& animal : effectiveAnimals) {
+            if (animal.speciesIndex < defaultProfiles.size() &&
+                animal.speciesIndex < profiles.size()) {
+                const float f = profiles[animal.speciesIndex].bodyLengthMeters /
+                    std::max(0.001f, defaultProfiles[animal.speciesIndex].bodyLengthMeters);
+                animal.speedMps *= f;
+                // Altitude remains absolute world metres above the scene
+                // ground plane; it is not body-relative display scaling.
+            }
+        }
+    }
+    if (groundProvider_) {
+        for (WildlifeRenderAnimal& animal : effectiveAnimals) {
+            const WildlifeGroundSample s =
+                groundProvider_->sampleGround(animal.position.x, animal.position.y);
+            if (s.valid()) {
+                animal.elevationMeters = s.position.y;
+                animal.groundNormal = s.normal;
+            }
         }
     }
     const WildlifeRenderSnapshot snapshot =
         WildlifeRenderSnapshot::createDiagnostic(
-            override.enabled ? effectiveAnimals : animals_,
-            config_.renderQuality, config_.nearLodDistanceMeters,
-            config_.farLodDistanceMeters, config_.maxRenderBodies);
-    renderer_.build(snapshot, profiles, viewProj, cameraPosition, outBodies);
+            std::move(effectiveAnimals), config_.renderQuality,
+            config_.nearLodDistanceMeters, config_.farLodDistanceMeters,
+            config_.maxRenderBodies);
+    renderer_.build(snapshot, profiles, viewProj, cameraPosition, outBodies,
+                    nullptr, groundProvider_.get());
     bodyCount_ = outBodies.size();
     boundsMin_ = glm::vec3(std::numeric_limits<float>::max());
     boundsMax_ = glm::vec3(std::numeric_limits<float>::lowest());
@@ -419,6 +515,42 @@ void WildlifeBaselineRuntime::build(const glm::mat4& viewProj,
                   << " boundsMin=(" << boundsMin_.x << "," << boundsMin_.y
                   << "," << boundsMin_.z << ") boundsMax=(" << boundsMax_.x
                   << "," << boundsMax_.y << "," << boundsMax_.z << ")"
+                  << std::endl;
+    }
+    const WildlifeRenderer::Stats& s = renderer_.stats();
+    const std::uint64_t diagSig =
+        (static_cast<std::uint64_t>(s.groundQueries) << 32u) ^
+        (static_cast<std::uint64_t>(s.terrainContacts) << 16u) ^
+        static_cast<std::uint64_t>(s.poseSolves);
+    if (std::getenv("VULKAN_WILDLIFE_GROUND_DIAGNOSTICS") != nullptr &&
+        s.poseSolves > 0u && diagSig != lastDiagSignature_) {
+        lastDiagSignature_ = diagSig;
+        std::cout << "[WildlifeGround] provider="
+                  << (groundProvider_ ? groundProvider_->name() : "none")
+                  << " revision="
+                  << (groundProvider_ ? groundProvider_->revision() : 0u)
+                  << " surface="
+                  << (groundProvider_ ? groundProvider_->surfaceIdentity() : 0u)
+                  << " queries=" << s.groundQueries
+                  << " ok=" << s.groundQuerySuccess
+                  << " fail=" << s.groundQueryFailures
+                  << " dupSaved=" << s.duplicateGroundQueriesSaved
+                  << " terrainContacts=" << s.terrainContacts
+                  << " midTangent=" << s.midTangentContacts
+                  << " planarContacts=" << s.planarContacts
+                  << " invalidTargets=" << s.invalidTargets
+                  << " unreachable=" << s.unreachableTargets
+                  << " iterations=" << s.solverIterations
+                  << " jointClamps=" << s.jointLimitClamps
+                  << " jointViolations=" << s.jointLimitViolations
+                  << " maxSegmentError=" << s.maxSegmentLengthError
+                  << " contactChanges=" << s.contactChanges
+                  << " nearQueries=" << s.nearGroundQueries
+                  << " midQueries=" << s.midGroundQueries
+                  << " farQueries=" << s.farGroundQueries
+                  << " cacheFast=" << s.cacheFastPathReuses
+                  << " cachePose=" << s.cachePoseHashReuses
+                  << " invalidations=" << s.cacheInvalidations
                   << std::endl;
     }
     (void)animalProfiles_;
