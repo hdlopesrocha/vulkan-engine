@@ -1,0 +1,1630 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{A}{>{\raggedright\arraybackslash}p{2.45cm}}
+\newcolumntype{B}{>{\raggedright\arraybackslash}p{2.55cm}}
+\newcolumntype{C}{>{\raggedright\arraybackslash}p{1.35cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Human Biological Diversity System:\\
+Anthropometric, Skeletal and Dermatological Technical Audit}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Human Biological Diversity System: Anthropometric, Skeletal and Dermatological Technical Audit}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+\label{sec:exec}
+
+This is a read-only technical audit (TASK 01). No source file, shader, preset,
+serialization schema, scene document, test or existing report was modified; no
+commit or push was performed. The only repository deliverable is this report at
+\fpath{docs/human_biological_diversity_system_audit.tex}. The working tree
+contained unrelated concurrent edits (Vehicle Lab Task 14 body-redesign files
+and Moon-to-Earth Task 01 coordinate/camera files plus their scripts and new
+planetary headers/sources), which were inspected only through \code{git status}
+and left untouched. The audited HEAD is \code{cc237f39} on branch \code{master}
+(``stadium: implement architectural material fidelity corrections'').
+
+\paragraph{Verified baseline.}
+The repository already contains a substantial procedural human anatomy
+architecture: a 237-identifier articulated skeleton
+(\code{CharacterSkeleton}), a centralized 42-field skeletal profile
+(\code{SkeletalMorphology}), a shared anthropometric rest-space warp
+(\code{SkeletalMorphology::warpPoint}), metric getters, a derived
+\code{CharacterSkullFrame}, complete analytic-SDF craniofacial/dental/brain
+builders, layered skin/epidermis/dermis/adipose geometry, a 36-region skin
+modifier array, a 212-word v2 GPU skin sidecar, and a procedural skin shader
+with melanin palette, pores/follicles, freckles, wrinkles and approximate
+subsurface transport. CPU contract suites for the cranial skeleton (729 checks)
+and integumentary system (33 checks) pass in this audit when compiled and run
+from \fpath{/tmp/opencode/human-biological-diversity-audit/}.
+
+\paragraph{Most important findings.}
+\begin{enumerate}
+\item \textbf{The skeletal system is broad but shallow in diversity axes.}
+  \code{SkeletalMorphology} exposes global scales and a few angles; it has no
+  orbital, nasal, zygomatic, maxillary, dental-arch, cranial-shape (cranial
+  index/vault curvature), clavicular curvature, joint-surface, cortical
+  thickness, or robusticity-region fields. Several existing fields change only
+  a metric getter or UI label, not generated bone geometry: most starkly
+  \code{ageYears} is serialized and displayed but never drives geometry or
+  skin; \code{brainVolumeScale} only scales \code{brainVolumeLitres()}; and
+  \code{CharacterSkullFrame::faceHeight} is computed but not consumed by
+  geometry builders.
+\item \textbf{\code{facialHeightScale} and \code{facialWidthScale} have
+  incomplete skeletal propagation.} Craniofacial bones are built directly in
+  morphed rest space and are not passed through \code{warpPrimitive()}; only
+  \code{cranialWidth/Height/LengthScale}, \code{browRidgeScale},
+  \code{chinProjectionScale} and a 4\% facial-width contribution in
+  \code{faceX} reach skull geometry. Facial soft tissue follows the full
+  skeletal warp, while facial bone shape barely responds to facial-width
+  changes and \code{facialHeightScale} does not change bony facial height.
+  Separately, \code{FacialParameters} (faceWidth, jaw, nose, eyes) and
+  \code{SkeletalMorphology} (bone scales) are independently editable with no
+  coupled constraints.
+\item \textbf{Dual sources of truth for body proportions.}
+  \code{BodyProportions::armLengthScale/legLengthScale} and
+  \code{SkeletalMorphology::humerusLengthScale/femurLengthScale} both reach
+  geometry; the former through \code{effectivePose()} joint translations and
+  soft-tissue builders, the latter through skeleton rest construction.
+  Independent edits can double-scale a limb or desynchronise bones from skin.
+\item \textbf{The skin model is procedural and parameterized, not
+  dermatologically complete.} The shader represents skin colour as one scalar
+  \code{melanin} mapped through a fixed three-stop RGB palette plus hard-coded
+  regional warm/blush terms. There are no separate eumelanin/pheomelanin,
+  hemoglobin, carotenoid, undertone, constitutive-versus-facultative tanning,
+  lesion (mole/birthmark/scar), age-pigmentation, lip-pigment or spectral
+  scattering controls. Age and individual skin seeds do not reach the skin
+  pipeline. Pores, follicles, freckles, wrinkles, glands and strata exist as
+  procedural geometry/material approximations; the shader noise seed is a
+  fixed constant in the controller, so all characters share the same
+  dermatoglyphic/freckle pattern in body-local space.
+\item \textbf{Anatomical zones are hard-coded in neutral 1.75\,m coordinates.}
+  Face T-zone weights and crease centres in
+  \fpath{shaders/includes/octree/RaymarchDynamicShade.glsl} and
+  \fpath{src/core/character/SkinParameters.cpp} use fixed body-space
+  coordinates and region enum indices. Under large stature, cranial, facial
+  or pelvic changes these masks can drift relative to the morphed face/body,
+  and region-index reordering would silently change shader behaviour.
+\item \textbf{No population/statistical reference layer exists.} The only
+  reference data are three hard-coded presets (Custom/Male/Female) with
+  fixed multipliers and reference statures. There are no documented
+  distributions, covariance/correlations, uncertainty metrics, provenance
+  metadata, data licensing manifests, or optional statistical sampling.
+  \code{variationSeed} is used only for small landmark phase terms (thoracic,
+  shoulder, pelvic landmarks) and dental tooth rotations; it does not generate
+  skeletal, craniofacial or skin variation.
+\item \textbf{Persistence is forward-tolerant but not version-migrated.}
+  Missing JSON blocks default cleanly, which preserves loading of older
+  documents (for example \fpath{assets/scenes/human-character.vkscene}, whose
+  anatomy schema v1 omits \code{skeletal} and \code{skin.regions}). However
+  \code{schemaVersion} stays 1 while new fields were appended across Tasks
+  02--15; \code{sanitize()} accepts versions 1..16 with no per-version
+  migration; `contentHash()` hashes the current canonical JSON, so old
+  documents acquire new default fields on load/save and their hash changes.
+  Region modifiers are positional arrays, not keyed objects, so reordering
+  \code{CharacterRegion} would break saved data and shader indices.
+\item \textbf{Validation is strong on topology/finite geometry but weak on
+  diversity, dermatology and cross-system consistency.} Existing tests cover
+  bone coverage, preset inequalities, skin parameter ranges, sidecar parity,
+  regional thickness hierarchy, skin continuity and skin outside skeleton.
+  Missing are statistical-distribution tests, age/seed determinism tests,
+  cross-profile anatomical invariants (e.g.\ facial bone vs soft tissue,
+  orbit containment, dental occlusion across skull variation), pigmentation
+  chromophore/undertone tests, lesion/tan/age tests, custom GPU visual
+  regression sweeps, and shader-zone alignment checks under extreme profiles.
+\end{enumerate}
+
+\paragraph{Deliverable and verification summary.}
+The report compiles with \code{pdflatex} (two passes) to
+\fpath{/tmp/opencode/human-biological-diversity-audit/human_biological_diversity_system_audit.pdf}.
+Existing CPU tests were built with the repository's test compile flags into
+\fpath{/tmp/opencode/human-biological-diversity-audit/}: integumentary
+(33 checks, 0 failures) and cranial skeleton (729 checks, 0 failures), both
+with zero compiler warnings. No Vulkan/GPU visual capture was produced in this
+audit-only task.
+
+\section{Existing architecture}
+\label{sec:architecture}
+
+\subsection{Core data model and ownership}
+
+The human character is a Vulkan-free core definition plus a procedural SDF
+geometry path:
+\begin{itemize}
+\item \textbf{Persistent aggregate:} \code{CharacterAnatomyProfile}
+  (\fpath{src/core/character/CharacterAnatomyProfile.hpp/.cpp}) owns
+  \code{BodyProportions proportions}, \code{FatDistribution fat},
+  \code{SkinParameters skin}, \code{FacialParameters face},
+  \code{HandParameters leftHand/rightHand}, \code{FootParameters
+  leftFoot/rightFoot}, \code{PostureParameters posture},
+  \code{CharacterMorphologyProfile morphology}, \code{SkeletalMorphology
+  skeletal}, \code{CharacterDentalProfile dental},
+  \code{CharacterBiomechanicsProfile}, \code{CardiopulmonaryProfile},
+  \code{DigestiveProfile}, \code{CharacterMovementProfile},
+  \code{CharacterInteractionProfile}, \code{CharacterSocialProfile}, muscle
+  override maps and visualization/layer settings. It sanitizes, validates,
+  serializes via \code{toJson()/fromJson()} and hashes via \code{contentHash()}.
+\item \textbf{Persistent character:} \code{CharacterDefinition}
+  (\fpath{src/core/character/CharacterDefinition.hpp/.cpp}) wraps identity,
+  \code{ageProfile} string, \code{heightScale}, a \code{CharacterSkeleton},
+  the anatomy profile, voice profile and per-region geometry template keys. It
+  round-trips through JSON and is embedded in scene configuration
+  (\code{sceneConfiguration.character}).
+\item \textbf{Articulated skeleton:} \code{CharacterSkeleton}
+  (\fpath{src/core/character/CharacterSkeleton.hpp/.cpp}) builds 237 bone
+  identifiers, preserving the original 18 legacy bones. The constructor
+  \code{CharacterSkeleton(const SkeletalMorphology\&, float statureMeters)}
+  sanitizes the morphology and warps each neutral calibrated joint through
+  \code{SkeletalMorphology::warpPointForBone}; joint constraints survive
+  profile rebuilds in \code{CharacterInstance::setAnatomyProfile}.
+\item \textbf{Centralized morphology:} \code{SkeletalMorphology}
+  (\fpath{src/core/character/SkeletalMorphology.hpp/.cpp}) holds 42 scalar
+  fields + \code{preset}/\code{ageYears}/\code{variationSeed}. It defines the
+  calibrated 1.75\,m anchors, piecewise vertical stature map,
+  region/bone-specific horizontal affine warp, asymmetry term and metric
+  getters (head, neurocranium, cranial cavity, brain, shoulder, thorax, pelvis,
+  sacrum, long bones, hand, foot).
+\item \textbf{Presets:} \code{SkeletalProfilePreset} (Custom/Male/Female) in
+  \fpath{src/core/character/SkeletalProfilePreset.hpp/.cpp} and
+  \code{BodyTypePreset} (VeryLean..NaturallyNarrow) in
+  \code{BodyProportions.cpp}/\code{FatDistribution.cpp}.
+\item \textbf{Skin:} \code{SkinParameters}
+  (\fpath{src/core/character/SkinParameters.hpp/.cpp}) owns 28 globals
+  (original 10 plus procedural detail, epidermal stratum fractions, dermal
+  fraction and gland/follicle densities) and 36 \code{SkinRegionModifiers}
+  entries (16 multiplicative fields each).
+\end{itemize}
+
+\subsection{Geometry generation pipeline}
+
+\code{CharacterAnatomyBuilder} (\fpath{src/geometry/character/CharacterAnatomyBuilder.hpp/.cpp},
+approx. 10\,600 lines) is the orchestrator. \code{buildAll()} and
+\code{buildRegion()} create a per-call \code{Builder} configured from the
+skeleton and profile, then in \code{run()}:
+\begin{enumerate}
+\item build static skeleton layer from \code{CharacterSkeletalGeometry::build}
+  (which dispatches to \code{CharacterCraniofacialGeometry},
+  \code{CharacterDentitionGeometry}, \code{CharacterBrainGeometry}, and
+  dedicated thoracic/pelvic/shoulder/vertebral/limb geometry builders);
+\item build static fat/adipose and skin layers, strata, dermis shells;
+\item build facial layer from \code{FacialLandmarks::derive(profile.face,
+  profile.morphology.faceFactor())};
+\item build torso/limb details, hands, feet, nails, skin appendages, hair,
+  cardiopulmonary and digestive systems;
+\item adapt body skin outward over superficial muscle bellies
+  (\code{applyRestingMuscleSkinContour});
+\item emit static/runtime primitives: legacy design-space primitives are
+  remapped by \code{mapDesignPrimitiveToRuntime} and all static/runtime
+  primitives are passed through \code{warpPrimitive()} using
+  \code{SkeletalMorphology::warpPoint} and Jacobian-like axis scales;
+  morphed bone/teeth/brain primitives are already authored in morphed rest
+  space and are not warped again;
+\item add dynamic muscles/tendons/fascia/joint tissue and apply muscle, joint,
+  breathing and biomechanical deformations.
+\end{enumerate}
+
+The derived \code{CharacterSkullFrame::derive} (\fpath{src/geometry/character/CharacterSkullFrame.cpp})
+centralizes craniofacial anchor positions and metric envelopes from
+\code{SkeletalMorphology} and \code{CharacterSkeleton}. The anatomical
+landmark catalogue warps neutral landmarks through
+\code{skeleton.warpNeutralRestPoint}. \code{CharacterAnatomyDeformer}
+(\fpath{src/geometry/character/CharacterAnatomyDeformer.cpp}) caches per-region
+primitives, computes region/bone dependency bitsets, rebuilds dirty regions,
+builds the grouped \code{CharacterSdfModel}, and invalidates all regions when
+skeletal morphology or stature changes. \code{CharacterGeometryLibrary}
+provides content-hashed immutable templates and copy-on-write edits.
+
+\subsection{GPU material path}
+
+\code{HumanCharacterStudioController::rebuildBodies()} in
+\fpath{src/app/controllers/HumanCharacterStudioController.cpp} builds the
+combined character field into the shared dynamic-SDF binding-7 word stream and
+appends \code{CharacterSkinGpuSidecar} version 2 (212 words = 3\,392 bytes:
+8 header, 36$\times$4 region words, 20$\times$3 nail frame words). The sidecar
+offset is stored in \code{DynamicSdfBodyGpu::cutMax.z}; the 192\,B body record
+and 112\,B primitive layout are unchanged. The trace material packs
+\code{style}, \code{region} and \code{surfaceSubId}; the shader
+\fpath{shaders/includes/octree/RaymarchDynamicShade.glsl} reads regional
+effective values and drives the skin branch: three-stop melanin palette,
+coherent macro noise, radial rough/pore/follicle Worley field, palm/sole ridge
+field, freckle field, deformation-driven wrinkles, roughness/oiliness
+specular, wrapped-diffuse/transmission SSS and seven unlit inspection modes.
+\code{CharacterMaterialStyle} maps layers to styles; separate
+\code{SkinEpidermis}, \code{SkinDermis}, \code{LipVermilion}, \code{Mucosa},
+\code{Eye*} and \code{Hair} branches exist.
+
+\subsection{UI, editor and persistence flow}
+
+\code{HumanCharacterStudioWidget}
+(\fpath{src/ui/widgets/HumanCharacterStudioWidget.cpp}) exposes editors for
+body/proportions/fat/skin/face/skeletal/dentition/musculature/etc.
+\code{renderSkeletalAnatomyEditor()} exposes all 42 skeletal fields, skeletal
+preset combo, age slider and dentition controls;
+\code{renderSkinEditor()} exposes global skin sliders, 36-region modifier
+combo and 16 regional sliders, plus 7 skin inspection modes.
+\code{HumanCharacterStudioController} owns library/character/deformer, edits a
+copy \code{editProfile_}, validates, commits with a dirty-region mask
+(\code{commitAnatomyEdit}), rebuilds bodies and updates the sidecar.
+\code{CharacterInstance::initialize} constructs the skeleton from the persisted
+profile; \code{setAnatomyProfile} detects skeletal/stature change via
+\code{SkeletalMorphology::sameAs} and forces all regions dirty.
+
+\section{Verified implementation inventory}
+\label{sec:inventory}
+
+\small
+\begin{longtable}{B C >{\raggedright\arraybackslash}p{12.2cm}}
+\toprule
+Component / source & Status & Verified behaviour and limits \\
+\midrule
+\endhead
+\code{SkeletalMorphology} / \code{SkeletalProfilePreset} &
+Exists, hard-coded &
+42 fields, \code{sanitize()}, \code{valid()}, \code{sameAs()},
+\code{isNeutral()}, metrics and warp. Presets Custom/Male/Female assign fixed
+values (e.g.\ robusticity 1.08/0.91, reference stature 1.76/1.62\,m) with no
+provenance, distributions or covariance. \code{ageYears} clamped 18..85 but
+only serialized/UI; \code{variationSeed} normalized nonzero, used only in some
+landmark phase terms and dental rotations. \\
+\code{SkeletalMorphology::warpPoint} &
+Exists, active &
+Vertical stature map (ankle/knee/hip/chest/shoulder/neck/head/vertex),
+craniofacial/neck/thorax/abdomen/pelvis/limb horizontal affines, robusticity
+limb girth, 1.5\% limb asymmetry and vertical offset. Applies to
+runtime/static primitives including facial skin; morphed skull/teeth/brain are
+not warped. Several fields
+(\code{clavicleLengthScale}, \code{pelvicInletApScale},
+\code{pelvicInletTransverseScale}, \code{ischialTuberositySpacingScale},
+\code{acetabularSpacingScale}, \code{femoralNeckAngleDeg},
+\code{femoralHeadScale}, \code{sacrumTiltDeg} partly) are absent from
+warpPoint and only reach landmarks/metrics. \\
+\code{CharacterSkeleton} &
+Exists, active &
+237 stable IDs, neutral table, morphology-calibrated constructor, joint
+constraints, 133+104 IDs. Rest joint warp ignores some skeletal fields except
+through landmarks. \code{BodyProportions} limb scales are not used by rest
+construction but are applied in \code{effectivePose}. \\
+\code{CharacterSkullFrame} &
+Exists, active &
+Derives center, vertex, externalHead, neurocranium, cranial cavity, brain,
+orbits, nasal aperture, mandible pivot, chin, faceWidth/faceHeight from
+\code{SkeletalMorphology} and skeleton. \code{externalHead}, \code{faceWidth}
+and \code{faceHeight} fields are not consumed by current craniofacial geometry
+builders. \\
+\code{CharacterCraniofacialGeometry} &
+Exists, active &
+Analytic skull: vault plates, sutures, cavity cuts, brow, orbital rims/cavities/
+walls, nasal bones/aperture/passages/conchae/septum, maxilla/palate/zygoma,
+sphenoid/temporal/mastoid/styloid, occipital base/foramen magnum, mandible,
+hyoid, ossicles. Driven by \code{SkullFrame} dimensions, \code{browSlope},
+\code{browScale}, \code{chinScale}, \code{robust}, \code{asymmetry} and
+\code{faceX = 0.96*cranialWidth + 0.04*facialWidth}; no orbital/nasal/
+zygomatic/mandibular/maxillary independent parameters, no \code{FacialParameters}
+input, no age remodelling. \\
+\code{CharacterDentitionGeometry} &
+Exists, active &
+32 permanent/20 primary layouts from \code{CharacterDentalProfile};
+\code{archWidthScale}, \code{toothSizeScale}, \code{spacingScale},
+\code{rotationVariationDeg}, overjet/overbite, \code{variationSeed} tooth
+hash, third-molar visibility, per-tooth mask. Arch also multiplied by
+\code{profile.face.faceWidth}; uses \code{SkullFrame} origin/neurocranium scale.
+Dental morphology is limited to tooth size/spacing/rotation; no crown-shape/
+occlusal/arch-form/wear/caries/age fields. \\
+\code{CharacterBrainGeometry} &
+Exists, active &
+Hemispheres/lobes/gyri/cerebellum/vermis/brainstem inside
+\code{SkullFrame::brain} dimensions; \code{brainVolumeScale} affects only
+metric litres, not brain geometry. \\
+\code{CharacterSkeletalGeometry} &
+Exists, active &
+Dispatches complete bone geometry; companion shoulder/thoracic/pelvic/vertebral/
+upper/lower limb builders use profile-scaled landmarks. No cortical thickness/
+trabecular porosity per site, no individual joint-surface curvature or
+degenerative changes. \\
+\code{FacialParameters}/\code{FacialLandmarks} &
+Exists, active &
+Extensive soft-tissue face controls (eyes/brows/lids/nose/lips/jaw/chin/cheeks/
+ears/fat pads/asymmetry/expression actions). \code{FacialLandmarks::derive}
+depends only on \code{FacialParameters} + \code{faceFactor}; does not receive
+\code{SkeletalMorphology}, so bone-driven facial envelope changes are applied
+later by \code{warpPrimitive} to skin/soft primitives only. \\
+\code{SkinParameters}/\code{SkinRegionModifiers} &
+Exists, active &
+28 global fields + 36$\times$16 region modifiers; multiplicative effective
+getters; wrinkle field with region crease specs and noise; strata/dermis
+thickness functions. No chromophore/undertone/tan/lesion/age/lip-pigment/seed
+fields. Region defaults anatomically motivated but hard-coded in constructor. \\
+\code{CharacterAnatomyBuilder} skin/adipose layers &
+Exists, active &
+Builds torso/limb skin lofts, facial skin, eyelids/ears/nose/lips, nested
+epidermis strata (basale/spinosum/granulosum/lucidum/corneum via insets),
+dermis/papillary/reticular shells, superficial/deep fat and septa, sparse
+appendage primitives (hair follicles/sebaceous/eccrine/apocrine/nail bed/fold)
+from \code{SkinAppendageCatalogue} (42 descriptors, counts clamped 1--5 hair
+or 1--4 gland per descriptor). Thickness insets and muscle contours are
+approximate SDF nesting, not continuous tissue simulation. \\
+\code{CharacterSkinGpuSidecar} & Exists, active &
+v2 212-word sidecar; packs global/effective region values, totalThicknessMm,
+wrinkle driver, inspection mode, nail appearance/frames. No fields for
+undertone, hemoglobin, carotenoid, pheomelanin, tan, lesions, mucosa/lip
+colour or skin seed. Paths tolerate version 1.5..2.5. \\
+\code{RaymarchDynamicShade.glsl} skin branch & Exists, active &
+Procedural: 3-stop melanin palette (scalar), macro warm/cool drift, fixed
+regional blush, Worley pores/follicles, palm/sole ridges, filtered-noise
+freckles, hard-coded T-zone, crease families, oil/roughness specular,
+wrap/transmission/ambient SSS, 7 inspection modes; lip/mucosa have separate
+fixed palettes; hard-coded region indices and neutral-coordinate zones. Seed
+from \code{body.meta.x} is the fixed controller constant for the main
+character. \\
+\code{FatDistribution} & Exists, active &
+Overall/subcutaneous/visceral, 15 regional depots, asymmetry, superficial/deep
+and septa controls, presets, thickness/silhouette/visceral helpers; no
+sex-specific/gynoid-android statistical model beyond presets, no age/redistribution
+model. \\
+\code{CharacterMorphologyProfile} & Exists, active &
+9 geometry-level envelope/blend controls used by builder (torso/limb/hand/foot
+volumes, shoulder, joint, face softness, blend/continuity). No skeletal or
+dermatological content. \\
+\code{HumanCharacterStudioWidget} &
+Exists, active &
+Sliders/combos for all skeletal fields, age, asymmetry, dentition, 36 region
+skin modifiers, global skin fields, inspection modes. No population reference
+selector/distribution view, no seed-driven individual variation button, no
+undertone/tan/lesion controls, no statistical provenance display. \\
+\code{CharacterAnatomyValidation} & Exists, limited &
+Camera catalogue (288 views per tests) and \code{validateProfile()} delegates to
+\code{CharacterAnatomyProfile::validate()}; no anatomical consistency metric,
+no skin shader pixel validation, no demographic/statistical validation. \\
+Serialization / persistence & Exists, partial &
+\code{CharacterAnatomyProfile::toJson/fromJson/sanitize/validate/contentHash};
+\code{CharacterDefinition} embeds anatomy; scene JSON stores
+\code{sceneConfiguration.character}. Missing blocks default. No schema
+migration dispatch; \code{schemaVersion} remains 1; region arrays positional.
+Scenes in \fpath{assets/scenes/*.vkscene} predicate the older subset format
+(e.g.\ \fpath{human-character.vkscene} anatomy v1 lacks skeletal/skin regions).
+\\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{Skeletal diversity gap analysis}
+\label{sec:skeletal}
+
+This section separates a profile field (exists in struct/UI/JSON) from an
+actual geometry change (consumed by skeleton/builder/warp/landmarks) and from
+dependent propagation. ``Partial'' means the parameter reaches some geometry
+or derived coordinate but not all anatomically related structures.
+
+\small
+\begin{longtable}{A B >{\raggedright\arraybackslash}p{11.2cm}}
+\toprule
+Trait & Existing implementation & Actual geometry change, dependencies, missing limits \\
+\midrule
+\endhead
+Cranial length/width/height and vault shape &
+\code{cranialLengthScale}, \code{cranialWidthScale}, \code{cranialHeightScale};
+\code{SkullFrame}; \code{CharacterCraniofacialGeometry} vault ellipsoid/plates,
+cavity, sutures; \code{warpPoint} head/eyes/ears x/z and vertical vertex. &
+Real geometry change: yes for vault/cavity/plates and head soft tissue; brain
+follows \code{brain*} scales, not cranial scales, but cavity is brain+margin
+in metrics and geometry cavity uses W/H/L of neurocranium; skull frame cavity
+derivation is used by tests. Dependencies: dentition arch origin/depth, orbits
+(nasal/orbit positions from \code{neurocranium}), head skin warp, hair. Missing:
+vault shape descriptors (cranial index/brachy-dolicho, frontal/parietal bossing,
+occipital curvature, sutural complexity) beyond three-axis scale + forehead
+slope; no age suture closure/cortical thinning; no asymmetric regional vault
+plates beyond global \code{asymmetry} 1.8\% side factor. \\
+Neurocranial vs facial proportions; facial height/projection &
+\code{neurocraniumDimensionsM()}, \code{externalHeadDimensionsM()},
+\code{facialWidthScale}, \code{facialHeightScale}, \code{foreheadSlopeDeg},
+\code{browRidgeScale}, \code{chinProjectionScale}; \code{FacialParameters}
+faceWidth/faceHeight/chin/forehead. &
+Partial and inconsistent. Soft tissue facial skin is warped by
+\code{facialWidthScale/H} in \code{warpPoint} and \code{FacialParameters} drives
+\code{FacialLandmarks}. Skull bones: \code{facialWidthScale} enters
+\code{faceX} with only 4\% weight (and orbit x normalization); \code{faceHeight}
+field in \code{CharacterSkullFrame} is unused by craniofacial geometry; thus
+\code{facialHeightScale} does not alter bony facial skeleton. Chin projection
+and brow slope do alter mandibular/frontal geometry; facial projection
+(midface/retrusion) has no dedicated parameter; maxilla/mandible position is
+derived from fixed fractions of \code{neurocranium}. \\
+Orbital morphology/spacing &
+\code{SkullFrame::orbitCenterLeft/Right} from \code{neurocranium} and
+\code{browRidgeScale}; orbit rim/cavity cuts in
+\code{CharacterCraniofacialGeometry}; eye sizes in \code{FacialParameters}. &
+Partial. Orbital center shifts with cranial width/height and brow; orbit
+cavity dimensions are fixed multiples of base metres (0.0158, 0.0148, 0.027
+box) with no orbital height/width/depth/interorbital-distance or rim
+curvature controls. Eye globe soft geometry independently uses
+\code{face.eyeSize/eyeSpacing/eyeSocketDepth} and skeletal warp, so extreme
+combinations can separate globe/orbit relationships. No orbital aperture
+shape/orientation/depth stats. \\
+Nasal bridge/aperture/projection &
+\code{FacialParameters}: \code{noseBridgeHeight/Width},
+\code{noseTipProjection/Width/RotationDeg/Shape}, \code{nostrilWidth/Flare},
+\code{cartilageThickness}; skeletal nasal aperture from
+\code{SkullFrame::nasalApertureCenter}. &
+Soft tissue: extensive real geometry. Bony nasal skeleton: fixed proportions
+of neurocranium; no \code{SkeletalMorphology} nasal bridge/aperture/projection
+parameters; piriform aperture cut and nasal bones scale only via global
+facial width/cranial dimensions. Nasal aperture is not coupled to
+\code{FacialParameters} nose controls, so large nose changes can mismatch
+piriform aperture. Missing: nasal spine length, aperture width/height/nasality
+index, bridge height/depression, septal deviation, concha size. \\
+Zygomatic morphology/facial width &
+\code{facialWidthScale} (soft warp + 4\% skull faceX); \code{SkullFrame}
+orbit scale; \code{FacialParameters::cheekboneProminence/cheekFullness/faceWidth};
+zygomatic plates/arches in craniofacial geometry. &
+Partial. Zygomatic geometry is fixed template scaled by \code{faceX} and
+side asymmetry; no bizygomatic breadth, malar projection, arch thickness or
+zygomatic flare parameter. Soft tissue cheekbone prominence is independent of
+bone. Missing zygomatic robusticity/arch profile and facial-width coupling to
+mandible/maxilla/dental arch (dental arch uses
+\code{profile.face.faceWidth}, not \code{facialWidthScale}). \\
+Mandibular dimensions/chin/jaw angles &
+\code{chinProjectionScale}; \code{FacialParameters}: jawWidth,
+chinProjection/Height/Width; mandible body/ramus/condyle/coronoid in
+\code{CharacterCraniofacialGeometry}. &
+Real but limited skeletal change: chin projection scales chin z via
+\code{SkullFrame}, influencing mandible mental region; mandible ramus/angle/
+corpus are fixed fractions of \code{neurocranium} plus \code{chin}. No
+gonial angle, ramus height, corpus length, bigonial width, mandibular
+prognathism/retrognathism, condyle shape or TMJ morphology. Soft-tissue jaw
+width does not drive bone. Missing dental-to-mandible occlusion coupling. \\
+Maxillary morphology &
+Maxilla body/processes, alveolar process, hard palate in craniofacial
+geometry; \code{FacialParameters} midface only indirectly. &
+Fixed template scaled by \code{faceX}, \code{base}, \code{neurocranium};
+alveolar arch uses fixed x/z proportions based on nasal aperture. No midface
+projection/retrusion, maxillary width/height, alveolar prognathism or palate
+shape parameters; not coupled to \code{CharacterDentalProfile.archWidthScale}.
+\\
+Dental arch/tooth variation &
+\code{CharacterDentalProfile}: archWidthScale 0.85--1.15, toothSizeScale
+0.85--1.15, spacingScale 0.90--1.10, rotationVariationDeg 0--12,
+overjet 0--6\,mm, overbite 0--5\,mm, thirdMolarsPresent, visible mask,
+variationSeed; fixed permanent/primary tooth dimension tables. &
+Real geometry changes in tooth positions/sizes/rotations/arches. Arch also
+multiplied by \code{FacialParameters::faceWidth}. Missing: per-class tooth
+size/shape (incisor/canine/molar), crown morphology variants (cusps, incisal
+chipping, wear), arch form (parabolic/U-shaped), diastema, crowding, impaction
+other than hiding, deciduous-to-permanent age transition, enamel colour/stain,
+caries/restoration, and linkage to maxillary/mandibular bone dimensions
+(other than \code{SkullFrame} origin and \code{faceWidth}). \\
+Clavicle length/shoulder breadth &
+\code{shoulderBreadthScale}, \code{clavicleLengthScale}, \code{robusticity};
+\code{CharacterShoulderGirdleLandmarks} uses both; warp uses shoulder breadth
+for shoulder-girdle primitives; shoulder geometry/muscles use landmarks. &
+Real geometry changes in shoulder girdle, thorax skin, shoulder width metrics.
+\code{clavicleLengthScale} is consumed in shoulder landmarks (S-curve stations
+and clavicle stretch) and metric \code{shoulderJointWidthM} only via
+shoulderBreadthScale (not clavicle length); warpPoint does not include
+clavicle length. Missing: clavicle curvature/S-shape variation, acromioclavicular
+and sternoclavicular joint orientation, scapular width/height/glenoid
+version, scapular spine, shoulder muscle attachment variation. \\
+Thoracic shape/depth/width &
+\code{thoracicWidthScale}, \code{thoracicDepthScale}, \code{ribcageLengthScale},
+\code{robusticity}; \code{CharacterThoracicCageLandmarks} uses
+\code{thoracicWidthM/DepthM}, \code{ribcageLengthScale}, robusticity,
+asymmetry, variationSeed; \code{CharacterThoracicCageGeometry};
+\code{warpPoint} neck/thorax/abdomen. &
+Real geometry: ribs/sternum/vertebrae/thorax skin scale; breathing modifies
+thoracic primitives. Missing: barrel/pectus excavatum/carinatum shape,
+rib curvature/torsion, costal angle, thoracic kyphosis curve parameter (posture
+has degrees), rib count variants (cervical/lumbar ribs), intercostal
+asymmetry beyond global seed/phase, and lung/heart/mediastinum relationship
+(they scale with their own profile/catalogue, not thoracic width). \\
+Pelvic inlet/outlet/depth/width, sacral/iliac &
+\code{pelvicWidthScale, pelvicDepthScale, pelvicInletApScale,
+pelvicInletTransverseScale, subpubicAngleDeg, iliacFlareDeg, sacrumWidthScale,
+sacrumLengthScale, sacrumTiltDeg, ischialTuberositySpacingScale,
+acetabularSpacingScale, acetabularAnteversionDeg}; pelvic landmarks compute
+inlet/outlet AP/transverse from metrics, side geometry from landmarks;
+warp uses pelvic width/depth. &
+Substantial real geometry for pelvis/hips/sacrum (landmarks + geometry), though
+several scales reach geometry via metrics/landmarks rather than warp. Missing:
+pelvic inlet/outlet shape (heart/kidney/oval), ischial spine/notch depth,
+pubic symphysis thickness/width, iliac crest contour, sacral apex/curvature,
+coccyx, sex/population probabilistic variation, pelvic floor/soft tissue
+coupling beyond fat. \code{pelvicInletApScale/TransverseScale} affect inlet
+metric and maybe outlet via same scale; no explicit outlet AP/transverse
+independent scales. \\
+Long-bone proportions/limb segment ratios &
+\code{humerusLengthScale, forearmLengthScale, handLengthScale,
+femurLengthScale, tibiaLengthScale, footLengthScale}; warp vertical chain;
+metrics; skeleton rest joints; upper/lower limb landmarks use skeleton;
+\code{BodyProportions} also has arm/leg/upperArm/forearm/thigh/calf scales. &
+Real geometry change in bones, joints, skin, muscles when skeletal segment
+fields change. Dual control with \code{BodyProportions} scales via
+\code{effectivePose} and soft-tissue builders can double-scale. Missing:
+brachial/femoral/tibial indices as correlated parameters, bone curvature
+(femoral bowing, tibial torsion), epiphyseal proportions, bilateral asymmetry
+beyond 1.5\% warp/landmark phase. \\
+Joint morphology/skeletal robustness &
+\code{robusticity} (0.80--1.20) scales shaft girth/some morphology;
+\code{femoralNeckAngleDeg}, \code{femoralHeadScale},
+\code{acetabularAnteversionDeg}; joint constraints static by bone; adult
+joint ranges not profile-scaled. &
+Partial. Robusticity affects limb girth, skull 4\% scale, landmarks scale,
+bone geometry thickness via builders. No separate cortical/trabecular bone
+density, joint-surface curvature/osteophytes, hip/knee/ankle alignment
+(mechanical axis), ligament laxity coupling, or sex/age degenerative changes.
+Joint constraints are fixed angles in \code{CharacterSkeleton::build}. \\
+Age-related variation &
+\code{SkeletalMorphology::ageYears} (18--85), UI slider, JSON
+field/validation. &
+\emph{No generated geometry or skin effect anywhere in source.} Grep of
+\code{ageYears} shows only profile struct/serialize/UI; no geometry, shader or
+sidecar. \code{CharacterDefinition::ageProfile} is a separate free string
+``adult'' also unused by anatomy. No growth, epiphyseal fusion, suture closure,
+osteoporosis, cartilage wear, dental wear or skin aging pipeline. \\
+Natural asymmetry &
+\code{SkeletalMorphology::asymmetry} (-1..1) used in warpPoint (0.015 limb
+scale + 1.5\,mm y), skull side factor 1.8\%, thoracic/pelvic/shoulder landmark
+asymmetry and seed phase; \code{BodyProportions} asymmetry fields for
+muscles/shoulder/limbs and face; fat asymmetry. &
+Partial real geometry. \code{proportions.facialAsymmetry} is not consumed by
+geometry (only face.asymmetry is); \code{naturalAsymmetry} only written to
+fat.asymmetry via animation channel, not a global geometry driver. No
+stochastic directional asymmetry generated from seed; no organ/soft-tissue
+asymmetry field beyond fat. \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{Craniofacial diversity gap analysis}
+\label{sec:craniofacial}
+
+\paragraph{Verified craniofacial coupling.}
+The craniofacial pipeline has two largely parallel control systems:
+\begin{itemize}
+\item \textbf{Bone/skull:} \code{SkeletalMorphology} -> \code{CharacterSkullFrame}
+  -> \code{CharacterCraniofacialGeometry}; \code{CharacterDentitionGeometry}
+  and \code{CharacterBrainGeometry} share the same frame. The skull builder
+  reads \code{cranialWidth/Height/LengthScale}, \code{browRidgeScale},
+  \code{foreheadSlopeDeg}, \code{chinProjectionScale}, \code{robusticity},
+  \code{asymmetry}; \code{facialWidthScale} is intentionally down-weighted in
+  \code{faceX} (0.96 cranial + 0.04 facial) and in orbit x; \code{faceWidth}
+  and \code{faceHeight} outputs of \code{CharacterSkullFrame} are not read by
+  the geometry builder.
+\item \textbf{Soft tissue face:} \code{FacialParameters} ->
+  \code{FacialLandmarks::derive(face, faceFactor)} ->
+  \code{CharacterAnatomyBuilder::buildStaticFacialLayer}; then all runtime
+  facial primitives are warped by \code{SkeletalMorphology::warpPoint} for
+  facial regions (x by \code{facialWidthScale}, z by \code{cranialLengthScale},
+  y by \code{facialHeightScale} around head pivot). This means soft-tissue
+  facial shape can diverge from the underlying skull when either system is
+  edited independently.
+\end{itemize}
+
+\paragraph{Dependencies that do follow changes.}
+Orbital rim/cavity anchors move with \code{SkullFrame::orbitCenter}, which
+depends on neurocranium width and brow ridge; nasal aperture moves with
+neurocranium; mandible pivot/chin move with neurocranium and chin projection;
+teeth layout uses \code{CharacterSkullFrame} origin/neurocranium for arch
+front/depth and \code{FacialParameters::faceWidth} for arch width multiplier;
+brain geometry uses \code{SkullFrame::brain} and remains enclosed by
+\code{cranialCavity} margins in tests; muscle/tendon/fascia attachment
+landmarks are warped/derived through the same skeleton and landmark builders;
+mouth/oral cavity/lips use \code{FacialLandmarks} and \code{Mouth} region warp.
+This propagation is a strong foundation.
+
+\paragraph{Missing craniofacial controls and invariants.}
+\begin{itemize}
+\item \textbf{No independent orbital descriptors:} interorbital distance,
+  orbit width/height/depth, rim inclination, orbital axis, eye socket shape,
+  globe/orbit ratio; globes/eyelids are controlled by \code{FacialParameters}
+  only and rely on test-tuned default positions rather than a shared
+  ocular-orbital frame.
+\item \textbf{No bony nasal descriptors:} bridge height/depression, nasal bone
+  length/width/profile, piriform aperture width/height shape, anterior nasal
+  spine, septal deviation, concha turbinate size; only soft-tissue nose
+  parameters exist.
+\item \textbf{No zygomatic/midface projection descriptors:} malar projection,
+  zygomatic body/arch breadth/thickness, infraorbital height, maxillary
+  prognathism/retrusion, palatal height; \code{cheekboneProminence} is soft
+  tissue only.
+\item \textbf{No mandibular shape descriptors:} ramus height, corpus length,
+  gonial angle, bigonial/bizygomatic ratio, condyle/coronoid shape, chin
+  shape/width/height/projection linking bone and \code{FacialParameters}
+  (\code{face.chinProjection} vs \code{skeletal.chinProjectionScale} are
+  separate and can conflict).
+\item \textbf{No coupled craniofacial statistical morphology:} certain
+  combinations of cranial width/length/height, facial width/height, orbit and
+  nasal dimensions are biologically correlated but can be set independently
+  within bounds; no validation checks e.g.\ teeth fitting within alveolar
+  arch or orbit cavity containing globe under combined extreme edits.
+\item \textbf{No age/appearance changes} in skull, teeth, brows, cartilage;
+  \code{browRidgeScale} is static and not age/sex derived beyond presets.
+\item \textbf{No ethnic/ancestry templates are present or proposed.} The
+  architecture should express documented continuous variation and correlations;
+  capturing population-specific statistically correlated craniofacial shape
+  would require licensed reference data and multivariate shape parameters, not
+  hard-coded labels.
+\end{itemize}
+
+\section{Dermatological diversity gap analysis}
+\label{sec:dermatology}
+
+\subsection{Physically represented vs approximated vs missing}
+
+\small
+\begin{longtable}{A B B >{\raggedright\arraybackslash}p{8.9cm}}
+\toprule
+Feature & Existing fields/path & Implementation class & Missing / limitations \\
+\midrule
+\endhead
+Melanin concentration/distribution &
+\code{SkinParameters::melanin} [0,1] + 36 regional
+\code{SkinRegionModifiers::melanin} [0.2,2.5]; sidecar \code{regB.y};
+shader three-stop palette. &
+Approximated material parameter &
+Single scalar darkens/saturates fixed light/medium/dark RGB stops; no
+spectral absorption, no spatial distribution besides macro noise; not a
+physiological melanin concentration (mg/ml/optical density). \\
+Eumelanin/pheomelanin &
+None. &
+Missing &
+Palette stops are fixed hues; no ratio control (red/yellow hair/skin
+pheomelanin, brown-black eumelanin), no separate absorption spectra. \\
+Undertones (warm/cool/neutral/olive/mixed) &
+None; fixed regional warm multiplier (hand/foot/facial) and blush. &
+Missing &
+No undertone axes, no blue-green/olive dermal scattering or bile/carotenoid
+interaction; cannot explicitly select or blend undertone. \\
+Hemoglobin/vascular &
+Hard-coded \code{blush} values by region in shader (nose/mouth/face/hand/foot)
+times reduction with melanin; SSS tint fixed. &
+Approximated hard-coded &
+No hemoglobin control or oxy/deoxy ratio; no regional vascular map beyond
+fixed enum checks; no link to blood flow/cardiopulmonary state. \\
+Carotenoid &
+None. &
+Missing &
+No yellow-orange dietary/undertone contribution; no lip/stratum corneum lipid
+colour contribution. \\
+Epidermal/dermal layers &
+\code{epidermisThicknessMm}, \code{dermisThicknessMm},
+\code{stratum*Fraction}, \code{lucidumThicknessMm},
+\code{papillaryDermisFraction}, \code{totalThicknessMm()},
+\code{stratumThicknessMm()}, \code{papillaryDermisMm()},
+\code{reticularDermisMm()}; geometry nested shells and sidecar
+\code{thicknessMm}; shader uses thickness for SSS/albedo. &
+Represented geometrically + approximated optically &
+Layers exist as SDF insets and thickness formulas; shader only receives a
+single \code{thicknessMm} (totalThicknessMm) and a scalar epidermal/dermal
+global pair in header; it does not use stratum fractions, papillary/reticular
+split, or per-layer absorption coefficients. Geometry insets are proportional
+fractions (4\%, 26\%, 38\%, 62\% of total) and do not exactly match
+\code{stratumThicknessMm()} individual fractions. \\
+Regional pigmentation &
+36 \code{SkinRegionModifiers::melanin}; sidecar per-region; shader reads
+\code{charRegion}; hard-coded facial/T-zone and side booleans. &
+Approximated material parameter &
+No smooth spatial blending between adjacent region values; discrete region
+boundaries can seam when modifiers differ strongly. Fixed region indices
+(hand 7/10/24..33, foot 13/16/34/35, face 0/17..23) couple shader to enum
+order. \\
+Facial/body variation &
+Region modifiers + shader T-zone (nose/forehead/cheek) oil/pore gain, fixed
+regional warm/blush, palm/sole ridges. &
+Approximated procedural &
+T-zone/crease centres use fixed rest coordinates (e.g.\ nose y 1.585--1.690,
+forehead 1.645--1.790) independent of stature/skeletal/facial-morphology
+changes; no smooth site map derived from anatomy/landmarks; no scalp
+vs face vs lip pigmentation gradient beyond region arrays. \\
+Freckles/distribution &
+\code{freckleIntensity} + per-region \code{freckle}; shader filtered
+low/medium noise spots \code{freckleField}, darkens melanin hue. &
+Approximated procedural &
+No freckle count/size/colour/pattern control, no UV-dependent exposure
+(Face/arms defaults only), no link to MC1R or sun history, no variation seed;
+identical noise field across characters with same local position; no
+freckle/lesion separation. \\
+Moles/birthmarks &
+None. &
+Missing &
+No discrete pigmented lesion generator (location, diameter, regular/irregular,
+elevation, colour, hair); no matching on saved profile; procedural noise
+cannot provide persistent recognizable moles. \\
+Age-related pigmentation &
+None (\code{ageYears} unused). &
+Missing &
+No solar lentigines, seborrhoeic keratoses, melasma, grey/white hair, skin
+ageing, loss of elasticity/pigment heterogeneity, telangiectasia. \\
+Sun exposure/tanning &
+None. Sun-exposed region defaults only in SkinParameters constructor
+(freckles). &
+Missing &
+No constitutive vs facultative melanin, no UV dose/tan state, no tan line,
+no erythema/sunburn, no fading. \\
+Roughness/oiliness &
+\code{roughness}, \code{oiliness} + regional modifiers; sidecar; shader
+modulates roughness, specStrength, envStrength. &
+Approximated material parameter &
+No micro-surface measurement/PBR GGX with measured roughness distribution; no
+sebum film variation derived from gland density; no age/dryness correlation. \\
+Pore size/density &
+\code{poreSize}, \code{poreFrequency}, \code{poreIntensity} + regional;
+sidecar; shader jittered rotated Worley F1 in domain-warped body-local
+coordinates with distance fades and palm/sole ridge replacement. &
+Approximated procedural (good) &
+Self-contained, no textures/repetition; but no pore opening depth/age/
+comedone; pore pattern not adaptive to changed anatomy beyond coordinates;
+fixed shader seed/pattern per body. \\
+Hair follicle distribution &
+\code{follicleIntensity} + regional; sidecar; shader follicle mask; geometry
+\code{SkinAppendageCatalogue} hair descriptors + \code{hairFollicleDensity}
+sparse appendage primitives (1--5 per descriptor). &
+Approximated proc.\ + sparse geometry &
+Not a true per-cm$^2$ follicle population; density control quantises count;
+no hair shaft density/colour/curl/diameter or vellus/terminal transition
+beyond catalogue categories; no per-character seed; shader follicle mask is
+not coupled to appendage positions. \\
+Sebaceous/sweat glands &
+\code{sebaceousGlandDensity}, \code{eccrineGlandDensity},
+\code{apocrineGlandDensity}; geometry appendages from catalogue (glands as
+sparse proxies); oiliness independent. &
+Partial geometry proxy &
+Shader does not know gland densities; oiliness not linked to sebaceous gland
+density; no sweat/moisture/thermal/odor physiology. \\
+Scars/acquired characteristics &
+None. &
+Missing &
+No scar, cut, tattoo, vitiligo, hair loss or trauma history parameters. \\
+Lips/mucosa &
+Separate \code{CharacterMaterialStyle::LipVermilion} and \code{Mucosa}
+geometry; shader lip branch uses fixed rose palette and some sidecar
+roughness/oiliness/SSS; mucosa fixed wet rose. &
+Approximated hard-coded &
+Lip/mucosal colour is not driven by melanin/hemoglobin/carotenoid or regional
+Sidecar modifiers except roughness/pore/SSS; no lip pigmentation, dryness,
+cracks, mucosal variation, vascular tint. \\
+SSS/light transport &
+\code{sssStrength} + regional; sidecar; shader wrapped diffuse
+\code{subsurfaceWrap/Strength/Transmission/Ambient}, thickness/melanin
+attenuation, fixed tint. &
+Approximated, no spectral transport &
+No diffusion-profile/pre-integrated skin BRDF, no per-channel absorption/
+scattering coefficients, no dermal blood/melanin spectral mixing; melanin
+reduces transmission/ambient by simple factors. Existing result is stylised
+but validation-tested for continuity, not physically measured. \\
+Shader transitions/repetition &
+Procedural body-local coherent noise (27, 330, 4300*2\ldots cycles/m) with
+distance fades, Worley pores/follicles, palm/sole ridges, fixed zone weights. &
+Procedural, no image textures &
+No texture-repetition artefacts because no tiling images; however fixed
+absolute anatomical zones and per-region discrete parameters can cause
+seams/misalignment under morphology changes; fixed \code{body.meta.x} seed
+makes identical micro-pattern across characters; no explicit seed in
+\code{SkinParameters}. \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\paragraph{Policy constraint.}
+No ethnicity skin templates, race-based colour tables, or unsupported
+population claims exist in the codebase and none are proposed. Any future
+dermatological reference data must describe continuous, documented physical
+variation and be optional, user-editable starting points with provenance and
+uncertainty. Skin pigmentation is a polygenic, environmentally modulated trait
+with huge within-group variation; it must never be inferred as a categorical
+ethnic label.
+
+\section{Population reference-data architecture}
+\label{sec:population}
+
+\subsection{Required model}
+
+The system shall model human biological diversity as a hierarchy of
+\emph{optional statistical reference profiles} plus \emph{individual
+variation}, never as fixed ethnicity templates:
+\begin{enumerate}
+\item \textbf{PopulationReferenceProfile} (data-driven, versioned): a named,
+  documented reference sample (e.g.\ an adult sample stratum defined by age
+  range, sex where scientifically appropriate, geographic/ancestral sampling
+  metadata only if the source provides it) containing per-trait marginal
+  distributions (mean, standard deviation, percentiles or empirical
+  quantiles), trait bounds, units, measurement protocol, correlation matrix or
+  multivariate basis (PCA/FA loadings/component variances), sample size,
+  source citation, retrieval date, license/redistribution terms, uncertainty
+  and data-quality notes. It is \emph{not} a set of fixed anatomy values.
+\item \textbf{Trait descriptors} in SI units where possible (mm, degrees,
+  ratios) mapped to existing \code{SkeletalMorphology}, \code{FacialParameters},
+  \code{CharacterDentalProfile}, \code{BodyProportions},
+  \code{FatDistribution}, and future dermatology/profile fields. Trait
+  coverage should explicitly mark ``measured'', ``derived ratio'',
+  ``proxy'' and ``not in dataset''.
+\item \textbf{Correlated sampling:} use the reference covariance/correlation
+  matrix (Cholesky/eigen decomposition) or documented conditional/
+  multivariate model so stature, limb lengths, biacromial breadth, pelvic
+  dimensions, cranial dimensions, facial traits etc.\ co-vary plausibly.
+  Independent uniform sampling is forbidden as a default generator because it
+  produces implausible anatomy.
+\item \textbf{Overlap and individual variation:} all traits are continuous and
+  distributions overlap strongly; selection of a starting reference must
+  always permit manual override. Provide an ``unconstrained/custom'' mode
+  with neutral defaults preserving current behaviour. Show percentile/
+  z-score and explicit uncertainty rather than labels.
+\item \textbf{Age/sex where appropriate:} sex-related skeletal dimorphism is
+  probabilistic and overlapping; model as optional reference stratum with
+  documented caveats, not a binary deterministic rule. Adult age ranges
+  18--85 should drive age-dependent geometry only where evidence exists
+  (e.g.\ skin elasticity/photoaging, cartilage/bone changes), with separate
+  age-youth/older reference models clearly marked as incomplete until data is
+  available.
+\item \textbf{Deterministic individual generation:} a generation request
+  contains seed (uint64), reference profile id/version/hash, optional
+  correlation strength, allowed trait mask, and explicit overrides. A
+  deterministic PRNG (e.g.\ splitmix64/xoshiro) and explicit sampling order
+  must produce identical trait vectors and derived geometry across platforms.
+  Record the generator version and algorithm version in saved metadata.
+\item \textbf{Explicit user controls:} Studio controls for reference profile,
+  trait category, seed, per-trait percentile or value lock, correlation
+  strength, re-roll individual, reset to reference, and manual override of all
+  individual traits; a provenance panel shows source/uncertainty/constants.
+\end{enumerate}
+
+\subsection{Scientific data sources, licensing and usage restrictions}
+
+The audit does not introduce fabricated measurements. Candidate sources,
+licenses and restrictions to verify before any redistribution are:
+\begin{itemize}
+\item \textbf{ANSUR II (2012) U.S. Army Anthropometry Survey:} large adult
+  anthropometric dataset (body, head/face, skeletal breadth/length surrogates
+  via surface dimensions), publicly released by the U.S. Army; confirm
+  distribution terms/public-domain status and retain citation/version/checksum.
+  Strong candidate for surface anthropometry and stature/limb/trunk correlations.
+\item \textbf{ANSUR I (1989):} historical U.S. Army survey, public release;
+  useful for comparison but older data.
+\item \textbf{NHANES (CDC/NCHS):} U.S. federal public data (public domain) with
+  body measures and demographics; useful for anthropometric/body-composition
+  context; not a craniofacial/skin-chromophore dataset.
+\item \textbf{ISO 7250-1:2017} basic human body measurements: standard is
+  purchased/licensed, not redistributable; use for definitions/protocol only.
+\item \textbf{CAESAR (Civilian American and European Surface Anthropometry
+  Resource):} licensed/commercial dataset with redistribution restrictions;
+  cannot be bundled; use only if licensed, with derived aggregate coefficients
+  subject to license.
+\item \textbf{SizeUK / SizeUSA / SizeNorthAmerica:} commercial/licensed
+  anthropometric surveys; not free to redistribute.
+\item \textbf{Farkas, \emph{Anthropometry of the Head and Face} (2nd ed.,
+  1994):} copyrighted reference work for craniofacial norm definitions; cite,
+  do not bulk-copy tables without permission.
+\item \textbf{Jablonski \& Chaplin (2000), evolution of human skin
+  coloration:} peer-reviewed measured reflectometry/UV rationale; copyrighted
+  article; use as scientific guidance/citation, verify reuse terms for numbers.
+\item \textbf{Ito \& Wakamatsu eumelanin/pheomelanin methods (e.g.\ 2003,
+  2008):} peer-reviewed chemical/spectrophotometric ratio methods; copyrighted;
+  use for model basis, not copied datasets.
+\item \textbf{Fitzpatrick skin phototype / clinical dermatology scales:}
+  clinical classification (public tool concept) is not a direct physiological
+  chromophore measurement and must not be presented as a population template.
+\item \textbf{Osteology/forensic standards} (Buikstra \& Ubelaker 1994;
+  Ruff robustness/body-mass estimation; Walker sex-estimation discriminant
+  methods; White \& Folkens; Moorrees dental development): copyrighted
+  books/papers; cite methodology only, do not embed tables without permission.
+  Such methods are population-specific and probabilistic; any application must
+  display uncertainty and permit overlap.
+\end{itemize}
+
+\paragraph{Data governance.}
+Any future reference file under \code{docs/} or assets must have a manifest:
+source, authors, year, DOI/URL, license/terms, retrieval date, checksum,
+sample size, strata, units, measurement definitions, preprocessing script
+version, uncertainty/limitations, and a machine-readable schema version.
+Runtime must not require downloaded data; bundled files must be explicitly
+licensed. Derivatives must be reproducible from source or documented
+preprocessing. Until such a manifest is approved, no numeric reference values
+should be hard-coded beyond the existing neutral defaults.
+
+\section{Anatomical consistency and dependency analysis}
+\label{sec:consistency}
+
+\subsection{Existing dependency mechanisms (verified)}
+
+\begin{itemize}
+\item \textbf{Single skeletal warp:} \code{SkeletalMorphology::warpPoint}
+  drives \code{CharacterSkeleton} rest joints, runtime/static soft tissue
+  primitives (\code{warpPrimitive}), landmark catalogue points
+  (\code{skeleton.warpNeutralRestPoint}), and muscle/tendon/fascia rest paths
+  (explicit \code{warpRestPoint}); morphed skull/teeth/brain primitives are
+  generated directly in morphed space from \code{CharacterSkullFrame}.
+\item \textbf{Shared skull frame:} \code{CharacterSkullFrame::derive} feeds
+  craniofacial, dental and brain geometry with common center/neurocranium/
+  orbit/nasal/mandible/chin values.
+\item \textbf{Landmark layouts:} \code{CharacterShoulderGirdleLandmarks},
+  \code{CharacterThoracicCageLandmarks}, \code{CharacterPelvicGirdleLandmarks},
+  \code{CharacterUpperLimbLandmarks}, \code{CharacterLowerLimbLandmarks} use
+  \code{profile.skeletal} (stature, robusticity, scales, angles, asymmetry,
+  seed) and skeleton rest joints; geometry and muscle/connective catalogues
+  consume them.
+\item \textbf{Deformer dependency bitsets:} \code{CharacterAnatomyDeformer}
+  maps regions to owning/neighbouring bones from built primitives and
+  catalogues; pose changes rebuild affected regions; skeleton/stature changes
+  force all regions dirty. Skin sidecar rebuild is part of body rebuild
+  (\code{rebuildBodies}), and sidecar is appended each body rebuild.
+\item \textbf{Soft tissue ordering:} fat layered inside skin; body skin adapted
+  outward over superficial muscle bellies (resting and activation);
+  \code{FatDistribution::regionThickness/silhouetteOffset/visceralExpansion}
+  expand skin/adipose without scaling bone/muscle; skin stratum/dermis shells
+  nested via insets; facial fat pads add to face envelope.
+\end{itemize}
+
+\subsection{Gaps and risky couplings}
+
+\small
+\begin{longtable}{A >{\raggedright\arraybackslash}p{13.2cm}}
+\toprule
+Domain & Gap / required propagation \\
+\midrule
+\endhead
+Skull $\rightarrow$ geometry & Facial bone scale lacks independent orbital/
+nasal/zygomatic/maxillary/mandibular controls; \code{facialHeightScale} does
+not reach craniofacial geometry; \code{facialWidthScale} barely reaches it
+(4\% weight); \code{SkullFrame::faceWidth/faceHeight/externalHead} unused.
+Required: a single craniofacial frame consuming documented bone widths/
+heights/projections and feeding skull, orbits, nasal aperture, zygoma,
+maxilla, mandible, teeth and facial soft tissue.\ \\
+Skull $\rightarrow$ landmarks/eyes/jaw/teeth & \code{FacialLandmarks} ignores
+skeletal morphology; eyes/eyelids derive from \code{FacialParameters} with
+skeleton warp only; teeth arch width uses \code{face.faceWidth} rather than
+skeletal facial width; jaw/chin projection split between skeletal and facial
+fields. Extreme edits can misalign globe/orbit, teeth/alveolar ridge, lip/
+mandible, or skin/skull surfaces. Required: shared orbital, nasal, occlusal,
+mandibular and facial-envelope anchors derived from one profile with
+consistency checks.\ \\
+Skull $\rightarrow$ muscles & Craniofacial muscles use spatial anchors from
+\code{FacialLandmarks}/FacialParameters and skull landmarks separately; no
+contract validation that muscle origins/insertions remain on bone surfaces
+under new facial bone parameters. Existing muscle system tests verify
+attachment reference resolution at defaults, not across diversity extremes.\ \\
+Thoracic $\rightarrow$ ribs/chest muscles/skin/organs & Ribs/sternum/vertebrae
+follow \code{CharacterThoracicCageLandmarks} (`thoracicWidthM/DepthM`,
+\code{ribcageLengthScale}, robusticity, asymmetry, seed); chest skin warp uses
+\code{thoracicWidth/DepthScale}; chest muscles routes likely use skeletal
+landmarks, but heart/lung/cardiopulmonary geometry uses its own catalogue and
+does not scale with thoracic cage dimensions; no test that ribs contain
+cardiopulmonary organs across extreme thoracic scales. Thoracic shape lacks
+pectus/kyphosis/anterior-posterior asymmetry beyond scale + breathing.\ \\
+Pelvic $\rightarrow$ pelvis/hips/femur/muscles/soft tissue & Pelvic landmarks
+consume width/depth/inlet/angle/sacrum/ischium/acetabulum fields and geometry,
+muscles use pelvic landmarks, skin warp uses pelvic width/depth. But femur
+head/neck placement uses \code{femoralHeadRadius} and
+\code{femoralNeckAngleDeg} only in landmark/metric paths; no direct coupling
+to lower-limb long-bone axial alignment or gait/leg IK. \code{pelvicInlet*}
+fields affect inlet/outlet metrics but not arbitrary pelvic shape; soft tissue
+hip/gluteal fat independent of pelvic width/depth can bury or mismatch bony
+landmarks. Required: hip joint/femoral alignment propagation and soft-tissue
+clearance checks.\ \\
+Skin thickness/no gaps/intersections & Geometry nests epidermal strata/dermis
+by fixed insets; tests verify finite geometry, stratum hierarchy, skin surface
+continuity across chest-to-shoulder, and skin outside skeleton at sampled
+points. Not tested: full-body clearance across extreme morphologies, every
+region/pose, thin features (eyelids/nose/ears/digits), self-intersection from
+fat+muscle+skin, or non-neutral skull/facial warp alignment. Shader T-zone/
+crease masks use fixed neutral coordinates, not derived landmarks.\ \\
+Body proportions continuity & Dual control of limb/torso length between
+\code{BodyProportions} and \code{SkeletalMorphology}; \code{BodyProportions}
+chest/waist/hip widths drive skin torso stations while skeletal thorax/pelvis
+scales drive bones. Large mismatches can produce skin/bone penetration or
+apparent limb scaling discontinuity. Required: one canonical anthropometric
+measurement model with derived presentation fields (or explicit validation of
+cross-system bounds).\ \\
+Dermatology/anatomy & Skin regional modifiers are multiplicative and
+spatially discrete by \code{CharacterRegion}; facial skin mask coordinates
+independent of craniofacial landmarks; lip/mucosa materials unaffected by
+melanin; pigmentation/chromophore model must derive site masks from anatomy
+(e.g.\ UV-exposed convex surfaces, lips, palms/soles, areolae if added) and
+smoothly blend across regions.\ \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\section{Serialization and backward compatibility}
+\label{sec:serialization}
+
+\subsection{Current audit}
+
+\begin{itemize}
+\item \textbf{JSON codec} (\fpath{src/core/character/CharacterAnatomyProfile.cpp}):
+  deterministic explicit key writing for every field. \code{fromJson()}
+  starts from \code{defaultHuman()}, reads known optional members, ignores
+  unknown fields silently, validates, and replaces the profile. Missing
+  blocks (skin fields, skeletal, dental, morphology, etc.) default safely.
+  Skeletal preset loading: resets to Custom, applies preset if key is
+  non-custom, then reads individual fields in order (so old preset-only JSON
+  expands to full preset values; explicit field values override).
+\item \textbf{Schema version:} \code{CharacterAnatomyProfile::schemaVersion}
+  defaults to 1 and is written as 1. \code{sanitize()} maps 0 or $>16$ to 1;
+  \code{validate()} rejects 0 or $>16$. There is no version-specific migration
+  or upgrade function; it simply accepts defaulted fields. Current scene
+  \fpath{assets/scenes/human-character.vkscene} contains an older anatomy
+  subset (schemaVersion 1, no skeletal/dental/morphology/movement/voice data in
+  anatomy, only the original skin fields and regions absent). Loading works
+  through defaults, but saving writes the full current schema.
+\item \textbf{Hashing:} \code{CharacterAnatomyProfile::contentHash()} hashes
+  \code{toJson()} with \code{documentJsonHash} and a 64-bit mix;
+  \code{CharacterDefinition::contentHash()} hashes the full definition JSON.
+  Both include all current fields; hashes are not stable across schema
+  versions (old docs acquire new defaults and hash differently after load/save).
+  \code{CharacterGeometryTemplate} content hash is computed from built
+  primitives; template keys include schemaVersion/hash.
+\item \textbf{Region arrays:} \code{skin.regions} is serialized as an array of
+  36 objects in \code{CharacterRegion} enum order, written per index only when
+  shorter old arrays are read (missing tail keeps defaults). Reordering or
+  inserting a region enum would shift array interpretation and shader region
+  indices. No named region keys in JSON.
+\item \textbf{Existing presets/documents/saved characters:}
+  \code{SkeletalProfilePreset} and \code{BodyTypePreset} are keyed strings
+  (`custom`, `male`, `female`; body type keys). Legacy key "neutral" maps to
+  Custom. \code{CharacterDefinition::fromJson} falls back to default human if
+  scene character config fails to parse. No separate saved-character file
+  format beyond scene JSON \code{sceneConfiguration.character} was found;
+  social participant configs serialize only skinMelanin/skinRoughness plus
+  profile; validation scenes embed character blocks.
+\item \textbf{Validation/sanitization:} every field has bounded
+  \code{sanitize()}; \code{valid()} round-trips a sanitized copy and compares
+  tolerance; \code{FatDistribution::valid()} uses exact finite bounds;
+  \code{CharacterAnatomyProfile::validate()} composes sub-validators and
+  checks maps/isolated IDs. Unknown JSON keys are ignored rather than rejected.
+\end{itemize}
+
+\subsection{Proposed future serialization (no implementation in this task)}
+
+\begin{enumerate}
+\item \textbf{Schema strategy:} introduce explicit \code{schemaVersion}
+  increments with a migration chain rather than broad 1..16 acceptance. Keep
+  existing reader accepting old versions; new writer writes a new version only
+  once migration tests cover every prior scene/saved character. Prefer
+  additive optional keys and keep \code{defaultHuman()} identical to current
+  neutral defaults.
+\item \textbf{New profile blocks:} add optional JSON blocks for:
+  \code{population} (reference id/version/hash, sampling method, seed,
+  overrides/locked traits, generator version, uncertainty note),
+  \code{craniofacial} (orbital/nasal/zygomatic/maxillary/mandibular/dental
+  parameters), \code{dermatology} (chromophore/undertone/regional-pigment/
+  lesion/tan/age/lip/mucosa/SSS parameters), \code{skinSeed}, and optional
+  \code{age/sex reference stratum metadata}. Old files without them must load
+  with neutral defaults and preserve existing visual output bit-for-bit for
+  unchanged fields.
+\item \textbf{Keyed region arrays:} serialize \code{skin.regions} additionally
+  as a named map (or include region key per entry) on new writes while still
+  reading legacy index arrays. Fresh keys can be appended to enum end only;
+  shader protocol should carry an explicit region-id table/version instead of
+  assuming enum order.
+\item \textbf{Hashing/caching:} add a domain-separated versioned hash function
+  (e.g.\ profile schema version + canonical JSON + generator metadata) so
+  cached geometry/templates invalidate deterministically. Keep legacy
+  \code{contentHash()} semantics documented; add tests for hash stability
+  within a schema and expected invalidation across schema upgrades.
+\item \textbf{Presets and saved characters:} convert built-in Male/Female
+  presets to documented reference-profile identifiers with pinned version and
+  optional data file hash; keep current keys as compatibility aliases mapping
+  to the neutral/legacy values until replaced deliberately. Saved scenes keep
+  embedding resolved explicit profile values so they do not silently change
+  when reference data is updated; generation metadata records how a profile
+  was produced so it can be reproduced or re-rolled.
+\item \textbf{Validation additions:} reject malformed population/provenance
+  metadata, unsupported schema versions, invalid chromophore ranges,
+  non-finite values, and incompatible trait locks/correlations; log warnings
+  for unknown keys only if desired; never silently clamp meaningful metadata
+  without diagnostics.
+\end{enumerate}
+
+\section{Performance considerations and validation}
+\label{sec:performance}
+
+\subsection{CPU/GPU costs observed and expected}
+
+\begin{itemize}
+\item \textbf{Geometry build:} \code{CharacterAnatomyBuilder::buildAll} is
+  the dominant CPU cost. Audited CPU runs measured 12.8\,ms average for the
+  cranial skeleton test setup (full anatomy build includes skin/fat/organs)
+  and 37.1\,ms average in the integumentary test; model+pack 3.8\,ms and skin
+  model 0.67\,ms respectively in those runs. The controller reports full
+  build/model/BVH/sidecar packing and caches per-region primitives in
+  \code{CharacterAnatomyDeformer}. Adding many independent bone/muscle/
+  geometry traits increases primitive counts and rebuild time; use analytic
+  parameters on existing primitives and parameter-derived landmark changes
+  rather than adding per-trait primitives where possible.
+\item \textbf{Dirty-region invalidation:} editing skin parameters currently
+  marks all regions dirty (\code{renderSkinEditor} sets
+  \code{kAllCharacterRegionsMask} for global fields and one region for
+  regional fields), causing full body rebuild + skin sidecar re-upload. Skeletal
+  morphology changes trigger \code{CharacterSkeleton} rebuild plus all regions
+  dirty (correct but expensive). Dermatology changes that only alter shader
+  parameters should update the sidecar/body record without rebuilding
+  geometry; pigmentation/lesion parameters that alter geometry (e.g.\ 3D mole
+  bumps if ever added) must be opt-in. Cache invalidation keys should include
+  sidecar version/layout, profile hash, geometry primitive hash and shader
+  parameter hash.
+\item \textbf{GPU shader cost:} skin branch runs Worley F1 (3$\times$3$\times$3
+  or equivalent neighborhood cost), three coherent noise gradient taps,
+  wrinkle field, shadow/lighting/SSS. Adding more 3D noise channels or
+  per-pixel spectral chromatophore loops would be costly in the raymarch
+  shader. Prefer compact sidecar parameters (more words or optional second
+  sidecar) with analytic/palette basis and keep expensive lesion geometry as
+  sparse primitives or optional packed procedural spots. Sidecar currently
+  212 words (3.4\,KB) per character; extending it should remain within the
+  combined-field 4\,MiB word budget and preserve 192\,B body/112\,B primitive
+  layouts. Version gating in shader must remain explicit.
+\item \textbf{Memory:} CPU holds all primitives (about 5.5k in current test
+  builds), BVH/domain records and packed words (~113k words = ~1.8\,MB in the
+  tested full build); per-character skin sidecar is modest. Population
+  covariance matrices and reference data live in CPU core memory and should
+  be compact, immutable, loaded once and shared; do not duplicate per
+  character.
+\item \textbf{Determinism:} \code{variationSeed} already uses hash/phase math
+  in landmarks/dentition; any new generator must be deterministic across
+  builds/platforms (no \code{std::random_device}, time or unordered iteration
+  affecting results) and test reproducible seeds. The shader uses
+  body-local coordinates and fixed seeds; a per-character seed requires
+  carrying it in the sidecar/body meta without breaking existing buffers.
+\end{itemize}
+
+\subsection{Existing test coverage}
+
+\begin{itemize}
+\item \code{tests/human_anatomy_test.cpp} (reported 3\,164 checks in
+  \code{tests/README.md}; audited source includes sections for skeleton/
+  catalogues, skin effective getters, wrinkle drivers, sidecar v2 layout/parity,
+  skin inspection modes, serialization defaults/content hash, deformation,
+  geometry finite and parity). It checks parameter ranges, regional
+  differentiation and sidecar parity, not biological distributions or
+  anatomical cross-consistency exhaustively.
+\item \code{tests/human_skeleton_cranial_anatomy_test.cpp}: audited run 729
+  checks/0 failures. Covers profile presets/serialization/migration, 237 bone
+  IDs, skeleton calibration, skull/brain/teeth geometry, male/female metrics,
+  skin continuity and skin outside skeleton samples, profile switching cost,
+  GPU packed parity, deterministic build budgets. It explicitly tests legacy
+  profile without skeletal/dental blocks defaults cleanly.
+\item \code{tests/human_integumentary_system_test.cpp}: audited run 33
+  checks/0 failures. Covers adipose/skin appendage catalogues, layer keys,
+  dermal/epidermal thickness hierarchy, fat presets, appendage geometry
+  sparsity, deformation stability, SDF/Lipschitz/CPU-GPU parity, 4\,MiB budget,
+  timing.
+\item \code{tests/human_character_test.cpp}, \code{human_anatomy_validation_test.cpp},
+  \code{human_pelvic_girdle_test.cpp}, \code{human_shoulder_girdle_test.cpp},
+  \code{human_lower_limbs_feet_test.cpp}, \code{human_upper_limbs_hands_test.cpp},
+  \code{human_thoracic_cage_test.cpp}, \code{human_skull_anatomy_test.cpp},
+  \code{human_skull_deep_validation_test.cpp},
+  \code{human_skeleton_complete_integration_test.cpp} provide extensive
+  geometry/landmark/validation-camera coverage.
+\item \code{HumanCharacterStudioWidget}/\code{Controller}: no automated UI
+  layout tests for new diversity controls; no headless golden screenshots for
+  skin shader/colour; tests are CPU contracts unless explicit script supports
+  renders.
+\end{itemize}
+
+\paragraph{Missing validation and visual requirements.}
+Add CPU tests for: deterministic generation from seeds and reference metadata;
+marginal/covariance statistics within tolerance of documented reference data;
+overlap/override behaviour; age/sex stratum bounds and correlation; extreme
+profile cross-consistency (globe-orbit containment, teeth within alveolar arch,
+mandible/TMJ alignment, skin outside skeleton and no full-body gaps, joint
+range validity, limb/trunk proportion continuity); serialization round-trip
+and migration of all prior scene files; sidecar version compatibility and
+parameter packing; unit conversions. Add GPU visual validation: fixed camera
+catalogue (existing 288 views) across a grid of reference percentiles/individual
+seeds, orthographic-like neutral lighting, albedo/pigment/SSS/pore/normal/
+wrinkle inspection modes, close-ups for face/lips/hands/feet, quantitative
+colour/patch comparison in linear space, cross-character pattern uniqueness
+(skin seed) and zone alignment under extreme morphology. Visual validation must
+run in Maximum graphics quality per repository policy for future implementation
+tasks; this audit did not render.
+
+\section{Proposed implementation architecture}
+\label{sec:proposed}
+
+The following integrates the ten required subsystems, clearly distinguishing
+what already exists from what is proposed.
+
+\small
+\begin{longtable}{C B A >{\raggedright\arraybackslash}p{9.4cm}}
+\toprule
+\# & Subsystem & Existing vs proposed & Responsibility / interfaces (proposal only) \\
+\midrule
+\endhead
+1 & Population Reference Profiles &
+Proposed; existing presets only &
+\code{PopulationReferenceProfile} data model + loader/validator; immutable
+catalog with version/checksum/provenance; traits/units/distributions/
+covariance/strata/uncertainty; optional JSON/asset files. Replaces hard-coded
+Male/Female table internally while preserving keys as compatibility aliases.\\
+2 & Individual Variation Generator &
+Proposed; only limited seed phase in landmarks/dentition exists &
+\code{IndividualVariationGenerator}: deterministic seed + reference id/version
++ correlation mode + trait locks + overrides -> resolved \code{CharacterAnatomyProfile};
+correlated multivariate sampling, percentile/z-score reporting, generation
+metadata (algorithm version/seed/source hash) stored separately or in new
+profile block. No ethnicity label output; labels remain user-owned metadata
+only.\\
+3 & Skeletal Morphology &
+Partially existing (\code{SkeletalMorphology}, landmarks, bone builders) &
+Extend existing fields with documented trait groups: craniofacial bone shape
+(orbit/nasal/zygomatic/maxilla/mandible/dental dimensions), thoracic/pelvic
+shape, long-bone/joint/robusticity ratios; keep neutral defaults; route all
+through \code{CharacterSkullFrame}, landmark layouts, skeleton warp and
+geometry builders. Add age-related skeletal modifiers only with evidence and
+explicit uncertainty; no unsupported placeholders.\\
+4 & Craniofacial Morphology &
+Partially existing (\code{FacialParameters}, \code{FacialLandmarks},
+craniofacial geometry) &
+Unify bone/soft tissue with shared craniofacial anchors: extend
+\code{CharacterSkullFrame} to consume orbital/nasal/zygomatic/maxillary/
+mandibular traits; feed \code{FacialLandmarks} and facial soft tissue with
+bone-derived anchors + user facial overrides; validate occlusion, orbit/globe
+and muscle attachment consistency; expand \code{FacialParameters} only where
+soft-tissue-specific and map from population traits.\\
+5 & Dermatological Profile &
+Partially existing (\code{SkinParameters}, regional modifiers, shader) &
+New \code{DermatologicalProfile} (or extend \code{SkinParameters} with
+serialized chromophore/undertone/tan/lesion/age/lip/mucosa/seed fields):
+constitutive melanin (eumelanin/pheomelanin ratio), hemoglobin/perfusion,
+carotenoid, undertone/constitutive colour basis, regional gradients,
+freckle/mole/birthmark/scar descriptors, age/sun tan state, lip/mucosal colour,
+roughness/oil/SSS. Map fields into shader sidecar with versioned layout and
+backward-compatible fallback to legacy melanin scalar.\\
+6 & Soft Tissue Morphology &
+Existing layered fat/muscle/skin builder + proposed refinements &
+Continue existing muscle/fascia/fat/skin layering and deformation; add
+profile-driven facial/body soft-tissue envelopes tied to craniofacial/pelvic/
+thoracic bone anchors; maintain no-gap/clearance validation; keep geometry
+counts budgeted.\\
+7 & Fat Distribution &
+Existing \code{FatDistribution} + proposed statistical/age integration &
+Keep existing regional depot model; add optional reference/individual
+distribution parameters and age-related redistribution only with evidence;
+preserve independence from bone scaling; link lip/facial fat to new
+craniofacial anchors; validate skin outside bones and no self-intersection.\\
+8 & Anatomical Dependency Propagation &
+Partially existing (warp, skull frame, landmarks, deformer bitsets) &
+Single dependency contract: \code{ProfileAnchorFrame} derives skull/orbit/
+nasal/maxilla/mandible/teeth/thorax/pelvis/limb anchors; builders consume
+these; deformer dependency graph updated; cross-system validation tests
+(containment/occlusion/clearance) mandatory. Remove/alias duplicate limb-scale
+control paths.\\
+9 & Deterministic Character Generation &
+Proposed generator; deterministic landmarks/teeth/shader partially exist &
+Pipeline: seed + reference -> traits -> anchors -> skeleton/landmarks/geometry
+-> sidecar/shader -> cache. Guarantee bit-identical output given same
+version/seed/reference and platform; store generation metadata; support
+re-roll/override; no network/runtime data dependency.\\
+10 & Human Character Studio Controls &
+Existing widget/controller; proposed additions &
+Add reference profile selector/provenance/uncertainty panel, seed input +
+generate/re-roll, percentile sliders/locks per trait group, correlation
+strength, age/sex reference stratum controls where appropriate, dermatology
+editor for chromophores/undertone/tan/lesions/lips/age, scenario/grid preview
+for diversity sweep, dirty-mask controls separating geometry vs shader-only
+edits, and explicit visual validation buttons. Keep old UI pages intact.\\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\paragraph{Data flow (proposed).}
+\code{Seed + ReferenceProfile version/hash + Locks/Overrides} $\rightarrow$
+\code{IndividualVariationGenerator} $\rightarrow$ canonical
+\code{CharacterAnatomyProfile} extension blocks (skeletal/craniofacial/
+dermatology/fat/population metadata) $\rightarrow$ anchor derivation
+(\code{CharacterSkullFrame} extended + skeletal/pelvic/thoracic/limb
+landmarks) $\rightarrow$ \code{CharacterSkeleton} + builders + skin sidecar
+$\rightarrow$ \code{CharacterAnatomyDeformer}/\code{CharacterSdfModel} +
+shader. Legacy profiles with old fields bypass generator and resolve identically
+to current behaviour.
+
+\section{Technical risks and unresolved questions}
+\label{sec:risks}
+
+\begin{enumerate}
+\item \textbf{Data licensing and availability:} ANSUR II/CAESAR/Size surveys
+  differ in license and access; free/public datasets are mostly surface
+  anthropometry, not skeletal/CT or dermatological chromophore data. Without
+  licensed data, the only honest option is to keep neutral defaults and expose
+  user controls; do not invent numeric measurements. Decide which datasets can
+  be bundled (probably ANSUR II/NHANES only after terms review; CAESAR only
+  derivative aggregates if licensed).
+\item \textbf{Scientific validity of inferred traits:} surface anthropometry
+  does not measure bone thickness, orbital depth, dental arch or skin
+  chromophores; mappings must be explicitly labeled proxy/approximate with
+  uncertainty, not presented as clinical measurements. Sex/age/ancestry
+  inference from skeletal traits is probabilistic and must not hard-classify.
+\item \textbf{Geometric parameter coupling:} new shape descriptors must not
+  break SDF continuity, Lipschitz bounds, CSG cut capacities (32 cuts/domain)
+  or GPU packing budgets; extreme combinations can create gaps/intersections.
+  Existing skin outside skeleton/continuity tests cover only samples.
+\item \textbf{Shader budget/complexity:} spectral skin, lesions and multiple
+  seeds could add per-pixel cost; need explicit performance budgets and LOD/
+  fade; extension of sidecar needs versioning and backward shader acceptance.
+\item \textbf{Coordinate-space drift:} existing fixed anatomical shader zones
+  and \code{SkinParameters} crease centres assume neutral 1.75\,m; a proper
+  landmark-derived zone/site representation is needed before morphology
+  diversity is trustworthy. Changing region enum ordering would break JSON
+  arrays and shader region checks.
+\item \textbf{Determinism across platforms:} floating-point/math libraries and
+  hash iteration order can change generated values; generation should use
+  fixed algorithms, explicit rounding/precision policy where serialized, and
+  cross-platform test vectors.
+\item \textbf{Backward compatibility vs aesthetic changes:} fixing bony facial
+  height/width propagation or unifying limb scales will change existing
+  default/appearance if neutral defaults are not carefully preserved; old
+  scene files must load with identical neutral output. New shader colour model
+  must map legacy scalar melanin to identical/default-compatible appearance or
+  gate via sidecar version/profile flag.
+\item \textbf{Unresolved questions:} (a) how much statistical reference data
+  can legally ship vs only documented external acquisition; (b) whether
+  population references include geographic/ancestry strata with explicit
+  labels or only unnamed samples (manager/user decision); (c) whether skin
+  lesions/acquired traits are in scope for the character generator or only
+  manual editor; (d) whether age growth is restricted to adults 18--85 (current
+  clamp) or extended with separate child/adolescent models; (e) acceptable
+  GPU frame-time increase for richer skin/lesions; (f) whether generated
+  profiles should embed explicit value snapshots (deterministic, larger JSON)
+  or reference+seed metadata (compact, requires stable data/algorithms).
+  Recommendation: embed resolved values for saved characters plus provenance
+  metadata; keep reference catalog optional for generation.
+\item \textbf{Concurrency/worktree:} other agents currently have uncommitted
+  Vehicle/Moon files; future implementation must use disjoint file ownership
+  and not revert them. No commit was made in this audit.
+\end{enumerate}
+
+\section{Ordered implementation roadmap}
+\label{sec:roadmap}
+
+Each phase is sized for an independent task with its own verification and
+documentation update; no phase should introduce ethnicity templates or
+unverified numbers. Phase 0 is this audit.
+
+\begin{longtable}{C A >{\raggedright\arraybackslash}p{11.4cm}}
+\toprule
+Phase & Scope & Deliverables / acceptance criteria \\
+\midrule
+\endhead
+0 (done) & Audit only & This report; no source/schema/shader changes. Verified
+HEAD, tests and LaTeX build. \\
+1 & Persistence and schema foundation &
+Design and implement additive profile schema versioning and keyed region JSON
+(reading legacy arrays), new optional blocks with neutral defaults, versioned
+content hash and migration tests; update serializer/API docs/tests. Acceptance:
+all existing scenes/saved JSON round-trip/load; legacy scenes unchanged;
+unit tests for old fields/defaults/hashes. No UI feature changes required yet.\\
+2 & Population reference model &
+Create data model, manifest/validator and loader for reference profiles;
+document data-source licensing review; add optional JSON/assets sample with
+provenance (if legal) or keep empty catalog; implement deterministic
+\code{IndividualVariationGenerator} with seed/correlation/locks/overrides and
+generation metadata; CPU tests for determinism, covariances, bounds, overlap.
+Acceptance: generating from seed/reference produces valid profiles and
+reproducible output; legacy defaults unaffected.\\
+3 & Skeletal trait expansion &
+Add documented bone-shape/neutral fields (orbit/nasal/zygomatic/maxilla/
+mandible/dental/thoracic/pelvic/joint) and age/sex/robusticity where
+evidence-backed; wire into \code{CharacterSkullFrame}, landmarks, skeleton,
+geometry builders, deformer; resolve dual limb-scale control path. Acceptance:
+geometry changes propagate to bones/landmarks/muscles/skin consistently;
+neutral defaults bit-identical; new anatomical consistency tests; docs/API
+updated.\\
+4 & Craniofacial unification &
+Drive \code{FacialLandmarks}/soft tissue from extended skull/body anchors plus
+\code{FacialParameters}; add orbital/nasal/zygomatic/mandibular/maxillary/dental
+coupling and validation (globe-orbit containment, teeth-alveolar occlusion,
+skin/skull clearance); extend profile/UI reference integration. Acceptance:
+extreme profiles remain consistent; existing facial tests pass; new
+cross-system tests.\\
+5 & Dermatology profile and shader vNext &
+Extend \code{SkinParameters} or add serialized dermatological block for
+chromophores/undertone/hemoglobin/carotenoid/tan/age/regional gradients/
+freckles/lesions/lips/mucosa/SSS; implement shader sidecar version bump with
+legacy fallback; use landmark-derived site masks and per-character skin seed;
+lip/mucosa colour from profile; optional discrete lesion primitives; validate
+colour/underside/pattern continuity and performance. Acceptance: old v2 sidecar
+still renders; new parameters affect shader and inspection modes; no seams/
+zone drift under extreme morphology; visual validation in Maximum mode.\\
+6 & Studio controls and workflows &
+Add reference/seed/locks/percentile/provenance UI, dermatology editor, trait
+group pages, geometry-vs-shader dirty masks, re-roll and validation grid
+buttons; preserve existing pages; update docs/API/specs. Acceptance: edits
+update geometry/sidecar with correct invalidation; controller tests/headless
+checks pass.\\
+7 & Validation and rollout &
+Add distribution/consistency/determinism/GPU visual regression suite and
+performance benchmarks; update validation cameras if needed; update
+handbook/report docs; run full Maximum-mode validation and CPU tests; review
+licensing/provenance and documentation. Acceptance: all tests green, warnings
+clean, no validation errors, committed via project workflow (future task).\\
+\bottomrule
+\end{longtable}
+
+\paragraph{Recommended immediate Task 02.}
+Phase 1 (persistence/schema/migration + keyed regions) is the recommended next
+task: it is low-risk, unblocks every later field, requires no licensed data,
+preserves existing scene compatibility, and can be verified purely with CPU
+serialization tests. It must not implement population data or user-facing
+controls yet. Phase 2 (reference model/generator) follows only after explicit
+data-source licensing decisions are recorded.
+
+\section{Source-code references for all significant findings}
+\label{sec:references}
+
+\paragraph{Exact inspected source inventory (read-only).}
+The following repository files were directly inspected (full or targeted
+sections) for this audit:
+\begin{itemize}
+\item Core model/serialization:
+  \fpath{src/core/character/CharacterAnatomyProfile.hpp},
+  \fpath{src/core/character/CharacterAnatomyProfile.cpp},
+  \fpath{src/core/character/SkeletalMorphology.hpp},
+  \fpath{src/core/character/SkeletalMorphology.cpp},
+  \fpath{src/core/character/SkeletalProfilePreset.hpp},
+  \fpath{src/core/character/SkeletalProfilePreset.cpp},
+  \fpath{src/core/character/CharacterSkeleton.hpp},
+  \fpath{src/core/character/CharacterSkeleton.cpp},
+  \fpath{src/core/character/CharacterMorphologyProfile.hpp},
+  \fpath{src/core/character/CharacterMorphologyProfile.cpp},
+  \fpath{src/core/character/BodyProportions.hpp},
+  \fpath{src/core/character/BodyProportions.cpp},
+  \fpath{src/core/character/SkinParameters.hpp},
+  \fpath{src/core/character/SkinParameters.cpp},
+  \fpath{src/core/character/SkinRegionModifiers.hpp},
+  \fpath{src/core/character/SkinRegionModifiers.cpp},
+  \fpath{src/core/character/FacialParameters.hpp},
+  \fpath{src/core/character/FacialLandmarks.hpp},
+  \fpath{src/core/character/FatDistribution.hpp},
+  \fpath{src/core/character/FatDistribution.cpp},
+  \fpath{src/core/character/CharacterDentalProfile.hpp},
+  \fpath{src/core/character/CharacterDefinition.hpp},
+  \fpath{src/core/character/CharacterDefinition.cpp},
+  \fpath{src/core/character/CharacterAnatomyValidation.hpp},
+  \fpath{src/core/character/CharacterAnatomyValidation.cpp},
+  \fpath{src/core/character/CharacterRegion.hpp},
+  \fpath{src/core/character/SkinAppendage.hpp},
+  \fpath{src/core/character/SkinAppendageCatalogue.cpp},
+  \fpath{src/core/character/CharacterShoulderGirdleLandmarks.cpp},
+  \fpath{src/core/character/CharacterPelvicGirdleLandmarks.cpp},
+  \fpath{src/core/character/CharacterUpperLimbLandmarks.cpp},
+  \fpath{src/core/character/CharacterThoracicCageLandmarks.cpp},
+  \fpath{src/core/character/AnatomicalLandmarkCatalogue.cpp}.
+\item Geometry/builders:
+  \fpath{src/geometry/character/CharacterAnatomyBuilder.hpp},
+  \fpath{src/geometry/character/CharacterAnatomyBuilder.cpp},
+  \fpath{src/geometry/character/CharacterCraniofacialGeometry.hpp},
+  \fpath{src/geometry/character/CharacterCraniofacialGeometry.cpp},
+  \fpath{src/geometry/character/CharacterSkeletalGeometry.hpp},
+  \fpath{src/geometry/character/CharacterSkullFrame.hpp},
+  \fpath{src/geometry/character/CharacterSkullFrame.cpp},
+  \fpath{src/geometry/character/CharacterDentitionGeometry.cpp},
+  \fpath{src/geometry/character/CharacterBrainGeometry.cpp},
+  \fpath{src/geometry/character/CharacterAnatomyDeformer.hpp},
+  \fpath{src/geometry/character/CharacterAnatomyDeformer.cpp},
+  \fpath{src/geometry/character/CharacterGeometryLibrary.hpp},
+  \fpath{src/geometry/character/CharacterGeometryLibrary.cpp},
+  \fpath{src/geometry/character/CharacterSkinGpuSidecar.hpp},
+  \fpath{src/geometry/character/CharacterSkinGpuSidecar.cpp},
+  \fpath{src/geometry/character/CharacterMaterialStyle.cpp},
+  \fpath{src/world/characters/CharacterInstance.hpp},
+  \fpath{src/world/characters/CharacterInstance.cpp}.
+\item Shader/UI/controller:
+  \fpath{shaders/includes/octree/RaymarchDynamicShade.glsl},
+  \fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl},
+  \fpath{src/ui/widgets/HumanCharacterStudioWidget.cpp},
+  \fpath{src/app/controllers/HumanCharacterStudioController.hpp},
+  \fpath{src/app/controllers/HumanCharacterStudioController.cpp},
+  \fpath{src/app/MyApp.hpp}.
+\item Tests, specs, docs, scenes (inspected only):
+  \fpath{tests/human_anatomy_test.cpp},
+  \fpath{tests/human_anatomy_validation_test.cpp},
+  \fpath{tests/human_integumentary_system_test.cpp},
+  \fpath{tests/human_skeleton_cranial_anatomy_test.cpp},
+  \fpath{tests/human_character_test.cpp},
+  \fpath{tests/human_pelvic_girdle_test.cpp},
+  \fpath{tests/human_shoulder_girdle_test.cpp},
+  \fpath{scripts/test_human_anatomy.sh},
+  \fpath{scripts/test_human_integumentary_system.sh},
+  \fpath{scripts/test_human_skeleton_cranial_anatomy.sh},
+  \fpath{tests/README.md},
+  \fpath{docs/specs/human-anatomy-validation.md},
+  \fpath{docs/specs/human-skeletal-cranial-anatomy.md},
+  \fpath{docs/human_procedural_skin_material.tex},
+  \fpath{docs/human_skeletal_anatomy_complete_audit.tex},
+  \fpath{assets/scenes/human-character.vkscene},
+  \fpath{src/app/controllers/README.md},
+  \fpath{src/core/character/API.md},
+  \fpath{src/geometry/character/API.md}.
+\end{itemize}
+
+\paragraph{Key findings and their source evidence.}
+\begin{itemize}
+\item \textbf{Skeletal fields/presets/metrics:}
+  \fpath{src/core/character/SkeletalMorphology.hpp} lines 17--124;
+  \fpath{src/core/character/SkeletalMorphology.cpp} lines 174--297
+  (\code{applyPreset}), 299--348 (\code{sanitize}), 483--623
+  (\code{warpPoint}/\code{warpScaleAt}), 625--737 metric getters;
+  \fpath{src/core/character/SkeletalProfilePreset.cpp}; UI in
+  \fpath{src/ui/widgets/HumanCharacterStudioWidget.cpp} lines 2999--3130.
+\item \textbf{Age/seed/metric gaps:} \code{ageYears} references only in
+  \fpath{SkeletalMorphology.hpp/.cpp},
+  \fpath{CharacterAnatomyProfile.cpp}, \fpath{HumanCharacterStudioWidget.cpp};
+  \code{brainVolumeScale} only used in
+  \fpath{SkeletalMorphology.cpp::brainVolumeLitres}; \code{faceWidth/faceHeight}
+  computed in \fpath{CharacterSkullFrame.cpp} lines 36--38 but not consumed by
+  builders (grep over \fpath{src/geometry/character}).
+\item \textbf{Craniofacial emission/warp:}
+  \fpath{CharacterAnatomyBuilder.cpp} lines 741--810 (\code{run()} emitStatic
+  \code{applyMorphWarp}, morphed primitives not warped), 873--968
+  (\code{warpPrimitive}), 996--1004 (morphed skeleton/dental/brain),
+  5969--5972 (\code{FacialLandmarks::derive}); craniofacial uses
+  \code{SkullFrame} and \code{faceX} at
+  \fpath{CharacterCraniofacialGeometry.cpp} lines 266--311; skull frame
+  \fpath{CharacterSkullFrame.cpp} lines 5--45.
+\item \textbf{Dual proportions/limb control:}
+  \fpath{BodyProportions.hpp/.cpp} (\code{armLengthForSide},
+  \code{legLengthForSide}, \code{shoulderHeightOffsetForSide});
+  \fpath{CharacterAnatomyBuilder.cpp} lines 2448--2465, 10248--10270
+  (\code{effectivePose} joint translations and fat/skin builders);
+  \fpath{CharacterSkeleton.cpp} lines 244--315 (\code{build} uses
+  \code{SkeletalMorphology::warpPointForBone}).
+\item \textbf{Skin strata/regional/shader:}
+  \fpath{SkinParameters.cpp} lines 61--296 (region defaults), 298--378
+  (sanitize/valid), 466--594 (wrinkle/strata/dermis);
+  \fpath{CharacterAnatomyBuilder.cpp} lines 5440--5590 (epidermal strata/
+  dermis insets), 2678--3030 (appendage geometry), 2880--3010;
+  \fpath{CharacterSkinGpuSidecar.cpp} lines 59--125 (sidecar pack);
+  \fpath{RaymarchDynamicShade.glsl} lines 24--39 profile layout, 160--205
+  sidecar version read, 440--781 skin branch (palette 610--650, pores/ridges
+  538--608, freckles 596--608, T-zones 502--526, SSS 696--728), 938--960
+  mucosa/lip branches.
+\item \textbf{Shader/controller seed and fixed zones:}
+  \fpath{HumanCharacterStudioController.cpp} line 1695 sets fixed
+  \code{body.meta = glm::uvec4(0x9e3779b9u,...)} for main character; shader
+  \code{charSeed = body.meta.x ^ 0x9e3779b9u}; \code{SkinParameters.cpp}
+  crease centres lines 96--184 and shader \code{rmCharSkinWrinkle}; no
+  \code{variationSeed} field in \code{SkinParameters}.
+\item \textbf{Serialization/schema/hash:}
+  \fpath{CharacterAnatomyProfile.cpp} lines 469--893 (\code{toJson}),
+  896--1391 (\code{fromJson}), 1393--1397 (\code{contentHash}),
+  \code{sanitize} 253--309, \code{validate} 311--430;
+  \fpath{CharacterDefinition.cpp} lines 138--201;
+  \fpath{assets/scenes/human-character.vkscene} parsed:
+  \code{sceneConfiguration.character.anatomy.schemaVersion=1}, no
+  \code{skeletal}, \code{skin} only original five fields and no regions array.
+\item \textbf{Tests/validation:} test sources listed above; audited runs:
+  \fpath{/tmp/opencode/human-biological-diversity-audit/integumentary_run.log}
+  (33 checks, 0 failures), \fpath{cranial_run.log} (729 checks, 0 failures),
+  build logs empty of warnings; LaTeX report compiled in the same directory.
+\item \textbf{Population data sources:} this report cites candidate literature
+  and datasets in Section~\ref{sec:population}; no dataset or measurement was
+  downloaded, fabricated or embedded in source.
+\end{itemize}
+
+\end{document}
