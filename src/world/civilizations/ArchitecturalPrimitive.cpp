@@ -85,6 +85,15 @@ bool ArchitecturalPrimitive::valid() const {
     if (size.x <= 0.0f || size.y <= 0.0f || size.z <= 0.0f) return false;
     if (!std::isfinite(tileSize) || tileSize <= 0.0f) return false;
     if (!std::isfinite(simplifier) || simplifier <= 0.0f) return false;
+    if (!std::isfinite(rotationDeg.x) || !std::isfinite(rotationDeg.y) ||
+        !std::isfinite(rotationDeg.z)) return false;
+    if (shape == ShapeKind::RoundedBox) {
+        if (!std::isfinite(cornerRadius) || cornerRadius < 0.0f) return false;
+        const float effective = cornerRadius > 0.01f ? cornerRadius : 0.04f;
+        const float minHalf = 0.5f * std::min(size.x, std::min(size.y, size.z));
+        if (effective <= 0.0f ||
+            effective > 0.95f * minHalf + 1.0e-6f) return false;
+    }
     return true;
 }
 
@@ -101,8 +110,8 @@ geojson::Value ArchitecturalPrimitive::toModelOperation(
     historyjson::setNumber(op, "simplifier", simplifier);
     if (!group.empty()) historyjson::setString(op, "group", group);
     if (!label.empty()) historyjson::setString(op, "comment", label);
-    geojson::Value shape = historyjson::makeObject();
-    historyjson::setString(shape, "type", shapeName(this->shape));
+    geojson::Value shapeValue = historyjson::makeObject();
+    historyjson::setString(shapeValue, "type", shapeName(this->shape));
     auto setVec = [&](const char* key, const glm::vec3& v) {
         geojson::Value arr = historyjson::makeArray();
         for (int i = 0; i < 3; ++i) {
@@ -111,7 +120,7 @@ geojson::Value ArchitecturalPrimitive::toModelOperation(
             n.number = v[i];
             arr.array.push_back(n);
         }
-        historyjson::setMember(shape, key, std::move(arr));
+        historyjson::setMember(shapeValue, key, std::move(arr));
     };
     if (!(rotationDeg.x == 0.0f && rotationDeg.y == 0.0f &&
           rotationDeg.z == 0.0f)) {
@@ -125,12 +134,12 @@ geojson::Value ArchitecturalPrimitive::toModelOperation(
         case ShapeKind::RoundedBox:
             setVec("center", center);
             setVec("half", 0.5f * size);
-            historyjson::setNumber(shape, "radius", cornerRadius > 0.01f ? cornerRadius : 0.04f);
+            historyjson::setNumber(shapeValue, "radius", cornerRadius > 0.01f ? cornerRadius : 0.04f);
             break;
         case ShapeKind::Cylinder:
             setVec("center", center);
-            historyjson::setNumber(shape, "radius", 0.5f * size.x);
-            historyjson::setNumber(shape, "height", size.y);
+            historyjson::setNumber(shapeValue, "radius", 0.5f * size.x);
+            historyjson::setNumber(shapeValue, "height", size.y);
             break;
         case ShapeKind::Prism:
             setVec("center", center);
@@ -138,26 +147,26 @@ geojson::Value ArchitecturalPrimitive::toModelOperation(
             break;
         case ShapeKind::Pyramid:
             setVec("center", center);
-            historyjson::setNumber(shape, "halfX", 0.5f * size.x);
-            historyjson::setNumber(shape, "halfZ", 0.5f * size.z);
-            historyjson::setNumber(shape, "height", size.y);
+            historyjson::setNumber(shapeValue, "halfX", 0.5f * size.x);
+            historyjson::setNumber(shapeValue, "halfZ", 0.5f * size.z);
+            historyjson::setNumber(shapeValue, "height", size.y);
             break;
         case ShapeKind::Torus:
             setVec("center", center);
             setVec("radii", glm::vec3(size.x, size.y, 0.0f));
-            historyjson::setNumber(shape, "scale", 1.0);
+            historyjson::setNumber(shapeValue, "scale", 1.0);
             break;
         case ShapeKind::Capsule:
             setVec("a", center - glm::vec3(0.0f, 0.5f * size.y, 0.0f));
             setVec("b", center + glm::vec3(0.0f, 0.5f * size.y, 0.0f));
-            historyjson::setNumber(shape, "radius", 0.5f * size.x);
+            historyjson::setNumber(shapeValue, "radius", 0.5f * size.x);
             break;
         case ShapeKind::Ellipsoid:
             setVec("center", center);
             setVec("radii", 0.5f * size);
             break;
     }
-    historyjson::setMember(op, "shape", std::move(shape));
+    historyjson::setMember(op, "shape", std::move(shapeValue));
     return op;
 }
 

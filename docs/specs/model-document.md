@@ -46,7 +46,10 @@ loaders.
 
 ## Shape primitives
 
-`box` (`center`, `half`), `ellipsoid`/`sphere` (`center`, `radii` or
+`box` (`center`, `half`), `roundedBox` (`center`, `half`, `radius`; requires
+positive finite half extents and `0 < radius <= 0.95 * min(half)`; executed by
+the existing `RoundedBoxDistanceFunction` with half extents as scale),
+`ellipsoid`/`sphere` (`center`, `radii` or
 `radius`), `capsule` (`a`,`b`,`radius`), `taperedCapsule` (`a`,`b`,`r1`,`r2`),
 `cylinder` (`center`, `scale` or `radius`/`height`), `torus` (`center`,
 `radii`, `scale`), `pyramid` (`center` base, `halfX`, `halfZ`, `height`),

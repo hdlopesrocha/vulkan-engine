@@ -27,6 +27,7 @@
 #include "src/geometry/sdf/primitives/CylinderDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/PyramidDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/RobeDistanceFunction.hpp"
+#include "src/geometry/sdf/primitives/RoundedBoxDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/SphereDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/TaperedCapsuleDistanceFunction.hpp"
 #include "src/geometry/sdf/primitives/TorusDistanceFunction.hpp"
@@ -175,6 +176,33 @@ bool validateShape(const geojson::Value& shape, const std::string& context,
     };
     if (type == "box") {
         return vecOk("center", true) && vecOk("half", true) && rotOk();
+    }
+    if (type == "roundedBox") {
+        if (!vecOk("center", true) || !vecOk("half", true) || !rotOk())
+            return false;
+        const geojson::Value* halfNode = documentJsonMember(shape, "half");
+        glm::vec3 half(0.0f);
+        if (!halfNode || !documentJsonReadVec3(halfNode, half)) {
+            if (error) *error = context + ".half must be a vec3";
+            return false;
+        }
+        const float minHalf = std::min(half.x, std::min(half.y, half.z));
+        if (!std::isfinite(minHalf) || minHalf <= 0.0f) {
+            if (error) *error = context + ".half must be finite and positive";
+            return false;
+        }
+        const geojson::Value* radiusNode = documentJsonMember(shape, "radius");
+        if (!radiusNode || !documentJsonIsFiniteNumber(*radiusNode)) {
+            if (error) *error = context + " missing radius";
+            return false;
+        }
+        const double radius = radiusNode->number;
+        if (radius <= 0.0 || radius > 0.95 * static_cast<double>(minHalf) + 1.0e-6) {
+            if (error) *error = context +
+                ".radius must be > 0 and <= 0.95 * min(half)";
+            return false;
+        }
+        return true;
     }
     if (type == "sphere" || type == "ellipsoid") {
         const bool hasRadii = documentJsonMember(shape, "radii") != nullptr;
@@ -344,6 +372,19 @@ std::unique_ptr<SignedDistanceFunction> buildShape(
         const Transformation model(glm::max(glm::abs(half), glm::vec3(0.002f)),
                                    placement.apply(center), rot.x, rot.y, rot.z);
         return std::make_unique<BoxDistanceFunction>(model, bias);
+    }
+    if (type == "roundedBox") {
+        glm::vec3 center, half, rot;
+        double radius = 0.0;
+        readVec3(shape, "center", center, context, error);
+        readVec3(shape, "half", half, context, error);
+        readNumber(shape, "radius", radius, context, error);
+        rotation(rot);
+        const Transformation model(
+            glm::max(glm::abs(half), glm::vec3(0.002f)),
+            placement.apply(center), rot.x, rot.y, rot.z);
+        return std::make_unique<RoundedBoxDistanceFunction>(
+            model, static_cast<float>(radius), bias);
     }
     if (type == "sphere" || type == "ellipsoid") {
         glm::vec3 center(0.0f), radii(1.0f), rot;

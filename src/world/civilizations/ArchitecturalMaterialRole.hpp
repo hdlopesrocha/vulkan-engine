@@ -27,6 +27,10 @@ enum class ArchitecturalMaterialRole {
     Lawn,
     Water,
     FlowerBed,
+    Brick,
+    Marble,
+    Cork,
+    CorrugatedIron,
     Count
 };
 
