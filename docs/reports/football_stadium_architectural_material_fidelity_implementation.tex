@@ -1,0 +1,797 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.65cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}p{5.9cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\setlist[itemize]{leftmargin=1.4em}
+\setlist[enumerate]{leftmargin=1.7em}
+\setlength{\emergencystretch}{3em}
+\sloppy
+\title{Football Stadium Architectural Material Fidelity Implementation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{pdfauthor={Henrique Lopes Rocha}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Executive summary}
+This report documents STADIUM-MAT-03, the targeted implementation of the
+architectural material fidelity corrections identified by the audit
+\fpath{docs/reports/football_stadium_architectural_material_fidelity_audit.tex}
+(audit baseline \code{2e134cee}). The implementation baseline is repository HEAD
+\code{d92a097f}. The objective was to make the Football Stadium read as
+architectural concrete, painted concrete/plaster/render, ceramic/terrazzo/
+linoleum interior finishes, framed architectural glazing, manufactured metal
+and polymer/wood composites, instead of metallic walls, patterned concrete
+wallpaper, plastic/milky glazing and clipped white interiors. Geometry
+dimensions, the 105$\times$68\,m pitch, seat placement (6{,}000 real + 6{,}000
+impostors), impostor architecture and the SDF-first analytical building were
+preserved. The only geometry additions are documented composite-brush splits
+with identical transforms/bounds and thin (2\,cm) finish liners inside carved
+wet rooms and under exposed interior concrete soffits.
+
+The implemented work covers all stages specified for the task:
+\begin{enumerate}
+\item \textbf{Walls/structural assignment.} The $\approx$5{,}000\,m$^2$ upper
+  exterior facade ring in \fpath{football-stadium.vkmodel} step~14 no longer
+  uses base 207 \code{Stadium_Metal_Galvanised} (metallic 0.86). It now uses a
+  non-metallic precast/exposed concrete alias (\code{facadeConcrete}, base 200,
+  profile 114 \code{Stadium_Concrete_Exposed}). Structural concrete aliases in
+  the main stadium, facilities and entrances remain concrete; galvanised/dark
+  steel is retained only for mullions, fascia trims, gutters, rails, braces
+  and composite frames.
+\item \textbf{Matte PBR response and recipes.} The shared solid shading path
+  now uses an energy-conserving dielectric/metal direct-specular lobe
+  (\fpath{shaders/includes/solid/EnergySpecular.glsl}) with dielectric
+  $F_0\approx0.03$--$0.06$ instead of the unnormalised 0.50 white broad lobe.
+  Stadium material-table defaults and overrides, profile palettes and concrete/
+  plaster/paint/ceramic/fabric/etc.\ recipes were recalibrated: concrete uses
+  architectural formwork/fine aggregate/sparse pores/board marks/tie holes
+  instead of periodic chevron/lozenge waves; plaster and paint use restrained
+  roller stipple/render micro; no 1\,m fixed triplanar pattern dominates.
+  Painted concrete/plaster/render/coating aliases use pre-light HSV pigment on
+  the shared active paint base.
+\item \textbf{Interior finishes.} Wet rooms, medical/first-aid rooms, kitchen
+  and service areas receive ceramic wall/floor tile liners and non-slip floors;
+  public/VIP/cafeteria/ticket areas use large-format terrazzo/linoleum;
+  ceilings use modular acoustic ceiling panels; dry walls use painted
+  plaster/render; the VIP feature wall is wood. Wet rooms no longer expose raw
+  concrete floors/ceilings.
+\item \textbf{Metal/glass/polymer distinctions and composite couplings.}
+  \code{roof-support}, \code{scoreboard}, \code{advertising-board},
+  \code{floodlight} and \code{bench} composites are split into material-pure
+  brushes with identical transforms/bounds and preserved instance counts:
+  concrete support + steel braces, LED face + steel housing/feet, floodlight
+  body + emissive lamp faces, bench metal frame + wood/polymer seat/back.
+  Metal metallic is applied at full authored value (wet attenuation only);
+  painted metal/goal frame are dielectric paint coats; glass opacity/reflection
+  and acrylic panel recipe are recalibrated; LED modules use a dedicated dark
+  module base; seats keep their contour-rainbow architecture with pre-light
+  HSV albedo.
+\item \textbf{Procedural realism/scale/aliasing.} Profile
+  \code{coordinateFrequency} is authored per material (e.g.\ 0.5 for concrete
+  and acrylic roof $\to$ 2\,m physical feature scale) and applied consistently
+  to both the generated cache base sampling and the live 3D overlay, breaking
+  the 1\,m repeat. Concrete/plaster/metal/wood/paint/fabric micro amplitudes
+  and normal contrast are restrained; strict half-Nyquist live detail fade is
+  preserved and LED/lamp emission calibrated.
+\item \textbf{Shader/PBR pigment semantics and colour.} HSV pigment is applied
+  to material \emph{albedo} before weather, lighting, specular and reflection
+  inside \code{evaluateCornerMix}; the neutral sentinel $(0,0.5,0.5)$ and the
+  reserved river-surface marker are preserved, and weathering dust/dirt/rust
+  colours mixed afterwards are not hue-shifted. Over-bright palettes/ambient/
+  specular were recalibrated with no single-material clamp, and debug evidence
+  led to an evidence-backed scene light-energy calibration (Field Focus
+  daylight/night floodlights 2.8$\to$0.55, interior point lamps $-25\%$,
+  preserving inventory/positions/beams/sun/exposure).
+\item \textbf{Cache capacity guard.} The procedural cache reserve was enlarged
+  from 8 to 10 layers (43 slots; 158 texture-array layers) so all 43 active
+  stadium bases fit. Dedicated stadium bases are protected from silent LRU
+  eviction in \code{ProceduralMaterialActivation::assignBase()}; overflow fails
+  loudly instead of evicting a stadium base or falling back to layer 0.
+\end{enumerate}
+
+All targeted stages are implemented. The build is warning-free in
+\fpath{logs/build.log}; existing and new CPU/regression tests pass; all shader
+modules pass \code{spirv-val}; fresh Maximum 1280$\times$720 live
+compact-stadium captures (day and night fixed 28-camera sets, extra close-ups
+and 8 debug channels) were acquired with explicit compile/adoption/selection
+proof and \code{fallback_flat=false}. The flat compatibility module was never
+presented as live.
+
+\section{Baseline, scope and evidence classes}
+\begin{itemize}
+\item \textbf{Repository baseline:} \code{d92a097f} (\code{vehicle: document
+  phase 13 validation, performance results and completion report}, 1 January
+  2027). Audit baseline: \code{2e134cee} (audit HEAD \code{a5ae5249}).
+\item \textbf{Build:} \code{make -j8 debug} under
+  \code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock}; output teed by the
+  make target to \fpath{logs/build.log}, copied to
+  \fpath{logs/stadium-material-fidelity-implementation/build.log}.
+\item \textbf{GPU/driver:} RADV Rembrandt (AMD Radeon 680M), Vulkan 1.4, Mesa
+  25.2.8; Maximum preset, 1280$\times$720, ACES tone mapping with authored
+  exposure 0.75 and clouds exposure 1.05. Captures used the existing Xwayland
+  \code{:93} display (\code{DISPLAY=:93}, \code{XAUTHORITY=/tmp/opencode/t02-xauth}).
+\item \textbf{Evidence classes:} [M] measured logs/timings/pixels; [D] decoded
+  debug/capture inspection; [S] static source/Git/shader/hash; [E] estimate
+  with stated assumptions.
+\item \textbf{Commits:} implementation changes (models, materials, scene
+  lighting calibration, shaders, cache guard, tests, specifications, handbook
+  and README index entries) are committed in
+  \code{212f8f007cfe6ad1161ed3cc23d78a25b07d42b4}
+  (\code{stadium: implement architectural material fidelity corrections});
+  this report and its committed figure inputs are in the accompanying report
+  commit.
+\item \textbf{Evidence root:} all task logs, captures, manifests, probes and
+  tests live under \fpath{logs/stadium-material-fidelity-implementation/}
+  (git-ignored). The report PDF is built under
+  \fpath{logs/reports/stadium-material-fidelity-implementation/}.
+\end{itemize}
+
+\section{Stage completion and defect resolution matrix}
+\begingroup\setlength{\tabcolsep}{4pt}\begin{longtable}{L{1.3cm}L{3.5cm}L{7.7cm}L{3.0cm}}
+\caption{Stage status and mapping to the audit stages/defects.}\\
+\toprule
+Stage & Scope & Implemented change & Status / defects \\
+\midrule
+\endfirsthead
+\toprule
+Stage & Scope & Implemented change & Status / defects \\
+\midrule
+\endhead
+1 & Walls/structural assignment & Step 14 facade ring metal $\to$ \code{facadeConcrete} base 200 non-metallic precast concrete; all wall/column/roof aliases verified non-metallic; structural concrete retained; roof-support composite split concrete/steel. & PASS; AC-01, AC-12 (roof support) \\
+2 & Concrete/painted concrete/plaster/coatings & Energy-conserving direct specular F0$\approx$0.04; recalibrated palettes/ambient/specular; architectural concrete recipe (formwork joints, board marks, tie holes, fine aggregate, sparse pores, restrained cracks); plaster/paint/render stipple recipe; painted wall/render aliases via base 218 + pre-light HSV; per-profile coordinateFrequency physical scale; cache base sampling scaled. & PASS; AC-02, AC-06, AC-07, AC-09, AC-10, AC-15, AC-16, AC-18 \\
+3 & Flooring/paving/interior finishes & Wet-room ceramic wall/floor tiles + non-slip floors; public/VIP/cafeteria/ticket terrazzo/linoleum; acoustic ceiling panels on slabs and carved wet rooms; painted dry walls; wood VIP feature wall; thin 2\,cm finish liners only in carved rooms/under concrete soffits. & PASS; AC-03, AC-04, AC-13, AC-14, AC-25, AC-28 \\
+4 & Metal/glass/polymer \& composites & Split roof-support/scoreboard/advertising/floodlight/bench composites preserving transforms/bounds/instances; emissive lamp faces; steel-only frames/feet; full authored metallic; painted metal dielectric; glass opacity/reflection/tint; acrylic panel recipe; LED module recipe; seat pre-light contour HSV; calibrated LED/lamp emission. & PASS; AC-11, AC-12, AC-19, AC-20, AC-21, AC-22, AC-23, AC-26 \\
+5 & Procedural realism/scale/aliasing & Restrained micro/normal amplitudes for concrete/plaster/metal/wood/paint/fabric; architectural seams/tile grids/panel proportions; physical feature scale via coordinateFrequency; strict half-Nyquist live fade preserved; no new cache profiles. & PASS; AC-15, AC-16, AC-17 (shading-only documented) \\
+6 & Shader/PBR/pigment semantics & Shared EnergySpecular.glsl normalized direct lobe; HSV pigment applied to albedo in evaluateCornerMix after base sampling and before weather/overlays/lighting; neutral/river sentinel preserved; weathering dust/dirt/rust post-pigment; evidence-backed scene light-energy calibration preserving inventory/sun/exposure; new full/flat/compact SPIR-V hashes documented and reproducibly gated. & PASS; AC-02, AC-10, AC-18 (residual highlights documented), AC-27 \\
+7 & Cache capacity guard & Reserve 8$\to$10 layers (43 slots, 158 array layers, $\approx$+53 MiB); 43 active bases exactly fit; stadium bases protected from LRU eviction; overflow fails loudly; new CPU guard tests. & PASS; AC-24 \\
+8 & Validation/docs & Fresh Maximum live day/night fixed + extra close-ups + 8 debug channels with live compact-stadium compile/adoption/selection proof; validation-clean logs; before/after metrics; tests/build/shader/docs; report/PDF. & PASS; AC-27/lighting evidence, documentation \\
+\bottomrule
+\end{longtable}\endgroup
+
+The separate grass addendum (\textbf{STADIUM-GRASS-01}, defects GR-01--GR-12 and
+AC-05) was explicitly out of scope for this task and was not implemented here;
+the pitch geometry, dimensions and markings are untouched.
+
+\section{Stage 1: walls and structural assignment}
+\subsection{Facade ring correction}
+In \fpath{assets/models/stadium/football-stadium.vkmodel}, step~14 is the
+upper exterior facade ring (\code{stadiumBowl} from $y=13.44$\,m to
+$y=23.5-0.65-0.05$\,m, outer half extents $84.8\times66.3$\,m, perimeter
+$\approx534$\,m, $\approx$5{,}000\,m$^2$ outer face). It previously referenced
+\code{metal} $\to$ base 207/profile 121 \code{Stadium_Metal_Galvanised}
+(metallic 0.86). It now references \code{facadeConcrete} $\to$ base
+200/profile 114 \code{Stadium_Concrete_Exposed} (non-metallic masonry concrete,
+refined fair-faced precast recipe). \code{metal}/\code{darkSteel} remain on the
+upper ledge trim ring (step~10), ribs, aisles handrails, gutter/fascia trims,
+capsules and composite steel braces.
+
+\subsection{Alias verification and composite roof-support split}
+All declared wall/facade/column/roof aliases in the main stadium and the
+facilities/entrances/landscaping models were validated against the stadium
+profile table: \code{concrete}, \code{roofConcrete}, \code{facadeConcrete},
+\code{paving}, \code{interiorWall}, \code{paintedWall}, \code{wetWallTile},
+\code{wetFloorTile}, \code{nonSlipFloor}, \code{terrazzoFloor},
+\code{floorTile}, \code{ceilingPanel}, \code{featureWall}, \code{kerbConcrete}
+and \code{ceramic} resolve only to non-metallic profiles.
+
+The \code{roof-support} composite (7 primitives) was split into
+\code{roof-support-concrete} (base 0.7$\times$0.35$\times$0.7 footing and
+0.3$\times$5.35$\times$0.3 concrete column: primitives 0--1) and
+\code{roof-support-steel} (three diagonal capsules, top saddle cap and base
+brace: primitives 2--6). A new \code{roofSupport(...)} program function emits
+both stamps with the identical authored position/yaw/scale and materials
+\code{roofConcrete} and \code{metal}. The 16 roof-support instances are
+unchanged in count and placement; the primitive union bounds remain
+$[-2.7,0.0,-0.7]$--$[2.7,11.77,1.93]$\,m (7 primitives).
+
+\section{Stage 2: concrete, painted concrete, plaster and coatings}
+\subsection{Shared energy-conserving direct specular}
+The audit's highest-leverage defect (AC-02/C1) was the unnormalised white
+reflection-vector lobe with amplitude 0.50 independent of roughness. The shared
+helper \fpath{shaders/includes/solid/EnergySpecular.glsl} now computes:
+\begin{equation}
+\begin{aligned}
+n &= \max(\operatorname{mix}(\text{shininess},2,\text{roughness}),1),\\
+\text{lobe} &= \min\!\left(\frac{n+2}{2\pi},8\right)(N\cdot H)^n,\\
+\code{F_0} &= \operatorname{mix}(\text{specularStrength},\text{albedo},m),\\
+F &= F_0+(1-F_0)(1-V\cdot H)^5,\\
+\text{directSpecular} &= \sum_L \text{radiance}\cdot F\cdot\text{lobe}\cdot
+  \text{ndl}\cdot\text{lit}\cdot\operatorname{mix}(1,\text{aoBlend},0.55).
+\end{aligned}
+\end{equation}
+It is used by \code{SolidSurface.glsl} and the compact secondary solid shading
+in \code{RaymarchShadeBody.glsl}. Dielectric stadium materials default to
+$F_0=0.03$--$0.055$ (concrete 0.035, asphalt 0.030, plaster/ceiling/paint
+0.040--0.045, wood 0.040, fabric 0.030, ceramic/tile 0.045--0.050), ambient
+factor 0.26--0.36; metals, mirror, lamp housing, glass, acrylic, LED and polymer
+retain explicit overrides. Rough concrete now has a peak lobe energy near
+$F_0$ ($\approx$0.035) instead of the legacy 0.50 white lobe.
+
+\subsection{Palette recalibration}
+Linear palettes in \fpath{assets/materials/stadium.vkprocedural} were reduced
+for architectural surfaces: cast concrete primary $0.36\to0.180$, secondary
+$0.48\to0.245$; precast/exposed primary $0.31\to0.170$, secondary
+$0.45\to0.235$; roof $0.39\to0.175$; kerb $0.34\to0.165$; paving
+$0.43\to0.195$; plaster interior wall $0.48\to0.30$, ceiling $0.54\to0.34$;
+paint base palettes reduced (e.g.\ \code{Paint_Red} $0.50\to0.36$);
+glass/acrylic deeper tint; polymer seat value lowered; ceramic fixtures and
+floor/wall tile recalibrated. Athletes/vegetation/soil/rock profiles were left
+unchanged apart from generic matte default response so the separate grass task
+is not entangled.
+
+\subsection{Architectural concrete, plaster, paint and tile recipes}
+\fpath{shaders/includes/procedural/materials/masonry/Recipe.glsl} continuous
+mode (used by stadium profiles 113--116 and 200) now builds restrained cast/
+precast concrete: sparse aggregate wave, horizontal formwork board marks,
+panel-lattice formwork seams, sparse tie holes on a panel lattice, subtle
+hairline drying cracks (crackAmount), shallow sparse aggregate pores, low
+secondary/strata modulation and small bump/height amplitude. The periodic
+large chevron/lozenge waves are removed. \code{Rough_Concrete.glsl} and
+\code{Cracked_Concrete.glsl} recipe parameters were reduced accordingly.
+
+New stadium recipes were added and dispatched through
+\code{coating/Category.glsl} and \code{metal/Category.glsl}:
+\begin{itemize}
+\item \code{Stadium_Paint_Render.glsl} (coating mode 8): matte architectural
+  paint/render/painted plaster (fine roller stipple and float marks, no cracks
+  or peel) for profiles 129--132 and 152.
+\item \code{Stadium_Ceiling_Panel.glsl} (coating mode 11): modular square
+  acoustic ceiling panels, shadow-gap joints and fine perforation for 153.
+\item \code{Stadium_Floor_Terrazzo.glsl} (coating mode 10): large-format
+  terrazzo/linoleum tiles, thin grout joints and fine mineral chips for 151.
+\item \code{Stadium_Fabric_Weave.glsl} (coating mode 9): crossed warp/weft
+  weave with muted yarn slub for 148/158--161.
+\item \code{Stadium_Net_Fibre.glsl} (coating mode 12): braided cord fibre
+  micro for 155.
+\item \code{Stadium_LED_Module.glsl} (metal mode 12): dark matte LED module
+  grid for 133/162--166; \code{Stadium_Acrylic_Roof.glsl} (metal mode 13):
+  large-format polycarbonate panels with restrained micro-ribs and thin seams
+  for 127.
+\item Refined \code{Worn_Ceramic.glsl} (tile grid/grout, matte non-slip
+  response for 150) and \code{Glazed_Ceramic.glsl} (smooth glazed fixtures for
+  149); refined \code{Wall_Plaster_001.glsl}, \code{Linoleum_Floor_001.glsl},
+  \code{Asphalt_001.glsl}, \code{Pavement_006.glsl},
+  \code{Stadium_Smooth_Coating.glsl} parameters for low contrast.
+\end{itemize}
+
+\subsection{Painted walls/coatings and physical feature scale}
+Facilities dry walls use \code{paintedWall} (base 218 \code{Paint_Red} with
+pre-light HSV $[35,0.10,0.66]$ producing warm off-white paint on the same
+active cache base; no new profile/cache layer for each colour). Wet walls/
+floors use base 236 with pre-light HSV (light tile vs dark slate non-slip);
+public/VIP/cafeteria/ticket floors use base 237 with warm pre-light HSV.
+Profile \code{coordinateFrequency} is authored for 44 profiles (concrete 0.45--
+0.60, acrylic 0.50, paint/render 0.75, terrazzo 0.50, ceramic tile 0.80,
+ceiling 0.50, asphalt 0.75) and \code{evaluateCornerMix} scales procedural
+cache sampling consistently with the live 3D coordinate. This maps fine
+features to physical metre scale and removes the 1\,m fixed repeat without
+changing the 288-byte record layout.
+
+\section{Stage 3: flooring, paving, interior finishes and thin liners}
+\fpath{assets/models/stadium/stadium-facilities.vkmodel} (2{,}492 program steps,
++120 thin liners) now provides:
+\begin{itemize}
+\item \textbf{Wet rooms:} carved public/accessible toilet rooms and east/west
+  WC/changing rooms receive 2\,cm ceramic floor tile liners
+  (\code{wetFloorTile}, base 236), tiled back/side/front-strip wall liners up
+  to 2.1\,m (\code{wetWallTile}) and acoustic ceiling panel liners
+  (\code{ceilingPanel}); existing partition liners inside wet zones use
+  \code{wetWallTile}. Medical/first-aid and kitchen/service rooms receive
+  \code{nonSlipFloor} (base 236 dark blue-grey matte non-slip tile) plus wall
+  tile/ceiling finish.
+\item \textbf{Public/VIP/cafeteria/ticket floors:} \code{terrazzoFloor} (base
+  237 refined large-format terrazzo/linoleum, warm pre-light HSV) replaces the
+  previous uniform checker linoleum on ticket hall, cafeteria, VIP reception/
+  restaurant/lounge, VIP stair core/landings and lift lobbies. Corridors/BOH
+  retain neutral \code{floorTile} (refined terrazzo/linoleum recipe).
+\item \textbf{Ceilings:} seven large horizontal \code{roofConcrete} slabs
+  (BOH wing, ticket hall, cafeteria, VIP upper roof, stair core, lift shaft and
+  WC/lift roof) now use \code{ceilingPanel} (base 239 acoustic panel recipe);
+  thin ceiling liners finish the underside of the intermediate VIP/lift floor
+  slabs and all carved wet rooms. Structural ribs/columns remain
+  \code{roofConcrete}.
+\item \textbf{Walls and feature finish:} 25 dry public/BOH/VIP wall/partition
+  boxes moved from raw \code{interiorWall} to \code{paintedWall}; 70 wet-zone
+  wall references use \code{wetWallTile}; 5 BOH left-row technical rooms retain
+  the refined neutral \code{interiorWall} plaster (base 238), preserving that
+  active base. The VIP \code{featureWall} alias was moved from base 199 raw
+  concrete to base 221 finished wood.
+\item \textbf{Dimensions and accessibility:} liners are 2\,cm thick and inset
+  flush into the existing carved volume/soffit; room footprints, door openings
+  (liner strips leave the authored door clear width), ramps, stairs, lift
+  shafts, pitch and seat geometry are unchanged. The architecture validator was
+  rerun after the change (results in Section~\ref{sec:validation}).
+\end{itemize}
+
+\section{Stage 4: metal, glass, polymer and composite splits}
+\begin{longtable}{L{2.6cm}L{5.3cm}L{3.6cm}L{4.0cm}}
+\caption{Composite split map and preserved bounds/instances.}\\
+\toprule
+Model / brush & Split into & Materials & Preserved bounds (m) / prims \\
+\midrule
+\endfirsthead
+\toprule
+Model / brush & Split into & Materials & Preserved bounds (m) / prims \\
+\midrule
+\endhead
+football-stadium \code{roof-support} & \code{roof-support-concrete} (0--1), \code{roof-support-steel} (2--6) & \code{roofConcrete} + \code{metal} & $[-2.7,0,-0.7]$--$[2.7,11.77,1.93]$ / 2+5 \\
+scoreboards \code{scoreboard} & \code{scoreboard-face} (front LED panel), \code{scoreboard-frame} (bezel/top/feet) & \code{led} + \code{frameSteel} (base 206) & $[-6.2,-2.6,-0.35]$--$[6.2,2.3,0.44]$ / 1+4 \\
+advertising \code{advertising-board} & LED face primitive + \code{advertising-board-frame} (plinth/feet/lip) & dynamic LED alias \code{m} + \code{frameSteel} & $[-1.53,0,-0.34]$--$[1.53,1.08,0.34]$ / 1+4 \\
+floodlights \code{floodlight} & \code{floodlight-body} (legs/base/braces/head), \code{floodlight-lamps} (4 lenses) & \code{metal} + \code{lampWarm} (base 220) & $[-1.78,-0.085,-0.55]$--$[1.78,17.52,0.55]$ / 8+4 \\
+facilities \code{bench} & \code{bench} frame (legs/armrests), \code{bench-seat} (seat/back) & \code{metal} + \code{benchSeat} (base 221) & $[-1.545,0,-0.265]$--$[1.545,1.04,0.26]$ / 5+2 \\
+\bottomrule
+\end{longtable}
+Single-primitive LED faces use a primitive root (no 1-operand union) so the
+validated composite compiler accepts them. Scoreboard and floodlight splits
+emit two adjacent composite calls per authored instance with identical
+position/yaw/scale; the advertising board helper and facilities composite
+helper emit two stamps with identical transform arguments; the roof-support
+function emits two stamps with identical transform arguments. Instance counts
+are preserved (scoreboard 2 ends; floodlights 4; advertising board loop counts
+unchanged; bench 15 call sites; roof-support 16 loop instances). Bounds and
+primitive counts are asserted by the new CPU regression test.
+
+\paragraph{Metal, glass, polymer, LED.}
+Painted metal profiles 119/120 and goal frame 154 are dielectric paint coats
+(metallic 0.0); galvanised 121 (0.86), weathered 122 (0.55), polished 123
+(0.94), chrome 124 (1.0), mirror 156 (1.0) and lamp housing 157 (0.25) keep
+explicit metallic values; the compact overlay now applies the full authored
+\code{surfaceA.z*(1-0.35*weathering)} metallic (no 0.70 blend) in parity with
+the full path. Architectural glass (211) opacity was reduced $0.50\to0.34$,
+reflection $0.78\to0.62$; clear glazing (212) opacity $0.36\to0.24$, reflection
+$0.62\to0.52$, with dielectric $F_0$; acrylic roof (213) palette/panel recipe
+and opacity 0.74/reflection 0.40 with the compact glaze optical rule retained.
+Polymer seats keep base 214 and contour-rainbow HSV, now applied to pre-light
+albedo; impostor tint/atlas/placement are untouched. LED display uses the dark
+module recipe and compact emission calibrated from 2.1 to 1.6; lamp emission
+from 2.4 to 1.4.
+
+\section{Stage 5: procedural realism, microscale and aliasing}
+Micro height functions in \code{Proc3StadiumCompact.glsl} and
+\code{Proc3Stadium.glsl} were restrained: concrete pore/aggregate/micro
+amplitudes reduced (0.36/0.26/0.14 $\to$ 0.22/0.15/0.07), hairline crack
+amplitude 0.24$\to$0.10 from a smaller 19/13/17 field; metal brushed/fine/
+scratch amplitudes 0.24/0.10/0.18 $\to$ 0.16/0.06/0.10; paint orange-peel
+micro 0.10/0.06 $\to$ 0.055/0.025 at 64/140 cycles; wood 0.18/0.06 $\to$
+0.12/0.04; fabric weave 0.16 $\to$ 0.10; explicit interior wall/ceiling/
+ceramic/floor/net branches use fine stipple/perforation/pinhole only instead of
+the previous generic wave. Strict half-Nyquist fade
+(\code{proc3StadiumDetailFade}: 1 through 0.20 cycles/pixel, zero at 0.50) is
+unchanged and applies to all live micro/weathering/LED waves. Cache base
+normal/height contrast is reduced at source by the lower recipe heights and
+restrained amplitudes; the 2D slice still uses a 1024$^2$ cache, and full
+band-limiting of the baked base normal map at extreme distance remains a
+documented compact/cache limitation.
+
+\section{Stage 6: PBR response, pre-light pigment and colour semantics}
+\subsection{Pre-light HSV pigment}
+\code{applyHsvPigment(albedo, hsv)} and \code{hsvPigmentNeutral(hsv)} live in
+\fpath{shaders/includes/Hsv.glsl}. The neutral sentinel $(0,0.5,0.5)$ returns
+the albedo unchanged; the reserved river-surface marker (hue $<-100$) is never
+treated as pigment. The function rotates hue, scales saturation by
+$2\cdot\text{hsv.y}$ and value by $2\cdot\text{hsv.z}$ on the material albedo
+(HSV round-trip), matching the established HSV tint semantics but applied
+before shading. \code{evaluateCornerMix()} applies it immediately after base
+albedo sampling and before Surface Effects and the live stadium
+weathering/micro overlay. The previous post-lighting HSV block was removed
+from \code{SolidSurface.glsl} and \code{RaymarchShadeBody.glsl}. Weathering
+dust, dirt, rain/mineral and rust colours are therefore mixed into the pigmented
+albedo after pigment application and are not hue-shifted; specular highlights
+and environment reflections are untinted by vertex/brush pigments. Painted,
+fabric, seat-rainbow and road-marking aliases share active bases with
+pre-light pigments; no colour-variant profiles/cache layers were added.
+
+\subsection{Over-bright palettes, ACES and night clipping}
+The clipping investigation (AC-18/H3) measured 54--74\% of day interior pixels
+and up to 83--85\% of night wet-room pixels at/above luma 200 in the audit
+baseline. Palette/specular/ambient reductions alone (gloss and white broad
+specular removed, linear palettes reduced 25--50\%, ambient 0.40$\to$0.26--0.36,
+dielectric F0$\approx$0.04) showed only a modest clipping reduction in the
+first capture pass (main access hall 74.3\% $\to$ 58.8\% $\ge$200), proving the
+scene's aggregate light energy also drove ACES saturation: the authored light
+inventory contains three ``Field Focus'' directional spot-floodlights at
+intensity 2.8 each (applied in daylight and multiplied by the 12.5$\times$ live
+night spot gain), plus 32 interior point lamps at 2.0--4.5. With this debug
+evidence the stadium scene lights were calibrated without changing inventory,
+positions, beams, sun intensity 1.18, ACES exposure 0.75 or clouds exposure
+1.05: Field Focus intensity 2.8$\to$0.55 (still 12.5$\times$ at night) and
+interior point lamps reduced 25\% (e.g.\ entrance corridor 4.5$\to$3.375,
+roof lamps 3.2$\to$2.4; all $\le$4.0). This is a scene-wide lighting-energy
+calibration, not a single-material hard clamp, and the global lighting shader
+has no per-material compensation. Before/after pixel metrics are reported in
+Section~\ref{sec:captures}.
+
+\section{Stage 7: cache capacity guard}
+The two-layer growth of the appended reserve from 8 to 10 layers
+(\code{kProceduralExtraPoolLayers = 10u}) matches the activation of profile 114
+(base 200 precast concrete) and profile 150 (base 236 ceramic tile). The
+procedural pool is now 33 reused mixer layers + 10 reserve layers = 43 slots;
+the texture array shape is 113 source + 33 mixer/cache + 2 paint margin + 10
+reserve = 158 layers at 1024$^2$. Active stadium bases in the nine models are
+43, exactly fitting the pool. In \code{ProceduralMaterialActivation::assignBase}
+dedicated stadium bases (\code{StadiumMaterialProfiles::validMaterialBase})
+are never selected as LRU victims, so any overflow fails loudly with a
+capacity-exhausted error (logged by \code{MyApp::prepareLoadOptions}) instead
+of silently evicting a stadium base or falling back to cache layer 0. Source
+procedural bases keep their existing LRU eviction/fallback behaviour for
+terrain/other scenes. No duplicate concrete profiles or colour-variant cache
+layers were added.
+
+\section{Tests, build, shader validation and SPIR-V invariants}
+\label{sec:validation}
+\subsection{Build and tests}
+\begin{itemize}
+\item \textbf{Debug build:} \code{make -j8 debug} under the shared GPU lock
+  completed with exit code 0 and \textbf{0 compiler warnings}
+  (\fpath{logs/build.log}, copied to
+  \fpath{logs/stadium-material-fidelity-implementation/build.log}).
+\item \textbf{New regression suite}
+  (\fpath{scripts/test_stadium_architectural_material_fidelity.sh},
+  \fpath{tests/stadium_architectural_material_fidelity_test.cpp}):
+  \textbf{ok: stadium architectural material fidelity test (304 checks, 0 failures)} --- facade wall assignment, all wall/column/roof
+  aliases non-metallic, composite split primitive/union bounds (roof-support
+  7, scoreboard 5, floodlight 12, advertising 5, bench 7) and transform/call
+  parity, bench 15 call sites, seat rainbow/impostor preservation, wet-room
+  tile/terrazzo/painted/ceiling liner counts, PBR table F0/ambient/opacity
+  bounds, normalized specular peak energy, pre-light HSV CPU mirror and source
+  order, neutral/river sentinels, 43-slot cache fit and eviction guard, and
+  shader/recipe dispatch coverage.
+\item \textbf{Existing stadium procedural material contract:}
+  \code{scripts/test_stadium_procedural_materials.sh}:
+  \textbf{ok: stadium procedural materials test (2106 checks, 0 failures)}.
+\item \textbf{Live procedural pipeline contract:}
+  \code{scripts/test_stadium_live_procedural_pipeline.sh}:
+  selection CPU test PASS; probe parser tests PASS; shader artifact and
+  \code{spirv-val} checks PASS; compact-stadium live symbols (including
+  \code{energyConservingDirectSpecular} and \code{applyHsvPigment}) PASS;
+  source wiring/guard checks PASS; compact material/profile/LOD contract PASS
+  (135 checks); overall \textbf{ALL PASS}.
+\item \textbf{Existing SDF catalog test:}
+  \code{scripts/test_football_stadium_sdf.sh}:
+  \textbf{football stadium SDF test: 241 checks, 0 failure(s)} (13 split/reusable document brushes validated,
+  compiled and serialization round-tripped).
+\item \textbf{Pitch test:} \code{scripts/test_football_stadium_pitch.sh}:
+  \textbf{football stadium pitch test: 126 checks, 0 failure(s)} (pitch dimensions/markings unchanged; grass task
+  excluded).
+\item \textbf{Store scene test:} \code{scripts/test_football_stadium_scene.sh}:
+  \textbf{99 checks, 0 failures}.
+\item \textbf{Architecture/accessibility validator:}
+  \code{scripts/test_football_stadium_architecture.sh}:
+  \textbf{validator: checks=512 issues=0 validatedEdges=122 validatedRoutes=59 signs=52 lightingZones=20 legacyStairExceptions=4; PASS: all architecture checks validated against scene SDF} (thin liners preserve rooms/routes and accessibility).
+\item \textbf{Human walk compatibility:}
+  \code{scripts/test_stadium_human_walk.sh}:
+  \textbf{stadium human walk test: 91 checks, 0 failure(s)}.
+\end{itemize}
+
+\subsection{Shader validation and SPIR-V invariants}
+All changed and live shader modules compiled cleanly with \code{make shaders}
+and passed \code{spirv-val --target-env vulkan1.3}. The shared PBR/HSV
+changes alter the full and flat solid-shade modules relative to the pre-task
+baseline, so the pipeline test now gates reproducible source/bin equality and
+records the new hashes (the historical pre-task hashes were flat
+\code{77399508...}, full \code{2d5ffe39...}, compact
+\code{ed4ebf37...}):
+\begin{center}\scriptsize
+\begin{tabular}{L{4.4cm}rL{6.4cm}L{3.5cm}}
+\toprule
+Module & Bytes & SHA-256 (new, current task) & Notes \\
+\midrule
+\code{OctreeRaymarchShadeFlat.frag.spv} & 1{,}596{,}368 & \code{5a0de1d62247212cac84051072b1c431847f16b9f19913e7cf43c816f1b74812} & shared EnergySpecular + pre-light HSV \\
+\code{OctreeRaymarchShade.frag.spv} & 1{,}859{,}540 & \code{d2a01e2524597fd917774be4446856707e9980c35c2c5fc950268a98403bee62} & full procedural \\
+\code{OctreeRaymarchShadeStadium.frag.spv} & 1{,}369{,}888 & \code{be3294819fa9416bc5e8fbb44e5b2f7aafbe3780d3e5281034f72ef785f64ac0} & compact-stadium live path (<1.45\,MB RADV guard) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\code{spirv-dis} symbol checks confirm the compact module contains the live
+stadium microgeometry/weathering/optical/LED/weathering helpers plus
+\code{energyConservingDirectSpecular} and \code{applyHsvPigment}; the
+procedural compute-validation module also compiles and validates with
+\code{spirv-val}.
+
+
+\section{Live Maximum captures and before/after metrics}
+\label{sec:captures}
+\subsection{Live capture protocol and explicit live-path proof}
+Fresh post-correction Maximum captures were acquired from the debug app with
+\code{VULKAN_GRAPHICS_QUALITY=maximum}, 1280$\times$720, ACES exposure 0.75
+and \code{VULKAN_DISABLE_PROCEDURAL_SHADING} unset on the real RADV
+Rembrandt GPU. Each lighting mode ran one app session that first invoked
+\code{scripts/probe_stadium_live_procedural.py} to prove compile, adoption,
+variant selection and a live frame, then captured the 28 fixed review cameras,
+the extra close-ups and the eight debug channels. No flat compatibility frame
+is presented as live.
+
+\begin{itemize}
+\item \code{after day: pipeline_ready=True, live_shading=True, fallback_flat=False, live_mode=compact-stadium, compile=0.009s (warm RADV pipeline cache), adoption=18.261s, validation_errors=0; final_log validation_errors=0, fallback_flat=False, views=28}
+\item \code{after night: pipeline_ready=True, live_shading=True, fallback_flat=False, live_mode=compact-stadium, compile=0.009s (warm RADV pipeline cache), adoption=16.247s, validation_errors=0; final_log validation_errors=0, fallback_flat=False, views=28}
+\end{itemize}
+The renderer logs in \fpath{logs/stadium-material-fidelity-implementation/after/}
+contain the explicit lines
+\code{compiling split shading pipeline (procedural, compact-stadium)},
+\code{procedural shading pipeline adopted (live mode=compact-stadium, module=shaders/renderer/octree/OctreeRaymarchShadeStadium.frag.spv, handle=...)},
+and
+\code{shader variant trace=flat shade=procedural live_mode=compact-stadium selected}.
+The probe JSONs record \code{pipeline_ready=true}, \code{live_shading=true},
+\code{pipeline_failed=false}, \code{fallback_flat=false} and empty
+\code{validation_errors}; the final log scan after capture also records 0
+VUID/validation/device errors. Fresh baseline day captures (28 cameras) were
+taken at baseline \code{d92a097f} before correction
+(\fpath{before/renders/day}); baseline night metrics use the STADIUM-MAT-02
+audit baseline captures at \code{a5ae5249} whose stadium model/material and
+shader binary hashes are identical to \code{d92a097f} (provenance note in
+\fpath{before/NIGHT_PROVENANCE.txt}). A fresh baseline night session was
+started but aborted during the host's long scene setup; all after day/night
+captures are fresh.
+
+\subsection{Before/after fixed-camera metrics}
+Each cell is \emph{mean luma / std luma / mean gradient / percent pixels $\ge$200}
+on the 0--255 scale. Lower clipping and gradient/pattern energy are expected
+after the palette/PBR/recipe/HSV corrections.
+\begin{center}\scriptsize
+\begin{tabular}{L{3.3cm}L{4.4cm}L{4.4cm}}
+\toprule
+Camera (day fixed 28) & Before d92a097f & After STADIUM-MAT-03 \\
+\midrule
+\code{main_entrance_south} & 197.3 / 29.1 / 5.14 / 54.2\% & 170.4 / 37.2 / 6.73 / 22.7\% \\
+\code{aerial_southeast} & 167.2 / 41.4 / 7.14 / 36.5\% & 155.6 / 45.7 / 7.37 / 31.5\% \\
+\code{ticket_facade} & 154.8 / 36.1 / 4.80 / 9.8\% & 125.7 / 40.0 / 4.59 / 2.8\% \\
+\code{main_access_hall} & 205.8 / 29.8 / 3.95 / 74.3\% & 187.5 / 32.5 / 5.25 / 41.3\% \\
+\code{concourse_south_ring} & 198.3 / 43.0 / 4.20 / 71.5\% & 155.5 / 60.4 / 6.14 / 36.4\% \\
+\code{cafeteria_interior} & 199.2 / 24.9 / 4.66 / 57.8\% & 182.0 / 22.7 / 4.71 / 20.3\% \\
+\code{vip_l2_panoramic_pitch} & 204.6 / 23.4 / 3.75 / 66.8\% & 189.4 / 31.6 / 4.03 / 41.0\% \\
+\code{close_vip_glass_facade} & 192.2 / 40.4 / 6.24 / 60.4\% & 171.8 / 46.0 / 6.57 / 33.5\% \\
+\code{close_roof_acrylic_rim} & 148.4 / 29.8 / 3.84 / 0.6\% & 83.8 / 22.2 / 2.85 / 0.0\% \\
+\code{close_concrete_steel_bowl} & 159.2 / 44.3 / 12.97 / 17.3\% & 144.6 / 45.1 / 11.02 / 9.6\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}\scriptsize
+\begin{tabular}{L{3.3cm}L{4.4cm}L{4.4cm}}
+\toprule
+Camera (night fixed 28) & Before (audit baseline) & After STADIUM-MAT-03 \\
+\midrule
+\code{main_entrance_south} & 193.1 / 33.9 / 6.32 / 53.8\% & 154.0 / 41.7 / 8.11 / 15.6\% \\
+\code{main_access_hall} & 199.6 / 40.5 / 7.77 / 72.2\% & 173.9 / 43.6 / 8.32 / 31.0\% \\
+\code{concourse_south_ring} & 204.6 / 43.5 / 2.78 / 82.6\% & 161.6 / 61.8 / 5.21 / 39.4\% \\
+\code{cafeteria_interior} & 199.7 / 28.8 / 4.53 / 61.0\% & 175.8 / 28.4 / 5.15 / 18.4\% \\
+\code{vip_l2_panoramic_pitch} & 198.4 / 43.1 / 4.07 / 69.9\% & 175.1 / 47.8 / 4.41 / 35.1\% \\
+\code{close_vip_glass_facade} & 186.0 / 48.5 / 8.79 / 59.0\% & 152.7 / 57.4 / 8.43 / 24.9\% \\
+\code{close_roof_acrylic_rim} & 200.0 / 14.6 / 1.28 / 51.0\% & 130.0 / 20.1 / 1.96 / 0.0\% \\
+\code{close_scoreboard_led} & 171.6 / 46.1 / 3.71 / 36.6\% & 141.5 / 37.8 / 6.61 / 4.1\% \\
+\code{close_advertising_led} & 140.4 / 87.1 / 18.65 / 47.2\% & 119.1 / 74.4 / 14.03 / 18.5\% \\
+\code{pitch_floodlit_corner} & 75.4 / 66.1 / 10.15 / 11.8\% & 62.3 / 44.3 / 6.79 / 0.2\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}\scriptsize
+\begin{tabular}{L{3.3cm}L{4.4cm}L{4.4cm}}
+\toprule
+Camera (extra day) & Before (audit baseline) & After STADIUM-MAT-03 \\
+\midrule
+\code{public_toilet_e} & 175.9 / 38.6 / 3.64 / 38.7\% & 131.4 / 44.7 / 3.24 / 7.3\% \\
+\code{accessible_toilet_e} & 175.7 / 40.4 / 3.96 / 34.0\% & 125.6 / 49.5 / 2.23 / 1.5\% \\
+\code{cafeteria_interior} & 199.2 / 24.9 / 4.66 / 57.8\% & 182.0 / 22.7 / 4.71 / 20.5\% \\
+\code{concourse_south_ring} & 198.3 / 43.0 / 4.20 / 71.5\% & 155.5 / 60.4 / 6.14 / 36.4\% \\
+\code{macro_bathroom_tiles_fixtures} & 192.1 / 31.5 / 2.03 / 52.9\% & 155.8 / 32.8 / 2.51 / 12.6\% \\
+\code{macro_corridor_floor} & 193.2 / 32.5 / 3.76 / 52.3\% & 167.3 / 30.0 / 3.37 / 7.0\% \\
+\code{macro_concrete_facade_wall} & 201.9 / 24.0 / 2.95 / 62.2\% & 176.1 / 40.5 / 4.38 / 39.2\% \\
+\code{macro_roof_rib_structure} & 168.2 / 35.2 / 10.50 / 17.8\% & 154.9 / 34.8 / 7.42 / 7.8\% \\
+\code{macro_polymer_seat} & 196.7 / 40.0 / 15.85 / 66.9\% & 166.0 / 47.4 / 15.47 / 31.8\% \\
+\code{close_scoreboard_led} & 176.9 / 24.5 / 4.79 / 21.3\% & 151.5 / 24.1 / 7.13 / 1.1\% \\
+\code{close_advertising_led} & 146.4 / 52.9 / 19.04 / 23.2\% & 130.9 / 46.0 / 15.47 / 9.6\% \\
+\code{pitch_floodlit_corner} & 132.4 / 32.1 / 11.77 / 2.5\% & 124.1 / 28.4 / 10.85 / 0.4\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Clipping summary.} \code{main_access_hall}: mean luma 205.8 $\to$ 187.5, pixels $\ge$200 74.3\% $\to$ 41.3\% (day); \code{concourse_south_ring}: mean luma 198.3 $\to$ 155.5, pixels $\ge$200 71.5\% $\to$ 36.4\% (day); \code{cafeteria_interior}: mean luma 199.2 $\to$ 182.0, pixels $\ge$200 57.8\% $\to$ 20.3\% (day); \code{vip_l2_panoramic_pitch}: mean luma 204.6 $\to$ 189.4, pixels $\ge$200 66.8\% $\to$ 41.0\% (day); \code{main_entrance_south}: mean luma 197.3 $\to$ 170.4, pixels $\ge$200 54.2\% $\to$ 22.7\% (day); \code{close_vip_glass_facade}: mean luma 192.2 $\to$ 171.8, pixels $\ge$200 60.4\% $\to$ 33.5\% (day); \code{close_roof_acrylic_rim}: mean luma 148.4 $\to$ 83.8, pixels $\ge$200 0.6\% $\to$ 0.0\% (day); \code{main_access_hall}: mean luma 199.6 $\to$ 173.9, pixels $\ge$200 72.2\% $\to$ 31.0\% (night); \code{concourse_south_ring}: mean luma 204.6 $\to$ 161.6, pixels $\ge$200 82.6\% $\to$ 39.4\% (night); \code{cafeteria_interior}: mean luma 199.7 $\to$ 175.8, pixels $\ge$200 61.0\% $\to$ 18.4\% (night); \code{vip_l2_panoramic_pitch}: mean luma 198.4 $\to$ 175.1, pixels $\ge$200 69.9\% $\to$ 35.1\% (night); \code{close_vip_glass_facade}: mean luma 186.0 $\to$ 152.7, pixels $\ge$200 59.0\% $\to$ 24.9\% (night); \code{close_roof_acrylic_rim}: mean luma 200.0 $\to$ 130.0, pixels $\ge$200 51.0\% $\to$ 0.0\% (night).
+
+\subsection{ROI pattern/contrast metrics}
+Luminance and high-frequency residual energy (pattern-contrast proxy) inside
+fixed ROIs:
+\begin{center}\scriptsize
+\begin{tabular}{L{3.6cm}rrrrrr}
+\toprule
+ROI & Before luma & After luma & Before HF & After HF & Before grad & After grad \\
+\midrule
+\textbf{entrance facade upper} & 187.2 & 157.1 & 16.89 & 21.74 & 6.45 & 7.63 \\
+\textbf{ticket facade} & 154.8 & 128.5 & 20.09 & 19.14 & 7.34 & 6.71 \\
+\textbf{concrete bowl close} & 159.2 & 144.6 & 41.53 & 35.74 & 12.97 & 11.02 \\
+\textbf{access hall interior} & 205.8 & 187.5 & 12.22 & 15.15 & 3.95 & 5.25 \\
+\textbf{concourse ceiling} & 186.2 & 110.1 & 18.56 & 19.94 & 6.81 & 7.71 \\
+\textbf{roof acrylic rim} & 148.4 & 83.8 & 10.70 & 6.53 & 3.84 & 2.85 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{figures/football_stadium_architectural_material_fidelity_implementation/before_after_day.jpg}
+\caption{Maximum live day before (baseline d92a097f, left) vs after
+(STADIUM-MAT-03, right): main entrance/facade, aerial, ticket facade, access
+hall, concourse, cafeteria, VIP panoramic, concrete/steel bowl, VIP glazing and
+acrylic roof rim.}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{figures/football_stadium_architectural_material_fidelity_implementation/before_after_night.jpg}
+\caption{Maximum live night before (audit baseline, left) vs after
+(STADIUM-MAT-03, right) on the fixed 28-camera set.}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{figures/football_stadium_architectural_material_fidelity_implementation/after_day_gallery.jpg}
+\caption{After live-day close-up review gallery (27 cameras: facade,
+composites, interiors, wet rooms, kitchen, VIP, seating, floodlights).}
+\end{figure}
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{figures/football_stadium_architectural_material_fidelity_implementation/before_after_interiors.jpg}
+\caption{Extra live-day interior/wet-room/facade/roof comparison: audit
+baseline (a5ae5249) vs after.}
+\end{figure}
+
+
+\section{Debug channel evidence}
+Debug channels were captured live in the after day session for
+\code{main_entrance_south}, \code{main_access_hall} and
+\code{public_toilet_e} across eight channels:
+\code{ShadingNormal} (1), \code{Albedo} (4), \code{HeightBump} (6),
+\code{Roughness} (7), \code{AmbientOcclusion} (8),
+\code{ReflectionColor} (15), \code{Fresnel} (17) and
+\code{SurfaceWetness} (114); the night session additionally captured
+\code{main_entrance_south} and \code{public_toilet_e} across the same
+channels (24 day + 16 night debug views, files under
+\fpath{logs/stadium-material-fidelity-implementation/after/extra/live_day} and
+\fpath{.../live_night}). The debug images show:
+\begin{itemize}
+\item \textbf{Albedo:} non-metallic concrete/precast facade values (no silver
+  metal band), visibly distinct painted walls, wet-room wall/floor tile colours,
+  ceiling panels, terrazzo floors and pre-light seat/fabric colours; no
+  post-light HSV shift of highlights.
+\item \textbf{Roughness:} high matte roughness on concrete/plaster/paint/
+  fabric/wood/ceiling/tile, lower roughness on glass/polished metal/acrylic/LED
+  surfaces.
+\item \textbf{ShadingNormal / HeightBump:} restrained architectural micro
+  relief without the previous large chevron/lozenge pattern; tile/panel seams
+  and fine aggregate/stipple present.
+\item \textbf{AmbientOcclusion / SurfaceWetness:} cavity AO in joints/crevices
+  and subtle weather wetness/dust controls remain bounded.
+\item \textbf{ReflectionColor / Fresnel:} glass/acrylic/metal reflections
+  bounded by the energy-conserving Fresnel mix; dielectric matte walls show
+  low reflection.
+\end{itemize}
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{figures/football_stadium_architectural_material_fidelity_implementation/debug_channels.jpg}
+\caption{After live-day debug channels (rows: main entrance/facade, main
+access hall, public toilet; columns: ShadingNormal, Albedo, HeightBump,
+Roughness, AmbientOcclusion, ReflectionColor, Fresnel, SurfaceWetness).}
+\end{figure}
+\begin{figure}[htbp]\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{figures/football_stadium_architectural_material_fidelity_implementation/after_night_extra.jpg}
+\caption{After live-night extra facade/composite/wet-room review.}
+\end{figure}
+
+
+\section{Performance and memory}
+\begin{itemize}
+\item \textbf{Before day fixed 28-view render times (baseline d92a097f):}
+  n=28, mean=5.78s, median=5.57s, min=2.80s, max=10.33s.
+\item \textbf{After day fixed 28-view render times:}
+  n=28, mean=6.26s, median=6.10s, min=3.87s, max=9.25s.
+\item \textbf{After night fixed 28-view render times:}
+  n=28, mean=6.26s, median=6.04s, min=4.02s, max=9.59s.
+\item \textbf{Live compile/adoption:} after day probe
+  compile=0.009s / adoption=18.261s;
+  night compile=0.009s /
+  adoption=16.247s. Render timings are
+  host-dependent (CPU contention, debug build, 1280$\times$720 live frames) and
+  are not a GPU benchmark.
+\end{itemize}
+\paragraph{Cache and memory.} The cache reserve grows from 8 to 10 appended
+layers (43 slots). With mips, the five 1024$^2$ arrays grow from 156 to 158
+layers: from $\approx$4{,}160\,MiB to $\approx$4{,}213\,MiB (+$\approx$53\,MiB;
+about 1.3\%). Generator scratch is unchanged (16\,MiB RGBA32F intermediate,
+4\,MiB preview, 3.95\,MiB thumbnail array). All 43 active stadium bases fit
+simultaneously; the baseline log evicted source base 0 for base 233 with 41
+slots, while the new 43-slot pool holds all stadium bases without evicting a
+stadium base (reserve guard in \code{ProceduralMaterialActivation}). No new
+profiles/cache layers were added for colour variants (pre-light HSV on shared
+bases).
+
+
+\section{Remaining limitations and unresolved items}
+\begin{itemize}
+\item \textbf{RADV full-module limitation unchanged:} the full 1.85\,MB
+  procedural shade module remains avoided on RADV Mesa 25.2.8 because of the
+  documented ACO crash; the live path is the compact-stadium module (a hybrid
+  live procedural overlay over the generated 2D cache). It is genuinely
+  compiled/adopted/selected (never flat), but it is not full 3D Proc3/CSG
+  shading.
+\item \textbf{Shading-only relief:} stadium graphicsPolicy keeps geometric
+  displacement/tessellation off in Maximum; concrete pores, board marks, tile
+  joints and ceiling perforations are shading-only cache/live micro relief, not
+  displaced geometry.
+\item \textbf{Glass and acrylic optics:} reflections use the procedural sky
+  approximation; there is no SSR, ray-query scene reflection, refraction or
+  thickness absorption in the compact path. Glass opacity/reflection/tint are
+  calibrated, but the view through glass still shows the SDF scene/empty
+  interiors as authored.
+\item \textbf{Physical feature repeat:} per-profile coordinateFrequency and
+  world-space weathering macro variation break the 1\,m mandate and reduce
+  repetition; periodic 3D recipes still repeat at the authored physical period
+  (e.g.\ 2\,m concrete panels). A non-periodic world-space decal/noise layer
+  beyond the existing macro weathering was not added.
+\item \textbf{HSV convention:} the existing multiplicative HSV transform
+  around the $(0,0.5,0.5)$ sentinel is preserved for compatibility; paint and
+  fabric colour variants remain hue-rotation/value-scale tints of their shared
+  active base rather than separately authored palette profiles. Neutral and
+  river markers are preserved.
+\item \textbf{Grass out of scope:} the SDF pitch grass distribution/turf
+  correction is STADIUM-GRASS-01 and was not implemented; pitch dimensions,
+  markings and the existing grass profiles are unchanged.
+\item \textbf{Residual interior highlights:} palette/specular/ambient reductions
+  and the scene light-energy calibration lowered day interior pixels $\ge$200
+  from 54--74\% to 20--41\%, and night wet rooms from 83--85\% to 9--15\%,
+  while every named interior is now below the baseline's 54--83\% range.
+  The brightest day views (\code{main_access_hall} 41\%, \code{vip_l2_panoramic_pitch}
+  41\%, \code{concourse_south_ring} 36\%) and night concourse (39\%) still
+  contain sun/sky-through-opening or lamp-lit floor/ceiling areas near the
+  ACES ceiling. ACES exposure 0.75, clouds exposure 1.05 and the authored
+  light inventory were preserved; removing the remaining highlights would
+  require a separate authored exposure/weather or window/curtain change beyond
+  this material task.
+\item \textbf{Geometry liners:} new liners are 2\,cm thin finish layers inside
+  existing carved rooms/soffits; room clear dimensions are reduced by up to
+  2\,cm (floor/ceiling) and wall tile liners by 1--2\,cm. Accessibility and
+  architecture validators were rerun and pass.
+\item \textbf{Capture startup cost:} scene content setup on this host is slow
+  (pipeline cache load and texture array/decimated table build); wall-clock
+  capture timings are host-dependent, not a GPU benchmark.
+\end{itemize}
+
+\section{Evidence index and reproducibility}
+Raw evidence (git-ignored) is under
+\fpath{logs/stadium-material-fidelity-implementation/}:
+\fpath{build.log}, \fpath{tests/},
+\fpath{before/renders/day/} (fresh baseline manifest/probe/logs/PNGs),
+\fpath{before/NIGHT_PROVENANCE.txt},
+\fpath{after/renders/day/} + \fpath{after/renders/night/} (fresh
+manifests, server logs, probe JSONs under \fpath{after/live_probe_day/} and
+\fpath{after/live_probe_night/}), \fpath{after/extra/live_day/} and
+\fpath{after/extra/live_night/} (extra close-ups + debug channels),
+\fpath{metrics_before_after.json}, \fpath{metrics_summary.json},
+\fpath{table_*_rows.tex}, and capture/analysis scripts under
+\fpath{logs/stadium-material-fidelity-implementation/scripts/}.
+Tracked report figures live under
+\fpath{docs/reports/figures/football_stadium_architectural_material_fidelity_implementation/}.
+The PDF is built under
+\fpath{logs/reports/stadium-material-fidelity-implementation/} with two
+\code{pdflatex} passes from \fpath{docs/reports/}. No timeline/push was
+performed by this subagent; the parent session archives the report PDF and
+updates the timeline RSS per task coordination.
+
+
+\end{document}
