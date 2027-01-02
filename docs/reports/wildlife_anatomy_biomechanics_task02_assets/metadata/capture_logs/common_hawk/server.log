@@ -1,0 +1,494 @@
+[VulkanApp] Vulkan 1.4 device — drawIndirectCount supported (core 1.2 path)
+[VulkanApp] VK_EXT_graphics_pipeline_library supported (disabled; conventional creation)
+[VulkanApp] VK_EXT_descriptor_buffer supported — enabling (GPU-side descriptor updates)
+[VulkanApp] Vulkan 1.4 — pipeline binary is core, VK_KHR_pipeline_binary not explicitly enabled
+[VulkanApp] descriptor buffers enabled: uniformOffsetAlign=4 storageOffsetAlign=4 samplerOffsetAlign=4
+[VulkanApp] Sparse binding (virtual aliasing): supported; bufferDeviceAddress: supported
+[VulkanApp] Device features: bufferDeviceAddress=1 descriptorBuffer=1
+createLogicalDevice: graphicsFamily=0 presentFamily=0 transferFamily=1
+graphicsQueue handle: 0x590c10a72ab0 presentQueue handle: 0x590c10a72ab0 transferQueue handle: 0x590c10bf2f80 dedicatedTransfer=yes solidQueue=aliased
+[VulkanApp] No pipeline cache for ven_1002-dev_1681-drv_06402008-api_1.4.318-fmt_1-pc_e7ba452f6c67c76e9f095967de140014-dev_00000000350000000000000000000000-drv_414d442d4d4553412d44525600000000; starting cold
+[VulkanApp] Created pipeline cache (0 bytes loaded from disk, 0.06 ms) [VK_KHR_pipeline_binary available]
+[StagingRingBuffer] initialized with 4 MiB (VMA)
+[ImGui] ImGui_ImplVulkan_Init returned true
+[PipelineTiming] init_vulkan_done=142.64 ms
+[PipelineTiming] first_frame_start=142.71 ms
+[Settings] assets/settings/default.vksettings graphicsMode=minimal loaded
+[SceneQueues] solid=aliased sky=aliased sdf=aliased vegetation=aliased brush=aliased bbox=aliased
+[MyApp] graphics quality preset: maximum (source=env)
+[MyApp] atmosphere: enabled=1 rays=1 density=4e-05 distance=2e-06 altitude=0 falloff=0.00166667 scatter=1 strength=0.5 model=physical absorption=1 multiScatter=0.35 skyExposure=1 localFog=0.00018 quality=1 atmSdf=0 atmSdfSurface=solid atmSdfBrush=0 atmSdfPosition=0 atmSdfMask=0 atmSdfMaskThreshold=0.45 atmSdfMaskScale=0.35
+[MyApp] clouds: coverage=0.45/0.35/0.3 shadow=0.75 freezeTime=-1 driftOverride=0 drift=0,0 lowMorph=cumulus scale=1 vertical=0.45 anvil=0
+[MyApp] sky: starMap=1 intensity=1 tilt=62.6 yaw=0 moon=1 az=135 el=22 distanceKm=384400 brightness=1.1
+[MyApp] volumetric sunlight: enabled=0 crepuscular=1 intensity=1 scattering=1 distance=300 density=0.0012 resolution=0.5 samples=48 sunShadows=1 shaft=1/1.5 debug=off
+[MyApp::setup] rendering LocalScene
+graphics pipeline created
+[VEGETATION PIPELINE] Created shading pipeline=0xe000000000e0 layout=0xdf00000000df
+[ImpostorCapture] init complete: 3 billboard types × 20 views = 60 layers @ 256x256
+graphics pipeline created
+graphics pipeline created
+[VulkanApp] command-buffer allocation backtrace disabled (set VULKAN_ALLOC_TRACE=1 to capture)
+[ImpostorCapture] Captured billboard type 0 | 20 views | scale=10.0 | layers 0-19
+[ImpostorCapture] Captured billboard type 1 | 20 views | scale=10.0 | layers 20-39
+[ImpostorCapture] Captured billboard type 2 | 20 views | scale=10.0 | layers 40-59
+[ImpostorCapture] captureAllAsync complete: 3 types × 20 views = 60 layers
+graphics pipeline created
+[VegetationRenderer] Impostor pipeline created: 0x27d000000027d
+[MyApp::setupTextures] texture arrays: 158 layers at 1024^2 (113 triples + 33 mixers + 2 paint margin + 10 procedural cache reserve)
+[OctreeTopology] virtual refinement on depth=2 budget=8 minPriority=0.35 featureSlope=0.9 tol=0.01 project=0
+[MaterialMix] hierarchical mixing: 33 terrain-mix brush slots, no combined texture generation
+[VideoTexture] decode backend candidates: vulkan-video, vaapi (confirmed per clip, software fallback)
+[VideoTextureService] ffmpeg 6.1.1-3ubuntu5
+[VideoTextureService] video array: 8 slots x 3 upload-ring layers at 1024x1024 (8 mips, 127 MiB albedo, 24 MiB R8 roughness)
+[h264 @ 0x590c11ffdb00] Device does not support the VK_KHR_video_decode_queue extension!
+[h264 @ 0x590c11ffdb00] Failed setup for format vulkan: hwaccel initialisation returned error.
+[VideoTexture] hardware decode backend 'vulkan-video' advertised but fell back to software for h264, trying the next backend
+[VideoTexture] +216170 -> video slot 0 (1024x1024, h264, vaapi, 20s @ 30 fps, 20 keyframes, 12 MiB compressed)
+[VideoTexture] +352596 -> video slot 1 (1024x1024, h264, vaapi, 20s @ 30 fps, 20 keyframes, 11 MiB compressed)
+[VideoTexture] +64811-510851140 -> video slot 2 (1024x1024, h264, vaapi, 10s @ 60 fps, 20 keyframes, 3 MiB compressed)
+[MyApp] video textures: 3 base clip(s) loaded into 8 video slots
+[SceneMaterialTable] material 184 secondary SDF: triangular scales (intersection)
+[SceneMaterialTable] material 185 secondary SDF: hexagonal scales (intersection)
+[SceneMaterialTable] material 186 secondary SDF: perlin noise (intersection)
+[SceneMaterialTable] material 187 secondary SDF: voronoi cells (intersection)
+[SceneMaterialTable] material 188 secondary SDF: tetrahedron (intersection)
+[SceneMaterialTable] material 189 secondary SDF: cube (intersection)
+[SceneMaterialTable] material 190 secondary SDF: octahedron (intersection)
+[SceneMaterialTable] material 191 secondary SDF: dodecahedron (intersection)
+[SceneMaterialTable] material 192 secondary SDF: icosahedron (intersection)
+[SceneMaterialTable] material 193 secondary SDF: sphere (intersection)
+[SceneMaterialTable] material 194 secondary SDF: cone (intersection)
+[SceneMaterialTable] material 195 secondary SDF: cylinder (intersection)
+[SceneMaterialTable] material 196 secondary SDF: stellated icosahedron (intersection)
+[SceneMaterialTable] material 197 secondary SDF: ridged noise (intersection)
+[Vegetation] material-driven rules: 10 groups, 4 forest archetypes
+[memutil] texture arrays 'main': 1024x1024 x 158 layers x 5 maps: 3040 / 4213 MB used (72% layers)
+[memutil]   albedo 843, normal 843, bump 843, roughness 843, ao 843 MB allocated
+[ProceduralMaterials] generated base=0 name=Wall_Stone_010 layer=113 cacheSlot=0 family=6 subtype=0 stages=[16 0] ms preview=0 ms gpu=16 cpu=31.6594 dispatches=3
+[ProceduralMaterials] generator ready: 253 base textures, 43 cache layers (MSB brush flag 0x80000000, map offset 4096), resolution 1024x1024 (GPU timestamps)
+[StagingBufferPool] 32 slots x 4 MiB staging (128 MiB total)
+[RendererUtils::createImage2DWithVma] created image=0x5ca60000005ca6 name=SolidRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5ca80000005ca8 name=SolidRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5caa0000005caa name=VideoRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5cab0000005cab name=SolidRenderer: image
+[VEGETATION PIPELINE] Created shading pipeline=0xe000000000e0 layout=0xdf00000000df
+[RendererUtils::createImage2DWithVma] created image=0x5cae0000005cae name=SolidRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5cb60000005cb6 name=VegetationRenderer: offscreen[RendererUtils::createImage2DWithVma] created image=0x5cb80000005cb8 name=SolidRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5cba0000005cba name=SolidRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5cbc0000005cbc name=VideoRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5cbe0000005cbe name=VideoRenderer: image
+
+[RendererUtils::createImage2DWithVma] created image=0x5cc40000005cc4 name=VideoRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5cc60000005cc6 name=VegetationRenderer: offscreen
+[DebugCubeRenderer] Created cube VBO: vertices=8 indices=32
+[RendererUtils::createImage2DWithVma] created image=0x5cc80000005cc8 name=VegetationRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5cca0000005cca name=VideoRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5ccc0000005ccc name=VegetationRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5cce0000005cce name=VideoRenderer: image
+[RendererUtils::createImage2DWithVma] created image=0x5cd00000005cd0 name=VegetationRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5cd30000005cd3 name=VegetationRenderer: offscreen
+[DEBUG CUBE RENDERER] Loaded grid texture: 512x512, channels=4
+[VideoRenderer] targets: 1280x720 x 3 frames (color + depth)
+[VegetationRenderer] Created offscreen render targets 1280x720
+[DebugCubeRenderer] createImageView: gridTextureView=0x5ce60000005ce6 for image=0x5ce10000005ce1
+[DebugCubeRenderer] Loaded grid texture: 512x512
+graphics pipeline created
+graphics pipeline created
+graphics pipeline created
+[DebugCubeRenderer] Created cube VBO: vertices=8 indices=32
+[DEBUG CUBE RENDERER] Loaded grid texture: 512x512, channels=4
+[DebugCubeRenderer] createImageView: gridTextureView=0x5d040000005d04 for image=0x5d010000005d01
+[DebugCubeRenderer] Loaded grid texture: 512x512
+graphics pipeline created
+[RendererUtils::createImage2DWithVma] created image=0x5d260000005d26 name=SdfRenderer: glyphAtlasPlaceholder
+[RendererUtils::createImage2DWithVma] created image=0x5d2e0000005d2e name=SdfRenderer: glyphAtlasPlaceholder
+[RendererUtils::createImage2DWithVma] created image=0x5d360000005d36 name=SdfRenderer: glyphAtlasPlaceholder
+[SdfRenderer] scene: smoke DISABLED/empty, lava instances=0
+[SdfRenderer] smoke state: timing=(1.00,10.00,0.15) noise=(0.0500,1.00,0.60) wind=(11.31,11.31,1.00) mat(d=-1.00,a=-1.00) march(maxStep=32.00,maxSteps=64) mode=1 flags=0
+[SdfRenderer] bullet0: a=(-128,0,0,r16.0) vel=(512,0,0) len=2560 c=(rEnd16.0,loop10.0,int0.0,ph1.0)
+graphics pipeline created
+graphics pipeline created
+[RendererUtils::createImage2DWithVma] created image=0x5d4d0000005d4d name=DebugSDFRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d500000005d50 name=DebugSDFRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d550000005d55 name=DebugSDFRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d580000005d58 name=DebugSDFRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d5b0000005d5b name=DebugSDFRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d5e0000005d5e name=DebugSDFRenderer: offscreen
+[DebugSDFRenderer] Created offscreen render targets 1280x720
+[RendererUtils::createImage2DWithVma] created image=0x5d610000005d61 name=SdfRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d650000005d65 name=SdfRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d670000005d67 name=SdfRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d6a0000005d6a name=SdfRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d6e0000005d6e name=SdfRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d700000005d70 name=SdfRenderer: offscreen
+[SdfRenderer] Created offscreen render targets 1280x720
+[RendererUtils::createImage2DWithVma] created image=0x5d750000005d75 name=DebugCubeRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d770000005d77 name=DebugCubeRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d7c0000005d7c name=DebugCubeRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d7f0000005d7f name=DebugCubeRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d810000005d81 name=DebugCubeRenderer: offscreen
+[RendererUtils::createImage2DWithVma] created image=0x5d840000005d84 name=DebugCubeRenderer: offscreen
+[DebugCubeRenderer] Created offscreen render targets 1280x720
+[SkyRenderer] star map 6000x3000 (13 mips) loaded from assets/textures/sky/milkyway.jpg
+[SkyRenderer] SkyRenderer: moonAlbedo 2048x1024 (12 mips) loaded from assets/textures/sky/moon/lroc_color_2k.jpg
+[SkyRenderer] SkyRenderer: moonNormal 2048x1024 (12 mips) loaded from assets/textures/sky/moon/moon_normal.png
+[SkyRenderer] SkyRenderer: moonSurface 2048x1024 (12 mips) loaded from assets/textures/sky/moon/moon_surface.png
+[SKY FULLSCREEN PIPELINE] Created pipeline=0x64120000006412
+[SKY FULLSCREEN GRID PIPELINE] Created pipeline=0x64140000006414
+[RendererUtils::createImage2DWithVma] created image=0x641a000000641a name=SkyRenderer: equirect image
+[RendererUtils::createImage2DWithVma] created image=0x641c000000641c name=SkyRenderer: equirect image
+[RendererUtils::createImage2DWithVma] created image=0x641e000000641e name=SkyRenderer: equirect image
+[SkyRenderer] Created equirectangular sky targets 2048x1024
+graphics pipeline created
+[WindRenderer] initialized: 4096 particle capacity, 192 trail samples/particle
+graphics pipeline created
+[WindRaymarchRenderer] initialized
+graphics pipeline created
+[FoliageRenderer] 6 leaf atlas layers, 10 mips
+[RendererUtils::createImage2DWithVma] created image=0x645b000000645b name=WaterRenderer: dummyWater
+[RendererUtils::createImage2DWithVma] created image=0x645d000000645d name=BrushSdfRenderer: brush
+[RendererUtils::createImage2DWithVma] created image=0x645f000000645f name=BrushSdfRenderer: brush
+[RendererUtils::createImage2DWithVma] created image=0x64610000006461 name=BrushSdfRenderer: brush
+[RendererUtils::createImage2DWithVma] created image=0x64630000006463 name=BrushSdfRenderer: brush
+[RendererUtils::createImage2DWithVma] created image=0x64650000006465 name=BrushSdfRenderer: brush
+[RendererUtils::createImage2DWithVma] created image=0x64670000006467 name=BrushSdfRenderer: brush
+graphics pipeline created
+[OctreeRaymarchRenderer] node budget NODE_CAP=7340032 maxNodes=7340032 RM_MAX_ROOTS=32 (root buffer 1536 B of 4294967295 B maxStorageBufferRange; ROOT_CAP=256 = 12288 B)
+[OctreeRaymarchRenderer] RM_MAX_ROOTS=32 must match RM_MAX_ROOTS in shaders/includes/octree/RaymarchPrelude.glsl; rebuild the shaders after changing either side (T7)
+[OctreeRaymarchRenderer] pipeline variant d593c315df4ff0ae (shaders/renderer/Fullscreen.vert.spv 1168 B, shaders/renderer/octree/OctreeRaymarchTelemetry.frag.spv 833476 B, shaders/renderer/octree/OctreeRaymarchTrace.frag.spv 740088 B, shaders/renderer/octree/OctreeRaymarchShade.frag.spv 1859560 B, shaders/renderer/octree/OctreeRaymarchWaterShade.frag.spv 1665280 B, shaders/computation/octree/OctreeDerive.comp.spv 31520 B); snapshot it with scripts/pipeline_cache_snapshot.sh save-variant after the first warm run
+[OctreeRaymarchRenderer] primary march step budget 1024 (default 1024, VULKAN_PRIMARY_STEPS range [64, 1024])
+[OctreeRaymarchRenderer] exact optimizations flags=483 (rootIntervalReuse=1 fastChildExit=1 coarseLodSkip=0 batchDescent=0 shadowExact=1 childDispBounds=1 primaryFrustumMask=1 primarySkyClear=1) shadeDepthReject=1
+[OctreeRaymarchRenderer] visibility map enabled=1 opacityThreshold=0.995 opacityLayers=8 weightEpsilon=0.000244141 stats=0
+[OctreeRaymarchRenderer] unified ray transport flags=0 (bits: 1 unified, 2 adaptive-medium, 4 interval-merge, 8 contribution) mediumSteps=8 contributionEpsilon=0.01
+[OctreeRaymarchRenderer] SVSO shared cache 16384 entries x 40 B x 3 slots = 1920 KiB (cleared per frame use)
+[OctreeRaymarchRenderer] march-telemetry pipeline deferred (compiled only for the march-telemetry debug views)
+[OctreeRaymarchRenderer] compiling split traversal pipeline (flat)...
+[OctreeRaymarchRenderer] traversal pipeline=0x64a500000064a5 (flat, compiled in 1 ms)
+[OctreeRaymarchRenderer] compiling split shading pipeline (flat)...
+[OctreeRaymarchRenderer] shading pipeline=0x64a700000064a7 (flat, compiled in 7 ms)
+[OctreeRaymarchRenderer] shader variant trace=flat shade=flat live_mode=flat selected (procedural/compressed variants compile asynchronously only when requested; loaded-only frames stay flat)
+[OctreeRaymarchRenderer] visibility map 1280x720 (8 B/px, 3 frames in flight, 21 MiB)
+[RendererUtils::createImage2DWithVma] created image=0x64ac00000064ac name=OctreeRaymarchRenderer: hit record
+[RendererUtils::createImage2DWithVma] created image=0x64ae00000064ae name=OctreeRaymarchRenderer: hit record
+[RendererUtils::createImage2DWithVma] created image=0x64b000000064b0 name=OctreeRaymarchRenderer: hit record
+[RendererUtils::createImage2DWithVma] created image=0x64b200000064b2 name=OctreeRaymarchRenderer: hit record
+[RendererUtils::createImage2DWithVma] created image=0x64b400000064b4 name=OctreeRaymarchRenderer: hit record
+[RendererUtils::createImage2DWithVma] created image=0x64b600000064b6 name=OctreeRaymarchRenderer: hit record
+[RendererUtils::createImage2DWithVma] created image=0x64b800000064b8 name=OctreeRaymarchRenderer: hit record
+[RendererUtils::createImage2DWithVma] created image=0x64ba00000064ba name=OctreeRaymarchRenderer: hit record
+[RendererUtils::createImage2DWithVma] created image=0x64bc00000064bc name=OctreeRaymarchRenderer: hit record
+[OctreeRaymarchRenderer] hit record 1280x720 (48 B/px, 3 frames in flight)
+[OctreeRaymarchRenderer] compiling derive compute pipeline...
+[OctreeRaymarchRenderer] derive pipeline=0x64c000000064c0 (compiled in 0 ms)
+[RendererUtils::createImage2DWithVma] created image=0x64ce00000064ce name=VolumetricSunlightRenderer: colour target
+[RendererUtils::createImage2DWithVma] created image=0x64d000000064d0 name=VolumetricSunlightRenderer: history depth target
+[RendererUtils::createImage2DWithVma] created image=0x64d200000064d2 name=VolumetricSunlightRenderer: colour target
+[RendererUtils::createImage2DWithVma] created image=0x64d400000064d4 name=VolumetricSunlightRenderer: history depth target
+[RendererUtils::createImage2DWithVma] created image=0x64d600000064d6 name=VolumetricSunlightRenderer: colour target
+[RendererUtils::createImage2DWithVma] created image=0x64d800000064d8 name=VolumetricSunlightRenderer: history depth target
+[PipelineTiming] scene_pipelines_ready=29150.58 ms
+[PostProcessRenderer] descriptor buffers: 3 frames x 2624 bytes
+[SceneRenderer] initSlottedMode: world 0 maxChunkLod(layer0) / world set — pools sized to worst case
+[SceneRenderer] memory model: sparse binding available (reserved: fixed pre-alloc pools), BDA supported
+[IndirectRenderer::initSlots] maxActiveChunks=1 meshCapacity=1 indirectCommands=1 compactBuf[0].buffer=0x64e900000064e9
+[veg] preallocated: chunks=65536 instances=8388608 (concat 256 MB x2 pairs, placement scratch 80 MB, zero runtime realloc)
+[SceneRenderer] cull-only solid pool: 1 blocks (total 0 MB + 0 MB index, device-local)
+[VideoRenderer] video array bound (8 slots, 1024^2)
+[VegetationRenderer] Impostor pipeline created: 0x27d000000027d
+[SurfaceMapping] initialized gpuStats=0
+[MyApp::setup] Created and initialized SceneRenderer
+[PipelineTiming] first_scene_frame_start=29315.18 ms
+[Weather] season=Summer scroll=1 weather=Partly Cloudy time=Noon snow=0 amount=0 tempC=25 height=1.2 aurora=0 auroraIntensity=1 auroraType=IFS Fractal dust=0 dustDensity=0.35 precip=NoRain rain=0 lightning=0 surfaceWater=1
+[MyApp] atmosphere: enabled=1 rays=1 density=4e-05 distance=2e-06 altitude=0 falloff=0.00166667 scatter=1 strength=0.5 model=physical absorption=1 multiScatter=0.35 skyExposure=1 localFog=0.00018 quality=1 atmSdf=0 atmSdfSurface=solid atmSdfBrush=0 atmSdfPosition=0 atmSdfMask=0 atmSdfMaskThreshold=0.45 atmSdfMaskScale=0.35
+[MyApp] clouds: coverage=0.45/0.35/0.3 shadow=0.75 freezeTime=-1 driftOverride=0 drift=0,0 lowMorph=cumulus scale=1 vertical=0.45 anvil=0
+[MyApp] sky: starMap=1 intensity=1 tilt=62.6 yaw=0 moon=1 az=135 el=22 distanceKm=384400 brightness=1.1
+[MyApp] volumetric sunlight: enabled=0 crepuscular=1 intensity=1 scattering=1 distance=300 density=0.0012 resolution=0.5 samples=48 sunShadows=1 shaft=1/1.5 debug=off
+graphics pipeline created
+[RenderTargetsWidget] Created linearizePipeline=0x652e000000652e layout=0x652b000000652b
+[Camera Setup] Final Position: (-512.0, 2048.0, 0.0)
+[Camera Setup] Forward: (1.000, 0.000, -0.000)
+[GpuProfiler] timestamp stage: ALL_COMMANDS (synchronization2)
+[MyApp::setup] loading scene file 'assets/scenes/wildlife-anatomy-baseline.vkscene' (VULKAN_SCENE)
+[SceneRenderer::diag] pendingDelTotal=0 layers=3 curFrame=2
+[sdf-veg] scene: grassPatches=0 leafClusters=0 pitchPatches=0 containers=0 build=0.009618 ms
+[OctreeRaymarchRenderer] unified ray transport flags=12 (bits: 1 unified, 2 adaptive-medium, 4 interval-merge, 8 contribution) mediumSteps=8 contributionEpsilon=0.01
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=1 proceduralActive=0 debugView=0 traceRequested=0
+[IndirectRenderer::diag] this=0x590c114acca0 meshes.size=0 active=0 numCmds=1 slotActive=0 slotCap=1
+[PostProcess DIAG] views: 0=0x5cb90000005cb9 1=0x5cbb0000005cbb 2=0x645c000000645c 3=0x64660000006466 4=0x64680000006468 7=0x645c000000645c 9=0x5cd10000005cd1 10=0x5cd40000005cd4 11=0x5d5c0000005d5c 12=0x5d5f0000005d5f 13=0x5d820000005d82 14=0x5d850000005d85 sampler=0x64da00000064da
+[SceneManager] scene camera: (2.25, 1.35, 2.3)
+[SceneMaterialController] secondary-SDF pattern materials: catalogue defaults
+[SceneManager] scene far plane: 200
+[frame] 847.503 ms
+LocalScene::loadScene() layers=3
+[WildlifeBaseline] configured layout=single species=common_hawk [Common Buzzard / Buteo buteo] category=Bird behavior=idle scale=1 renderQuality=2 nearLOD=1000 farLOD=4000 maxBodies=2048 bodyLengthMeters=0.56 bodyHeightMeters=0.34 bodyMassKg=1.1 flags[ears=0 tail=1 antlers=0 horns=0 wings=1 canFly=1] styles[body=4 secondary=0 accent=6]
+[WildlifeBaseline] build bodies=8 visible=1 updated=1 reused=0 near=1 mid=0 far=0 capped=0 boundsMin=(-0.308213,0.00277375,-0.505893) boundsMax=(0.29457,0.502598,0.505893)
+[sdf-veg] scene: grassPatches=0 leafClusters=0 pitchPatches=0 containers=0 build=0.013706 ms
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=2 proceduralActive=0 debugView=0 traceRequested=0
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=3 proceduralActive=0 debugView=0 traceRequested=0
+	scene object: neutral studio ground slab (top y=0)
+[LocalScene] raymarch root budget: 2/32 eligible layer(s)
+LocalScene::loadScene Ok! 0.018736s
+[SceneEnvironment] applied authored initialEnvironment for 'wildlife-anatomy-baseline'
+[Weather] climate profile 'mediterranean' attached to scene 'wildlife-anatomy-baseline' dayDuration=24min simulationSpeed=1
+[Weather] season=Spring scroll=0 weather=Partly Cloudy time=Noon snow=0 amount=0 tempC=21.039 height=0.8 aurora=0 auroraIntensity=0 auroraType=IFS Fractal dust=0 dustDensity=0.175 precip=NoRain rain=0 lightning=0 surfaceWater=1
+[MyApp] atmosphere: enabled=1 rays=1 density=1.99212e-05 distance=7.96849e-07 altitude=0 falloff=0.00166667 scatter=0.55 strength=0.5 model=physical absorption=1 multiScatter=0.35 skyExposure=1 localFog=0.00018 quality=1 atmSdf=0 atmSdfSurface=solid atmSdfBrush=0 atmSdfPosition=0 atmSdfMask=0 atmSdfMaskThreshold=0.45 atmSdfMaskScale=0.35
+[MyApp] clouds: coverage=0/0/0 shadow=0 freezeTime=-1 driftOverride=0 drift=0,0 lowMorph=cumulus scale=1 vertical=0.45 anvil=0
+[MyApp] sky: starMap=1 intensity=1.05 tilt=62.6 yaw=0 moon=1 az=105.954 el=-1.86918 distanceKm=384400 brightness=1.1
+[MyApp] volumetric sunlight: enabled=0 crepuscular=1 intensity=1 scattering=1 distance=300 density=0.0012 resolution=0.5 samples=48 sunShadows=1 shaft=1/1.5 debug=off
+[MyApp] volumetric sunlight: enabled=0 crepuscular=1 intensity=1 scattering=1 distance=300 density=0.0012 resolution=0.5 samples=48 sunShadows=1 shaft=1/1.5 debug=off
+[MyApp] volumetric sunlight: enabled=0 crepuscular=1 intensity=1 scattering=1 distance=300 density=0.0012 resolution=0.5 samples=48 sunShadows=1 shaft=1/1.5 debug=off
+[load] impostor upload 0.011062 ms
+[web] serving textures from 'assets/textures' at /textures (list) and /textures/<path>
+[web] serving page from 'web/index.html' (436 bytes, root 'web')
+[web] listening on http://0.0.0.0:8193  (page / + ws /ws)
+[SceneServer] serving on http://localhost:8193/ (ws /ws, health /health), layers=3
+[SceneServer] agent API: /state, /render (png/jpg), JSON over ws text frames
+[memutil] ---- pool utilization (report 22 C1) ----
+[memutil] solid meshes 0/1 (0.0%), vertex 0.0/0.0 MB, index 0.0/0.0 MB
+[memutil] solid debug streams: sdf cubes 0 (buffers lazy), bbox 0 (buffers lazy)
+[memutil] vegetation chunks 0/65536 (0.0%), instances 0/8388608 (0.0%, 0.0 of 256 MB), pending chunks 0
+[memutil] texture arrays 'main': 1024x1024 x 158 layers x 5 maps: 3067 / 4213 MB used (73% layers)
+[memutil]   albedo 843, normal 843, bump 843, roughness 843, ao 843 MB allocated
+[MyApp] content ready: expected chunk events=0 (file)
+[MyApp::loadSceneFromFile] Scene tessellation complete
+[LocalScene] SDF raymarch root cube (layer 0 'Opaque'): min=(-16, -16, -16) size=32
+[LocalScene] SDF raymarch surface AABB (layer 0 'Opaque'): min=(-16, -16, -16) max=(16, 0, 16)
+[LocalScene] SDF raymarch layer 0 'Opaque': 957 nodes (slice)
+[LocalScene] SDF raymarch table: 957 nodes across 1 terrain layer(s); units=2 (VULKAN_TABLE_BUILD_UNITS unset) build=1.13493 ms; surfaceSeen=956 pruned=0 solidChildren=0 emptyChildren=300 maxDepth=5 infCornerNodes=0
+[Atmosphere] LUT baked quality=Medium effective=16x12x12 steps=8 memory=327680 B
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=4 proceduralActive=0 debugView=0 traceRequested=0
+[LocalScene] SDF region table: 1257 nodes (region 288 x 34 x 288 m)
+[SurfaceWater] region table rebuilt: 1257 nodes, window 256 x 256 m, cells 65536
+[IndirectRenderer::diag] this=0x590c114acca0 meshes.size=0 active=0 numCmds=1 slotActive=0 slotCap=1
+[SceneRenderer::diag] pendingDelTotal=0 layers=3 curFrame=0
+[OctreeRaymarchRenderer] revision 1 shared: 957 nodes, 1 roots, 1 pool entries, upload=full 410.486 ms (scan 0.002595 ms, submit 410.247 ms, node gather 0.087616 MB, root 0.046875 KB, copy 0 MB)
+[OctreeRaymarchRenderer] budget revision=1 roots=1/32 (3.1%) nodes=957/7340032 (0.0%)
+[raymarch] published revision 1: 957 nodes, build 1.14247 ms (full), publish 410.632 ms (upload 410.617 ms), samples pending
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=5 proceduralActive=0 debugView=0 traceRequested=0
+[frame] 622.432 ms
+[veg] raymarch placement: samples=0 chunks=0/0 grassPatches=0 sampledPatches=0 queued=0 (SDF grass mode: bladed placement skipped)
+[raymarch] samples revision 1: 0 samples, sample 1.26365 ms (full), buckets 0
+[sdf-veg] scene: grassPatches=0 leafClusters=0 pitchPatches=0 containers=0 build=0.00553 ms
+[SurfaceMapping] built mode=SDF Surface-Following revision=1 seeds=1 charts=0 words=11 gridCells=8 time=0.313877 ms seedCell=36 seedGrid=2x2x2 gridMin=(-36,-36,-36)
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=6 proceduralActive=0 debugView=0 traceRequested=0
+[IndirectRenderer::diag] this=0x590c114acca0 meshes.size=0 active=0 numCmds=1 slotActive=0 slotCap=1
+[SceneRenderer::diag] pendingDelTotal=0 layers=3 curFrame=2
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=7 proceduralActive=0 debugView=0 traceRequested=0
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=8 proceduralActive=0 debugView=0 traceRequested=0
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=9 proceduralActive=0 debugView=0 traceRequested=0
+[frame] 493.262 ms
+[SceneRenderer::diag] pendingDelTotal=0 layers=3 curFrame=2
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=10 proceduralActive=0 debugView=0 traceRequested=0
+[IndirectRenderer::diag] this=0x590c114acca0 meshes.size=0 active=0 numCmds=1 slotActive=0 slotCap=1
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=11 proceduralActive=0 debugView=0 traceRequested=0
+[frame] 2942.83 ms
+[SceneRenderer::diag] pendingDelTotal=0 layers=3 curFrame=1
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=12 proceduralActive=0 debugView=0 traceRequested=0
+[IndirectRenderer::diag] this=0x590c114acca0 meshes.size=0 active=0 numCmds=1 slotActive=0 slotCap=1
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=13 proceduralActive=0 debugView=0 traceRequested=0
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=14 proceduralActive=0 debugView=0 traceRequested=0
+[05:01:15] [frame] frame-slot fence wait 615.342 ms
+[submission] recent queue submissions (oldest first, wall=SysClock):
+[submission]   seq=23078 t=241200057ms wall=1798866067s tag=single
+[submission]   seq=23079 t=241200057ms wall=1798866067s tag=single
+[submission]   seq=23080 t=241200058ms wall=1798866067s tag=single
+[submission]   seq=23081 t=241200058ms wall=1798866067s tag=single
+[submission]   seq=23082 t=241200058ms wall=1798866067s tag=single
+[submission]   seq=23083 t=241200059ms wall=1798866067s tag=single
+[submission]   seq=23084 t=241200059ms wall=1798866067s tag=single
+[submission]   seq=23085 t=241200108ms wall=1798866067s tag=frame
+[submission]   seq=23086 t=241200111ms wall=1798866067s tag=frame
+[submission]   seq=23087 t=241200157ms wall=1798866067s tag=frame
+[submission]   seq=23088 t=241200160ms wall=1798866067s tag=frame
+[submission]   seq=23089 t=241200160ms wall=1798866067s tag=frame
+[submission]   seq=23090 t=241200810ms wall=1798866067s tag=frame
+[submission]   seq=23091 t=241200810ms wall=1798866067s tag=single
+[submission]   seq=23092 t=241200811ms wall=1798866067s tag=frame
+[submission]   seq=23093 t=241200828ms wall=1798866067s tag=async-q
+[submission]   seq=23094 t=241200829ms wall=1798866067s tag=async-q
+[submission]   seq=23095 t=241200853ms wall=1798866067s tag=async-q
+[submission]   seq=23096 t=241200853ms wall=1798866067s tag=async-q
+[submission]   seq=23097 t=241200853ms wall=1798866067s tag=async-q
+[submission]   seq=23098 t=241200854ms wall=1798866067s tag=async-q
+[submission]   seq=23099 t=241200854ms wall=1798866067s tag=async-q
+[submission]   seq=23100 t=241200855ms wall=1798866067s tag=async-q
+[submission]   seq=23101 t=241200856ms wall=1798866067s tag=frame
+[submission]   seq=23102 t=241201677ms wall=1798866068s tag=async-q
+[submission]   seq=23103 t=241201678ms wall=1798866068s tag=async-q
+[submission]   seq=23104 t=241201683ms wall=1798866068s tag=async-q
+[submission]   seq=23105 t=241201683ms wall=1798866068s tag=async-q
+[submission]   seq=23106 t=241201684ms wall=1798866068s tag=async-q
+[submission]   seq=23107 t=241201684ms wall=1798866068s tag=async-q
+[submission]   seq=23108 t=241201684ms wall=1798866068s tag=async-q
+[submission]   seq=23109 t=241201686ms wall=1798866068s tag=async-q
+[submission]   seq=23110 t=241201686ms wall=1798866068s tag=frame
+[submission]   seq=23111 t=241201688ms wall=1798866068s tag=async-q
+[submission]   seq=23112 t=241201689ms wall=1798866068s tag=async-q
+[submission]   seq=23113 t=241201690ms wall=1798866068s tag=async-q
+[submission]   seq=23114 t=241201691ms wall=1798866068s tag=async-q
+[submission]   seq=23115 t=241201691ms wall=1798866068s tag=async-q
+[submission]   seq=23116 t=241201691ms wall=1798866068s tag=async-q
+[submission]   seq=23117 t=241201692ms wall=1798866068s tag=async-q
+[submission]   seq=23118 t=241201693ms wall=1798866068s tag=async-q
+[submission]   seq=23119 t=241201694ms wall=1798866068s tag=frame
+[submission]   seq=23120 t=241201796ms wall=1798866068s tag=single
+[submission]   seq=23121 t=241202629ms wall=1798866069s tag=single
+[submission]   seq=23122 t=241202636ms wall=1798866069s tag=single
+[submission]   seq=23123 t=241202636ms wall=1798866069s tag=single
+[submission]   seq=23124 t=241202638ms wall=1798866069s tag=single
+[submission]   seq=23125 t=241202639ms wall=1798866069s tag=single
+[submission]   seq=23126 t=241202639ms wall=1798866069s tag=single
+[submission]   seq=23127 t=241202640ms wall=1798866069s tag=single
+[submission]   seq=23128 t=241202642ms wall=1798866069s tag=async-q
+[submission]   seq=23129 t=241202643ms wall=1798866069s tag=async-q
+[submission]   seq=23130 t=241202644ms wall=1798866069s tag=async-q
+[submission]   seq=23131 t=241202645ms wall=1798866069s tag=async-q
+[submission]   seq=23132 t=241202645ms wall=1798866069s tag=async-q
+[submission]   seq=23133 t=241202646ms wall=1798866069s tag=async-q
+[submission]   seq=23134 t=241202646ms wall=1798866069s tag=frame
+[submission]   seq=23135 t=241202648ms wall=1798866069s tag=single
+[submission]   seq=23136 t=241203061ms wall=1798866070s tag=async-q
+[submission]   seq=23137 t=241203062ms wall=1798866070s tag=async-q
+[submission]   seq=23138 t=241203065ms wall=1798866070s tag=async-q
+[submission]   seq=23139 t=241203066ms wall=1798866070s tag=async-q
+[submission]   seq=23140 t=241203067ms wall=1798866070s tag=async-q
+[submission]   seq=23141 t=241203269ms wall=1798866070s tag=async-q
+[submission]   seq=23142 t=241203269ms wall=1798866070s tag=frame
+[submission]   seq=23143 t=241203867ms wall=1798866070s tag=async-q
+[submission]   seq=23144 t=241203869ms wall=1798866070s tag=async-q
+[submission]   seq=23145 t=241203872ms wall=1798866070s tag=async-q
+[submission]   seq=23146 t=241203873ms wall=1798866070s tag=async-q
+[submission]   seq=23147 t=241203874ms wall=1798866070s tag=async-q
+[submission]   seq=23148 t=241203875ms wall=1798866070s tag=async-q
+[submission]   seq=23149 t=241203876ms wall=1798866070s tag=frame
+[submission]   seq=23150 t=241203882ms wall=1798866070s tag=async-q
+[submission]   seq=23151 t=241203883ms wall=1798866070s tag=async-q
+[submission]   seq=23152 t=241203887ms wall=1798866070s tag=async-q
+[submission]   seq=23153 t=241203888ms wall=1798866070s tag=async-q
+[submission]   seq=23154 t=241203890ms wall=1798866070s tag=async-q
+[submission]   seq=23155 t=241203891ms wall=1798866070s tag=async-q
+[submission]   seq=23156 t=241203892ms wall=1798866070s tag=frame
+[submission]   seq=23157 t=241203896ms wall=1798866070s tag=async-q
+[submission]   seq=23158 t=241203897ms wall=1798866070s tag=async-q
+[submission]   seq=23159 t=241203899ms wall=1798866070s tag=async-q
+[submission]   seq=23160 t=241203900ms wall=1798866070s tag=async-q
+[submission]   seq=23161 t=241203901ms wall=1798866070s tag=async-q
+[submission]   seq=23162 t=241203901ms wall=1798866070s tag=async-q
+[submission]   seq=23163 t=241203902ms wall=1798866070s tag=frame
+[submission]   seq=23164 t=241204384ms wall=1798866071s tag=async-q
+[submission]   seq=23165 t=241204385ms wall=1798866071s tag=async-q
+[submission]   seq=23166 t=241204389ms wall=1798866071s tag=async-q
+[submission]   seq=23167 t=241204390ms wall=1798866071s tag=async-q
+[submission]   seq=23168 t=241204392ms wall=1798866071s tag=async-q
+[submission]   seq=23169 t=241204393ms wall=1798866071s tag=async-q
+[submission]   seq=23170 t=241204394ms wall=1798866071s tag=frame
+[submission]   seq=23171 t=241204886ms wall=1798866071s tag=async-q
+[submission]   seq=23172 t=241204887ms wall=1798866071s tag=async-q
+[submission]   seq=23173 t=241204889ms wall=1798866071s tag=async-q
+[submission]   seq=23174 t=241204890ms wall=1798866071s tag=async-q
+[submission]   seq=23175 t=241204892ms wall=1798866071s tag=async-q
+[submission]   seq=23176 t=241204892ms wall=1798866071s tag=async-q
+[submission]   seq=23177 t=241204893ms wall=1798866071s tag=frame
+[submission]   seq=23178 t=241205405ms wall=1798866072s tag=async-q
+[submission]   seq=23179 t=241205406ms wall=1798866072s tag=async-q
+[submission]   seq=23180 t=241205409ms wall=1798866072s tag=async-q
+[submission]   seq=23181 t=241205410ms wall=1798866072s tag=async-q
+[submission]   seq=23182 t=241205411ms wall=1798866072s tag=async-q
+[submission]   seq=23183 t=241205412ms wall=1798866072s tag=async-q
+[submission]   seq=23184 t=241205414ms wall=1798866072s tag=frame
+[submission]   seq=23185 t=241207839ms wall=1798866074s tag=async-q
+[submission]   seq=23186 t=241207840ms wall=1798866074s tag=async-q
+[submission]   seq=23187 t=241207840ms wall=1798866074s tag=async-q
+[submission]   seq=23188 t=241207841ms wall=1798866074s tag=async-q
+[submission]   seq=23189 t=241207841ms wall=1798866074s tag=async-q
+[submission]   seq=23190 t=241207841ms wall=1798866074s tag=async-q
+[submission]   seq=23191 t=241207842ms wall=1798866074s tag=frame
+[submission]   seq=23192 t=241207843ms wall=1798866074s tag=async-q
+[submission]   seq=23193 t=241207843ms wall=1798866074s tag=async-q
+[submission]   seq=23194 t=241207844ms wall=1798866074s tag=async-q
+[submission]   seq=23195 t=241207844ms wall=1798866074s tag=async-q
+[submission]   seq=23196 t=241207844ms wall=1798866074s tag=async-q
+[submission]   seq=23197 t=241207845ms wall=1798866074s tag=async-q
+[submission]   seq=23198 t=241207845ms wall=1798866074s tag=frame
+[submission]   seq=23199 t=241207846ms wall=1798866074s tag=async-q
+[submission]   seq=23200 t=241207846ms wall=1798866074s tag=async-q
+[submission]   seq=23201 t=241207847ms wall=1798866074s tag=async-q
+[submission]   seq=23202 t=241207847ms wall=1798866074s tag=async-q
+[submission]   seq=23203 t=241207847ms wall=1798866074s tag=async-q
+[submission]   seq=23204 t=241207848ms wall=1798866074s tag=async-q
+[submission]   seq=23205 t=241207848ms wall=1798866074s tag=frame
+[stall] pool 0 timestamps:
+[stall]   octree-traversal DONE  start=24076554954004 end=24076558232168
+[stall]   octree-shading DONE  start=24076558290984 end=24076613166548
+[stall]   octree-shade-solid DONE  start=24076558290992 end=24076613166532
+[stall]   octree-shade-water DONE  start=24076613166536 end=24076613166544
+[stall]   sky DONE  start=24076558254400 end=24076558290972
+[stall]   solid DONE  start=24076558290980 end=24076613166580
+[stall]   vegetation DONE  start=24076103134239 end=24076103134551
+[stall]   post DONE  start=24076613207044 end=24076613366292
+[stall]   imgui  idle  start=0 end=0
+[stall]   video  idle  start=0 end=0
+[stall]   sdf DONE  start=24076613204616 end=24076613204856
+[stall]   cull DONE  start=24076554799820 end=24076554800548
+[stall]   brush DONE  start=24076554836848 end=24076554841696
+[stall]   cards DONE  start=24076613166568 end=24076613166572
+[stall]   impostors DONE  start=24076613166556 end=24076613166560
+[stall]   surface-water-ground  idle  start=0 end=0
+[stall]   surface-water-rain  idle  start=0 end=0
+[stall]   surface-water-accumulate DONE  start=24076554921936 end=24076554934160
+[stall]   surface-water-redistribute DONE  start=24076554935516 end=24076554953560
+[stall] pool 1 timestamps:
+[stall]   octree-traversal DONE  start=24076696248819 end=24076706312884
+[stall]   octree-shading DONE  start=24076706951524 end=24076763465900
+[stall]   octree-shade-solid DONE  start=24076706951599 end=24076763465884
+[stall]   octree-shade-water DONE  start=24076763465888 end=24076763465896
+[stall]   sky DONE  start=24076706531324 end=24076706951379
+[stall]   solid DONE  start=24076706951449 end=24076763465932
+[stall]   vegetation DONE  start=24076147649142 end=24076147649506
+[stall]   post DONE  start=24076763482780 end=24076763643292
+[stall]   imgui DONE  start=24076783167440 end=24076783167444
+[stall]   video  idle  start=0 end=0
+[stall]   sdf DONE  start=24076763481020 end=24076763481284
+[stall]   cull DONE  start=24076695208684 end=24076695217499
+[stall]   brush DONE  start=24076695255894 end=24076695303574
+[stall]   cards DONE  start=24076763465920 end=24076763465924
+[stall]   impostors DONE  start=24076763465908 end=24076763465912
+[stall]   surface-water-ground  idle  start=0 end=0
+[stall]   surface-water-rain  idle  start=0 end=0
+[stall]   surface-water-accumulate DONE  start=24076696144879 end=24076696183814
+[stall]   surface-water-redistribute DONE  start=24076696187164 end=24076696247859
+[stall] pool 2 timestamps:
+[stall]   octree-traversal STUCK  start=24076783313645 end=0
+[stall]   octree-shading  idle  start=0 end=0
+[stall]   octree-shade-solid  idle  start=0 end=0
+[stall]   octree-shade-water  idle  start=0 end=0
+[stall]   sky  idle  start=0 end=0
+[stall]   solid  idle  start=0 end=0
+[stall]   vegetation DONE  start=24076049442783 end=24076049443179
+[stall]   post DONE  start=24076534432664 end=24076534579396
+[stall]   imgui DONE  start=24076554798356 end=24076554798364
+[stall]   video  idle  start=0 end=0
+[stall]   sdf DONE  start=24076534430976 end=24076534431268
+[stall]   cull DONE  start=24076783168908 end=24076783169556
+[stall]   brush DONE  start=24076783206349 end=24076783210829
+[stall]   cards  idle  start=0 end=0
+[stall]   impostors  idle  start=0 end=0
+[stall]   surface-water-ground  idle  start=0 end=0
+[stall]   surface-water-rain  idle  start=0 end=0
+[stall]   surface-water-accumulate DONE  start=24076783283713 end=24076783295477
+[stall]   surface-water-redistribute DONE  start=24076783296625 end=24076783313249
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=15 proceduralActive=0 debugView=0 traceRequested=0
+[LocalScene] SDF region table: 1257 nodes (region 288 x 34 x 288 m)
+[SurfaceWater] region table rebuilt: 1257 nodes, window 256 x 256 m, cells 65536
+[frame] 3672.83 ms
+[SceneRenderer::diag] pendingDelTotal=0 layers=3 curFrame=2
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=16 proceduralActive=0 debugView=0 traceRequested=0
+[IndirectRenderer::diag] this=0x590c114acca0 meshes.size=0 active=0 numCmds=1 slotActive=0 slotCap=1
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=17 proceduralActive=0 debugView=0 traceRequested=0
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=18 proceduralActive=0 debugView=0 traceRequested=0
+[LocalScene] SDF region table: 1257 nodes (region 288 x 34 x 288 m)
+[SurfaceWater] region table rebuilt: 1257 nodes, window 256 x 256 m, cells 65536
+[frame] 2827.51 ms
+[SceneRenderer::diag] pendingDelTotal=0 layers=3 curFrame=2
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=19 proceduralActive=0 debugView=0 traceRequested=0
+[IndirectRenderer::diag] this=0x590c114acca0 meshes.size=0 active=0 numCmds=1 slotActive=0 slotCap=1
+[OctreeRaymarchRenderer] SVSO local=0 sharedCache=0 maxDepth=3 maxNodes=64 minCell=0.1 strategy=0 detailedStats=0 materialRevision=20 proceduralActive=0 debugView=0 traceRequested=0
