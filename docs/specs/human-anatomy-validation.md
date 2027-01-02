@@ -76,10 +76,11 @@ combined-field word/BVH counts and measured CPU mirror candidate/query costs.
 0.20) and sanitizes every modifier to 0.2--2.5 (non-finite → 1.0).
 `totalThicknessMm()` includes the regional `thickness` scale. All fields
 serialize under `skin` / identifier-keyed `skin.regions` (current anatomy
-schema `2`, migrated from legacy schema `1` positional arrays through
-`CharacterAnatomySchema`), older documents receive the defaults for missing
-fields, and every field participates in the versioned canonical
-`contentHash()`; see [`human-anatomy-persistence.md`](human-anatomy-persistence.md).
+schema `3`, migrated from legacy schema `1`/`2` through
+`CharacterAnatomySchema`; schema `3` adds persistent `generation` metadata),
+older documents receive the defaults for missing fields, and every field
+participates in the versioned canonical `contentHash()`; see
+[`human-anatomy-persistence.md`](human-anatomy-persistence.md).
 `SkinParameters::wrinkleField()` now uses explicit anatomical crease families
 with local masks, coherent value-noise warp/patch modulation and `tension`
 scaling, returns zero without physical drivers, and keeps `wrinkleDepthAt()`

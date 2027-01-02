@@ -70,6 +70,17 @@ serialization, canonical JSON/versioned hash transition and CPU verification;
 logs live under `logs/human-anatomy-persistence/` and the compiled PDF under
 `logs/reports/human-anatomy-persistence/`.
 
+## Human population reference and variation report (2 January 2027)
+
+The Task 03 implementation report
+[`../human_population_reference_and_variation.tex`](../human_population_reference_and_variation.tex)
+documents the population reference data model, ANSUR II provenance/licences,
+deterministic correlated sampling, anatomical mapping/constraints, schema-3
+persistence/migrations/regeneration, statistical tests and limitations; logs
+live under `logs/human-population-variation/` and the compiled PDF under
+`logs/reports/human-population-variation/`. No GPU rendering/visual validation
+was performed (CPU-only task).
+
 The RenderDoc folder also keeps its committed report inputs:
 `renderdoc/data/` (capture/table extracts), `renderdoc/figures/` (report
 figures and screenshots) and `renderdoc/tools/` (reproducible parsers, chart

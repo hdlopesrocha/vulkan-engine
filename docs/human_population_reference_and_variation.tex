@@ -1,0 +1,734 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=fullflexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{A}{>{\raggedright\arraybackslash}p{3.2cm}}
+\newcolumntype{B}{>{\raggedright\arraybackslash}p{4.2cm}}
+\newcolumntype{C}{>{\raggedright\arraybackslash}p{1.4cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Population Reference Profiles and\\ Deterministic Individual Variation}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Population Reference Profiles and Deterministic Individual Variation}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Summary and scope}
+\label{sec:summary}
+
+This report records TASK 03, the statistical foundation of the Human
+Biological Diversity System, implemented on baseline \code{efd803d4}
+(``anatomy: add character anatomy persistence and migration foundation'',
+Task 02). The work adds optional, documented population reference datasets,
+explicit marginal/correlation validation, deterministic correlated sampling
+and a deterministic individual variation generator that produces the existing
+\code{CharacterAnatomyProfile} rather than a second anatomy system. The
+strict non-goals were preserved: no ethnicity-specific skeleton presets, no
+race/ethnicity field or classification, no new skin chromophore/undertone
+parameters, no skin shader/GPU sidecar changes, no lesions/scars/moles, no
+age-driven skin geometry, no new skeletal geometry subsystem, no Human
+Character Studio UI redesign, no bulk character generation, no ML runtime and
+no Task 04 dermatology work. Existing Male/Female/Custom skeletal presets are
+unchanged and the neutral/custom path needs no cohort.
+
+\paragraph{Deliverables.}
+\begin{enumerate}
+\item \textbf{Statistical data model} in \fpath{src/core/character/}:
+\code{ReferenceTraitDistribution} (normal, bounded/truncated-normal and
+empirical-quantile marginals), \code{ReferenceCorrelationMatrix}
+(dimensions/unique ids/finite/unit-diagonal/symmetry/PSD validation),
+\code{ReferenceDatasetMetadata} (id/version/citation/cohort/units/licence/
+provenance/limitations/source SHA-256), \code{ReferenceDataset}
+(deterministic JSON/canonical hash), \code{ReferenceDatasetLibrary}
+(explicit immutable collection) and measured/derived/fallback/unsupported
+\code{ReferenceParameterCoverage}.
+\item \textbf{Deterministic correlated sampling}: request-owned
+\code{DeterministicPrng} (SplitMix64-seeded xoshiro256**) and
+\code{CorrelatedReferenceSampler} (Gaussian copula, sorted trait order,
+cached immutable Cholesky factor with deterministic eigen fallback,
+conditional sampling for fixed traits, variation intensity, no global state,
+const and thread-safe).
+\item \textbf{Individual variation generator}: \code{IndividualVariationRequest}
+and \code{IndividualVariationGenerator} (dataset id optional, explicit seed,
+variation intensity, optional age/stature/BMI, explicit overrides; neutral/
+custom path, deterministic anatomical hard-constraint rejection; no fabricated
+data for missing systems; single-source limb scaling).
+\item \textbf{Two real reference datasets}: compact ANSUR II 2012 U.S. Army
+male/female working-database summaries in
+\fpath{assets/anatomy/reference/ansur2-male.json} and
+\fpath{ansur2-female.json}, generated reproducibly by
+\fpath{scripts/generate_ansur_reference.py} from the public-domain CSVs with
+full source SHA-256/citation/licence/cohort/limitation metadata.
+\item \textbf{Persistence schema 3}: explicit unchanged v1$\to$2, new
+v2$\to$3, missing/1$\to$2$\to$3, future rejection, failed-migration
+atomicity, persistent \code{CharacterVariationMetadata} under
+\code{generation}, canonical JSON/content-hash inclusion, deterministic
+regeneration from metadata, and existing scene/skin-sidecar compatibility.
+\item \textbf{Tests, report and documentation}: new
+\fpath{tests/human_population_variation_test.cpp} (261 checks) plus updated
+\fpath{tests/human_anatomy_persistence_test.cpp} (482 checks), folder
+README/API, new spec \fpath{docs/specs/human-population-reference-variation.md},
+updated persistence spec, handbook module map/chapters/decision register,
+assets README and this compiled PDF.
+\end{enumerate}
+
+\paragraph{Verification scope.}
+All validation in this task is CPU-only: dataset integrity/statistics,
+anatomical profile/skeleton/CPU geometry validation, persistence and build/
+handbook compilation. No headless rendering or GPU visual capture was run, so
+no GPU visual/Maximum-mode claim is made.
+
+\section{Statistical data model}
+\label{sec:model}
+
+All statistical types live in the Vulkan-free tier-0
+\fpath{src/core/character/} library and are independent of rendering, the GPU
+skin sidecar and UI.
+
+\subsection{Explicit marginal distributions}
+
+\code{ReferenceTraitDistribution} stores \code{id}, SI \code{unit}, measurement
+\code{definition}, explicit \code{type}, \code{mean},
+\code{standardDeviation}, observed \code{minObserved}/\code{maxObserved},
+\code{sampleSize} and (for empirical marginals) a quantile table of
+(likelihood, value) pairs. Validation rejects empty ids/units/definitions,
+non-finite summaries, non-positive SD or sample size, invalid observed ranges
+or mean outside the observed range, missing quantiles, probabilities not
+spanning 0..1, non-increasing probabilities, non-monotone values and values
+outside observed bounds. Three models are supported and exercised by the
+initial datasets:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{A Y}
+\toprule
+Type & Definition / inverse CDF \\
+\midrule
+\code{Normal} & $Q(u)=\mu+\sigma\Phi^{-1}(u)$ with an Acklam rational inverse
+normal CDF; observed min/max are provenance metadata, not sampling bounds. \\
+\code{Bounded} & Truncated normal on $[\min,\max]$:
+$Q(u)=F^{-1}_{\mathrm{trunc}}(u)$, obtained by mapping
+$u\in[0,1]$ into the truncated CDF interval and clamping only at numerical
+epsilon; all samples stay inside observed support. \\
+\code{EmpiricalQuantile} & Piecewise-linear interpolation over the stored
+(probability, value) table; requires p=0 and p=1 endpoints so no tail behavior
+is extrapolated. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The class also exposes the forward CDF, latent-normal conversion
+(\code{valueFromLatent}/\code{latentFromValue}), deterministic normal
+quantile/CDF helpers and \code{standardErrorOfMean()}. No distribution is
+silently coerced to Gaussian; no missing summary is invented.
+
+\subsection{Correlation/covariance model}
+
+\code{ReferenceCorrelationMatrix} stores a row-major matrix plus parameter
+ids and validates: non-empty parameter list, unique ids, square dimensions
+matching ids, finite values in $[-1,1]$, unit diagonal, symmetry
+($|\rho_{ij}-\rho_{ji}|\le 10^{-9}$) and positive-semidefiniteness via a
+deterministic cyclic Jacobi eigendecomposition (minimum eigenvalue
+$\ge -10^{-8}$). Invalid matrices fail validation rather than being
+replaced/jittered. Because traits use different units (metres, BMI), datasets
+store a dimensionless correlation matrix rather than a unit-dependent
+covariance matrix; a covariance matrix is reconstructed internally only when
+needed for decomposition after scaling by trait SDs.
+
+\subsection{Partial coverage and non-fabrication}
+
+\code{ReferenceParameterCoverage} classifies each existing profile target as:
+\code{Measured} (direct dataset trait assigned to the field),
+\code{Derived} (documented ratio/scale/BMI-proxy computation from measured
+traits), \code{Fallback} (dataset has no trait; explicit engine neutral default
+kept) or \code{Unsupported} (dataset class cannot support the domain, e.g.\
+skin/dermatology or facial soft tissue; existing defaults/overrides kept).
+The generator works with incomplete datasets: absent traits simply skip their
+mapping and use defaults, and the coverage report lists every supported,
+fallback and unsupported target.\footnote{The synthetic three-trait test
+fixture verifies generation with none of the stature/shoulder/etc.\ traits
+present; it still validates because fallbacks are explicit.}
+
+\section{Reference datasets: provenance, licences and definitions}
+\label{sec:datasets}
+
+\subsection{Selected real source}
+
+Only real, traceable, redistributable data was bundled:
+\begin{itemize}
+\item \textbf{Source:} 2012 US Army Anthropometric Survey (ANSUR II) working
+databases, U.S. Army Natick Soldier Research, Development and Engineering
+Center (NSRDEC). Citation: Gordon, C.C., Blackwell, C.L., Bradtmiller, B.,
+Parham, J.L., Barrientos, P., Paquette, S.P., Corner, B.D., Carson, J.M.,
+Venezia, J.C., Rockwell, B.M., Mucher, M., and Kristensen, S. (2014),
+\emph{2012 Anthropometric Survey of U.S. Army Personnel: Methods and Summary
+Statistics}, Technical Report NATICK/TR-15/007 (stable report copy:
+\url{https://apps.dtic.mil/sti/tr/pdf/ADA611869.pdf}; dataset page:
+\url{https://www.openlab.psu.edu/datasets/ansur2/}).
+\item \textbf{Samples:} male working database $n=4{,}082$ (age 17--58, mean
+30.16) and female working database $n=1{,}986$ (age 17--58, mean 28.94).
+The working databases are stratified to the 2012 Total Army (Active Duty,
+National Guard, Army Reserve); they are \emph{not} representative of the U.S.
+civilian population, later Army cohorts or other national populations. The
+source explicitly warns not to pool male and female databases; separate
+datasets are therefore provided and no combined cohort exists.
+\item \textbf{Licence:} U.S. Government work, approved for public release with
+unlimited distribution (public domain) per the ANSUR II memorandum
+(NATICK, 14 April 2017) and the Defense Centers for Public Health database
+page. The original CSVs were retrieved 2 January 2027 from
+\url{https://tools.openlab.psu.edu/publicData/ANSUR_II_MALE_Public.csv}
+(SHA-256 \code{0547aea0170e5293de519389981135e75803f02e6d40c77ace740decc0caac64})
+and
+\url{https://tools.openlab.psu.edu/publicData/ANSUR_II_FEMALE_Public.csv}
+(SHA-256 \code{ed7e800aa97a4d42f8286b988be2fe1883a2e789588169db959864b707d1757a}).
+No race/ethnicity column is read or used by the generator.
+\item \textbf{Conversions/normalisation:} ANSUR lengths are millimetres
+(converted to metres by /1000); the CSV column named \code{weightkg} is
+hectograms, converted to kg by /10 (consistent with the release notes);
+derived traits are \code{ribcageLength} = suprasternale height -- tenth-rib
+height, \code{thighLinkLength} = trochanterion height -- lateral femoral
+epicondyle height (ANSUR D29), and \code{bmiKgM2} = kg / stature$^2$.
+\item \textbf{Bundled files:} compact summary JSON only (approximately 50\,KB
+each; 2,842 lines); raw CSVs are not committed. The JSON files record source
+URL, SHA-256, retrieval date, citation, institution, year, cohort/age/sex/
+sampling, units, conversions, licence/licence URL, provenance and limitations.
+Dataset generator script SHA-256:
+\code{16d5c433bb1b39eb38c4e62a57474b2ddffb939af01d0e42d9cd1f73e650975f};
+bundled dataset SHA-256 (male):
+\code{f3642cf4dae13e302b92d89af5c342c4d3ba80f0ee00817742c3d4206061e7a9}
+(female):
+\code{aebe7bc55b971d45310a8732dd743b651682fd432fdc5445e4fa6430cdf5d3e1}.
+\end{itemize}
+
+\subsection{Twenty SI traits (identical definitions in both cohorts)}
+
+Trait unit for all dimensional traits is metres; \code{bmiKgM2} is
+kg/m$^2$. Source column numbers follow the ANSUR II report; derived columns
+are marked ``derived''. Distribution types: 9 normal, 6 bounded, 5 empirical
+quantile per dataset.
+
+\small
+\begin{longtable}{B C C >{\raggedright\arraybackslash}p{7.6cm}}
+\toprule
+Trait id & Unit & Type & Measurement definition / source column \\
+\midrule
+\endhead
+\code{stature} & m & normal & Stature, standing height floor to vertex (ANSUR 75). \\
+\code{biacromialBreadth} & m & normal & Bi-acromial breadth, right--left acromion landmarks (ANSUR 8). \\
+\code{chestBreadth} & m & normal & Transverse chest breadth at chest level (ANSUR 24). \\
+\code{chestDepth} & m & empirical & Anteroposterior torso depth at chest level (ANSUR 25). \\
+\code{waistBreadth} & m & empirical & Transverse breadth at waist/omphalion level (ANSUR 87). \\
+\code{waistDepth} & m & empirical & Anteroposterior depth at waist/omphalion level (ANSUR 88). \\
+\code{hipBreadth} & m & empirical & Maximum breadth across hips/buttocks (ANSUR 50). \\
+\code{bicristalBreadth} & m & normal & Bi-cristal/bi-iliac breadth between iliocristale landmarks (ANSUR 10). \\
+\code{ribcageLength} & m & normal & Derived vertical thoracic span: suprasternale height (ANSUR 77) minus tenth-rib height (ANSUR 78). \\
+\code{shoulderElbowLength} & m & normal & Acromion-to-radiale surface distance (ANSUR 69). \\
+\code{forearmLength} & m & bounded & Radiale-to-stylion surface distance (ANSUR 67). \\
+\code{handLength} & m & bounded & Wrist crease to middle fingertip (ANSUR 44). \\
+\code{thighLinkLength} & m & bounded & Derived ANSUR D29: trochanterion height (ANSUR 83) minus lateral femoral epicondyle height (ANSUR 59). \\
+\code{tibialHeight} & m & normal & Floor to tibiale (knee joint line) standing height (ANSUR 81). \\
+\code{footLength} & m & bounded & Heel to longest toe (ANSUR 36). \\
+\code{headBreadth} & m & bounded & Maximum transverse head breadth above ears (ANSUR 45). \\
+\code{headLength} & m & normal & Glabella to opisthocranion (ANSUR 47). \\
+\code{bizygomaticBreadth} & m & normal & Maximum breadth across zygomatic arches (ANSUR 16). \\
+\code{facialHeight} & m & bounded & Menton-to-sellion facial length (ANSUR 61). \\
+\code{bmiKgM2} & kg/m$^2$ & empirical & Derived from measured mass (CSV weight/10) and stature. \\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\paragraph{Pinned summaries (examples; full values in the JSON).}
+Male stature mean $1.756215\pm0.068551$\,m; female stature
+$1.628473\pm0.064200$\,m. Male source Pearson correlations:
+stature--shoulderElbow $0.81688$, stature--tibialHeight $0.861485$,
+waistBreadth--waistDepth $0.867389$, biacromial--bicristal $0.456952$,
+chestBreadth--chestDepth $0.571743$, stature--BMI $0.002096$. Female:
+chestBreadth--chestDepth $0.660897$, stature--shoulderElbow $0.820145$.
+These values are reproduced by \fpath{scripts/generate_ansur_reference.py}
+from the SHA-256-pinned CSVs and checked in the test suite.
+
+\section{Deterministic correlated sampling}
+\label{sec:sampling}
+
+\subsection{PRNG algorithm and version}
+
+\code{DeterministicPrng} implements algorithm version 1
+(\code{splitmix64-seeded-xoshiro256starstar}):
+\begin{enumerate}
+\item Four 64-bit xoshiro256** state words are produced by SplitMix64 from the
+explicit request seed: increment \code{0x9e3779b97f4a7c15}, xor/multiply mix
+with \code{0xbf58476d1ce4e5b9} and \code{0x94d049bb133111eb}, final
+\code{z^(z>>31)}.
+\item \code{nextUInt64()} is the standard xoshiro256** step (multiply 5,
+rotate left 7, multiply 9; state update with shift 17/rotate 45).
+\item \code{nextUniform()} maps the top 53 bits to
+$((x \gg 11)+0.5)/2^{53}\in(0,1)$, excluding both 0 and 1 exactly.
+\end{enumerate}
+There is no global PRNG, time, frame, thread-id or unordered-container input;
+local PRNG instances are owned by each call. Standard-normal draws use the
+inverse normal CDF on those uniforms. Algorithm name/version constants and
+seed mixing are pinned by tests; platform reproducibility assumes IEEE-754
+double arithmetic and standard libm $\log/\sqrt/\mathrm{erfc}$.
+
+\subsection{Gaussian-copula sampler}
+
+\code{CorrelatedReferenceSampler(dataset)} validates the dataset, sorts trait
+ids lexicographically (so JSON member/order changes cannot affect results),
+builds the correlation matrix in sorted order and computes a lower-triangular
+Cholesky factor $L$ ($LL^T=R$) once in the constructor; a deterministic cyclic
+Jacobi eigenfactor is used only when a validated PSD matrix is singular. Each
+sample:
+\begin{enumerate}
+\item allocates a local PRNG from \code{mixSeed(seed, domainSalt)};
+\item draws $x_j=\Phi^{-1}(u_j)$ for the free traits;
+\item computes latent $z = L x$ (or conditional mean + conditional factor
+for fixed traits);
+\item applies variation intensity around the mean/conditional mean;
+\item transforms through each marginal $Q_i(\Phi(z_i))$ (normal marginals use
+$\mu_i+\sigma_i z_i$ directly, preserving Pearson correlation exactly for
+normal pairs; bounded/empirical use their inverse CDF; empirical marginals
+preserve Gaussian-copula rank correlation).
+\end{enumerate}
+For fixed traits (used by explicit stature/BMI constraints), the sampler
+conditions on the target latent values using
+$R_{OO}-R_{OF}R_{FF}^{+}R_{FO}$ and
+$R_{OF}R_{FF}^{+}z_F$ with a deterministic symmetric pseudo-inverse for the
+fixed submatrix; conditional covariance factors are cached per fixed-trait
+index set under a mutex owned by the sampler (the cache is not global). Fixed
+physical values outside bounded/empirical support fail with an error rather
+than clamping. Variation intensity $s\in[0,2]$ scales latent deviations:
+$s=0$ collapses every free marginal to its mean (normal) or median
+(bounded/empirical); $s=0.5$ halves deviations for normal marginals.
+
+\subsection{Determinism, order independence, thread safety and caching}
+
+The sampler's constructor does the only matrix decomposition of the full
+correlation matrix; \code{sample()} reuses it and performs no allocation of
+decomposition storage. Conditional factors are cached per fixed-trait subset;
+unconditional sampling never recomputes a decomposition. Tests verify:
+same seed/dataset gives bit-identical output; different seeds differ; reversed
+traits/correlation input order gives identical output; four concurrent threads
+produce identical output; mutating global \code{std::srand} state does not
+change results; 20{,}000 draws/wall-time is reported below. The sampler is
+immutable after construction except for the mutex-protected conditional cache;
+no mutable global cache exists.
+
+\section{Anatomical parameter mapping and validation}
+\label{sec:mapping}
+
+\subsection{Mapping into existing systems}
+
+The generator starts from \code{CharacterAnatomyProfile::defaultHuman()} and
+fills existing fields only where documented mappings exist:
+\begin{itemize}
+\item \textbf{Measured direct fields:} \code{proportions.height} (stature),
+\code{shoulderWidth} (biacromial breadth), \code{chestWidth} (chest breadth),
+\code{chestDepth}, \code{waistWidth} (waist breadth), \code{waistDepth},
+\code{hipWidth} (hip breadth).
+\item \textbf{Derived bounded skeletal scales:}
+$\mathrm{field}=1+g\,(r-1)$ with
+$r=\mathrm{trait}/(a\cdot\mathrm{stature}/1.75)$. Table~\ref{tab:mapping}
+lists anchors $a$ (metres) and gains $g$. Anchors are calibrated neutral
+1.75\,m model dimensions; where the ANSUR surface protocol measures a larger
+envelope than the model joint-centre dimension (chest depth, shoulder-elbow,
+bi-zygomatic, menton-sellion, bi-cristal), the anchor is the ANSUR II male
+working-database mean scaled proportionally to 1.75\,m. Gains compress real
+measured variability into the existing bounded modifier ranges (e.g.\
+$\pm12\%$ cranial/long-bone, $\pm15\%$ shoulder/thorax/pelvis) without
+independently clamping generated values.
+\item \textbf{Body composition / fat:} measured \code{bmiKgM2} drives
+\code{FatDistribution} through a documented smooth engine proxy
+$t=0.04+0.66/(1+\exp(-(\mathrm{BMI}-27)/8))$ for
+\code{overallBodyFat}; regional depot fields scale from the Average baseline
+with a bounded factor $\mathrm{clamp}(0.5+0.5(t/0.16),0.4,2.2)$;
+\code{visceral}, \code{deepSubcutaneous}, \code{superficialFraction} and
+\code{septaDensity} are monotone bounded functions of $t$. This is an explicit
+soft-tissue proxy, not a measured body-fat percentage or depot volume.
+\item \textbf{Single source of truth for limb lengths:} only
+\code{SkeletalMorphology} humerus/forearm/hand/femur/tibia/foot scales are
+populated from traits; \code{BodyProportions} limb scales
+(\code{armLengthScale}, \code{legLengthScale}, \code{upperArmScale},
+\code{forearmScale}, \code{thighScale}, \code{calfScale}) are explicitly reset
+to 1.0 so geometry does not double-scale limbs through both
+\code{CharacterAnatomyBuilder::effectivePose} and the skeletal warp.
+\code{effectivePose} limb offsets remain zero under generated profiles even
+when skeletal limb scales vary.
+\item \textbf{Fallbacks/unsupported:} \code{CharacterMorphologyProfile},
+muscle volume, body asymmetry, skeletal angles, pelvic depth/inlet/sacrum/
+acetabular/femoral-head scales, brain scales, clavicle length, robusticity,
+and all \code{SkinParameters}/\code{SkinRegionModifiers}/\code{Face}/
+\code{Dental} fields are not in ANSUR II. They remain existing neutral
+defaults (or explicit overrides) and are reported as Fallback/Unsupported;
+no skin or morphology statistics are fabricated. Seed-derived existing
+\code{variationSeed} fields (skeletal/dental) are populated deterministically
+from the request seed.
+\item \textbf{Neutral/custom path:} a generator created with a null dataset
+(and an empty dataset id) returns valid \code{defaultHuman()} defaults plus optional
+explicit stature/age/BMI/overrides and deterministic seed fields, with empty
+dataset metadata. The existing Male/Female presets are not modified or
+replaced.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{A A C C}
+\toprule
+Target field & Source trait & $a$ (m) & gain $g$ \\
+\midrule
+\code{shoulderBreadthScale} & \code{biacromialBreadth} & 0.3864 & 0.60 \\
+\code{thoracicWidthScale} & \code{chestBreadth} & 0.3000 & 0.50 \\
+\code{thoracicDepthScale} & \code{chestDepth} & 0.2529 & 0.28 \\
+\code{ribcageLengthScale} & \code{ribcageLength} & 0.3204 & 0.38 \\
+\code{humerusLengthScale} & \code{shoulderElbowLength} & 0.3624 & 0.94 \\
+\code{forearmLengthScale} & \code{forearmLength} & 0.2550 & 0.50 \\
+\code{handLengthScale} & \code{handLength} & 0.1850 & 0.42 \\
+\code{femurLengthScale} & \code{thighLinkLength} & 0.4241 & 0.44 \\
+\code{tibiaLengthScale} & \code{tibialHeight} & 0.4712 & 0.80 \\
+\code{footLengthScale} & \code{footLength} & 0.2600 & 0.55 \\
+\code{pelvicWidthScale} & \code{bicristalBreadth} & 0.2745 & 0.36 \\
+\code{cranialWidthScale} & \code{headBreadth} & 0.1550 & 0.44 \\
+\code{cranialLengthScale} & \code{headLength} & 0.1900 & 0.42 \\
+\code{facialWidthScale} & \code{bizygomaticBreadth} & 0.1421 & 0.48 \\
+\code{facialHeightScale} & \code{facialHeight} & 0.1222 & 0.38 \\
+\bottomrule
+\end{tabular}
+\caption{Derived bounded skeletal scale mapping using
+$1+g(r-1)$ with $r=\mathrm{trait}/(a\cdot\mathrm{stature}/1.75)$.}
+\label{tab:mapping}
+\end{table}
+
+\subsection{Request API and explicit overrides}
+
+\code{IndividualVariationRequest} contains optional
+\code{referenceDatasetId}, \code{seed} (uint64), \code{variationIntensity}
+[0,2], optional \code{ageYears} [18,85], \code{statureMeters} [1.35,2.15],
+\code{bodyMassIndex} [10,70] and a sorted \code{overrides} map using stable
+\code{"block.field"} keys. Supported override blocks are
+\code{proportions.*}, \code{fat.*}, \code{morphology.*}, all float
+\code{skeletal.*} fields, and the 27 global \code{skin.*} fields. Unknown
+targets, non-finite values and out-of-range values fail with a meaningful
+error rather than being silently clamped; skinned regional modifiers are not
+generated and remain the existing defaults. Generation metadata records the
+algorithm id/version
+(\code{gaussian-copula-bounded-profile-mapping}, version 1), dataset
+id/version/canonical content hash, exact 64-bit seed as a decimal string,
+intensity, explicit option flags/values and the sorted override map.
+
+\subsection{Anatomical hard constraints and correction policy}
+
+After mapping and overrides, each candidate profile is checked before
+acceptance:
+\begin{enumerate}
+\item full \code{CharacterAnatomyProfile::validate()} (schema/current
+version, metadata validity, all range-validators, skin region validity);
+\item stature hard range and finite positive humerus/forearm/hand/femur/
+tibia/foot metrics;
+\item stature-relative arm/leg segment sums and humerus/femur,
+forearm/humerus and tibia/femur plausibility bands;
+\item shoulder-joint width and external head/cranial dimensions relative to
+stature, external head enclosing neurocranium and brain fitting inside the
+cranial cavity;
+\item \code{CharacterSkeleton(skeletal, stature)} constructibility: 237 bones,
+all rest-world transforms finite, head rest height plausibly related to
+stature.
+\end{enumerate}
+A failed candidate is \emph{rejected} and deterministically resampled using
+the next attempt substream \code{mixSeed(seed, attempt)} up to
+\code{kMaxAttempts = 32}; there is no independent per-field clamping. If all
+attempts fail (for example an out-of-range explicit override or an
+out-of-support fixed BMI) generation returns false with a descriptive error
+naming the constraint/override/fixed-value failure.
+
+\section{Persistence schema 3 and migrations}
+\label{sec:persistence}
+
+Task 02's schema 2 contract is preserved exactly for its migration step:
+\code{migrateV1ToV2()} still converts legacy positional 36-region arrays to
+stable-id-keyed objects and stamps 2. Task 03 extends only the current
+representation:
+\begin{itemize}
+\item \code{CharacterAnatomySchema::kCurrentVersion = 3}, supported reading
+range 1..3; missing \code{schemaVersion} = legacy 1; future (>3), zero,
+negative, fractional and non-numeric versions are rejected before
+interpretation.
+\item \code{migrateV2ToV3()} validates the schema-2 region shape (rejecting
+positional arrays), copies every schema-2 field/value unchanged, stamps
+\code{schemaVersion: 3} and installs the neutral default \code{generation}
+object. \code{migrateToCurrent()} chains missing/1 $\to$ 2 $\to$ 3 and
+2 $\to$ 3, validates v3 shape (including object-typed \code{generation}) and
+is idempotent on current documents. Failed migration leaves the destination
+JSON/profile untouched.
+\item \code{CharacterVariationMetadata} serializes under \code{generation}
+with fixed key order, exact decimal seed string (so full uint64 values do not
+lose precision), sorted override map, and validates algorithm/version when
+generated, dataset version when a dataset id is present, intensity/age/
+stature/BMI ranges and finite override values.
+\item Canonical JSON includes \code{generation}; the versioned
+domain-separated content hash uses domain
+\code{vulkan-engine.anatomy-profile.v3}; schema-3 default-profile hash is
+pinned to \code{17741368923667208864}. Reference datasets have their own
+canonical hash domain \code{vulkan-engine.reference-dataset.v1}.
+\item \code{IndividualVariationGenerator::regenerate()} reads persisted
+metadata, verifies algorithm/version, dataset id/version/content hash,
+reconstructs the request (including exact seed/options/overrides), and
+regenerates a byte-identical canonical profile. Manual profile edits after
+generation are not applied on regeneration (metadata describes the base
+generated request).
+\item Stable \code{CharacterRegion} ids/order, the 36$\times$16 region
+modifiers, and the 212-word v2 GPU skin sidecar layout are unchanged.
+Repository scene character blocks (including
+\fpath{assets/scenes/human-character.vkscene}) load/migrate to schema 3,
+validate and round-trip canonically; scanned scene count and authored
+semantics are checked in the persistence suite.
+\end{itemize}
+
+\section{Tests, verification and actual results}
+\label{sec:verification}
+
+\subsection{New population/reference/variation suite}
+
+\fpath{tests/human_population_variation_test.cpp} (runner
+\fpath{scripts/test_human_population_variation.sh}, logs under
+\fpath{logs/human-population-variation/}) contains 261 checks:
+\begin{itemize}
+\item \emph{Dataset integrity:} deterministic built-in loading of two
+datasets, stable ids/versioning, citation/institution/year/cohort/age/sex/
+units/licence/provenance/limitations/source SHA-256, pinned ANSUR summaries
+and correlations, all distribution types, empirical quantile monotonicity,
+missing-trait partial dataset generation, invalid SD/mean/range/empty id/
+quantile/type rejection, invalid correlation dimensions/symmetry/diagonal/
+finite/PSD/unknown-parameter rejection, unsupported dataset schema rejection.
+\item \emph{Sampling:} PRNG same/different seed and mixing; sampler
+determinism, finite outputs, bounded support, different seed variation,
+lexicographic trait order and reordered-trait/correlation identity, four
+concurrent thread determinism, global \code{srand} independence, conditional
+stature/BMI exactness and out-of-support rejection, intensity halving and
+zero-intensity center collapse.
+\item \emph{Anatomical integration:} generated metadata, profile validation,
+existing validation helper acceptance, skin/morphology default preservation,
+single-source limb scaling and zero \code{effectivePose} limb offsets,
+skeleton constructibility, full CPU geometry build finite primitives for male
+and female generated profiles, multiple-seed uniqueness, constrained/overridden
+generation exactness, BMI fat mapping monotonicity, stature-conditioned limb/
+cranial correlation direction, neutral/custom path, preserved Male/Female
+presets, bad intensity/override/dataset/constraint errors, schema-3
+round-trip/canonical/hash/regeneration, tampered dataset version/hash/unknown
+algorithm rejection, v2$\to$3 and missing/1$\to$2$\to$3 migrations, future/
+malformed generation rejection and failed-migration destination atomicity.
+\item \emph{Large-sample statistical validation (fixed seed, N=20,000 male; 5,000
+female):} documented tolerances chosen from sampling error plus small
+approximation allowance: mean within $6s/\sqrt{N}+0.005s$; SD within 10\% of
+source SD; 5th/50th/95th quantiles within $0.12\cdot\mathrm{IQR}+4s/\sqrt{N}$
+(piecewise-linear empirical tables); Pearson correlation for normal/bounded
+pairs within 0.04 of the stored latent matrix; Gaussian-copula rank
+correlation for all 190 pairs within 0.04 of $6/\pi\arcsin(\rho/2)$;
+bounded/empirical values stay inside observed support. Actual worst errors:
+mean $2.14\sigma_{\mathrm{SE}}$, SD relative error 2.04\%, rank error
+0.0189, Pearson error 0.0167. All means/SDs/quantiles/support/correlations
+passed; female large-sample means passed.
+\end{itemize}
+
+\subsection{Updated persistence suite and existing regressions}
+
+The Task 02 suite was updated to schema 3 (482 checks): schema constants/range
+1..3, missing/1$\to$2$\to$3 and 2$\to$3 chains, unchanged v1$\to$2 semantics,
+style/region/full modifier round-trips, future/malformed rejection with
+destination atomicity, canonical JSON/negative-zero/map ordering, pinned
+schema-3 default hash, generation metadata exact-seed/override/hash
+sensitivity, schema-2 data preservation with default metadata, legacy/current
+equivalence, repository scene scanning including
+\fpath{human-character.vkscene}, and unchanged 212-word GPU sidecar words.
+
+All new and relevant existing CPU suites were run under
+\code{flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock}:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{A Y}
+\toprule
+Command / suite & Actual result \\
+\midrule
+\code{scripts/test_human_population_variation.sh} & PASS: 261 checks, 0 failures (logs in \fpath{logs/human-population-variation/}) \\
+\code{scripts/test_human_anatomy_persistence.sh} & PASS: 482 checks, 0 failures \\
+\code{scripts/test_human_anatomy.sh} & PASS: 3{,}165 checks, 0 failures \\
+\code{scripts/test_human_anatomy_validation.sh} & PASS: 2{,}427 checks, 0 failures (runner source list repaired to link existing \fpath{src/core/planetary/*.cpp} required by Animation sources) \\
+\code{scripts/test_human_character.sh} & PASS: 2{,}050 checks, 0 failures \\
+\code{scripts/test_human_integumentary_system.sh} & PASS: 33 checks, 0 failures \\
+\code{scripts/test_scene_documents.sh} & PASS: 436 checks, 0 failures \\
+\code{scripts/test_human_skeleton_cranial_anatomy.sh} & PASS: 729 checks, 0 failures \\
+\code{make -j8 debug} & PASS: exit 0, \code{bin/app} linked; 0 task warnings (15 pre-existing unrelated warnings in AnimationCommand/Garment*/SdfFourierCompressor/ArchitectureValidator/BotanicalSpeciesDefinition/ArchitecturalPrimitive/GardenGenerator/TreeAssetBindingMigration; full log at \fpath{logs/human-population-variation/build.log}) \\
+\code{make docs} & PASS: handbook built to \fpath{logs/handbook/main.pdf} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{CPU-only statement.}
+No headless Vulkan rendering, visual capture or GPU validation was run for
+this task; all generated-profile geometry validation is CPU
+\code{CharacterAnatomyBuilder::buildAll} primitive/finiteness and skeleton/
+profile/validation checks. No GPU visual verification is claimed.
+
+\section{Performance and resource limits}
+\label{sec:performance}
+
+The statistical core is authoring-time CPU only with no Vulkan dependency.
+Both bundled datasets total about 100\,KB; each sampler stores only the 20
+sorted trait references, a 20$\times$20 correlation/factor matrix (a few KB)
+and an opt-in conditional cache keyed by fixed trait subsets (at most a few
+tens of KB per used constraint combination). Full matrix decomposition occurs
+once per sampler construction (and once per new fixed-subset conditional
+cache entry), not per generated individual. Sampling allocates no global
+state and uses a local PRNG/output vector; the conditional cache is protected
+by a sampler-owned mutex. There is no ML runtime, no external download at
+runtime and no mutable global cache. The test log reports measured
+authoring-time timings on the host used for verification (values are
+host-dependent): 20,000 dataset draws and 64 full generated profiles
+(including profile/skeleton validation) are recorded under
+\fpath{logs/human-population-variation/human_population_variation_test.log}.
+In the final optimized verification run (\code{-O2}) the 20,000 full male
+sampler draws took 29.29\,ms (\textasciitilde1.46\,$\mu$s per 20-trait draw,
+including bootstrap seed mixing) and 64 complete generated/validated profiles
+took 20.14\,ms (\textasciitilde0.315\,ms per profile).
+
+\section{Known limitations and unsupported measurements}
+\label{sec:limitations}
+
+\begin{itemize}
+\item \textbf{Cohort limits:} ANSUR II is a 2010--2012 U.S. Army military
+sample with entry/fitness selection (ages 17--58); it is not a civilian,
+global or modern-Army distribution. Male and female datasets are kept
+separate and must not be pooled. Only two cohorts are initially bundled.
+\item \textbf{No invented dermatology/soft tissue:} ANSUR II has no skin
+reflectance, melanin, thickness, elasticity, lesion, hair or facial
+soft-tissue measurements. Skin/face/dental parameters are unsupported
+defaults (global skin overrides are authoring overrides only), and no claim is
+made that scalar melanin is a complete dermatological model. No chromophore/
+undertone or shader/sidecar changes were made.
+\item \textbf{No skeletal angles/brain/body composition depot data:} robusticity,
+clavicle length, pelvic inlet/depth, sacrum/acetabular/femoral-head, brain
+envelope, asymmetry and skeletal angles are fallback defaults; BMI-to-fat is a
+documented engine proxy, not measured body fat or muscle mass. Surface limb
+segments are not radiograph bone lengths.
+\item \textbf{Mapping compression and truncation:} bounded skeletal scales
+compress measured ratio variability with documented gains; empirical
+marginals use piecewise-linear quantile tables; normal marginals can produce
+rare candidates outside hard anatomical ranges which are rejected (not
+clamped). Conditioning is implemented for explicit stature/BMI constraints
+only; arbitrary trait conditioning is available in the sampler API but not
+exposed by the generator request.
+\item \textbf{Correlation interpretation:} the stored matrix is source Pearson
+correlation used as the Gaussian-copula latent correlation; for non-normal
+marginals the observed Pearson correlation of mapped outputs can differ from
+the latent value, while rank correlation follows
+$6/\pi\arcsin(\rho/2)$ (verified within 0.04). Pairwise complete-data
+correlations are not causal and do not model population stratification
+beyond the documented cohort.
+\item \textbf{Existing test runner repair:} \fpath{scripts/test_human_anatomy_validation.sh}
+originally failed at link time because existing Animation sources reference
+\fpath{src/core/planetary/*.cpp} which the runner did not compile; the task
+added the planetary source list (like \fpath{scripts/test_human_character.sh}),
+after which the unchanged validation suite passes 2{,}427 checks. This is a
+test-runner source-list fix, not a change to engine/runtime code or assertions.
+\item \textbf{Persistence/regeneration:} schema-3 hashes and older schema
+hashes are not bit-preserved across the schema transition; unknown current
+fields are ignored and dropped on canonical rewrite. Regeneration reproduces
+the recorded generated base request/metadata, not later manual profile edits.
+Reference dataset resolution uses the relative
+\fpath{assets/anatomy/reference/} path (staged to \fpath{bin/assets/}).
+\item \textbf{Determinism scope:} integer PRNG operations are exact and
+platform-independent; inverse-normal/erfc/log/sqrt use IEEE-754 double
+arithmetic and standard libm, so last-bit differences across unusual
+math-library implementations are not claimed to be bit-identical (tests
+validate determinism on the build host and order/thread/state independence).
+\item \textbf{No UI/Studio integration or Task 04:} no UI redesign, population
+selector panel or dermatology/chromophore system was added; Task 04 was not
+started.
+\end{itemize}
+
+\section{Recommendations for the next implementation task}
+\label{sec:next}
+
+\begin{enumerate}
+\item \textbf{Task 04 dermatology data governance:} before adding any
+chromophore/undertone/lesion parameters, identify licensed, measured,
+population-documented sources (e.g.\ reflectometry/spectrophotometry studies)
+and store their distributions/provenance with the same dataset schema; never
+infer ethnicity or reuse a scalar melanin mapping as a population claim.
+Add explicit measured/derived/fallback/unsupported coverage and shader/sidecar
+layout versioning together with schema migration and CPU/GPU parity tests.
+\item \textbf{Expand reference data carefully:} add further real licensable
+anthropometric/craniofacial datasets (with separate versioned IDs, licences
+and explicit cohort metadata), including documented non-military/civilian
+samples where available; keep cohorts separate rather than pooling.
+\item \textbf{Add dedicated traits only with geometry + validation:} if
+craniofacial orbital/nasal/zygomatic/mandibular or joint/age parameters are
+added later, extend \code{SkeletalMorphology}/geometry consumers and
+mapping/coverage/constraint validation together, with regression tests across
+generated profiles.
+\item \textbf{Improve conditional/session features:} expose arbitrary trait
+conditioning/percentile locks and richer body-composition constraints when UI
+or authoring workflows need them, keeping metadata/regeneration tests and
+sampler conditional cache thread-safety; consider explicit dataset-file
+hash pinning in metadata when publishing user-supplied datasets.
+\item \textbf{Authoring UI:} when the Human Character Studio population panel
+is designed, show dataset citation/cohort/units/coverage/limitations and
+percentile/uncertainty context rather than identity labels; keep seed/opts in
+schema-3 metadata so saved scenes reproduce profiles deterministically.
+\end{enumerate}
+
+\section{Deliverable index}
+\label{sec:files}
+
+\begin{itemize}
+\item Statistical core: new headers/sources in \fpath{src/core/character/}
+for \code{ReferenceDistributionType}, \code{ReferenceTraitDistribution},
+\code{ReferenceCorrelationMatrix}, \code{ReferenceDatasetMetadata},
+\code{ReferenceDataset}, \code{ReferenceDatasetLibrary},
+\code{DeterministicPrng}, \code{CorrelatedReferenceSampler},
+\code{ReferenceCoverageStatus}, \code{ReferenceParameterCoverage},
+\code{CharacterVariationMetadata}, \code{IndividualVariationRequest} and
+\code{IndividualVariationGenerator}.
+\item Persistence updates: \code{CharacterAnatomySchema},
+\code{CharacterAnatomyProfile} (schema 3, \code{generation} block).
+\item Data/tools: \fpath{assets/anatomy/reference/ansur2-male.json},
+\fpath{ansur2-female.json}, \fpath{assets/anatomy/README.md},
+\fpath{scripts/generate_ansur_reference.py}, Makefile staging addition.
+\item Tests: \fpath{tests/human_population_variation_test.cpp},
+\fpath{scripts/test_human_population_variation.sh},
+\fpath{tests/human_anatomy_persistence_test.cpp} (updated).
+\item Documentation: this report, \fpath{docs/specs/human-population-reference-variation.md},
+\fpath{docs/specs/human-anatomy-persistence.md},
+\fpath{src/core/character/README.md}, \fpath{src/core/character/API.md},
+\fpath{src/core/README.md}, \fpath{assets/README.md}, \fpath{tests/README.md},
+\fpath{scripts/README.md}, handbook module map/chapters/decision register
+(ADR-68), \fpath{docs/README.md}, \fpath{docs/reports/README.md}.
+\item Logs/PDF: \fpath{logs/human-population-variation/} and
+\fpath{logs/reports/human-population-variation/human_population_reference_and_variation.pdf}.
+\end{itemize}
+
+\end{document}

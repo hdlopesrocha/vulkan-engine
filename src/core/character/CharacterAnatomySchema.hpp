@@ -13,12 +13,13 @@
 // values and only upgrades structural representation/version markers.
 //
 // Supported range: schemaVersion 1 (legacy positional skin-region array; an
-// absent schemaVersion is treated as 1) through 2 (current: identifier-keyed
-// skin regions and versioned canonical serialization). Versions newer than the
-// current version are rejected before any data is interpreted.
+// absent schemaVersion is treated as 1), 2 (identifier-keyed skin regions) and
+// 3 (current: schema-2 representation plus persistent CharacterVariationMetadata
+// generation block). Versions newer than the current version are rejected
+// before any data is interpreted.
 class CharacterAnatomySchema {
 public:
-    static constexpr uint32_t kCurrentVersion = 2u;
+    static constexpr uint32_t kCurrentVersion = 3u;
     static constexpr uint32_t kMinSupportedVersion = 1u;
 
     static bool isSupportedVersion(uint32_t version);
@@ -42,6 +43,13 @@ public:
     // Missing and malformed entries are skipped so other regions/defaults are
     // not corrupted.
     static bool migrateV1ToV2(const geojson::Value& source, geojson::Value& out,
+                              std::string* error = nullptr);
+
+    // Explicit version 2 -> version 3 step: validates the schema-2 region
+    // shape, copies all schema-2 data unchanged, stamps schemaVersion 3 and
+    // installs the neutral default generation metadata block. Schema-2
+    // migration semantics (v1 -> v2) are unchanged.
+    static bool migrateV2ToV3(const geojson::Value& source, geojson::Value& out,
                               std::string* error = nullptr);
 
     // Canonical serialization order for the 36 regions: lexicographic by stable

@@ -29,9 +29,9 @@ skeletal visualization modes and Validation Studio controls.
 Missing blocks default to the backward-compatible neutral custom profile and
 complete permanent dentition. Both blocks sanitize, validate, serialize
 deterministically and participate in `CharacterAnatomyProfile::contentHash()`.
-Anatomy profiles use explicit schema versioning: current schema `2` is migrated
-from legacy schema `1` (including positional skin-region arrays) by
-`CharacterAnatomySchema` before parsing; see
+Anatomy profiles use explicit schema versioning: current schema `3` is migrated
+from legacy schema `1`/`2` (including positional skin-region arrays and
+generation metadata defaults) by `CharacterAnatomySchema` before parsing; see
 [`human-anatomy-persistence.md`](human-anatomy-persistence.md).
 `applySkeletalPreset(preset)` loads the centralized population-based reference
 table and sets the reference stature (male 1.76 m, female 1.62 m, custom

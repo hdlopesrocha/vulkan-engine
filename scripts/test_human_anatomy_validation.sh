@@ -14,7 +14,7 @@ OUT="${TMPDIR:-/tmp}/human_anatomy_validation_test"
 SETTINGS_DOC_SRCS="$(find src/core/settings/document -name '*.cpp' | sort) src/world/weather/VolumetricSunlightSettings.cpp"
 WEATHER_DOC_SRCS="$(find src/world/weather/document -name '*.cpp' | sort)"
 WEATHER_STATE_SRCS="src/world/weather/WeatherState.cpp src/world/weather/WeatherSeason.cpp src/world/weather/WeatherPreset.cpp src/world/weather/NightSettings.cpp src/world/weather/StarSettings.cpp src/world/weather/MoonSettings.cpp src/world/weather/AuroraSettings.cpp src/world/weather/SnowSettings.cpp src/world/weather/DustSettings.cpp"
-ANIMATION_SRCS="$(find src/core/animation -name '*.cpp' ! -name 'MatrixSphereRain.cpp' | sort)"
+ANIMATION_SRCS="$(find src/core/animation -name '*.cpp' ! -name 'MatrixSphereRain.cpp' | sort) $(find src/core/planetary -name '*.cpp' | sort)"
 
 g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     tests/human_anatomy_validation_test.cpp \

@@ -9,6 +9,7 @@
 #include "src/core/character/CardiopulmonaryProfile.hpp"
 #include "src/core/character/CharacterAnatomySchema.hpp"
 #include "src/core/character/CharacterBiomechanicsProfile.hpp"
+#include "src/core/character/CharacterVariationMetadata.hpp"
 #include "src/core/character/CharacterDentalProfile.hpp"
 #include "src/core/character/CharacterInteractionProfile.hpp"
 #include "src/core/character/CharacterMorphologyProfile.hpp"
@@ -26,13 +27,16 @@
 #include "src/core/io/GeoJsonValue.hpp"
 
 // Persistent aggregate of all anatomical parameters. The current schema is
-// version 2 (identifier-keyed skin regions); fromJson() migrates supported
-// historical schemas before parsing, defaults missing fields and validates the
-// current schema. Deterministic canonical serialization hashes into
+// version 3 (identifier-keyed skin regions plus persistent generation/seed/
+// reference metadata); fromJson() migrates supported historical schemas
+// (missing/1 -> 2 -> 3, 2 -> 3) before parsing, defaults missing fields and
+// validates the current schema. Deterministic canonical serialization hashes
+// into CharacterAnatomyProfile::contentHash() and
 // CharacterDefinition::contentHash().
 class CharacterAnatomyProfile {
 public:
     uint32_t schemaVersion = CharacterAnatomySchema::kCurrentVersion;
+    CharacterVariationMetadata variation;
     BodyTypePreset bodyType = BodyTypePreset::Average;
     BodyProportions proportions;
     FatDistribution fat;

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include "src/core/character/CharacterVariationMetadata.hpp"
 #include "src/core/io/DocumentJson.hpp"
 
 namespace {
@@ -126,6 +127,28 @@ bool CharacterAnatomySchema::migrateV1ToV2(const geojson::Value& source,
     return true;
 }
 
+bool CharacterAnatomySchema::migrateV2ToV3(const geojson::Value& source,
+                                           geojson::Value& out,
+                                           std::string* error) {
+    if (!source.isObject())
+        return fail(error, "anatomy profile must be a JSON object");
+    uint32_t version = 0u;
+    if (!parseVersion(source, version, error)) return false;
+    if (version != 2u)
+        return fail(error, "anatomy profile schemaVersion " +
+                               std::to_string(version) +
+                               " cannot use the v2 -> v3 migration step");
+    if (!validateRegionsShape(source, false, error)) return false;
+    geojson::Value migrated = source;
+    documentJsonSetMember(
+        migrated, "generation",
+        CharacterVariationMetadata{}.toJson());
+    documentJsonSetMember(migrated, "schemaVersion",
+                          numberValue(static_cast<double>(3u)));
+    out = std::move(migrated);
+    return true;
+}
+
 bool CharacterAnatomySchema::migrateToCurrent(const geojson::Value& source,
                                               geojson::Value& out,
                                               std::string* error) {
@@ -133,9 +156,20 @@ bool CharacterAnatomySchema::migrateToCurrent(const geojson::Value& source,
         return fail(error, "anatomy profile must be a JSON object");
     uint32_t version = 0u;
     if (!parseVersion(source, version, error)) return false;
-    if (version == 1u) return migrateV1ToV2(source, out, error);
-    if (version == 2u) {
+    if (version == 1u) {
+        geojson::Value v2;
+        if (!migrateV1ToV2(source, v2, error)) return false;
+        return migrateV2ToV3(v2, out, error);
+    }
+    if (version == 2u) return migrateV2ToV3(source, out, error);
+    if (version == 3u) {
         if (!validateRegionsShape(source, false, error)) return false;
+        if (const geojson::Value* generation =
+                nodeMember(source, "generation")) {
+            if (!generation->isObject())
+                return fail(error, "anatomy profile generation must be a JSON "
+                                   "object");
+        }
         out = source;
         return true;
     }

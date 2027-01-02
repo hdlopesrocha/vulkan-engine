@@ -11,6 +11,7 @@ workflows, and `logo.png` remains available for image overlay layers.
 
 ```text
 assets/
+├── anatomy/     # versioned population reference profile JSON datasets (ANSUR II summaries)
 ├── animations/  # tracked `.vkanim` Animation Studio projects (reference assets/scenes)
 ├── branding/    # logo, README art and transparent VP9-alpha (legacy MP4) overlay banner
 ├── fonts/       # ImGui fonts (fa-solid-900.ttf, Rajdhani Medium/SemiBold)
@@ -27,8 +28,8 @@ assets/
 ```
 
 The build stages `geo/`, `materials/`, `models/`, `trees/`, `fonts/`, `osm/`,
-`svg/`, `textures/`, `scenes/`, `branding/`, `animations/` and `weather/` into
-`bin/assets/`. Converted videos are staged by `videos-stage` into
+`svg/`, `textures/`, `scenes/`, `branding/`, `animations/`, `weather/` and
+`anatomy/` into `bin/assets/`. Converted videos are staged by `videos-stage` into
 `bin/assets/videos/{base,extra}`; the ignored `videos/raw/` masters are never
 copied. `branding/developed-by-banner.webm` is referenced at runtime by the
 Animation Studio default video overlay layer (the legacy
@@ -36,7 +37,7 @@ Animation Studio default video overlay layer (the legacy
 `branding/logo.png` stays available for image layers and static branding.
 
 Each subdirectory has its own README with loading/staging details:
-[`animations/`](animations/README.md), [`branding/`](branding/README.md),
+[`anatomy/`](anatomy/README.md), [`animations/`](animations/README.md), [`branding/`](branding/README.md),
 [`geo/`](geo/README.md), [`materials/`](materials/README.md),
 [`models/`](models/README.md), [`trees/`](trees/README.md),
 [`textures/`](textures/README.md), [`osm/`](osm/README.md),

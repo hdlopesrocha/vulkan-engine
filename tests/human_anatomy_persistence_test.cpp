@@ -161,15 +161,16 @@ static geojson::Value toLegacyV1Json(const CharacterAnatomyProfile& profile,
 }
 
 static void testSchemaVersionsAndValidationSeparation() {
-    check(CharacterAnatomySchema::kCurrentVersion == 2u &&
+    check(CharacterAnatomySchema::kCurrentVersion == 3u &&
               CharacterAnatomySchema::kMinSupportedVersion == 1u,
-          "current anatomy schema is 2 and minimum supported is 1");
+          "current anatomy schema is 3 and minimum supported is 1");
     check(CharacterAnatomySchema::isSupportedVersion(1u) &&
               CharacterAnatomySchema::isSupportedVersion(2u) &&
+              CharacterAnatomySchema::isSupportedVersion(3u) &&
               !CharacterAnatomySchema::isSupportedVersion(0u) &&
-              !CharacterAnatomySchema::isSupportedVersion(3u) &&
+              !CharacterAnatomySchema::isSupportedVersion(4u) &&
               !CharacterAnatomySchema::isSupportedVersion(16u),
-          "supported schema version range is exactly [1, 2]");
+          "supported schema version range is exactly [1, 3]");
 
     CharacterAnatomyProfile profile = CharacterAnatomyProfile::defaultHuman();
     std::string error;
@@ -185,9 +186,9 @@ static void testSchemaVersionsAndValidationSeparation() {
     check(!oldVersion.validate(&error),
           "validate rejects non-current schema version after sanitize");
     CharacterAnatomyProfile futureVersion = profile;
-    futureVersion.schemaVersion = 3u;
+    futureVersion.schemaVersion = 4u;
     futureVersion.sanitize();
-    check(futureVersion.schemaVersion == 3u,
+    check(futureVersion.schemaVersion == 4u,
           "sanitize preserves unsupported future schemaVersion without loss");
     check(!futureVersion.validate(&error),
           "validate rejects unsupported future schemaVersion");
@@ -203,7 +204,8 @@ static void testSchemaVersionsAndValidationSeparation() {
               parsed == 1u,
           "missing schemaVersion is interpreted as legacy v1");
     for (const char* valid :
-         {"{\"schemaVersion\":1}", "{\"schemaVersion\":2}"}) {
+         {"{\"schemaVersion\":1}", "{\"schemaVersion\":2}",
+          "{\"schemaVersion\":3}"}) {
         geojson::Value node = parseJson(valid);
         check(CharacterAnatomySchema::parseVersion(node, parsed, &error) &&
                   parsed == static_cast<uint32_t>(valid[17] - '0'),
@@ -213,7 +215,7 @@ static void testSchemaVersionsAndValidationSeparation() {
         "{\"schemaVersion\":0}",       "{\"schemaVersion\":-1}",
         "{\"schemaVersion\":1.5}",     "{\"schemaVersion\":\"2\"}",
         "{\"schemaVersion\":null}",    "{\"schemaVersion\":true}",
-        "{\"schemaVersion\":3}",       "{\"schemaVersion\":16}",
+        "{\"schemaVersion\":4}",       "{\"schemaVersion\":16}",
         "{\"schemaVersion\":999999}",  "{\"schemaVersion\":[2]}"};
     for (const char* json : invalidVersions) {
         geojson::Value node = parseJson(json);
@@ -224,9 +226,35 @@ static void testSchemaVersionsAndValidationSeparation() {
               std::string("invalid schema version rejected: ") + json);
     }
 
+    // Supported migration chains: missing/1 -> 2 -> 3, 2 -> 3.
+    geojson::Value migratedV2;
+    check(CharacterAnatomySchema::migrateV1ToV2(parseJson("{}"), migratedV2,
+                                                &error),
+          "explicit v1 -> v2 migration still succeeds");
+    double v2Version = 0.0;
+    check(documentJsonReadNumber(migratedV2, "schemaVersion", v2Version) &&
+              v2Version == 2.0 &&
+              !documentJsonMember(migratedV2, "generation"),
+          "v1 -> v2 migration semantics unchanged (no generation block yet)");
+    geojson::Value migratedV3;
+    check(CharacterAnatomySchema::migrateV2ToV3(migratedV2, migratedV3, &error),
+          "explicit v2 -> v3 migration succeeds");
+    double v3Version = 0.0;
+    check(documentJsonReadNumber(migratedV3, "schemaVersion", v3Version) &&
+              v3Version == 3.0 &&
+              documentJsonMember(migratedV3, "generation") != nullptr,
+          "v2 -> v3 stamps schema 3 and default generation metadata");
+    geojson::Value migratedDirect;
+    check(CharacterAnatomySchema::migrateToCurrent(parseJson("{}"),
+                                                   migratedDirect, &error),
+          "missing schemaVersion migrates to v3");
+    check(documentJsonString(migratedDirect) ==
+              documentJsonString(migratedV3),
+          "missing/1 -> 2 -> 3 chain matches explicit v2 -> v3 result");
+
     // Unsupported future version rejects without mutating output/target.
     geojson::Value futureDoc = parseJson(
-        "{\"schemaVersion\":3,\"futureField\":{\"x\":1},\"skin\":"
+        "{\"schemaVersion\":4,\"futureField\":{\"x\":1},\"skin\":"
         "{\"regions\":\"future\"}}");
     geojson::Value sentinel = parseJson("{\"kept\":true}");
     error.clear();
@@ -239,12 +267,12 @@ static void testSchemaVersionsAndValidationSeparation() {
 
     CharacterAnatomyProfile target = profile;
     target.skin.melanin = 0.12f;
-    target.schemaVersion = 2u;
+    target.schemaVersion = 3u;
     error.clear();
     check(!target.fromJson(futureDoc, &error) && !error.empty(),
           "fromJson rejects unsupported future schema version");
     check(closef(target.skin.melanin, 0.12f) &&
-              target.schemaVersion == 2u,
+              target.schemaVersion == 3u,
           "failed fromJson leaves destination profile unchanged");
 }
 
@@ -405,15 +433,19 @@ static void testLegacyPositionalArrayMigration() {
               legacyNoVersion.canonicalJson() == canonical,
           "missing schemaVersion is treated as migrated legacy v1");
 
-    // Idempotence: migrating the migrated document is a no-op.
+    // Idempotence: migrating the current (schema-3) document is a no-op.
+    geojson::Value migratedCurrent;
+    check(CharacterAnatomySchema::migrateToCurrent(legacy, migratedCurrent,
+                                                   &error),
+          "legacy document migrates through current schema 3");
     geojson::Value migratedAgain;
-    check(CharacterAnatomySchema::migrateToCurrent(migrated, migratedAgain,
-                                                   &error) &&
-              documentJsonString(migrated) ==
+    check(CharacterAnatomySchema::migrateToCurrent(migratedCurrent,
+                                                   migratedAgain, &error) &&
+              documentJsonString(migratedCurrent) ==
                   documentJsonString(migratedAgain),
-          "migration is idempotent on already current JSON");
+          "migration is idempotent on already current schema-3 JSON");
     CharacterAnatomyProfile fromMigrated;
-    check(fromMigrated.fromJson(migrated, &error) &&
+    check(fromMigrated.fromJson(migratedCurrent, &error) &&
               fromMigrated.contentHash() == hash,
           "migrated JSON loads directly with identical hash");
 
@@ -611,18 +643,20 @@ static void testCanonicalDeterminismAndHashStability() {
         check(profile.canonicalJson() == first,
               "canonicalJson repeat is byte-identical");
 
-    // Exact fixed canonical hash for the v2 default profile (stability pin).
+    // Exact fixed canonical hash for the v3 default profile (stability pin).
     CharacterAnatomyProfile defaults = CharacterAnatomyProfile::defaultHuman();
     const uint64_t defaultHash = defaults.contentHash();
-    constexpr uint64_t kExpectedDefaultAnatomyHashV2 = 18077150524138107350ull;
+    constexpr uint64_t kExpectedDefaultAnatomyHashV3 = 17741368923667208864ull;
     std::cout << "DEFAULT_ANATOMY_HASH=" << defaultHash << "\n";
-    check(defaultHash == kExpectedDefaultAnatomyHashV2,
-          "schema-2 default profile content hash matches pinned value");
+    check(defaultHash == kExpectedDefaultAnatomyHashV3,
+          "schema-3 default profile content hash matches pinned value");
     check(defaults.canonicalJson() == documentJsonString(defaults.toJson()),
           "default canonical serialization matches toJson");
-    check(defaults.canonicalJson().find("\"schemaVersion\": 2") !=
-              std::string::npos,
-          "canonical JSON has explicit schemaVersion 2");
+    check(defaults.canonicalJson().find("\"schemaVersion\": 3") !=
+              std::string::npos &&
+              defaults.canonicalJson().find("\"generation\"") !=
+                  std::string::npos,
+          "canonical JSON has explicit schemaVersion 3 and generation block");
 
     // Negative zero normalizes identically to +0.
     CharacterAnatomyProfile negZero = defaults;
@@ -893,12 +927,98 @@ static void testRepositoryCharacterDocumentsAndSidecar() {
           "sidecar regional semantic decode matches current profile behavior");
 }
 
+static void testSchema3GenerationMetadata() {
+    std::string error;
+    CharacterAnatomyProfile profile = patternedProfile();
+    check(!profile.variation.generated &&
+              profile.variation.referenceDatasetId.empty(),
+          "default schema-3 profile carries non-generated metadata");
+    profile.variation.generated = true;
+    profile.variation.algorithmId = "gaussian-copula-bounded-profile-mapping";
+    profile.variation.algorithmVersion = 1u;
+    profile.variation.referenceDatasetId = "ansur2-male";
+    profile.variation.referenceDatasetVersion = "1.0.0";
+    profile.variation.referenceDatasetHash = "0123456789abcdef";
+    profile.variation.seed = 18446744073709551615ull;
+    profile.variation.variationIntensity = 0.75f;
+    profile.variation.hasAgeOverride = true;
+    profile.variation.ageYears = 44.0f;
+    profile.variation.hasStatureOverride = true;
+    profile.variation.statureMeters = 1.82f;
+    profile.variation.hasBodyCompositionOverride = true;
+    profile.variation.bodyMassIndex = 24.5f;
+    profile.variation.fieldOverrides["skeletal.cranialWidthScale"] = 1.03f;
+    profile.variation.fieldOverrides["skin.melanin"] = 0.40f;
+    check(profile.validate(&error),
+          "profile with full generation metadata validates: " + error);
+    const std::string canonical = profile.canonicalJson();
+    const uint64_t hash = profile.contentHash();
+    geojson::Value json = profile.toJson();
+    const geojson::Value* generation = documentJsonMember(json, "generation");
+    check(generation && generation->isObject(),
+          "schema-3 writes generation metadata object");
+    CharacterAnatomyProfile loaded;
+    check(loaded.fromJson(json, &error),
+          "schema-3 generation metadata round-trips: " + error);
+    check(loaded.variation == profile.variation &&
+              loaded.canonicalJson() == canonical &&
+              loaded.contentHash() == hash,
+          "generation metadata/schema-seed/options preserve canonical JSON/hash");
+    std::string seedString;
+    check(generation &&
+              documentJsonReadString(*generation, "seed", seedString) &&
+              seedString == "18446744073709551615",
+          "64-bit seed persists as exact decimal string");
+    CharacterAnatomyProfile changed = profile;
+    changed.variation.seed ^= 1ull;
+    check(changed.contentHash() != hash &&
+              changed.canonicalJson() != canonical,
+          "seed metadata participates in canonical JSON/content hash");
+    changed = profile;
+    changed.variation.fieldOverrides["skin.melanin"] = 0.41f;
+    check(changed.contentHash() != hash,
+          "override metadata participates in content hash");
+    // Schema-2 document without generation migrates to schema-3 defaults with
+    // identical profile hash to a default-metadata schema-3 profile.
+    CharacterAnatomyProfile v2 = patternedProfile();
+    v2.variation = CharacterVariationMetadata{};
+    geojson::Value v2Json = v2.toJson();
+    documentJsonSetMember(v2Json, "schemaVersion", numberValue(2.0));
+    auto& members = v2Json.object;
+    members.erase(std::remove_if(members.begin(), members.end(),
+                                 [](const auto& entry) {
+                                     return entry.first == "generation";
+                                 }),
+                  members.end());
+    CharacterAnatomyProfile migrated;
+    check(migrated.fromJson(v2Json, &error) &&
+              migrated.schemaVersion == 3u &&
+              !migrated.variation.generated &&
+              migrated.canonicalJson() == v2.canonicalJson() &&
+              migrated.contentHash() == v2.contentHash(),
+          "schema-2 document migrates to schema 3 with default metadata and "
+          "stable values/hash");
+    // Malformed schema-3 generation block rejects without mutating target.
+    geojson::Value malformed = profile.toJson();
+    documentJsonSetMember(malformed, "generation", parseJson("\"bad\""));
+    CharacterAnatomyProfile target = profile;
+    target.skin.melanin = 0.23f;
+    check(!target.fromJson(malformed, &error) && !error.empty() &&
+              closef(target.skin.melanin, 0.23f),
+          "malformed generation block rejected without mutating destination");
+    check(!CharacterAnatomyProfile{}.fromJson(
+              parseJson("{\"schemaVersion\":5}"), &error) &&
+              !error.empty(),
+          "schema version 5 rejected before interpretation");
+}
+
 int main() {
     testSchemaVersionsAndValidationSeparation();
     testAllRegionsAndModifiersRoundTrip();
     testLegacyPositionalArrayMigration();
     testIdentifierBasedSerializationHandling();
     testCanonicalDeterminismAndHashStability();
+    testSchema3GenerationMetadata();
     testRepositoryCharacterDocumentsAndSidecar();
     std::cout << "human_anatomy_persistence_test: " << gChecks << " checks, "
               << gFailures << " failures\n";

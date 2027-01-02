@@ -783,15 +783,32 @@ inspection-mode id; the regional block appends a thickness modifier and seven
 detail multipliers alongside the original per-region values. All new fields
 are serialized through the anatomy profile with defaults for older documents,
 and anatomy persistence now uses explicit schema versions
-(\code{CharacterAnatomySchema}: current 2, supported historical 1/absent):
+(\code{CharacterAnatomySchema}: current 3, supported historical 1/absent and 2):
 \code{fromJson()} migrates legacy positional \code{skin.regions} arrays into
 an identifier-keyed object (all 36 stable \code{characterRegionId()} keys and
-16 modifiers, lexicographically canonical on write) before interpreting
-current fields, rejects malformed/future versions without mutating targets,
+16 modifiers, lexicographically canonical on write), preserves schema-2 values
+through \code{migrateV2ToV3()} and adds persistent generation metadata
+(algorithm, dataset id/version/hash, exact seed, options and overrides) under
+\code{generation}, rejects malformed/future versions without mutating targets,
 keeps migration separate from sanitize/validate, and hashes versioned
-canonical JSON with a deterministic schema-1-to-2 hash transition; the GPU
+canonical JSON with deterministic schema-hash transitions; the GPU
 skin sidecar layout and \code{CharacterRegion} enum order remain unchanged
-(see \fpath{docs/human_anatomy_persistence_migration.tex}), and \code{SkinParameters::wrinkleField()} now derives explicit anatomical
+(see \fpath{docs/human_anatomy_persistence_migration.tex} and
+\fpath{docs/human_population_reference_and_variation.tex}). The optional
+population reference layer (\fpath{src/core/character/ReferenceDataset.*},
+\code{ReferenceDatasetLibrary}, \code{DeterministicPrng},
+\code{CorrelatedReferenceSampler}, \code{IndividualVariationGenerator}) loads
+versioned ANSUR II 2012 male/female working-database summary datasets from
+\fpath{assets/anatomy/reference/}, validates explicit normal/bounded/empirical
+marginals and positive-semidefinite correlation matrices, samples
+deterministically with a request-owned SplitMix64/xoshiro256** PRNG and
+Gaussian copula (cached Cholesky/conditional decomposition), maps traits to
+existing \code{SkeletalMorphology}/\code{BodyProportions}/\code{FatDistribution}
+fields with single-source limb scaling, validates anatomical hard constraints
+by deterministic rejection, leaves unsupported dermatology/morphology defaults
+with explicit coverage statuses, reproduces generated profiles from persisted
+metadata, and preserves neutral/custom and Male/Female preset behavior.
+\code{SkinParameters::wrinkleField()} derives explicit anatomical
 crease families combined with skin tension (neutral skin stays smooth and the
 field is zero without physical drivers). The controller publishes one 192\,B
 \code{kCharacterField = 12} body record plus the set-2 binding-7 word buffer

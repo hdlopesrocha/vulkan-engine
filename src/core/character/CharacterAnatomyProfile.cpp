@@ -354,6 +354,7 @@ void CharacterAnatomyProfile::sanitize() {
         kCharacterVisualizationModeCount)
         visualizationMode = CharacterVisualizationMode::Complete;
     visibleLayerMask &= kAllAnatomicalLayersMask;
+    variation.sanitize();
 }
 
 bool CharacterAnatomyProfile::validate(std::string* error) const {
@@ -368,6 +369,11 @@ bool CharacterAnatomyProfile::validate(std::string* error) const {
                      std::to_string(CharacterAnatomySchema::kCurrentVersion) +
                      "); migrate before validation";
         }
+        return false;
+    }
+    if (!variation.valid(error)) return false;
+    if (!(copy.variation == variation)) {
+        if (error) *error = "variation metadata out of range";
         return false;
     }
     if (static_cast<uint32_t>(bodyType) >= kBodyTypePresetCount) {
@@ -934,6 +940,7 @@ geojson::Value CharacterAnatomyProfile::toJson() const {
     if (!isolatedDigestiveStructure.empty())
         setS(out, "isolatedDigestiveStructure",
              isolatedDigestiveStructure.c_str());
+    documentJsonSetMember(out, "generation", variation.toJson());
     return out;
 }
 
@@ -951,6 +958,10 @@ bool CharacterAnatomyProfile::fromJson(const geojson::Value& input,
     const geojson::Value& node = migrated;
     CharacterAnatomyProfile loaded = defaultHuman();
     loaded.schemaVersion = CharacterAnatomySchema::kCurrentVersion;
+    if (const geojson::Value* generation =
+            documentJsonMember(node, "generation")) {
+        if (!loaded.variation.fromJson(*generation, error)) return false;
+    }
     std::string bodyTypeKey;
     BodyTypePreset parsedBodyType;
     if (readS(node, "bodyType", bodyTypeKey) &&
