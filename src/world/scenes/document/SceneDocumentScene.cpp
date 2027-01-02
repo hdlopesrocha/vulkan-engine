@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -65,6 +66,17 @@
 #include "src/world/civilizations/AgricultureLabRecipe.hpp"
 #include "src/world/civilizations/AgricultureLabScene.hpp"
 #include "src/world/civilizations/BuildingPlacementScene.hpp"
+#include "src/world/civilizations/BuildingMultiRootStamper.hpp"
+#include "src/world/civilizations/BuildingRootTarget.hpp"
+#include "src/world/civilizations/BuildingTypologyRegistry.hpp"
+#include "src/world/civilizations/BuildingTypologyResolver.hpp"
+#include "src/world/civilizations/SettlementArea.hpp"
+#include "src/world/civilizations/SettlementBlock.hpp"
+#include "src/world/civilizations/SettlementLayoutConfig.hpp"
+#include "src/world/civilizations/SettlementLayoutPlanner.hpp"
+#include "src/world/civilizations/SettlementLayoutRequest.hpp"
+#include "src/world/civilizations/SettlementLayoutResult.hpp"
+#include "src/world/history/HistoricalDatabase.hpp"
 #include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
 #include "src/world/scenes/components/WaterEnvironmentsScene.hpp"
 #include "src/world/scenes/components/LisbonTerrain.hpp"
@@ -165,6 +177,296 @@ int layerIndexFromObject(const geojson::Value& object,
             return static_cast<int>(std::llround(layer->number));
     }
     return fallback;
+}
+
+
+geojson::Value hookNum(double value) {
+    geojson::Value v;
+    v.type = geojson::Value::Type::Number;
+    v.number = value;
+    return v;
+}
+
+geojson::Value hookStr(const std::string& value) {
+    geojson::Value v;
+    v.type = geojson::Value::Type::String;
+    v.string = value;
+    return v;
+}
+
+geojson::Value hookBool(bool value) {
+    geojson::Value v;
+    v.type = geojson::Value::Type::Bool;
+    v.boolean = value;
+    return v;
+}
+
+geojson::Value hookVec3(const glm::vec3& v) {
+    geojson::Value out;
+    out.type = geojson::Value::Type::Array;
+    out.array.push_back(hookNum(v.x));
+    out.array.push_back(hookNum(v.y));
+    out.array.push_back(hookNum(v.z));
+    return out;
+}
+
+bool readBoundary(const geojson::Value* node,
+                  std::vector<glm::dvec2>& out) {
+    out.clear();
+    if (!node || !node->isArray()) return false;
+    for (const geojson::Value& p : node->array) {
+        if (!p.isArray() || p.array.size() < 2 ||
+            p.array[0].type != geojson::Value::Type::Number ||
+            p.array[1].type != geojson::Value::Type::Number)
+            return false;
+        out.emplace_back(p.array[0].number, p.array[1].number);
+    }
+    return !out.empty();
+}
+
+bool runSettlementLayoutHook(
+    const SceneDocument& doc, SceneContentBuilder& component,
+    const std::vector<SceneContentBuilder::SceneLayerInfo>& layers,
+    std::vector<Octree*>& octrees,
+    std::vector<Octree::OctreeNodeDataHandler>& updateHandlers,
+    std::vector<Octree::OctreeNodeDataHandler>& deleteHandlers,
+    std::string& error) {
+    const geojson::Value* cfg = doc.configObject("settlementLayout");
+    if (!cfg || !cfg->isObject()) return true;
+    bool enabled = true;
+    if (documentJsonReadBool(*cfg, "enabled", enabled) && !enabled)
+        return true;
+    auto fail = [&](const std::string& message) {
+        error = "settlementLayout: " + message;
+        std::cerr << "[SettlementLayout] FAIL: " << error << std::endl;
+        return false;
+    };
+    const geojson::Value* areaNode = documentJsonMember(*cfg, "area");
+    const geojson::Value* configNode = documentJsonMember(*cfg, "config");
+    if (!areaNode || !areaNode->isObject() || !configNode ||
+        !configNode->isObject())
+        return fail("sceneConfiguration.settlementLayout requires area and "
+                    "config objects");
+    SettlementLayoutRequest request;
+    if (!request.area.fromJson(*areaNode))
+        return fail("invalid settlement area JSON");
+    if (!request.config.fromJson(*configNode))
+        return fail("invalid settlement config JSON");
+    if (const geojson::Value* blocksNode =
+            documentJsonMember(*cfg, "suppliedBlocks");
+        blocksNode && blocksNode->isArray()) {
+        for (const geojson::Value& entry : blocksNode->array) {
+            if (!entry.isObject()) return fail("suppliedBlocks entry invalid");
+            SettlementBlock block;
+            documentJsonReadString(entry, "id", block.id);
+            documentJsonReadBool(entry, "openEnded", block.openEnded);
+            const geojson::Value* boundary =
+                documentJsonMember(entry, "boundary");
+            if (!readBoundary(boundary, block.boundary))
+                return fail("supplied block boundary missing/invalid");
+            request.suppliedBlocks.push_back(std::move(block));
+        }
+    }
+    if (const geojson::Value* budgetNode =
+            documentJsonMember(*cfg, "rootBudget");
+        budgetNode && budgetNode->isObject()) {
+        double value = 0.0;
+        if (documentJsonReadNumber(*budgetNode, "maxRootLengthMeters", value) &&
+            value >= 0.0)
+            request.rootBudget.maxRootLengthMeters =
+                static_cast<float>(value);
+        if (documentJsonReadNumber(*budgetNode, "maxEstimatedNodes", value) &&
+            value >= 0.0)
+            request.rootBudget.maxEstimatedNodes =
+                static_cast<std::uint64_t>(value);
+        if (documentJsonReadNumber(*budgetNode, "maxEstimatedBytes", value) &&
+            value >= 0.0)
+            request.rootBudget.maxEstimatedBytes =
+                static_cast<std::uint64_t>(value);
+    }
+    const auto environmentField = component.environmentField();
+    const auto roadNetwork = component.linearFeatureNetwork();
+    request.environmentField = environmentField.get();
+    request.roadNetwork = roadNetwork.get();
+
+    HistoricalDatabase db;
+    std::string dbError;
+    if (!HistoricalDatabase::loadBuiltin(db, &dbError))
+        return fail("failed to load historical database: " + dbError);
+    BuildingTypologyRegistry registry =
+        BuildingTypologyRegistry::fromDatabase(db);
+    std::string registryError;
+    if (!registry.validate(db, &registryError))
+        return fail("building typology registry invalid: " + registryError);
+    BuildingTypologyResolver resolver(db, registry);
+
+    const auto planStart = std::chrono::steady_clock::now();
+    SettlementLayoutResult layout =
+        SettlementLayoutPlanner::plan(request, db, registry, resolver);
+    const double planMs =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - planStart)
+            .count();
+    std::cout << "[SettlementLayout] plan success="
+              << (layout.success ? "true" : "false")
+              << " fronts=" << layout.streetFronts.size()
+              << " blocks=" << layout.blocks.size()
+              << " plots=" << layout.plots.size()
+              << " sites=" << layout.sites.size()
+              << " accepted=" << layout.acceptedSiteCount
+              << " rejected=" << layout.rejectedSiteCount
+              << " buildings=" << layout.buildingCount
+              << " roots=" << layout.rootGroups.size()
+              << " rootPreflight="
+              << (layout.rootPreflightSucceeded ? "true" : "false")
+              << " planMs=" << planMs
+              << " streetFrontCount=" << layout.streetFronts.size()
+              << " roadFeatureCount="
+              << (roadNetwork ? roadNetwork->featureCount() : 0)
+              << " terrainField="
+              << (environmentField && environmentField->valid() ? "valid"
+                                                                 : "missing")
+              << std::endl;
+    for (const SettlementLayoutDiagnostic& diagnostic : layout.diagnostics) {
+        std::cout << "[SettlementLayout] diagnostic "
+                  << (diagnostic.isError()
+                          ? "error"
+                          : (diagnostic.isWarning() ? "warning" : "info"))
+                  << " " << diagnostic.code << " [" << diagnostic.subject
+                  << "] " << diagnostic.message << std::endl;
+    }
+    std::cout << "[SettlementLayout] manifest="
+              << documentJsonString(layout.toJson()) << std::endl;
+    if (!layout.success)
+        return fail("planner rejected input (see diagnostics)");
+    if (!layout.rootPreflightSucceeded)
+        return fail("root preflight failed (see diagnostics)");
+    if (layout.rootGroups.empty()) {
+        std::cout << "[SettlementLayout] stamp skipped: no root groups"
+                  << std::endl;
+        return true;
+    }
+    std::map<std::string, std::size_t> layerIndices;
+    for (std::size_t i = 0; i < layers.size(); ++i)
+        layerIndices[layers[i].name] = i;
+    std::vector<BuildingRootTarget> targets;
+    std::set<const Octree*> usedTrees;
+    for (const BuildingRootGroup& group : layout.rootGroups) {
+        auto found = layerIndices.find(group.layerId);
+        if (found == layerIndices.end())
+            return fail("root group '" + group.rootId +
+                        "' references unknown scene layer '" + group.layerId +
+                        "'");
+        const std::size_t index = found->second;
+        if (index >= octrees.size() || !octrees[index])
+            return fail("layer '" + group.layerId + "' has no octree");
+        if (!usedTrees.insert(octrees[index]).second)
+            return fail("root groups share octree '" + group.layerId + "'");
+        BuildingRootTarget target;
+        target.rootId = group.rootId;
+        target.layerId = group.layerId;
+        target.octree = octrees[index];
+        if (index < updateHandlers.size())
+            target.updateHandler = updateHandlers[index];
+        if (index < deleteHandlers.size())
+            target.deleteHandler = deleteHandlers[index];
+        targets.push_back(std::move(target));
+    }
+    const auto stampStart = std::chrono::steady_clock::now();
+    BuildingMultiRootStampResult stamp =
+        BuildingMultiRootStamper::stamp(layout.rootGroups, targets);
+    const double stampMs =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - stampStart)
+            .count();
+    geojson::Value stampJson;
+    stampJson.type = geojson::Value::Type::Object;
+    documentJsonSetMember(stampJson, "success", hookBool(stamp.success));
+    documentJsonSetMember(stampJson, "preflightSucceeded",
+                          hookBool(stamp.preflightSucceeded));
+    documentJsonSetMember(stampJson, "anyTargetMutated",
+                          hookBool(stamp.anyTargetMutated));
+    documentJsonSetMember(stampJson, "stampMs", hookNum(stampMs));
+    geojson::Value rootsJson;
+    rootsJson.type = geojson::Value::Type::Array;
+    for (std::size_t ri = 0; ri < stamp.roots.size(); ++ri) {
+        const BuildingRootStampResult& root = stamp.roots[ri];
+        geojson::Value r;
+        r.type = geojson::Value::Type::Object;
+        documentJsonSetMember(r, "rootId", hookStr(root.rootId));
+        documentJsonSetMember(r, "layerId", hookStr(root.layerId));
+        documentJsonSetMember(r, "success", hookBool(root.success));
+        documentJsonSetMember(r, "preflightSucceeded",
+                              hookBool(root.preflightSucceeded));
+        documentJsonSetMember(r, "targetMutated",
+                              hookBool(root.targetMutated));
+        documentJsonSetMember(r, "stampedItemCount",
+                              hookNum(static_cast<double>(
+                                  root.stampedItemCount)));
+        documentJsonSetMember(r, "rootMin", hookVec3(root.rootMin));
+        documentJsonSetMember(r, "rootLength", hookNum(root.rootLength));
+        documentJsonSetMember(r, "boundsMin",
+                              hookVec3(glm::vec3(root.aggregateBounds.min)));
+        documentJsonSetMember(r, "boundsMax",
+                              hookVec3(glm::vec3(root.aggregateBounds.max)));
+        geojson::Value estimate;
+        estimate.type = geojson::Value::Type::Object;
+        documentJsonSetMember(estimate, "minTile",
+                              hookNum(root.costEstimate.minTile));
+        documentJsonSetMember(estimate, "maxDepth",
+                              hookNum(root.costEstimate.maxDepth));
+        documentJsonSetMember(estimate, "modelCount",
+                              hookNum(root.costEstimate.modelCount));
+        documentJsonSetMember(estimate, "totalOperations",
+                              hookNum(root.costEstimate.totalOperations));
+        documentJsonSetMember(
+            estimate, "worstCaseNodesUpperBound",
+            hookNum(static_cast<double>(
+                root.costEstimate.worstCaseNodesUpperBound)));
+        documentJsonSetMember(
+            estimate, "estimatedBytesUpperBound",
+            hookNum(static_cast<double>(
+                root.costEstimate.estimatedBytesUpperBound)));
+        documentJsonSetMember(r, "costEstimate", std::move(estimate));
+        if (ri < targets.size() && targets[ri].octree) {
+            const Octree& tree = *targets[ri].octree;
+            const OctreeMemoryStats stats = tree.memoryStats();
+            documentJsonSetMember(r, "octreeMin", hookVec3(tree.getMin()));
+            documentJsonSetMember(r, "octreeLength",
+                                  hookNum(tree.getLengthX()));
+            documentJsonSetMember(r, "nodeLive",
+                                  hookNum(static_cast<double>(stats.nodeLive)));
+            documentJsonSetMember(
+                r, "reservedBytes",
+                hookNum(static_cast<double>(stats.reservedBytes)));
+            documentJsonSetMember(
+                r, "usedBytes",
+                hookNum(static_cast<double>(stats.usedBytes)));
+        }
+        geojson::Value items;
+        items.type = geojson::Value::Type::Array;
+        for (const BuildingStampItemResult& item : root.items) {
+            geojson::Value it;
+            it.type = geojson::Value::Type::Object;
+            documentJsonSetMember(it, "siteId", hookStr(item.siteId));
+            documentJsonSetMember(it, "preflightOk",
+                                  hookBool(item.preflightOk));
+            documentJsonSetMember(it, "stamped",
+                                  hookBool(item.stamped));
+            items.array.push_back(std::move(it));
+        }
+        documentJsonSetMember(r, "items", std::move(items));
+        rootsJson.array.push_back(std::move(r));
+    }
+    documentJsonSetMember(stampJson, "roots", std::move(rootsJson));
+    std::cout << "[SettlementLayout] stamp="
+              << documentJsonString(stampJson) << std::endl;
+    std::cout << "[SettlementLayout] stamped roots=" << stamp.roots.size()
+              << " success=" << (stamp.success ? "true" : "false")
+              << " stampMs=" << stampMs << std::endl;
+    if (!stamp.success)
+        return fail("multi-root stamping failed (see stamp diagnostics)");
+    return true;
 }
 
 } // namespace
@@ -1125,6 +1427,13 @@ void SceneDocumentScene::loadScene(
     if (impl_->activeComponent) {
         impl_->activeComponent->loadScene(octrees, updateHandlers,
                                           deleteHandlers);
+        if (doc->configObject("settlementLayout")) {
+            if (!runSettlementLayoutHook(
+                    *doc, *impl_->activeComponent, impl_->layers, octrees,
+                    updateHandlers, deleteHandlers, impl_->error)) {
+                std::cerr << "[SceneDocument] " << impl_->error << "\n";
+            }
+        }
         return;
     }
     if (sceneKind == "test-shape") {
