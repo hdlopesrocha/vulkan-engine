@@ -498,17 +498,23 @@ byte estimate. Multi-instance material slots drop from 266 required to 63 used
 \section{Reproducibility and evidence index}
 \label{sec:evidence}
 \begin{itemize}
-\item Worktree branch commits: \code{256e741c} (core body architecture,
-  assets, Creator, tests) plus this report/docs/evidence commit(s); landed
-  selectively onto master preserving unrelated dirty Stadium files.
-\item Build: \fpath{logs/vehicle-lab-phase14/build/build.log} (debug build,
+\item Implementation commits landed on master: \code{2665cbc8} (core
+  analytic body architecture, assets, Creator, tests), \code{75187483}
+  (profiles, lineup material-slot deduplication, docs), \code{6f460b72}
+  (this report, figures and capture script) and \code{b925f573} (combined
+  handbook chart regeneration); worktree equivalents were \code{256e741c},
+  \code{2d884c29} and \code{8401b16a}. Unrelated Stadium and concurrent
+  master work was preserved.
+\item Build: \fpath{logs/vehicle-lab-phase14/build/build.log} and
+  \fpath{logs/vehicle-lab-phase14/build/build_debug_shared.log} (debug build,
   zero task warnings); tests: \fpath{logs/vehicle-lab-phase14/tests/};
   shader validation: \fpath{logs/vehicle-lab-phase14/shader_validation.log}.
 \item Captures: 41 Maximum PNGs + manifest + server log under
   \fpath{logs/vehicle-lab-phase14/captures/maximum/}; 5 before PNGs + manifest
   under \fpath{logs/vehicle-lab-phase14/before/}.
 \item Performance/benchmark logs: \fpath{logs/vehicle-lab-phase14/benchmarks/};
-  docs build: \fpath{logs/vehicle-lab-phase14/build/docs_build.log}.
+  docs build: \fpath{logs/vehicle-lab-phase14/build/docs_build.log} and
+  \fpath{logs/vehicle-lab-phase14/build/docs_build_shared.log}.
 \item Report source: \fpath{docs/reports/vehicle_lab_phase14_automotive_body_design_reconstruction.tex};
   PDF: \fpath{logs/reports/vehicle-lab-phase14/vehicle_lab_phase14_automotive_body_design_reconstruction.pdf};
   committed figures/manifest: \fpath{docs/reports/figures/vehicle-lab-phase14/}.
