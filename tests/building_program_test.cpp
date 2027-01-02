@@ -825,7 +825,10 @@ static bool testRegistryAndResolver(const HistoricalDatabase& db) {
 static bool testBaselineFixtures(const HistoricalDatabase& db) {
     geojson::Value root;
     std::string err;
-    CHECK(geojson::parseFile("tests/fixtures/historical_city_baseline_v1.json",
+    // TASK A3 regenerated generator outputs through the shared architectural
+    // component system; v1 remains archived for A1 history and v2 is the
+    // current generator/lab baseline for this contract test.
+    CHECK(geojson::parseFile("tests/fixtures/historical_city_baseline_v2.json",
                              root, err));
     if (!root.isObject()) return false;
     const geojson::Value* cases = root.find("cases");
