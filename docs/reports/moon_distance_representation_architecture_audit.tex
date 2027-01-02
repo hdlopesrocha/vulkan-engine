@@ -1,0 +1,1877 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.65cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}[1]{>{\raggedright\arraybackslash}p{#1}}
+\DeclareRobustCommand{\code}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Moon Distance Representation Architecture:\\\large Comparative Audit and Optimal Implementation Specification}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{
+  pdftitle={Moon Distance Representation Architecture: Comparative Audit and Optimal Implementation Specification},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive summary and required decision}
+
+\noindent\textbf{Task type:} audit and architecture specification only. No C++, GLSL,
+asset, runtime, build or test change was made for this task; no implementation
+is claimed. The report is based on static inspection of the repository at
+baseline commit \code{d92a097f} on branch \code{master} (2 January 2027).
+
+\subsection{The one recommended architecture}
+
+The cheapest, cleanest and most visually correct implementation for the same
+persistent Moon is a \textbf{two-representation architecture with one persistent
+lunar body and one shared lunar appearance}:
+
+\begin{enumerate}
+\item \textbf{Astronomical / far tier: existing \code{SkyRenderer} sky path.}
+  The existing per-pixel \code{celestialMoon()} ray--sphere disc in
+  \code{SkyRenderer.frag} and \code{SkyRendererEquirect.frag} is already the
+  optimal distant representation. It draws no geometry, has correct physical
+  angular size from \code{kMoonRadiusKm}/\code{distance}, computes phase and
+  terminator per pixel from the live sun, samples the existing NASA LROC/LOLA
+  maps, includes earthshine, atmospheric extinction, refraction, halo and
+  Moonlight, and is shared by the on-screen sky and the equirectangular
+  reflection probe. No new distant billboard or duplicate far renderer is
+  introduced.
+\item \textbf{No \code{LayerImpostor} intermediate and no Moon billboard.}
+  \code{LayerImpostor} is a ground-anchored, fixed world-up, 12-yaw by 4-pitch
+  256\,px baked tree/solid atlas with a 20\,km hard vertex cull, float32
+  world-space placements, premultiplied baked albedo/AO, foliage-mask lighting
+  and scene-layer ownership. It cannot represent a rotating, phase-lit lunar
+  sphere without either a permanently lit full-Moon bake or a new renderer in
+  disguise. Its assets are recreated on scene-tab switches
+  (\code{TreeImpostorRenderer::clearAll} in \code{MyApp::prepareTabSwitch}),
+  conflicting with persistent Moon identity. It is explicitly skipped.
+\item \textbf{Near tier: a world-space Moon-local body representation.} A
+  depth-writing, camera-relative full-screen analytic lunar globe (following
+  the existing \code{MatrixSphereRenderer} analytic-sphere depth pattern) uses
+  the same shared lunar textures and appearance function as the sky path. At
+  closer range it is refined by \emph{persistent Moon-local lunar surface
+  pages} (local SDF/octree pages with Moon-fixed keys, paging and an optional
+  edit delta store). The globe remains the coarse fallback inside the near tier;
+  it is not a third billboard representation and there is no sky/globe/terrain
+  three-way transition. The persistent lunar surface is a genuinely missing
+  component and a separate dependency; the current engine has no lunar or
+  spherical terrain runtime and no persistent lunar octree.
+\end{enumerate}
+
+\subsection{The ten required answers}
+
+\begin{enumerate}
+\item \textbf{Astronomical path.} Keep the existing \code{SkyRenderer} +
+  \code{shaders/includes/weather/CelestialSphere.glsl} +
+  \code{MoonAtmosphere.glsl} path as the only astronomical representation.
+  Extend its input state and mapping to the persistent body-fixed lunar frame
+  and factor the lunar material/lighting into one shared GLSL include; do not
+  add a second distant representation.
+\item \textbf{Intermediate \code{LayerImpostor}.} No. Skip it for the Moon both
+  at intermediate and near distances. Its assumptions, baked shading model,
+  lifetime and memory are wrong for a dynamically phase-lit celestial body, and
+  the analytic sky disc already covers every far angular-size regime at no
+  geometry cost. No Moon-specific billboard renderer is introduced.
+\item \textbf{Near-Moon representation.} A world-space Moon-local body:
+  camera-relative analytic ray-traced lunar globe using the shared maps and
+  lighting, refined by persistent Moon-local SDF/octree surface pages with
+  bounded residency. Until the separate lunar-surface dependency exists, the
+  globe alone provides continuous outer approach and is an explicit fallback,
+  not a claim of navigable surface detail.
+\item \textbf{Shared lunar textures and lighting.} Move ownership of the three
+  existing lunar GPU maps out of \code{SkyRenderer} into one persistent,
+  app/session-lifetime lunar resource set (the same single allocation remains
+  bound at scene-set bindings 30/31/32 and is borrowed by the near pass).
+  Extract the lunar albedo/normal/surface sampling, Moon-fixed mapping,
+  Lambert + Lommel--Seeliger illumination, earthshine, tint/brightness and
+  atmospheric terms into one shared lunar appearance include used by both
+  paths. One CPU body state computes orientation, phase, diameters, Sun and
+  Earthshine state; no physical calculation is duplicated in unrelated
+  shaders, and no NASA asset is regenerated or baked permanently lit.
+\item \textbf{Coordinated transitions.} A CPU representation selector uses
+  double-precision camera-to-body distance, projected screen-space diameter and
+  geometric screen-space error, not orbital distance and not fixed kilometre
+  cut-offs. Hysteresis prevents threshold thrashing; prefetch precedes the
+  handoff; a single-owner visibility mask prevents duplicate draws; radiance,
+  orientation, phase/terminator, projected diameter, antialiasing and
+  atmospheric effects are matched before the owner changes; an analytic globe
+  remains as fallback until pages cover the screen; depth ownership and
+  near/far framing avoid z-fighting. Arbitrary approach directions work because
+  orientation and mapping are Moon-fixed, not world-up based.
+\item \textbf{Persistent Moon identity and surface ownership.} One persistent
+  lunar body record lives outside any scene, layer, octree, sky renderer or
+  camera mode. Its identity, physical radius, orbital state, body-fixed
+  orientation, surface ownership and edit/persistence identity survive
+  orbital/phase updates, camera motion, representation switches, astronomical
+  and local coordinate switches, page loads/evictions and scene-tab loads.
+  Lunar surface pages belong to the Moon in a Moon-local frame; the Moon is
+  never inserted wholesale into the Earth scene's octree. A representation
+  changing never rebuilds or destroys the body; only cheap views and
+  residency state change.
+\item \textbf{Existing classes/systems reused.} \code{MoonSettings},
+  \code{MoonRuntime}, \code{SkyRenderer}, \code{SkySphere}/\code{SkyUniform},
+  \code{SkyRenderer.frag}/\code{SkyRendererEquirect.frag},
+  \code{CelestialSphere.glsl}/\code{MoonAtmosphere.glsl},
+  \code{UniformObject::moonLight} and its lighting consumers;
+  \code{SceneRenderer} descriptor bindings 30/31/32 and its persistent
+  app lifetime; the existing texture upload/fallback/cleanup pattern;
+  \code{Octree}, its raymarch 96-byte record ABI and root/hidden-root control,
+  \code{ChunkStore}/\code{ChunkPager}/\code{ChunkResidencyManager}/\code{ChunkKey}
+  patterns and \code{MemoryBudgetController}; the depth-writing fullscreen
+  analytic sphere precedent in \code{MatrixSphereRenderer}; and Animation Lab
+  fixed-step/track/offline-render infrastructure.
+\item \textbf{Components requiring extension.} \code{MoonRuntime} (or a
+  successor CPU body-state layer) needs double lunar centre, body-fixed
+  orientation/libration, sub-observer point, camera-relative distance, distinct
+  orbital and camera distances, apparent diameter and Sun/Earth directions;
+  \code{SkyUniform}/GLSL need Moon-fixed orientation and a single-owner mask;
+  \code{CelestialSphere.glsl} needs the shared appearance include and
+  orientation parameter; \code{SkyRenderer} needs to borrow rather than own
+  the lunar maps; the descriptor/UBO packing needs append-only fields and
+  static assertions; Animation tracking and the scene host need the
+  frame-aware camera-travel contract described below.
+\item \textbf{Genuinely missing components.} Persistent lunar body/identity and
+  orientation provider; a high-precision render-frame/floating-origin runtime
+  (currently only design-only in the planetary/solar architecture reports and
+  a CPU botanical coordinate helper); a depth-writing world-space lunar globe
+  pass; a persistent Moon-local spherical partition/surface-page store with
+  Moon-fixed page keys, async paging, GPU residency and optional edit delta
+  store; lunar surface terrain generation from the existing reference maps;
+  lunar-surface Sun/Earthshine lighting; and Animation Lab multi-frame camera
+  travel integration. These are new work, not existing capabilities.
+\item \textbf{Why better than the alternatives.} Option A alone is the
+  cheapest and best far path but cannot approach or land on the Moon (fixed
+  sky direction, no world depth, no surface, angular radius clamped near
+  11.5$^\circ$ diameter). Option B alone replaces a physically correct analytic
+  sphere with a low-resolution baked billboard whose tree assumptions and
+  lifetime break the Moon contract, costs about 38\,MiB CPU+GPU per atlas
+  before instances, and still requires a near surface. Option C adds both the
+  billboard cost and an extra transition/popping surface, with no visual or
+  memory advantage and no unique scale at which it beats the existing sky
+  disc. The two-tier design has the minimum number of representations, one
+  persistent body, one texture set and one appearance function; its only new
+  visual machinery is the required near body/pages.
+\end{enumerate}
+
+\section{Scope, baseline, evidence and method}
+
+\subsection{Baseline and worktree status}
+
+\begin{itemize}
+\item \textbf{Baseline commit:} \code{d92a097fa96ab241a8d2558d799bd36ecfc45de5}
+  (\code{master}, 1 January 2027; message
+  \emph{vehicle: document phase 13 validation, performance results and
+  completion report}).
+\item \textbf{Branch:} \code{master}.
+\item \textbf{Worktree:} at audit start the shared worktree was dirty with
+  unrelated active work from two other agents (Stadium-MAT-03 architectural
+  material fidelity and Vehicle Lab Task 14 body reconstruction). Modified
+  paths included stadium assets/scenes, stadium/procedural shaders,
+  procedural/material source files, tests and scripts, plus
+  \code{docs/README.md} and \code{docs/reports/README.md}. Untracked paths
+  included the new football-stadium implementation report and its figure
+  directory, new procedural material shader files, a new hatched-energy
+  shader include, and new stadium tests. These changes were never overwritten,
+  reverted, staged or committed by this audit. The audit itself was prepared in
+  an isolated worktree at \code{d92a097f}; only the new report and the two
+  required index rows are task deliverables.
+\item \textbf{Report boundary:} this report describes the baseline source and
+  proposed future implementation. It makes no production-code, shader, asset,
+  build or runtime change.
+\end{itemize}
+
+\subsection{Evidence classes}
+
+Every non-trivial statement carries one of the repository's evidence classes:
+\begin{itemize}
+\item \code{[S]} static source, shader, asset metadata, test-source or Git
+  observation. All current-state claims in this report are \code{[S]} unless
+  otherwise stated.
+\item \code{[E]} arithmetic estimate, explicitly separated from measurement.
+  All memory and cost calculations marked \code{[E]} are derived from source
+  constants and stated assumptions, not from engine timers or captures.
+\end{itemize}
+No \code{[M]} engine measurement, \code{[C]} RenderDoc capture, or \code{[D]}
+decoded runtime image was produced for this audit. The audit is documentation
+only: \textbf{no build, CPU test, GPU capture, screenshot or performance run
+was executed.} Existing test counts quoted later are from committed test
+documentation/source and were not re-run here.
+
+\subsection{Inspected source and documents}
+
+The source inspection covered, in the current tree:
+\begin{itemize}
+\item \textbf{Moon/celestial:}
+  \fpath{src/world/weather/MoonSettings.hpp/.cpp},
+  \fpath{src/world/weather/MoonRuntime.hpp/.cpp},
+  \fpath{src/world/weather/MoonPreset.hpp/.cpp},
+  \fpath{src/world/weather/WeatherSystem.cpp},
+  \fpath{src/world/weather/WeatherSimulation.cpp},
+  \fpath{src/world/weather/WeatherState.cpp},
+  \fpath{src/world/weather/document/WeatherStateJson.cpp},
+  \fpath{src/world/weather/AtmosphereSettings.hpp},
+  \fpath{src/world/weather/AtmosphereLut.hpp/.cpp},
+  \fpath{src/render/passes/sky/SkyRenderer.hpp/.cpp},
+  \fpath{src/render/passes/sky/README.md}, \fpath{API.md},
+  \fpath{src/render/gpu/resources/SkySphere.hpp/.cpp},
+  \fpath{src/render/gpu/ubo/SkyUniform.hpp},
+  \fpath{shaders/includes/weather/CelestialSphere.glsl},
+  \fpath{shaders/includes/weather/MoonAtmosphere.glsl},
+  \fpath{shaders/includes/weather/Atmosphere.glsl},
+  \fpath{shaders/renderer/sky/SkyRenderer.frag},
+  \fpath{shaders/renderer/sky/SkyRendererEquirect.frag},
+  \fpath{src/render/scene/SceneRenderer.cpp},
+  \fpath{src/render/scene/SceneDescriptorLayout.cpp},
+  \fpath{src/app/MyApp.hpp/.cpp}, \fpath{docs/specs/celestial-sky.md},
+  the lunar asset metadata in \fpath{assets/textures/sky/README.md}, and
+  \fpath{scripts/test_moon_system.sh}.
+\item \textbf{Layer/impostor:}
+  \fpath{src/world/layers/Layer.hpp/.cpp},
+  \fpath{src/world/layers/LayerImpostor.hpp},
+  \fpath{src/world/layers/LayerImpostorAtlas.hpp},
+  \fpath{src/world/layers/LayerImpostorInstance.hpp},
+  \fpath{src/world/layers/SdfModelImpostor.hpp/.cpp},
+  \fpath{src/render/passes/tree/TreeImpostorRenderer.hpp/.cpp},
+  \fpath{shaders/renderer/tree/TreeImpostor.vert/.frag},
+  \fpath{shaders/renderer/tree/API.md}, \fpath{README.md},
+  \fpath{src/world/trees/TreeImpostor.hpp/.cpp},
+  \fpath{src/world/scenes/SceneContentBuilder.hpp},
+  \fpath{src/world/scenes/BiomeForestBuilder.cpp},
+  \fpath{src/world/scenes/GlobalTrees.hpp/.cpp},
+  \fpath{src/world/scenes/components/LisbonTerrain.hpp},
+  \fpath{src/world/scenes/components/MadeiraCinematicScene.cpp/.hpp},
+  \fpath{src/world/scenes/components/DesertBiome.hpp/.cpp},
+  \fpath{src/world/scenes/components/TreeLabValidationScene.cpp/.hpp},
+  \fpath{src/world/scenes/program/SceneProgramScene.cpp},
+  \fpath{src/ui/widgets/LayersWidget.cpp},
+  \fpath{src/ui/widgets/ImpostorWidget.cpp},
+  \fpath{src/world/scenes/LocalScene.cpp}, \fpath{SceneStatistics.cpp},
+  the tree/grass impostor capture path under
+  \fpath{src/render/passes/vegetation/}, and relevant tests/scripts under
+  \fpath{tests/} and \fpath{scripts/}.
+\item \textbf{World/terrain/precision/streaming:}
+  \fpath{src/world/scenes/Scene.hpp}, \fpath{LocalScene.hpp},
+  \fpath{src/geometry/octree/Octree.hpp}, \fpath{OctreeNode.hpp},
+  \fpath{OctreeNodePayload.hpp}, \fpath{OctreeRaymarchNode.hpp},
+  \fpath{OctreeRaymarchRoot.hpp}, \fpath{OctreeRaymarchTable.hpp},
+  \fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp},
+  \fpath{src/core/memory/MemoryBudgetConfig.hpp/.cpp},
+  \fpath{src/core/memory/MemoryBudgetController.hpp},
+  \fpath{src/geometry/octree/residency/ChunkKey.hpp},
+  \fpath{ChunkNodeRecord.hpp}, \fpath{ChunkPagerConfig.hpp},
+  \fpath{ChunkResidencyConfig.hpp}, \fpath{src/geometry/octree/residency/README.md},
+  \fpath{src/render/gpu/streaming/README.md},
+  \fpath{src/world/terrain/OpenWorldSurface.hpp},
+  \fpath{src/world/botanical/BotanicalPlanetaryCoordinate.hpp/.cpp},
+  \fpath{src/world/botanical/BotanicalPlanetaryVegetation.hpp/.cpp},
+  \fpath{src/world/botanical/BotanicalPlanetaryTile.hpp},
+  \fpath{src/render/passes/matrix/MatrixSphereRenderer.hpp/.cpp},
+  \fpath{shaders/renderer/matrix/MatrixSphere.frag},
+  existing atmosphere planetary mode files, and the design-only planetary,
+  solar-system and galactic architecture reports under \fpath{docs/}.
+\item \textbf{Animation Lab:} \fpath{docs/specs/animation-project.md},
+  \fpath{src/core/animation/}, \fpath{src/app/controllers/AnimationStudioController.cpp}
+  (camera tracks, sequence shot application, scene-recipe rebuild), and
+  \fpath{src/app/controllers/AnimationAppSceneHost.cpp}.
+\item \textbf{Conventions:} \fpath{AGENTS.md}, \fpath{docs/reports/README.md},
+  \fpath{docs/README.md}.
+\end{itemize}
+
+A full-repository search was performed for celestial-body/planet/lunar
+sources and for spherical-terrain or persistent-body implementations before
+concluding that they are absent. No \code{CelestialBody}, \code{PlanetFixed},
+\code{RenderFrame}, spherical terrain or lunar surface source file exists in
+the committed source. The planetary and solar-system reports are design-only;
+they explicitly state that no corresponding runtime exists in committed
+source.
+
+\section{Current Moon and celestial rendering architecture}
+
+\subsection{CPU state, orbital model, phase, diameter and Moonlight}
+
+\paragraph{\texttt{MoonSettings}.}
+\fpath{src/world/weather/MoonSettings.hpp} defines the per-scene authored
+block and two physical constants: \code{kMoonRadiusKm = 1737.4f} and
+\code{kMoonMeanDistanceKm = 384400.0f}. The authored physical fields are
+\code{distanceKm}, \code{distanceVariationKm}, \code{autoOrbit},
+\code{orbitPhaseDeg}, \code{orbitInclinationDeg} and \code{orbitSpeed}; the
+appearance fields include \code{brightness}, \code{earthshine}, \code{tint},
+the artistic Moon Illusion curve, atmospheric refraction/compression, halo and
+Moonlight controls. The block is stored in \code{SkySettings} in each scene's
+\code{SceneEnvironment}; it is not a persistent celestial-body record. The
+weather system preserves live \code{orbitPhaseDeg}, illusion/refraction/halo
+and Moonlight fields across weather writes
+(\fpath{src/world/weather/WeatherSystem.cpp}), and advances
+\code{orbitPhaseDeg} with a real sidereal-month period
+\code{27.321661 days} scaled by \code{orbitSpeed} while \code{autoOrbit} is
+enabled. \code{WeatherSimulation.cpp} can instead set deterministic
+sun/moon azimuth/elevation/phase values for profile-mode scenes.
+
+\paragraph{\texttt{computeMoonRuntime}.}
+\fpath{src/world/weather/MoonRuntime.cpp} converts the sanitised settings and
+the active scene's Sun direction into one per-frame \code{MoonRuntime}. The
+current formulas and limits that matter for architecture are:
+\begin{itemize}
+\item The orbit phase is added directly to authored azimuth
+  (\code{orbitAz = phase}); orbit inclination produces an elevation wobble
+  proportional to $\sin(\text{phase})$. The result is a unit direction from
+  scene to Moon, captured into \code{physicalDirection}; there is no lunar
+  body position in a double-precision inertial frame and no Moon-fixed
+  orientation.
+\item Orbital distance is \code{distanceKm - distanceVariationKm *
+  cos(phase)}, clamped below by $1.01 R_M$. The physical angular radius is
+  \code{asin(clamp(kMoonRadiusKm / distance, 0, 1))}, then clamped to
+  \code{[0.0005, 0.1]} rad. The upper clamp is about $5.73^\circ$ radius, or
+  about $11.46^\circ$ diameter; the Moon disc cannot grow beyond this in the
+  current sky path even if the distance becomes smaller. 
+\item \code{physicalDirection} is used for phase and Moonlight;
+  \code{apparentDirection} is a refraction-lifted direction used only for the
+  sky disc and halo. Refraction uses a Bennett-style horizon lift and vertical
+  compression; Moon Illusion applies an artistic magnification of
+  \code{physicalAngularDiameterDeg} only to the apparent disc/halo.
+\item The phase angle uses the active Sun direction:
+  \code{cosAlpha = -dot(m, sunDirTo)} where \code{sunDirTo} is scene-to-Sun;
+  \code{illuminatedFraction = (1 + cosAlpha)/2}; the Lambert phase factor is
+  the usual $\sin\alpha + (\pi-\alpha)\cos\alpha)/\pi$. The phase is therefore
+  derived from the authored direction and the active scene light, not from a
+  body-orbit ephemeris; the orbit phase drives position/eccentricity but the
+  Sun--Moon geometry is supplied independently by the scene light.
+\item Atmospheric transmittance is an exponential Rayleigh/Mie plus
+  distance-haze term using Kasten--Young airmass and the scene atmosphere.
+  \code{moonlightColor} is
+  \code{kMoonlightCalibration * brightness * userIntensity * phaseFactor *
+  (kMoonMeanDistanceKm/distance)^2 * horizonGate}, times the atmospheric
+  transmittance and Moonlight colour. The distance factor is the
+  Earth--Moon orbital distance, not camera--Moon distance; there is no camera
+  position input and no near-surface Moonlight model.
+\item \code{currentDistanceKm} is the authored/derived orbital distance, not
+  camera-to-Moon distance. \code{MoonRuntime} has no camera-relative centre
+  vector, orientation matrix/quaternion, lunar surface anchor, or page/store
+  state.
+\end{itemize}
+
+\paragraph{Per-frame publication.}
+\code{MyApp::updateMoonRuntime()} (\fpath{src/app/MyApp.hpp}) computes the
+runtime once per frame from the active scene's Moon block, active directional
+Sun and atmosphere, then publishes it to
+\code{SceneRenderer::skyRenderer->setMoonRuntime()} and uses
+\code{moonRuntime_.lightDirection}, \code{moonlightColor},
+\code{moonlightEnabled}, \code{castShadows}, \code{moonlightIntensity} and
+\code{shadowSoftness} to fill \code{UniformObject::moonLight} in the shared
+scene UBO. Shaders consume that appended Moonlight uniformly in SDF solids,
+water, vegetation, foliage, clouds, impostors and atmosphere/weather shading.
+The physical sky direction remains authoritative for lighting/shadows; the
+apparent direction and magnification affect the sky disc/halo only.
+
+\subsection{SkyRenderer, textures, descriptors and lifetimes}
+
+\paragraph{Pass structure.}
+\fpath{src/render/passes/sky/SkyRenderer.hpp/.cpp} owns full-screen sky
+pipelines (gradient/grid and equirectangular probe), the 2048$\times$1024
+offscreen equirect targets for 3 frames in flight, the star map, the three
+lunar maps, aurora resources and Phase 9 atmosphere LUTs/fog map. On-screen
+sky draws a 3-vertex fullscreen triangle with depth test
+\code{LESS_OR_EQUAL} and depth write disabled (it is the background, depth
+tested against scene geometry). The equirect shader renders the same
+\code{CelestialSphere.glsl} content in direction space into its 2D target for
+reflections/water/atmosphere. \code{SkySphere::fillSkyUniform()} packs the
+Moon fields; \code{MyApp} includes Moon inputs in the 192-float equirect cache
+signature so the probe refreshes when Moon appearance/phase changes. The
+equirect probe is cached only when its inputs are stable; clouds force
+per-frame rendering.
+
+\paragraph{Lunar GPU resources.}
+\code{SkyRenderer::loadMoonMaps()} loads, once in \code{init(app)}:
+\begin{itemize}
+\item \code{assets/textures/sky/moon/lroc_color_2k.jpg} as
+  \code{VK_FORMAT_R8G8B8A8_SRGB}, fallback white;
+\item \code{assets/textures/sky/moon/moon_normal.png} as
+  \code{VK_FORMAT_R8G8B8A8_UNORM}, fallback flat normal;
+\item \code{assets/textures/sky/moon/moon_surface.png} as
+  \code{VK_FORMAT_R8G8B8A8_UNORM}, fallback neutral surface.
+\end{itemize}
+Each is 2048$\times$1024 RGBA8 with a full mip chain, linear/trilinear
+filtering, anisotropic filtering up to the device limit, U repeat and V clamp.
+\code{loadSkyTexture()} loads by \code{stbi_load}, uploads through one
+staging buffer and records mip generation; the CPU image and staging buffer
+are freed after upload. Missing assets keep valid 1$\times$1 fallback views
+and \code{moonTexturesAvailable()} selects the procedural shader disc. The
+source comment states the three maps with full mips are about 32\,MB of
+device-local memory. The on-disk NASA/LOLA assets (albedo, normal, packed
+surface, plus source elevation preview) are static inputs; the normal/surface
+maps are derived by the existing generator script and are not regenerated at
+runtime.
+
+The three image views/samplers are written to scene descriptor-set bindings
+30/31/32 by \code{SceneRenderer} (and the static/main descriptor variants
+point at the same views, not copies). \code{SkyRenderer} owns and destroys
+them; \code{SkyRenderer::cleanup()} runs at application renderer shutdown.
+Because \code{SceneRenderer} is created once by \code{MyApp} and persists
+across scene-tab switches (tab switching clears per-scene renderer content
+such as meshes/tree impostor assets/raymarch tables but not the sky renderer),
+the lunar textures are already session-persistent and are not recreated on
+scene change, orbital update or camera movement. This is a good property to
+preserve, but ownership currently sits inside the sky renderer rather than a
+lunar body/asset owner.
+
+\subsection{GLSL lunar appearance and illumination}
+
+\fpath{shaders/includes/weather/CelestialSphere.glsl} is included by both
+\fpath{SkyRenderer.frag} and \fpath{SkyRendererEquirect.frag}. Its
+\code{celestialMoon(dir, moonDir, sunDir)}:
+\begin{itemize}
+\item uses \code{sky.moonApparentDirection} (normalised; fallback physical
+  direction) for the visible disc, with a horizon fade and edge
+  antialiasing; uses \code{sky.moonAngularRadius *
+  max(sky.moonApparentMagnification, 1)} and vertical compression from
+  \code{moonAtmosphereParams.z};
+\item builds a local disc basis from world up and the apparent Moon direction,
+  intersects the disc in direction space, constructs the visible near
+  hemisphere normal, maps the near-side to the equirectangular lunar map
+  (sub-Earth centre at $u=0.5,v=0.5$), samples albedo/normal/packed surface
+  (roughness, AO, height) and transforms the tangent-space normal map;
+\item shades with Lambert plus a Lommel--Seeliger mix (65\%) against the
+  live scene Sun direction, adds a faint blue earthshine term on the dark side
+  proportional to \code{sky.moonEarthshine}, a small rough regolith sheen,
+  albedo tint/desaturation/AO/calibration factors, Moon brightness and
+  \code{celestialTransmittance(dir)} (Rayleigh/Mie plus distance-haze
+  extinction using airmass). The procedural fallback computes highlands,
+  maria and regolith speckle if the real maps are absent;
+\item is followed by \code{celestialMoonHalo()} from
+  \code{MoonAtmosphere.glsl} (analytic forward-scattering halo using
+  brightness, elevation, haze, transmittance and radius) and
+  \code{atmosphereLunarScatter()} in the sky pass; clouds are marched after
+  these terms so clouds occlude the Moon.
+\end{itemize}
+The current shader already preserves real albedo, LOLA normals and packed
+surface maps, phase/terminator, Sun-dependent illumination, earthshine, tint,
+brightness, atmospheric extinction/refraction/compression and halo. These are
+the physical/appearance behaviours the near representation must preserve and
+share, not reinvent.
+
+\subsection{Limitations when the camera approaches the Moon}
+
+The sky path is an Earth-observer celestial approximation, not a world body:
+\begin{itemize}
+\item The Moon is a direction-only disc at effectively infinite distance
+  (\code{moonDirection}/\code{apparentDirection}); it has no depth write, is
+  part of the background pass, cannot occlude or be occluded by world geometry
+  as a three-dimensional body, and has no parallax beyond the authored
+  direction. There is no camera-to-Moon centre vector from a double body
+  position, no body-local surface and no navigable terrain.
+\item The angular-radius clamp at 0.1\,rad (about 11.46$^\circ$ diameter)
+  and the Earth-local orbital-distance formula prevent a physically scaling
+  approach, fly-around, limb view or landing. Camera movement in an Earth
+  scene changes pixels but not the authored Moon distance/direction.
+\item Orientation is built from world up and the apparent direction; there is
+  no Moon axial rotation, prime meridian, libration or body-fixed frame. The
+  same texture orientation therefore does not follow a persistent rotating
+  body under arbitrary approach directions.
+\item Atmospheric extinction/refraction/compression and Moon Illusion are
+  Earth-local display effects; they are appropriate only while the observer is
+  in Earth's atmosphere. There is no representation switch that fades them
+  correctly in space or matches them to a physical sphere at handoff.
+\item The maps are 2K global map data (plus a 1024$\times$512 LOLA preview);
+  they provide reference appearance, not a high-resolution navigable lunar
+  surface, heightfield or collision/SDF terrain. No lunar surface page,
+  octree, collision or edit store exists.
+\item \code{MoonSettings} is per-scene and \code{WeatherSystem} owns live
+  orbital phase per scene environment. Two scene tabs can hold different Moon
+  settings/phases; this is not one persistent celestial body shared across
+  scene/coordinate changes.
+\end{itemize}
+
+\section{Current \texttt{LayerImpostor} architecture}
+
+\subsection{Data model, baking and atlas layout}
+
+\fpath{src/world/layers/LayerImpostor.hpp} and its companion headers define a
+CPU-owned far-distance representation of a scene layer:
+\begin{itemize}
+\item Fixed atlas layout: \code{kAtlasColumns = 12} yaw views
+  ($30^\circ$ apart) and \code{kAtlasRows = 4} pitch rows
+  ($6^\circ,22^\circ,42^\circ,90^\circ$), \code{kTileSize = 256}, base colour
+  atlas 3072$\times$1024 RGBA8 (linear, premultiplied albedo + coverage),
+  full mip chain, and a half-resolution shading atlas 1536$\times$512
+  (RG octahedral tree-space normal, B foliage mask, A baked AO, LOD 0 only).
+  The fixed CPU/GPU footprint is \code{kMipChainBytes + kNormalAtlasBytes =
+  19{,}922{,}944} bytes ($\approx 19.0$\,MiB) per atlas, plus a mip chain in
+  the CPU asset and mirrored GPU images.
+\item Shared immutable \code{LayerImpostorAtlas} (\code{canonicalHeight},
+  \code{canonicalWidth}, revision) is separated from per-layer
+  \code{LayerImpostor} (\code{instances}, \code{impostorDistance}). Instances
+  carry float32 \code{position}, a ground \code{normal}, yaw, uniform scale,
+  wind \code{sway} and tint.
+\item \code{SdfModelImpostor.cpp} sphere-traces an arbitrary
+  \code{SignedDistanceFunction} orthographically into the same 12$\times$4
+  atlas with a constant linear albedo, baked SDF AO and octahedral normals.
+  \code{TreeImpostor.cpp} rasterizes generated trees/solids into the same
+  layout. Neither baker stores or samples the lunar albedo/normal/surface
+  maps, and neither supports dynamic phase/terminator or body rotation.
+\item \code{Layer} holds an optional \code{std::shared_ptr<const
+  LayerImpostor>} and independent Render/Impostor gates. Global tree layers
+  are MyApp-owned shared layers across scene tabs; most landmark/plant/program
+  impostor assets are scene-loader owned.
+\end{itemize}
+
+\subsection{GPU upload, rendering and distance hand-off}
+
+\fpath{src/render/passes/tree/TreeImpostorRenderer.cpp} uploads each asset
+once when a layer's impostor pointer changes: it creates color+mip and shading
+textures with synchronous staging/copies, a sampler, descriptor pools/sets, an
+ImGui preview set, and a host-visible GPU instance buffer (48-byte instance
+stride: position/height, yaw/aspect/sway/baked distance, tint). Each asset is
+one instanced quad draw in the solid color+depth scope (opaque, depth test
+\code{LESS}, depth write enabled). \code{setLayerImpostor()} destroys and
+recreates the GPU asset whenever the shared pointer changes; tab switching
+calls \code{TreeImpostorRenderer::clearAll()} (\fpath{src/app/MyApp.cpp}
+\code{prepareTabSwitch}). The assets are therefore tied to scene content and
+renderer lifetime, not to a persistent body.
+
+\fpath{shaders/renderer/tree/TreeImpostor.vert} makes a camera-facing quad
+centred at \code{ground + worldUp * height * 0.5}, with right horizontal and
+up as world up projected into the view plane; it blends two nearest yaw
+columns and two pitch rows from the baked grid, adds tree wind sway, and culls
+instances where \code{dist < params.x}, \code{dist > 20000}, or
+\code{height <= 0}. The fragment stages four color + four shading atlas
+samples, applies coverage dithering, decodes tree-space octahedral normals,
+rotates them by the instance yaw, flips them to the viewer hemisphere, and
+relights with the shared live sun/ambient/Cloud shadow/point-light/Moonlight
+model plus foliage mask/AO. It has no lunar material path, no longitude/
+latitude lunar mapping, no per-pixel phase terminator on a sphere, no lunar
+earthshine (only ordinary Moonlight on a lit surface), no Moon-fixed rotation
+and no body-local surface depth.
+
+\paragraph{Hand-off policy.}
+\code{MyApp::updateTreeRealLayer()} keeps the real SDF root resident in the
+raymarch table and toggles a hidden-root bit. For a layer with an impostor and
+both gates on, the real root is revealed when the nearest instance distance
+falls below \code{1.10 * handoff} and hidden again only when it exceeds
+\code{2.00 * handoff}. The billboard vertex cull hides instances below
+\code{1.0 * handoff}. Thus on approach there is a visible overlap band
+\code{[1.0, 1.10] * handoff} (real and billboard both potentially active),
+and on retreat both are active over \code{[1.0, 2.0] * handoff} until the
+real root is hidden; this policy is a per-layer overlap safeguard, not a
+crossfade or a strict single-owner guarantee. For a single persistent Moon,
+the proposed selector must use explicit ownership and matched shading rather
+than copy this overlap.
+
+\subsection{Users and the separate vegetation impostor path}
+
+Static search identifies these users of \code{LayerImpostor}:
+global tree layers (3 families $\times$ 3 generations) via
+\code{GlobalTrees}/\code{BiomeForestBuilder}/\code{BiomeTreeCache}; local
+forest layers in Main/Lisbon/Madeira; \code{TreeLabValidationScene} stages;
+\code{DesertBiome} plants; Lisbon landmark models including bridges/statues
+(\code{LisbonTerrain} calls \code{treeimpostor::bake} with \code{Solid}
+proxies and sets model/hand-off distances); \code{SceneProgramScene}
+model-defined impostors such as the football stadium seats, which use
+\code{bakeSdfModelImpostorAtlas} (6,000 instances at a 15\,m hand-off,
+sharing one 19,922,944-byte atlas); \code{MadeiraCinematicScene} foreground
+assets; and any scene-program \code{impostor} binding. \code{LayersWidget}
+exposes Render/Impostor gates; \code{ImpostorWidget} inspects atlas views.
+
+A related but separate path exists for bladed grass:
+\fpath{src/render/passes/vegetation/ImpostorService.cpp},
+\code{ImpostorCapture} and \code{VegetationRendererImpostor.*} capture grass
+tufts into a 3-type $\times$ 20-Fibonacci-view texture array with per-instance
+placement and depth reconstruction. It is even more grass/ground-capture
+specific and is not a candidate for a lunar body.
+
+\subsection{Reusable parts versus lunar-incompatible assumptions}
+
+Only generic architectural patterns are reusable from the impostor subsystem:
+immutable shared CPU data, explicit revision keys, one-time upload with
+RAII/deferred cleanup, an instanced draw with a shared mesh, and a
+layer-gated far/near concept. The renderer and data model are not a clean
+extension point for the Moon because the Moon simultaneously violates almost
+every assumption:
+ground anchoring/world-up framing, four fixed pitch rows, 12 fixed yaw cells,
+tree/solid normals and baked AO, world-space float32 position/direction,
+20\,km maximum distance, one opaque billboard, layered scene ownership and
+destruction on tab switch. Dynamic relighting from a baked normal atlas
+cannot recover lunar albedo/normal/surface maps, high-frequency LOLA relief,
+a correctly moving terminator on a sphere, or earthshine; rebaking for each
+phase/orientation is impossible at frame rate and would bake a permanently
+lit image. Extending these assumptions until they no longer resemble the
+subsystem would be a new renderer, not reuse. The report therefore rejects it
+rather than adding a Moon-specific billboard renderer.
+
+\section{Existing world, terrain, streaming and coordinate infrastructure}
+
+\subsection{Scene/layer/octree ownership and raymarching}
+
+\code{Scene} owns a list of \code{Layer} objects; each \code{Layer} owns a
+shared \code{Octree} (workers hold a shared reference). \code{LocalScene}
+owns the scene thread pool, layer list, lights and environment, optional
+chunk residency manager (default off), and builds the raymarch table. The
+global tree layers are MyApp-owned shared layers, but every lunar-data
+structure would otherwise be Earth-scene content if attached to a normal
+layer. Scene tab switching resets scene-layer content and clears renderer
+assets; the sky renderer persists on the application's \code{SceneRenderer}
+but general octree/GPU layer state is not persistent across tab replacement.
+
+\code{Octree} is a finite local float32 bounding-cube tree; each node stores
+an interned 8-corner float SDF payload, material/brush/UV/HSV data, chunk/LOD
+bits and allocator-managed slab indices. The GPU raymarch table
+(\code{OctreeRaymarchTable}) is a flat CPU/GPU table of 96-byte
+\code{OctreeRaymarchNode} records and 48-byte \code{OctreeRaymarchRoot}
+records; shaders consume roots sorted by conservative AABB entry and march
+front to back. \code{NODE_CAP} is 7,340,032 records per frame slot;
+\code{SHADER_MAX_ROOTS} is 32; hidden-root bits let a static root stay
+resident while its visibility is toggled. The table is rebuilt or
+incrementally spliced on scene/source changes; it is not a per-body paged
+terrain system. A full Moon-local octree page could reuse the node record,
+root, hidden-mask, compression and raymarch machinery under a separate
+body-owned root/table or provider, but the current Earth table is a
+whole-scene float32 structure and must not be confused with a persistent
+lunar store.
+
+\subsection{Memory budget and chunk residency}
+
+\code{MemoryBudgetConfig::defaultsFromHost()} budgets CPU at 60\% of currently
+available host memory capped at half of physical RAM (explicit headroom for OS,
+driver and other processes even on a 32\,GB host); the GPU budget is queried
+from the Vulkan host when available. Pressure thresholds default to
+elevated 0.75 / high 0.88 / critical 0.96 with 0.05 hysteresis, recovery hold
+4 samples and degradation scales; per-subsystem and per-region limits exist
+but default to unlimited. \code{MemoryBudgetController} provides admission,
+reservations, reclaim providers, pressure policy, snapshots and diagnostics;
+\code{Octree}/\code{OctreeAllocator}/\code{OctreeNodePayloadPool} account
+slabs and node/payload memory. There is no lunar subsystem budget, no unified
+multi-body arena, and no automatic lunar page admission.
+
+The disk-backed chunk stack provides reusable identity/lifecycle primitives:
+\code{ChunkKey} is a stable integer tuple
+\code{(worldIdHash, layerId, gridX, gridY, gridZ, chunkLevel)};
+\code{ChunkStore} has an explicit little-endian 136-byte file header, CRC and
+atomic temp+fsync+rename publication; \code{ChunkSnapshotBuilder} captures a
+detached chunk subtree under a shared tree lock; \code{ChunkCodec} supports
+\code{OCTREE_GZIP} and verbatim \code{SDFCMP01_NATIVE};
+\code{ChunkOctreeAttachment} transactionally detaches/attaches snapshots on
+the stable-slab allocator; \code{ChunkPager} runs bounded 2/2 worker pools
+with 128\,MiB scratch caps, queue/completion/open-file caps and coalescing;
+\code{ChunkResidencyManager} maintains residency, durability, revisions,
+pins/leases, reader snapshots, mutation hooks and pressure-driven page-out.
+However, \code{LocalScene} ownership is default-off, production GPU
+quiescence is not a complete automatic camera-driven paging path, and the
+key is world/layer scoped (not celestial-body/frame scoped). It is the right
+engineering pattern for lunar pages, not a ready-made lunar surface.
+
+\subsection{Terrain and coordinate systems}
+
+\code{OpenWorldSurface} is a bounded flat $8{,}192$\,m-style heightfield/SDF
+in a single local Y-up float world; \code{TerrainColumnGrid} and the
+Fibonacci/fBM generators are planar, not spherical or planet-scale.
+\code{BotanicalPlanetaryCoordinate} is a CPU-only double-precision
+latitude/longitude/elevation/ECEF helper with
+\code{localOffsetFrom(origin)} and a
+\code{cameraRelativeFloatPosition()} helper in
+\code{BotanicalPlanetaryVegetation}. \code{BotanicalPlanetaryVegetation} and
+\code{BotanicalPlanetaryTile} describe deterministic equirectangular
+planet tiles (level up to 12, 32\,m canopy descriptors, per-tile hash and
+view-cone selection) but do not create terrain meshes or octrees, do not own
+a body, and are not connected to the camera/renderer. They are useful
+precedents for double-precision/body-local vocabulary and tile hashing, not
+an existing lunar/planetary renderer. \code{AtmosphereSettings} has a
+planet-scale sky mode and configurable LUT radius/thickness
+(\fpath{src/world/weather/AtmosphereScaleMode.hpp},
+\fpath{AtmosphereLut.cpp}), but it is a sky/horizon scattering extension over
+the flat terrain renderer, not a spherical surface coordinate system.
+\code{MatrixSphereRenderer} demonstrates a full-screen analytic sphere with
+depth write integrated into the solid color/depth scope, which is directly
+relevant as a pattern for the near lunar globe pass.
+
+\paragraph{Large design-only context.}
+\fpath{docs/planetary_engine_architecture_roadmap.tex} (TASK 30) and
+\fpath{docs/solar_system_engine_architecture_roadmap.tex} (TASK 31) specify
+double-precision \code{PlanetInertial}/\code{PlanetFixed}/\code{Geodetic}/
+\code{SurfaceFrame}/\code{RenderFrame} concepts, six-face cubed-sphere
+quadtrees, regional implicit heightfields plus bounded local SDF octree
+pages, region residency/delta stores and a budgeted active-body runtime.
+Those reports explicitly record that they are design-only and that no
+planetary/solar runtime exists in committed source; the galactic roadmap
+repeats that finding. \fpath{docs/planetary_atmosphere_sky_rendering.tex}
+and the Phase 4 planetary atmosphere code exist for sky geometry, but do not
+provide a celestial body graph, a lunar frame, a lunar octree or a navigable
+lunar surface. This audit aligns with those frame names and ownership
+boundaries without implementing or duplicating a solar-system engine.
+
+\section{Comparative architecture options}
+
+\subsection{Option A --- existing \texttt{SkyRenderer} path only}
+
+\paragraph{What already works.}
+As described in Section 3, the existing sky path is already an excellent
+astronomical representation for the Earth-observer regime:
+one analytic full-screen disc with no geometry draw, physical angular radius
+from \code{R_M/distance}, phase/terminator from the live Sun, real NASA
+albedo/LOLA normal/packed surface maps, earthshine, tint/brightness,
+atmospheric extinction/refraction/compression, analytic halo, lunar scatter,
+cloud occlusion and shared on-screen/equirect output. It is cheap in
+resources (three shared 2K maps, one reused sampler set), needs no per-frame
+upload besides the existing sky UBO, and has existing tests/captures for
+Moon appearance, Moonlight, phase ordering, illusion independence and
+atmospheric response.
+
+\paragraph{Limits.}
+It is not sufficient for the overall task: direction-only background, no
+world-space depth/occlusion, no camera-to-body parallax from a persistent
+body position, angular-radius clamp and Earth-local distance formula, no
+Moon-fixed rotation/libration, no lunar surface or navigable terrain, and no
+representation for a camera leaving Earth or approaching the Moon. It also
+assumes per-scene authored sky values rather than one persistent body. The
+correct decision is to keep this path as the far tier and extend its inputs/
+shader mapping, \emph{not} to replace it with a second distant object.
+
+\subsection{Option B --- existing \texttt{LayerImpostor} path}
+
+\paragraph{Potential reuse.}
+Atlas sharing, fixed memory accounting, revision-cached uploads, seeded/deterministic
+baking, descriptor/ImGui preview plumbing, independent layer gates, and the
+near/far hand-off concept are useful patterns. \code{SdfModelImpostor} shows
+that a generic SDF can be baked into the fixed atlas without a GPU readback.
+
+\paragraph{Required generalization and why it is not justified.}
+To represent the Moon faithfully the existing impostor would require: a
+single (or few) high-resolution view rather than 12$\times$4 256\,px tree
+cells; spherical/body-fixed orientation with arbitrary approach directions
+instead of world up/yaw/pitch rows; camera-relative double-to-float placement
+instead of float32 world coordinates; far-distance support beyond the 20\,km
+shader cull; removal of ground height/scale/wind semantics; depth/lifecycle
+integration as a celestial body; and a dynamically lit lunar material using
+the existing three lunar maps at high resolution. A baked lit image is
+forbidden because phase/terminator depends on Sun geometry; a baked normal/
+AO tree atlas cannot reproduce LOLA normal detail, roughness/surface
+packing, earthshine or the phase-specific terminator. Even a dynamic
+relighting path would still be a 256\,px-per-view billboard with baked
+low-resolution geometry/AO, visible parallax/rotation mismatch, and only
+useful at a small angular-size band already covered better by the sky disc.
+The GPU asset is also tied to scene tab/local layer lifetime
+(\code{TreeImpostorRenderer::clearAll}), destroying it on a tab switch.
+Estimated single-atlas cost is 19.0\,MiB CPU plus 19.0\,MiB GPU before
+instances (\code{[E]}, exact constants in \code{LayerImpostor.hpp}); adding
+this for a worse image and extra transition is not justified. \textbf{Do not
+use \code{LayerImpostor} for the Moon and do not add a Moon-specific billboard
+renderer.}
+
+\subsection{Option C --- hybrid SkyRenderer + LayerImpostor + detailed surface}
+
+Option C would use the sky disc far away, a \code{LayerImpostor} at an
+intermediate angular size, and a detailed lunar surface close up. It has all
+the costs of Option B (one baked atlas, extra sampler/draw/transition,
+scene-layer ownership, float32 assumptions) without a unique quality benefit:
+the analytic sky disc already covers small-to-moderate angular sizes better
+than a 256\,px billboard; the transition points become three threshold
+surfaces with more chance of popping/duplicate exposure; and the near tier
+still needs a new world-space lunar body and surface anyway. There is no
+scale where a tree-style billboard is the cheapest correct representation of
+a phase-lit sphere. \textbf{Option C is rejected.} The two-tier architecture
+in Section 7 is strictly cheaper, simpler and more continuous.
+
+\subsection{Comparison table}
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{Y{2.7cm} X X X}
+\toprule
+Criterion & Option A: SkyRenderer only & Option B: LayerImpostor & Option C: hybrid \\
+\midrule
+Far appearance & Excellent: analytic, maps, phase, atmosphere, probe-shared & Poor/requires new dynamic lunar shader; low-res fixed views & Uses A in far tier, still adds B in middle \\
+Approach/depth & None: background direction, no world depth & Illusion only: baked image, fixed pitch/yaw, no true body & Adds a billboard transition, not true depth until near surface \\
+Orientation & World-up near-side mapping, no body rotation & Tree yaw/pitch; would need major generalization & Same B problem \\
+Phase/lighting & Exact per-pixel live-Sun shading & Needs dynamic lunar shading; baked lit image forbidden & Same B \\
+Surface detail & 2K reference maps only, no terrain & 256\,px view tile, baked low-res normals/AO & Still requires new surface for close range \\
+Precision & Direction-only fine; radius clamped at 11.46$^\circ$ diameter & 20\,km hard cull, float32 world placement & A far + B cull mismatch \\
+Memory/GPU & Existing 3 shared 2K maps ($\approx$32\,MiB) & +$\approx$19\,MiB CPU + $\approx$19\,MiB GPU per atlas + instances & A + B + surface \\
+Draw/shader & Existing sky pass; no Moon geometry draw & +1 instanced draw per layer, 8 atlas fetches + dither/lighting & Extra pass and transition state \\
+Persistence & Assets persist on SceneRenderer, but Moon settings are per-scene & GPU assets destroyed on tab change; scene-layer ownership & Violates contract without major lifecycle rework \\
+Transitions & None needed far; cannot hand off to surface & Existing hand-off has overlap/cull bands and no matched lunar shading & Three transitions; more pop/duplicate risk \\
+Missing work & Near view + persistent body/precision & Everything in A plus generalization and new near rep & Superset of B \\
+Verdict & Keep as far tier only & \textbf{Skip} & \textbf{Reject} \\
+\bottomrule
+\end{tabularx}
+\caption{Static-source comparison. Memory values are \code{[E]} arithmetic
+from source constants; no runtime measurements are claimed.}
+\end{table}
+
+\section{Recommended architecture}
+
+\subsection{Architecture overview}
+
+The recommended architecture separates \emph{identity/physics/surface
+ownership} from \emph{representations}. One persistent lunar body record owns
+identity, physical constants, double-precision body-centre and orientation,
+surface ownership and persistence identity. Two representation views borrow
+that body:
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{Y{2.9cm} X}
+\toprule
+Layer & Responsibility \\
+\midrule
+Persistent body (app/session) & Stable identity/ID, radius
+$R_M=1737.4$\,km, double centre/orientation/orbital state, Moon-fixed frame,
+surface partition ownership, persistent edit/delta identity, references to
+one shared texture resource set and optional surface store. Never destroyed
+or rebuilt by camera/representation/orbit/page load. \\
+Shared assets & One GPU texture/sampler set for existing albedo, LOLA
+normal and packed surface maps (no duplicate upload, no regeneration);
+owned by an app/session lifetime service, borrowed by sky and near passes. \\
+Shared appearance & One GLSL include implementing Moon-fixed
+equirectangular mapping, normal-map transform, Lambert + Lommel--Seeliger,
+earthshine, tint/brightness and atmospheric factors; called by sky disc and
+near body/pages. One CPU state supplies Sun/Earth/observer geometry. \\
+Far view & Existing \code{SkyRenderer} fullscreen sky/equirect
+path, fed by body-derived direction/angular size/orientation/phase, with
+single-owner visibility mask and Earth-atmosphere presentation terms. \\
+Near view & Moon-local world-space analytic globe (depth-writing
+fullscreen sphere pass in the active float render frame) and, when loaded,
+Moon-local SDF/octree surface pages in a body-owned store. Globe is the
+fallback/shell inside this tier. \\
+Selector & Double-precision metrics, projected diameter and
+screen-space error thresholds with hysteresis; prefetch; one-owner mask;
+pre-page/globe fallback; transition matching; debug diagnostics. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Why two representations, not three}
+
+The minimal visual states are ``celestial body at astronomical distance'' and
+``body as a nearby 3D surface''. The existing sky disc is already an analytic
+ray--sphere image of the first; the near tier necessarily needs a world-space
+body and lunar surface. The analytic globe is the coarse level of that same
+near body (the physical sphere/ellipsoid before page refinement), not a
+separate impostor tier: it uses the same body frame, same shared maps and
+same shading/lighting, writes depth as a world body, and is refined
+progressively by surface pages wherever their screen-space error is smaller
+than the globe's. Therefore no third switch is introduced and no
+Moon-specific billboard renderer exists.
+
+\subsection{Shared resources, sampling and illumination}
+
+\paragraph{One texture resource set.}
+Extract the three existing lunar images/samplers from \code{SkyRenderer} into
+a small app/session-owned resource service (working name
+\code{LunarSurfaceAssets}/\code{LunarTextureSet}; exact naming is
+implementation detail). It uses the existing load/fallback/mip/sampler code
+and keeps the exact JPEG/PNG NASA/LOLA inputs unchanged. \code{SkyRenderer}
+and the near pass borrow the same image views/samplers; scene set bindings
+30/31/32 continue to point to them without copying. No per-frame allocation,
+CPU readback, mip regeneration or asset rewrite occurs. On missing assets the
+same procedural fallback remains. Ownership death is app/session shutdown,
+never a representation/tab/camera change.
+
+\paragraph{One appearance function.}
+Factor the reusable part of \code{celestialMoon()} into a shared include
+(working name \code{shaders/includes/weather/LunarSurface.glsl}). It takes:
+Moon-fixed body orientation/quaternion or basis, surface position/normal or
+disc hit, observer direction, Sun direction, Earth direction/earthshine
+intensity, tint, brightness, map-enabled flag, roughness/AO/height and
+atmospheric extinction factor (identity in vacuum). It performs the same
+equirectangular lookup convention as the current 2K maps
+($u=0.5+\text{longitude}/2\pi$, $v=0.5-\text{latitude}/\pi$, V north-up), builds
+the tangent frame from the Moon-fixed orientation, samples albedo/normal/
+surface, and evaluates Lambert + Lommel--Seeliger, earthshine, sheen and
+calibration. The far disc and the near globe/pages call this function; the
+near path does not reimplement physical phase or color. The sky path retains
+its Earth-atmosphere-only embellishments (refraction lift/vertical
+compression, Moon Illusion, halo, celestial transmittance) outside the shared
+surface function, and the transition fades those Earth-observer-only effects
+as the observer leaves Earth's atmosphere so the physical body appearance
+matches. \code{MoonBrightness}/\code{moonTint}/\code{earthshine} remain shared
+control values; Moonlight (directional light on Earth scenes) remains a
+separate derived output from the same body/Sun state and continues feeding
+the existing lighting consumers.
+
+\paragraph{Moon-fixed orientation and mapping.}
+The current shader maps the disc near-side using world up. The body record
+adds an explicit Moon-fixed orientation (rotation matrix/quaternion in double,
+updated from a documented rotation/libration model or configurable
+astronomical provider) and a body centre. Both paths compute the
+sub-observer direction/UV and tangent frame from the Moon-fixed basis, so
+arbitrary approach directions, poles, far side and rotation remain consistent.
+Existing Earth-local defaults must reproduce the present Moon appearance
+within tolerance (orientation baseline check), while a physical lunar frame
+allows long-duration rotation and libration without a shader-specific
+world-up convention.
+
+\subsection{Near view details}
+
+\paragraph{Analytic globe.}
+When the selector assigns the near tier, a full-screen pass intersects
+camera-relative rays with the Moon-local sphere of radius $R_M$ (the body
+radius from the persistent record), writes depth, evaluates
+the shared lunar appearance, and participates in the scene's opaque
+color/depth scope. It follows the pattern already proven by
+\code{MatrixSphereRenderer}: a 3-vertex fullscreen triangle, analytic ray
+intersection, explicit depth write and culling/discard outside the hit. It is
+not a billboard: the sphere is a world body at the correct camera-relative
+position, with depth/occlusion, arbitrary viewing direction, parallax, correct
+limb and body-fixed mapping. Its projection matches the sky disc's projected
+diameter/centre/orientation at the handoff tolerance. It has no new lunar
+textures beyond the shared set and is only recorded when the near tier owns
+the Moon (zero far-tier cost). It is the fallback whenever surface pages are
+unloaded or incomplete.
+
+\paragraph{Persistent lunar surface pages.}
+Close-up surface detail is a separate, explicitly missing dependency. The
+target design is not an Earth octree: the persistent lunar body owns a
+Moon-local spherical partition (e.g.\ a body-fixed quadtree/tile hierarchy
+over \code{MoonFixed} latitude/longitude or an ellipsoid-aware equivalent;
+use the 1737.4\,km reference radius/body geometry) whose leaves map to local
+tangent SDF/octree pages at a site anchor. Each page has a stable key formed
+from the lunar body ID, body-fixed partition coordinates/tile level and
+page resolution; an Earth layer/world hash is never used. Pages reuse the
+existing \code{Octree}, node record/raymarch ABI, compression, allocator and
+chunk persistence mechanics, but live in a body-owned \code{LunarSurfaceStore}
+with its own residency/budget/delta store. A small persistent set of
+reference maps/NASAs and deterministic procedural detail supply elevation/
+albedo/roughness constraints; no NASA source is regenerated or baked. Page
+refinement is driven by screen-space geometric error; page payloads/GPU
+tables are prefetched through the existing bounded pager/upload patterns and
+may be evicted when far/unused, while the body identity, partition metadata,
+persistent edits and resource set remain. This is the only component that can
+make the surface navigable and detailed; until it is implemented, the globe
+is an honest fallback and no claim of surface completion is made.
+
+\subsection{Coordinates, precision and distance model}
+
+The following quantities must remain distinct in the body state/selector;
+they must never be conflated:
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{Y{3.3cm} X}
+\toprule
+Quantity & Definition and use \\
+\midrule
+Earth--Moon physical orbital distance & Primary-to-Moon centre distance from the body/orbit provider (default mean 384{,}400\,km, eccentricity variation). Used for physical orbital phase/distance, Earth-observer sky and orbital lighting; never used as camera threshold. \\
+Camera--Moon-centre distance $d_c$ & $\|\mathbf{p}_{Moon}-\mathbf{p}_{cam}\|$ in a shared double frame, or body-local double offset length. Used with body radius, projected size and surface altitude. \\
+Distance to lunar surface $d_s$ & $d_c - R_M$ for a sphere, or altitude over actual DEM/page surface near the landing site. Used for landing/precision/lighting and near-surface thresholds. \\
+Apparent angular diameter & $\theta = 2\arcsin(R_M/d_c)$ for $d_c\ge R_M$ (body/limb view; local horizon rules near surface). Sky physical angular diameter is this quantity; artistic magnification is an Earth-sky presentation multiplier only. \\
+Projected screen diameter & $\theta_{px} = F_{px}\theta$ with pixel focal length $F_{px}=H_{pixels}/(2\tan(\mathrm{fov}_y/2))$ (accounting for aspect; use the maximum of axis projections when needed). This is the primary handoff/selection metric. \\
+Geometric screen-space error & For page/surface LOD: $\varepsilon_{px}\approx F_{px}\cdot e_{geom}/d_{view}$ (with conservative depth/silhouette factors), where $e_{geom}$ is the page/level chord/sagitta or SDF error bound. Used for globe/pages refinement and hysteresis; not orbital distance. \\
+Detail/representation level & Discrete selector state (far sky, near globe, near pages plus LOD) derived from the above plus regime/visibility, with prefetch thresholds and ownership masks; not a function of orbital distance alone. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Frames and precision.}
+Use double precision on CPU for the canonical lunar body position, camera
+position/velocity, orbit/rotation state, body-local surface coordinates and
+camera-to-body vector; convert only camera-relative/body-local offsets to
+float32 for GPU. The render frame for a lunar near scene has its origin at or
+near the camera (or a stable surface/site anchor) and is chosen/rebased
+continuously, never by resetting the camera or body. The existing global
+\code{Camera}/\code{UniformObject}/\code{Octree} float32 world is retained
+for legacy local scenes, but a near lunar scene cannot place a 1737.4\,km
+body and landing site at Earth-origin float32 coordinates; it must use a
+\code{MoonFixed} body frame plus a local render origin (\code{RenderFrame}),
+with Moon-local terrain/pages, \code{MoonFixed} orientation and camera-relative
+shaders. Use the TASK 30/31 frame vocabulary and semantics (double
+\code{PlanetInertial}/\code{PlanetFixed}/\code{Geodetic}/\code{SurfaceFrame}
+and render-origin float32) rather than inventing a second convention; that
+runtime is design-only and is a dependency. Existing
+\code{BotanicalPlanetaryCoordinate} demonstrates the double ECEF/local-offset
+pattern but is Earth-radius/botanical-only and not a rendering frame. The
+existing Moon sky direction is a unit vector, so astronomical sky evaluation
+can remain direction-space once the direction is computed from double body/
+camera vectors. The near telescope/display uses camera-relative float32
+positions and a near/far projection appropriate to the local scale; no
+Earth-centred float32 detailed surface is permitted.
+
+\subsection{Transition policy}
+
+\paragraph{Metrics and thresholds.}
+Representation selection is a pure function of double body/camera state,
+projection and screen/projected metrics, with hysteresis and explicit
+single-owner output. Proposal (to be validated and tuned; not current
+measured behaviour):
+\begin{itemize}
+\item Compute $d_c$, surface altitude, angular diameter $\theta$, projected
+  diameter $\theta_{px}$ and (once pages exist) page vs globe screen-space
+  geometric error. Never switch on \code{distanceKm} (orbital) or fixed
+  kilometres alone. Prefetch starts before the corresponding up-threshold
+  using predicted motion and/or a lower prefetch ratio.
+\item Use projected size/SSE thresholds, e.g.\ a projected-diameter band
+  around a configurable starting value (for example radius/$\theta_{px}
+  \approx 64$\,px at 720p, equivalent to a small-to-moderate sphere on screen)
+  and a hysteresis ratio (e.g.\ up/down ratio $1.25$); all numbers are
+  proposals to be tuned in visual validation, not measured optimal values.
+\item Far sky owns when the observer is in the astronomical/Earth-local
+  regime and the body is not yet a world-space body (below up threshold and
+  outside the near-body regime). Near globe/page owns once the up threshold
+  and regime conditions are met; it does not switch back until below the
+  down threshold (and a cooldown/hysteresis sample if needed). Earth-local
+  things such as atmospheric refraction/Moon Illusion/halo are presentation
+  effects of the sky path: they fade continuously with atmosphere/path as
+  the observer ascends, and are absent in the Moon-local vacuum/generic sky,
+  so they cannot cause a size/orientation jump at ownership handoff.
+\item Globe-to-page refinement uses page geometric screen-space error with its
+  own up/down hysteresis; prefetch/page loads ahead of time. If pages are
+  not resident, the globe stays drawn (even if the camera is close) and pages
+  refine over it as they complete. This guarantees no disappearance/blank
+  frame and no synchronous stall. Depth testing removes hidden globe pixels
+  where a page hit is nearer; no coplanar overlay/z-fighting is allowed.
+\end{itemize}
+
+\paragraph{No popping, duplication, disappearance, size/window jump or
+double exposure.}
+\begin{itemize}
+\item \textbf{Single ownership}: CPU selector publishes one authoritative
+  representation bit (far sky versus world body) and page LOD masks to all
+  passes/descriptor/UBO paths in the same frame. The sky shader returns zero
+  for the Moon disc/halo when world owns it (halo/atmospheric scattering
+  belonging to Earth's atmosphere is handled by the Earth sky model, not as
+  a duplicate Moon disc); the world pass returns early when sky owns it. No
+  frame draws two different Moon discs.
+\item \textbf{Matched switch}: at the single-owner change, both paths use the
+  same body centre/direction, physical radius, Moon-fixed orientation,
+  Sun/phase/earthshine/tint/brightness and shared appearance function; the
+  sky path's Earth-atmosphere-only offsets/scale are already faded to
+  identity, and the near pass uses the same projection/antialias coverage.
+  Validate the switch frame by pixel/radiance comparison; no visible
+  diameter, orientation, terminator, brightness or halo discontinuity.
+\item \textbf{Hysteresis and hysteresis-state reset}: thresholds have
+  up/down separation; state updates at frame cadence in double precision;
+  state is per persistent body/observer and not reset by scene/tab/page
+  changes. A transition never sets camera/body transform or reloads the
+  body.
+\item \textbf{No overlap/double exposure}: the sky pass depth-writes nothing
+  and is behind geometry; the world globe writes depth; when a page owns a
+  pixel the page is in front. If a short transition overlay is ever used, it
+  must be an explicit single compositing weight with identical radiance
+  (ideally not needed because matched single-owner switch is validated
+  pixel-equivalent); never draw two opaque Moon representations.
+\item \textbf{Arbitrary approach}: all direction/frame math is body-fixed
+  and double-precision; no world-up assumption, near-side hard-code or
+  Earth-origin float32. Approach from poles, far side, terminator limb or
+  any trajectory works; the visible hemisphere is determined by observer and
+  Moon-fixed rotation, not by camera yaw/pitch atlas cells.
+\item \textbf{Z-fighting/depth}: sky has no depth write and is background;
+  globe writes proper world depth and uses a near/far range appropriate to
+  camera-relative scale; page surfaces replace hidden globe regions by depth
+  (explicit depth bias/ownership as needed); no coincident duplicate surfaces
+  are left enabled. Supporting objects (Earth terrain, spacecraft, flower)
+  are in the same active render frame when near the Moon; otherwise they are
+  not in that Moon-local frame's depth range.
+\item \textbf{Probes/reflections/caches}: equirect sky caching must include
+  the owner/visibility mask and body orientation/position inputs so a near
+  body is not stale or duplicated in an equirect probe; in Moon-local mode
+  the probe/space environment must follow the active body/frame conventions
+  and must not render a second Earth-sky Moon disc. Atmosphere LUTs and
+  shared Moonlight remain on their existing cache signatures, extended for
+  owner/body fields as needed.
+\end{itemize}
+
+\subsection{Lifecycle and persistent identity}
+
+The persistent body's creation/lifetime rules are:
+\begin{itemize}
+\item Created once when a celestial/lunar context is needed and retained in
+  an app/session store keyed by stable ID; its physical radius, orientation
+  provider, surface-store handle and texture resource reference are invariant
+  across camera/representation/orbit changes. Scene documents/tabs borrow/refer
+  to it rather than owning/recreating it; a new scene that wants the same
+  Moon uses the same ID/state. Earth-local scenes that only want the legacy
+  sky view use a rendering adapter over the same body or a documented
+  Body-presentation mapping, while preserving current scene authoring fields
+  and appearance tests.
+\item \textbf{Never rebuild/destroy/recreate} on orbital/phase update, camera
+  motion, near/far handoff, astronomical/local coordinate switch, page load
+  or scene-tab load. Representation passes, per-frame uniforms, visibility
+  bits, prefetch state and page residency may change; they are views/state,
+  not the body. GPU texture set is loaded once and shared; page payloads may be
+  paged out for budget (that is residency, not body destruction) and reloaded
+  from the persistent store with stable identity. Detailed surface data is not
+  kept resident merely because the Moon exists far away.
+\item \textbf{Moon-local surface ownership}: pages, anchors, edits and
+  persistence identity are Moon-owned in a Moon-fixed frame and stored
+  separately from Earth scene bundles/octrees. The Moon is never inserted
+  wholesale into Earth's octree or scene-layer list as a terrain layer; no
+  Earth layer ID, world hash or Earth origin defines lunar surface identity.
+\end{itemize}
+
+\section{Dynamic lunar appearance preservation}
+
+\paragraph{Keep the existing physical model.}
+The implementation must preserve the existing LROC albedo, LOLA-derived
+normal map, packed roughness/AO/height surface map, phase/terminator from
+live Sun geometry, Lambert + Lommel--Seeliger blend, earthshine, tint/
+brightness, Moon rotation/orientation (now explicit and persistent),
+atmospheric extinction/refraction/compression/halo where applicable, cloud
+occlusion, equirect-consistent appearance, Moonlight directional radiance
+and shadows, lunar atmospheric scatter and related lighting. Do not bake a
+permanently illuminated full-Moon image; do not regenerate the NASA-derived
+textures or alter their licences/provenance. The existing source includes a
+documented \code{generate_moon_maps.py} generator and static 2K files; the
+implementation consumes them as immutable inputs.
+
+\paragraph{Single appearance path.}
+The shared GLSL function and shared CPU body state are the only places that
+evaluate lunar material/phase/earthshine and orientation mapping. The sky
+shader and near globe/pages both call them with the same body/Sun/observer
+inputs; the near path supplies actual surface position/normal and depth,
+the far path supplies the ray-sphere disc hit. Moonlight for Earth-scene
+lighting continues to derive from the same physical state and existing
+\code{UniformObject::moonLight} contract, rather than a second competing
+formula. Any Earth-atmosphere refraction/Moon-Illusion/vertical-compression/
+halo factor is explicitly an observer-in-atmosphere presentation layer; it
+fades continuously out of the sky path into the vacuum/world path and is
+never baked into the lunar body or its maps. At the near surface, direct
+Sun illumination and Earthshine (Earth's disc as seen from the Moon) are
+evaluated in the lunar frame; Moonlight as an Earth-scene light stays the
+Earth-observed derivation. The existing Moon settings, presets and
+serialization continue to work; persistent body state and Earth-local
+presentation settings are separated explicitly so changing a scene's
+\code{MoonSettings} cannot recreate or destroy the body/surface.
+
+\section{Performance and memory evaluation}
+
+All current figures are static resource facts or arithmetic estimates
+\code{[E]}; no engine measurement was run in this audit. The target host is
+the project's 32\,GB shared system/GPU memory environment, with the engine's
+existing host-driven budget and GPU budget query.
+
+\begin{longtable}{Y{3.2cm} Y{4.2cm} Y{8.5cm}}
+\caption{Static/estimate memory and cost inventory. No row is a measured engine result.}\\
+\toprule
+Item & Value / evidence & Status and notes \\
+\midrule
+\endfirsthead
+\toprule
+Item & Value / evidence & Status and notes \\
+\midrule
+\endhead
+
+Existing lunar albedo/normal/surface GPU maps & 3 $\times$ 2048$\times$1024
+RGBA8 with full mip chain $\approx 3 \times 10.67$\,MiB $=32$\,MiB; source
+comment says $\approx$32\,MB & \code{[S]}/\code{[E]} static; loaded once in
+\code{SkyRenderer::init}; same views shared by scene/static/main descriptors;
+destroyed only at sky renderer cleanup. \\
+Existing lunar asset files & \code{lroc_color_2k.jpg} 457{,}942\,B,
+\code{moon_normal.png} 3{,}241{,}687\,B, \code{moon_surface.png}
+1{,}093{,}290\,B, source LOLA preview 111{,}552\,B; total $\approx$4.7\,MiB &
+\code{[S]} filesystem/asset metadata; normal/surface derived maps consumed
+unchanged; no runtime regeneration. \\
+CPU lunar image/staging transient & one RGBA8 2048$\times$1024 image
+$\approx$8\,MiB plus one staging buffer $\approx$8\,MiB per sequential load
+& \code{[E]} from load code; CPU buffer/staging freed after upload; no
+persistent CPU atlas. \\
+Sky equirect offscreen targets & 3 frames in flight, 2048$\times$1024 color
+at swapchain format (at least 8\,MiB each for 8-bit RGBA; $\ge 24$\,MiB)
+& \code{[S]}/\code{[E]} without mips; existing sky infrastructure, not a Moon
+cost; probe cached when inputs stable. \\
+Existing far Moon draw cost & Included in one existing fullscreen sky draw
+plus conditional equirect draw; ray--sphere test per sky pixel; 3 texture
+fetches on covered pixels, no geometry/draw call & \code{[S]} shader; no
+Moon-specific per-frame allocation/upload; no measured timing claimed. \\
+\code{LayerImpostor} single Moon atlas & Color base 3072$\times$1024
+RGBA8 $=12$\,MiB + mip chain $=16$\,MiB total; shading
+1536$\times$512 RGBA8 $=3$\,MiB; CPU constant 19{,}922{,}944\,B
+($\approx$19.0\,MiB); mirrored GPU $\approx$19.0\,MiB & \code{[S]} exact
+constants in \code{LayerImpostor.hpp}; \code{[E]} ~38\,MiB CPU+GPU per
+atlas before instances/descriptors; existing tree layer documentation notes
+nine layers $\approx$144\,MiB colour + 27\,MiB shading CPU and mirrored GPU
+($\approx$342\,MiB combined). Rejected option. \\
+Recommended near globe & Reuses shared lunar maps; one fullscreen analytic
+sphere pass/draw when near tier owns body; depth-writing, hit pixels only
+sample 3 shared maps; one small uniform state & \code{[E]}: no new texture
+memory; negligible CPU memory; GPU cost scales with covered pixels plus
+existing solid scope, expected far below a terrain raymarch but must be
+measured. No far-tier cost. \\
+Recommended near surface pages (missing dependency) & 96-byte raymarch node
+record; existing \code{NODE_CAP} 7.34M $\approx$672\,MiB per table/frame slot
+(replicated across 3 slots per source comment); illustrative 100k--1M lunar
+surface nodes $=9.2$--91.6\,MiB per table, with up to 3$\times$ device
+buffers $=27.5$--274.7\,MiB GPU if reusing the current per-slot scheme & \code{[S]}
+record/constant; \code{[E]} illustrative only. CPU octree nodes/payloads,
+compression and staging add more. Must be bounded by a lunar page budget and
+paged out when far; do not retain a full lunar world. \\
+Memory-budget integration & Host CPU default 60\% available capped 50\%
+physical RAM; GPU from Vulkan host; pressure/hysteresis levels; subsystem
+and region limits configurable & \code{[S]} existing controller; no lunar
+subsystem/region limit exists yet. Recommend dedicated lunar subsystem/region
+budgets and diagnostics; detailed pages not resident solely because Moon
+exists. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{32\,GB shared estimate and budget policy.}
+The existing 3-map lunar set ($\approx$32\,MiB) is less than 0.1\% of 32\,GB
+and must not be duplicated; the largest risk is a detailed lunar page table
+being made permanently resident or uploaded through the existing large
+whole-scene table path. Set a bounded lunar subsystem/region budget (to be
+chosen after implementation measurement), keep detailed pages resident only
+inside the near tier/landing site, prefetch asynchronously, evict pages when
+far or inactive with hysteresis, and use existing compression/raymarch
+record sharing. The far Moon's cost stays the existing sky pass; the near
+globe adds one conditional pass using the same textures; surface paging is
+the only significant memory/perf item and is deferred to its separate
+dependency. No per-frame texture allocation/regeneration, no synchronous
+asset uploads in the frame loop, no \code{vkDeviceWaitIdle} on transitions and
+no duplicate lunar map resource are introduced.
+
+\paragraph{Transition overhead.}
+Selector math is a handful of double operations and integer state per frame;
+prefetch/paging is asynchronous and bounded; the single-owner handoff avoids
+drawing two expensive representations. Page refinement may run globe+pages
+during prefetch/refinement, but globe is cheap and pages replace it by
+screen-space error; no full lunar surface raymarch is launched far away.
+Uploads go through the existing staging/upload/retire mechanisms; descriptor
+or buffer lifetimes use existing deferred destroy rules.
+
+\section{Phased implementation roadmap}
+
+Each phase below lists proposed ownership/API boundaries, existing pieces
+reused, new pieces, dependencies, expected memory/performance, tests, visual
+validation and completion criteria. Proposed filenames follow the repository's
+one-public-type-per-header and folder README/API conventions; names are
+design targets, not existing files.
+
+\subsection{Phase 1 --- Persistent lunar body identity, precision state and shared appearance}
+
+\textbf{Purpose:} make one Moon body and one shared asset/appearance path
+exist before any near renderer; preserve current Earth-local sky behaviour.
+
+\begin{itemize}
+\item \textbf{Files/systems:}
+  new app/session lunar domain under \fpath{src/world/celestial/} (or the
+  eventual celestial domain): \code{LunarBodyId}/\code{LunarBody},
+  \code{LunarBodyState}, \code{LunarOrientation}, \code{LunarBodyStore};
+  new shared resource owner (e.g.\ \fpath{src/render/gpu/resources/LunarTextureSet.hpp/.cpp});
+  new shared shader include \fpath{shaders/includes/weather/LunarSurface.glsl}.
+  Extend \fpath{src/world/weather/MoonRuntime.hpp/.cpp},
+  \fpath{MoonSettings.hpp/.cpp} adapter, \fpath{src/render/gpu/ubo/SkyUniform.hpp},
+  \fpath{shaders/ubo/SkyUniform.glsl}, \fpath{SkySphere.cpp},
+  \fpath{SkyRenderer.hpp/.cpp} (borrow textures; single-owner mask/orientation
+  inputs), \fpath{CelestialSphere.glsl}, \fpath{SkyRenderer.frag/Equirect.frag},
+  \fpath{MyApp.hpp/.cpp} and \fpath{SceneRenderer.cpp} descriptor wiring.
+\item \textbf{Existing APIs reused:} \code{MoonSettings}/\code{MoonRuntime}
+  formulas and tests; \code{SkyRenderer::loadSkyTexture} pattern;
+  scene bindings 30/31/32; \code{SkyUniform} packing/static assertions;
+  \code{updateMoonRuntime}/\code{moonLight}; app/session persistent
+  \code{SceneRenderer} lifetime; \code{MemoryBudgetController} registration;
+  one-type-per-header/README/API rules.
+\item \textbf{New APIs:} stable body ID/store API, double body centre/
+  orientation/sub-observer/Sun-Earth direction state, orientation provider
+  (documented rotation/libration model with injectable provider for future
+  ephemerides), single lunar texture-set ownership/borrow API, shared GLSL
+  surface mapping/shading entry, selector owner mask field in SkyUniform.
+\item \textbf{Dependencies:} none new beyond existing source; orientation
+  provider values and physical state need an explicit source (authored/
+  analytical model initially, not claimed as scientific ephemeris).
+\item \textbf{Behaviour:} one body persists across phase/orbit/camera/
+  representation/scene-tab changes; textures loaded once and shared; sky path
+  uses Moon-fixed orientation and shared appearance; current Earth-local
+  look preserved within documented tolerance; existing Moonlight path
+  continues unchanged in meaning.
+\item \textbf{Memory/performance:} same 32\,MiB shared maps, no duplicate
+  upload; small double CPU body state; negligible appended uniform fields;
+  no per-frame texture work; texture owner moved without changing memory
+  quantity.
+\item \textbf{Tests:} new CPU \code{lunar_body_test} (identity across
+  updates/camera/phase/settings/scene changes; radius/angular check;
+  orientation matrix/orthonormality/sub-observer; double offset precision;
+  ownership uniqueness/refcounts; no texture duplication; Moonlight
+  continuity); existing \code{lighting_collection_test} /
+  \code{test_scene_lights.sh} Moon checks; \code{test_weather_documents}/
+  serialization compatibility for MoonSettings.
+\item \textbf{Visual validation:} existing \code{test_moon_system.sh} sky
+  cases (zenith, low elevations, phases, illusion on/off, refraction/halo/
+  atmosphere, clouds, daytime) and \code{test_sky_celestial.sh} in Maximum
+  mode at the required quality; compare baseline vs refactor; capture both
+  on-screen and equirect sky to verify shared/moons consistent appearance.
+\item \textbf{Completion criteria:} no behaviour regression in existing Moon
+  tests/captures beyond documented tolerances; one texture/resource owner;
+  stable body identity verified; warning-free debug build and validation-clean
+  Maximum run (required only when implementation is performed).
+\end{itemize}
+
+\subsection{Phase 2 --- Near lunar globe and coordinated representation selection}
+
+\textbf{Purpose:} provide the continuous world-space lunar body for approach/
+outer orbit and the single-owner transition; no surface pages yet (globe is
+fallback).
+
+\begin{itemize}
+\item \textbf{Files/systems:} new \fpath{src/render/passes/lunar/LunarBodyRenderer.hpp/.cpp}
+  (or celestial pass folder) following \code{MatrixSphereRenderer}'s
+  fullscreen analytic-sphere/depth pattern; new
+  \code{LunarRepresentationSelector.hpp/.cpp} (double metrics, thresholds,
+  hysteresis, owner/prefetch masks, diagnostics);
+  \fpath{shaders/renderer/lunar/LunarGlobe.frag} (shared lunar include + depth);
+  small uniform/pack block (append to existing scene sky/body uniform or a
+  dedicated ring uniform consistent with existing UBO conventions); changes
+  in \fpath{SceneRenderer.hpp/.cpp}/\fpath{MyApp.hpp/.cpp} to record the pass
+  in the solid color/depth scope only when the near tier owns the body and to
+  publish selector state to sky/equirect/probe; \code{SkyRenderer} owner-mask
+  early-out; decision/config settings (new small settings block) for
+  thresholds; debug modes for representation/owner/distance/projected size.
+\item \textbf{Existing APIs reused:} \code{MatrixSphereRenderer} fullscreen
+  pattern and depth-writing conventions; shared \code{LunarTextureSet} and
+  \code{LunarSurface.glsl}; \code{MoonRuntime}/body state from Phase 1;
+  existing \code{UniformObject}/projection/camera matrices and solid scope;
+  existing sky equirect cache signature pattern; \code{SceneRenderer}'s
+  descriptor writes.
+\item \textbf{New APIs:} selector state output (owner enum/mask, projected
+  diameter/radius, angular diameter, surface distance, SSE, hysteresis state,
+  prefetch level), world lunar globe draw/prepare API, body-relative
+  camera-relative render transform input, one-owner visibility field and
+  optional debug output.
+\item \textbf{Dependencies:} Phase 1. For arbitrary global/Moon-local camera
+  travel beyond Earth-local scenes, the precision/render-origin runtime
+  (Phase 4 and TASK 30/31 design seam) is needed; Phase 2 can first validate
+  in an Earth-local/scaled test scene and then bind to the shared render
+  frame.
+\item \textbf{Behaviour:} far sky unchanged below threshold; near globe
+  appears at matched projected size/orientation/phase/earthshine with proper
+  depth; single owner prevents duplicate/double exposure; Earth-atmosphere
+  presentation terms fade before handoff; hysteresis prevents oscillation;
+  prefetch starts ahead; globe visible for arbitrary directions and no
+  planetary-scale float jitter in camera-relative coordinates.
+\item \textbf{Memory/performance:} no new lunar textures; one additional
+  conditional draw pass when near tier active; negligible CPU selector/state;
+  no per-frame resource creation; no far-tier cost; measure GPU frame delta
+  in Maximum mode later (not claimed here).
+\item \textbf{Tests:} CPU \code{lunar_representation_selection_test}
+  (orbital vs camera distance separation, angular diameter formula, projected
+  pixel size, hysteresis up/down/no thrash, owner exclusivity, prefetch
+  threshold, arbitrary approach directions, no gap/duplicate); GPU test for
+  globe/sky radiance match at handoff across full/gibbous/quarter/crescent/
+  new, arbitrary orientation, poles/far side; validation-layer clean pass;
+  regression of existing sky/Moon tests and existing LayerImpostor tests
+  (must remain untouched).
+\item \textbf{Visual validation:} Maximum-quality captures along a scripted
+  approach from several directions, recording frames around the up/down
+  threshold; assert no diameter jump, orientation/terminator discontinuity,
+  halo/double exposure, z-fighting, disappearance or sudden brightness;
+  compare on-screen vs equirect; capture day/night and low-horizon Earth-sky
+  cases to prove atmospheric terms fade correctly.
+\item \textbf{Completion criteria:} selector/transition contract tests pass;
+  matched handoff validated; no duplicate Moon frame; validation-clean
+  Maximum run; no regression to existing Moon/impostor suites.
+\end{itemize}
+
+\subsection{Phase 3 --- Persistent Moon-local lunar surface pages (separate dependency)}
+
+\textbf{Purpose:} add navigable detailed lunar surface with stable Moon-local
+ownership and bounded residency. This phase cannot begin as a small extension
+of Earth octrees; it requires the missing lunar surface architecture.
+
+\begin{itemize}
+\item \textbf{Files/systems:} new lunar surface domain under
+  \fpath{src/world/lunar/} (or planetary domain aligned with design reports):
+  \code{LunarSurfacePartition}, \code{LunarPageKey}, \code{LunarSurfacePage},
+  \code{LunarSurfaceStore}, \code{LunarSurfaceBuilder}/\code{LunarTerrain}
+  (reference-map/DEM constraint + deterministic body-local detail), optional
+  \code{LunarEditDelta}; reuse/extend \fpath{src/geometry/octree/Octree.hpp},
+  \code{OctreeNode}/\code{OctreeNodePayload}, raymarch record/root/table,
+  \code{src/geometry/octree/residency/ChunkKey}/\code{ChunkStore}/\code{ChunkPager}/
+  \code{ChunkResidencyManager}/\code{ChunkOctreeAttachment}/\code{ChunkCodec}
+  only through body-scoped keys and store configuration; renderer integration
+  for lunar page roots (either a body-owned table/provider or an extended
+  root/visibility contract that does not mix Earth scene layers); shaders
+  reuse/extend shared \code{LunarSurface.glsl} and the SDF raymarch shading
+  with body-local orientation; lunar surface lighting (Sun + earthshine).
+\item \textbf{Existing APIs reused:} stable-slab \code{Octree} and raymarch
+  96-byte record/root ABI, compression, chunk snapshot/atomic store/pager/
+  residency/pin/lease/reclaim, \code{MemoryBudgetController},
+  \code{UploadManager}/staging async patterns, existing material/SDF
+  shading where applicable; design contracts from TASK 30/31 for frames/pages
+  but implement only the lunar dependency needed, not a full solar-system
+  engine.
+\item \textbf{New APIs:} Moon-fixed stable page key/partition, surface store
+  page lookup/pin/load/save/evict, lunar terrain/page generation from
+  reference maps/deterministic detail, page residency budget/diagnostics,
+  persistent lunar edits, page-root/render table API; body-scoped storage
+  identity separate from Earth world/layer IDs.
+\item \textbf{Dependencies:} Phases 1--2; high-precision lunar/render frame
+  (double \code{MoonFixed}/local site plus camera-relative floats); a
+  persistent lunar surface store keyed by body identity; reference DEM/map
+  sampling (existing 2K/LOLA preview plus any future higher-resolution
+  lunar data, without altering NASA files); worker/pager capacity and memory
+  budgets; persistent edit semantics if editing is enabled.
+\item \textbf{Behaviour:} globe remains fallback; pages stream in ahead of
+  need under SSE thresholds; close-up terrain uses Moon-local SDF/octree
+  pages with Moon-fixed orientation/albedo/normals and Sun+earthshine; no
+  Earth octree membership; pages can page out when far without body
+  destruction; stable page identity/edits survive representation/frame
+  switches; bounded load/upload never blocks rendering or produces blank
+  frames.
+\item \textbf{Memory/performance:} explicit lunar subsystem/region budget;
+  page/table memory and pager scratch accounted through
+  \code{MemoryBudgetController}; compress/share where existing octree
+  compression allows; cap per-frame page load/upload; diagnostic counters
+  for resident pages/nodes/bytes/evictions; no resident detailed pages when
+  far/not in near tier.
+\item \textbf{Tests:} CPU \code{lunar_surface_store_test} (stable page keys,
+  transaction/rollback, revision, snapshot roundtrip, persistence/edit
+  replay, eviction/reload, no Earth world/layer hash collision, stable body
+  across page events, memory admission/pressure); \code{octree} regression
+  tests; \code{chunk_residency} tests; GPU validation-clean page attach/
+  detach/upload and descriptor lifetime; selector/page SSE tests.
+\item \textbf{Visual validation:} close-up surface captures at multiple
+  \code{lunar} sites, latitude/longitude extremes, poles/far side, day/night
+  terminator and earthshine, arbitrary approach/landing; compare globe vs
+  page coverage for seams, cracks, z-fighting, missing tiles, brightness/
+  normal discontinuities; confirm no NASA asset changes/regeneration and no
+  asset duplication; validation-clean Maximum run.
+\item \textbf{Completion criteria:} persistent lunar surface pages proven
+  with stable ownership/lifecycle, bounded memory and continuous fallback;
+  all CPU/GPU/visual checks pass; no Earth octree coupling; documented
+  limitations/measurements.
+\end{itemize}
+
+\subsection{Phase 4 --- Precision render frames, arbitrary travel, lifecycle and Animation Lab seam}
+
+\textbf{Purpose:} connect the lunar near body/pages to continuous large-world
+camera travel and finalize lifecycle/budgets; this phase separates
+coordinate/precision and animation-travel concerns from the renderer phases.
+
+\begin{itemize}
+\item \textbf{Files/systems:} render-frame/origin and double navigation
+  adapter (align with \code{docs/planetary_engine_architecture_roadmap.tex}/
+  \code{solar_system_engine_architecture_roadmap.tex} contracts; implement
+  only the shared frame/observer layer needed by Moon--Earth travel);
+  \fpath{src/core/math/Camera.hpp} adapter or high-precision observer state
+  feeding a camera-relative render camera without breaking legacy float
+  camera/tests; \code{SceneManager}/tab/host lifecycle so a persistent
+  celestial session/body is not replaced by tab switches; paging/prefetch
+  hooks; memory budget/diagnostics/UI readouts; animation seam below.
+\item \textbf{Existing APIs reused:} \code{Camera} legacy path for ordinary
+  local scenes, \code{Transform}/\code{UniformObject} camera-relative
+  pipeline, \code{AnimationStudioController} deterministic clock/tracks/
+  offline render, \code{MemoryBudgetController} pressure/diagnostics,
+  \code{SceneHost} hooks.
+\item \textbf{New APIs:} canonical double observer/navigation state relative
+  to body frames, render-origin rebase/continuity invariant, frame-aware
+  camera transform to existing GPU camera-relative matrices, persistent
+  session/body binding across scene switches, prefetch from canonical
+  trajectory; diagnostics for frame/distance/precision/owner.
+\item \textbf{Dependencies:} Phases 1--3; planetary/solar design seam for
+  frame semantics; not a full N-body/planetary implementation.
+\item \textbf{Behaviour:} continuous movement/scale changes across lunar
+  surface, space, Earth atmospheric descent and a site without
+  teleportation/scene replacement/body recreation/sudden coordinate jumps;
+  render origin updates are invisible; far/near/globe/page selection and
+  paging stay stable.
+\item \textbf{Memory/performance:} no extra lunar textures; origin/frame
+  state O(1); bounded paging; measure CPU/GPU budgets and frame time with
+  Maximum quality; no per-frame asset rebuild.
+\item \textbf{Tests:} double-to-float precision/rebasing continuity at
+  Earth--Moon and extreme radii; observer path continuity through origin/
+  body-frame switches; no body/texture recreation across scenes/frames;
+  async prefetch completion gate; deterministic repeated run; memory budget
+  tests; existing camera/scene tests.
+\item \textbf{Visual validation:} fixed-step Maximum render of an approach
+  and descent sequence; frame-by-frame continuity metrics and captures at
+  handoff/origin switch/page transitions; no popping, double Moon, size/
+  orientation/terminator/lighting discontinuities, seams or z-fighting.
+\item \textbf{Completion criteria:} coordinate/frame and lifecycle invariants
+  pass; continuous visual sequence verified; budgets/diagnostics documented;
+  no regressions.
+\end{itemize}
+
+\subsection{Phase 5 --- Animation Lab travel integration (requirements only in this task)}
+
+\textbf{Purpose:} support a later deterministic 30\,FPS journey from a real/
+procedural lunar surface through space and Earth's atmosphere to a flower.
+This audit defines the dependency/contract; it does not implement it.
+\begin{itemize}
+\item \textbf{Files/systems (future):} \code{src/core/animation/AnimationTrack}/
+  \code{AnimationPropertyRegistry}, \code{AnimationStudioController}
+  (apply sequence shot/animation values/offline frame), \code{AnimationAppSceneHost},
+  project serialization/validation, and the Phase 4 canonical observer/body
+  session. No scene-switch/rebuild command is introduced in the middle of a
+  sequence.
+\item \textbf{Requirements/dependencies:} see Section 12; deterministic
+  frame/observer tracks in a body-aware double frame or equivalent segmented
+  representation, pre-roll/paging completion, single persistent Moon/Earth/
+  flower session and shared lighting/environment state, 30\,FPS offline
+  output in Maximum mode, validation of continuity and resource identity.
+\item \textbf{Completion criteria:} a deterministic 30\,FPS sequence renders
+  the full journey without scene replacement, body recreation, pop,
+  duplicate Moon, blank pages or size/orientation lighting discontinuity;
+  repeat run matches hashes/frames; only Moon-representation-related
+  architecture changes are included (no unrelated planet/solar features).
+\end{itemize}
+
+\section{Animation Lab 30 FPS requirements for the lunar-surface to flower journey}
+
+This section records architectural requirements and dependencies only; no
+animation is implemented in this audit.
+
+\paragraph{Existing Animation Lab capability.}
+\fpath{docs/specs/animation-project.md} describes a deterministic five-layer
+project: Scene Recipe, ordered Command Log, continuous property
+\code{AnimationTrack}s (constant/linear/smoothstep/ease/Bézier/time-aware
+Hermite/Catmull--Rom, extrapolation, constraints), Simulation Timeline with
+fixed timestep/seed/checkpoints and deterministic JSON blocks, and Render
+Configuration with resumable PNG/EXR/MP4 export. \code{AnimationStudioController}
+evaluates camera position/target/FOV/roll tracks in \code{applySequenceShot}
+and \code{applyValues}; the offline renderer runs a scene at 30\,FPS with
+fixed-step simulation (physics examples use 120\,Hz = four fixed steps per
+30\,FPS frame) and deterministic pre-roll/recovery. \code{MyApp} binds the
+active scene/world and reloads different scenes through its scene
+document/tab machinery; a single sequence currently drives the scene already
+loaded/requested for the project, not a continuous multi-body astronomical
+journey.
+
+\paragraph{Required behaviour.}
+A future fixed-step 30\,FPS sequence must start on the actual lunar surface
+(real/procedural site), ascend through space, pass the Moon and approach
+Earth, descend through Earth's atmosphere, and arrive at a real/procedural
+flower in one deterministic shot:
+\begin{enumerate}
+\item \textbf{One continuous session/body set:} the Moon, Earth, atmosphere
+  and flower target exist in one persistent runtime/session (or equivalent
+  continuous observer state with active render frames); no per-frame scene
+  replacement, scene load, teleportation, deleting/recreating celestial
+  bodies, rebuilding lunar surface pages or resetting paging/LOD state.
+  Scene tabs and `.vkscene` project references identify the content, not a
+  series of independent worlds swapped at hidden cuts.
+\item \textbf{Continuous canonical camera/scale:} the camera observer state
+  is carried in canonical double frames (MoonFixed/site-local for the lunar
+  surface, Moon/planet inertial/relative in space, EarthFixed/geodetic/
+  surface-local for descent) with derived camera-relative float GPU view;
+  orientation, velocity, FOV/roll and body-relative height continue across
+  body/frame/origin switches. A track must express body-aware positions/
+  orientations (or a deterministic transform path) without losing precision
+  at 384{,}400\,km; scripted frame positions must not jump when frames change.
+\item \textbf{Moon representation continuity:} the same persistent lunar body
+  is initially the near surface, then near globe, then far sky (or the
+  reverse if the shot returns); each ownership switch uses the Phase 2/3
+  selector/metrics/hysteresis and shared appearance. The Moon never disappears
+  between lunar surface and sky, never changes apparent diameter abruptly,
+  never shows a double exposure or conflicting terminator/orientation/phase,
+  and surface pages unload only after leaving the near tier.
+\item \textbf{Deterministic paging/prefetch:} page/texture/asset loading is
+  deterministic and completed before a frame needs it (pre-roll/fixed-step
+  prefetch with bounded workers and an explicit completion gate or
+  deterministic load timing). Async work must not make a frame non-
+  deterministic, blank, or block the whole render; if a page is late, the
+  globe/coarse fallback renders continuously according to the selector.
+  Resident/evicted page sets and memory budgets are logged and reproducible.
+\item \textbf{Shared environment/lighting/time:} the simulation clock and
+  scene environment tracks are continuous; Sun/Earth/earthshine directions
+  and Moon orbital/rotation state are evaluated consistently for all
+  representations; Earth atmosphere transition uses the existing planet-scale
+  atmosphere/LUT and fades Earth-sky presentation terms into space and back
+  during descent; lunar-surface Sun/Earthshine lighting and Earth-rayleigh
+  descent are correctly separated. Moonlight on Earth scenes continues to be
+  derived from the same Moon body state, not a second light.
+\item \textbf{Render integration:} the offline renderer uses the existing
+  30\,FPS deterministic project/export/checkpoint/resume machinery and
+  Maximum graphics quality; post/tone mapping/atmosphere/local fog/reflection
+  probes operate in the active frame and do not keep stale Moon equirect/
+  ownership. The flower/arrival site is an Earth-local target with a stable
+  world transform; its real/procedural asset and close-up detail are outside
+  this Moon architecture task but must be present before the complete
+  sequence can be declared.
+\item \textbf{Track/model dependencies:} extending Animation Lab to
+  frame-aware/double observer paths or body-relative camera transforms is a
+  separate animation-tooling dependency; current float \code{camera.position}/
+  \code{target} tracks alone are insufficient at solar-system scales without
+  segmented/origin-rebase handling. Serialization, validation, seek/scrub,
+  fixed-step determinism and resume must all preserve the same continuous
+  state. No unrelated planetary/solar/atmosphere/vegetation features are
+  bundled into the Moon representation architecture.
+\end{enumerate}
+
+\paragraph{Dependencies before the full animation can work.}
+Persistent lunar body and surface pages (Phases 1--3); shared Moon acceptance/
+earthshine and Earth atmospheric transition; high-precision render frame and
+continuous session/body registry (Phase 4 and TASK 30/31 seam); frame-aware
+animation tracks/prefetch pre-roll (Phase 5); Earth surface/terrain/flower
+content and its own validation; all uninspected/out-of-scope assets. Without
+the flower/terrain and frame-aware animation integration, a Moon-only
+approach/descent sequence can be validated but the full flower arrival must
+remain marked incomplete.
+
+\section{Validation strategy}
+
+\subsection{Existing coverage identified (not executed here)}
+
+The repository already contains Moon and impostor tests that must remain
+green under implementation:
+\begin{itemize}
+\item \code{tests/lighting_collection_test.cpp} (run through
+  \fpath{scripts/test_scene_lights.sh}; documentation reports 419 checks)
+  covers \code{computeMoonRuntime}: physical angular radius/diameter and
+  eccentricity, phase/illuminated fraction/Lambert/linear Moonlight,
+  distance scaling, Moon-Illusion independence, refraction/compression/
+  transmittance, presets, sanitisation, interpolation and moonlight shadow
+  gate. These are the correct regression backbone for Phase 1 state changes.
+\item \fpath{scripts/test_moon_system.sh} runs the CPU suite then optional
+  GPU captures for celestial appearance, zenith/45/20/10/3/1 degree
+  elevations, illusion/refraction/halo/haze A/B, boundary debug 128, stars
+  invariance, Moonlit clouds, daytime Sun+Moon, and Realism-Test scene
+  Moonlight on terrain/water/vegetation/shadows/clouds/phases. Note that its
+  Realism-Test GPU base explicitly sets \code{VULKAN_GRAPHICS_QUALITY=minimal};
+  future implementation validation must still follow repository rules and
+  verify changed features in Maximum mode as well.
+\item \fpath{scripts/test_sky_celestial.sh}, \fpath{test_sky_stars.sh},
+  \fpath{test_sky_aurora.sh} exercise the wider sky/celestial rendering.
+\item LayerImpostor/related CPU coverage exists in
+  \code{tests/scene_program_test.cpp}, \code{football_stadium_sdf_test.cpp},
+  \code{football_stadium_scene_test.cpp} (fixed atlas/mip/shading layout,
+  deterministic bake, seat impostor counts/hand-off), 
+  \code{madeira_foreground_transaction_test.cpp},
+  \code{tree_lab_validation_material_test.cpp} and
+  \code{biome_forest_material_test.cpp}; these must not regress (the Moon
+  architecture must not change LayerImpostor users). There is no existing
+  Moon body identity, near-tier selection, lunar surface or animation-travel
+  test suite.
+\end{itemize}
+\textbf{Status:} source/doc inspection only; none of these suites were
+executed in this audit.
+
+\subsection{Proposed tests and acceptance matrix}
+
+\begin{longtable}{Y{3.1cm} Y{7.7cm} Y{3.7cm}}
+\toprule
+Test / area & Required assertions (proposed) & Phase / status \\
+\midrule
+Persistent Moon identity & Stable body ID/pointer/generation survives
+orbital/phase updates, camera movement, representation handoff, coordinate/
+frame switch, page load/evict, scene-tab switch; no rebuild/destroy/recreate
+counters increment; physical radius constant; surface store handle stable. &
+Phase 1+/proposed \\
+Persistent surface ownership & Moon-fixed page keys and edits stable across
+representation/page eviction/scene changes; no page/octree registered under
+Earth world/layer IDs; transactional store roundtrip; rollback/atomicity;
+edits replay deterministically; no Earth octree rebuild during Moon
+representation changes. & Phase 3/proposed \\
+Representation selection & Separate orbital vs camera distance and surface
+distance; angular-diameter and projected-pixel formula values; selection
+triggers on projected diameter/SSE with camera motion while orbital-distance
+changes alone do not falsely trigger; hysteresis on oscillating threshold;
+prefetch before up-threshold; single-owner mask never both true; no gap/
+duplicate at approach/retreat; arbitrary approach direction cases. & Phase
+2--3/proposed \\
+Angular-diameter continuity & For a scripted approach and retreat, emitted
+Moon apparent/projected diameter/centre matches analytic double reference at
+every frame within tolerance; no jump at ownership change; Earth-atmosphere
+illusion/compression fades continuously and cannot jump at handoff. &
+Phase 2+/proposed \\
+Phase/terminator and orientation continuity & At handoff and rotation/orbit
+updates, sky vs near globe/page radiance/terminator/orientation match;
+full/gibbous/quarter/crescent/new phases; poles/far side/arbitrary direction;
+earthshine/tint/brightness; no world-up dependence; maps unchanged
+(hashes/provenance). & Phase 1--3/proposed \\
+Camera-relative precision & Double body/camera positions at 384{,}400\,km and
+larger; MoonFixed/local offsets converted to camera-relative float32 keep
+projection/depth differences below tolerance; no Earth-origin large float
+placement for surface; origin rebase is continuous and invisible; no NaN/Inf
+at poles/limb. & Phase 1/4/proposed \\
+GPU resource lifetime and validation & One shared lunar texture set
+(no duplicate image memory); resources load once, descriptors stable across
+ownership switches/orbit/camera; cleanup in reverse order after all uses;
+deferred destruction safe; no per-frame allocation/upload; validation layers
+clean on transition/page attach/detach; no double exposure/z-fighting in
+captures. & All phases/proposed \\
+Transition visual validation & Maximum-quality scripted approaches from
+multiple directions; frame captures around thresholds; no popping,
+disappearance, duplicate Moon, sudden angular size/orientation/terminator/
+lighting change, seam, halo jump or z-fighting; on-screen/equirect agree;
+page load fallback never blank. & Phases 2--4/proposed \\
+No LayerImpostor regression & Existing LayerImpostor/LayersWidget/Impostor
+users and hand-off tests unchanged; Moon never creates a LayerImpostor
+asset or Earth layer/octree; no new Moon billboard renderer. & All phases/
+proposed \\
+Surface paging/memory & Stay within configured lunar subsystem/region budget;
+resident page count/bytes/evictions deterministic; distant surface pages
+not resident solely because body exists; pressure/reclaim integration;
+no unbounded queue/stall; page reload exact; no NASA regeneration. &
+Phase 3/proposed \\
+Animation travel & Deterministic repeated 30\,FPS pre-roll/seek/offline render
+of lunar surface to space to Earth descent to flower; no scene
+replacement/teleport/body creation just for frames; continuous camera/frame/
+size/orientation/lighting; paging complete or deterministic fallback;
+recovery/resume retains state; Maximum mode captures. & Phase 5/proposed
+(future) \\
+\bottomrule
+\end{longtable}
+
+\subsection{Verified, missing and not executed}
+
+\begin{itemize}
+\item \textbf{Verified in source/repository at baseline \code{[S]}:} existing
+  Moon CPU formulas/tests exist; sky shader maps/phase/earthshine/atmosphere
+  exist; shared on-screen/equirect sky path exists; three 2K lunar textures
+  and descriptor bindings exist; existing \code{LayerImpostor} data/baker/
+  renderer/handoff/users exist; existing flat terrain/octree/raymarch/
+  memory/paging primitives exist; existing Animation Lab deterministic track/
+  render/resume infrastructure exists. Their behaviour is reported as
+  inspected, not re-run.
+\item \textbf{Missing in source \code{[S]}:} persistent lunar body/identity/
+  orientation; camera-to-body double state; shared lunar texture owner outside
+  SkyRenderer; world-space lunar globe pass; representation selector/
+  hysteresis/single-owner transition; persistent Moon-local surface
+  partition/pages/terrain/store; lunar surface Sun/Earthshine lighting;
+  Animation Lab body/frame-aware continuous Moon--Earth travel; no existing
+  lunar identity/precision/transition tests.
+\item \textbf{Proposed:} all tests and phases in Sections 11--13; thresholds/
+  budgets are starting proposals requiring implementation measurement and
+  Maximum-mode visual validation.
+\item \textbf{Executed in this audit:} none (no build, CPU/GPU test, capture or
+  measurement). \textbf{Remaining:} every implementation item and every
+  validation test above; the separate persistent lunar surface dependency
+  must be implemented before close-up navigable surface or complete Animation
+  Lab flower arrival can pass.
+\end{itemize}
+
+\section{Dependencies, limitations and risks}
+
+\begin{itemize}
+\item \textbf{Persistent lunar surface is the primary missing dependency.}
+  There is no spherical lunar terrain, lunar octree, persistent body frame,
+  body-scoped page key/store or surface renderer in the repository. The design
+  reuses the octree/chunk/memory mechanics but does not pretend they already
+  provide a lunar surface. Any close-up or surface result before Phase 3 is
+  globe-only and must be labelled as such.
+\item \textbf{Precision/render-frame dependency.} The existing camera, UBO,
+  terrain and shaders are float32 single-origin; current \code{Camera} stores
+  a float pose. The planetary/solar reports that design double frames/
+  render-origin rebasing are documentation, not implemented runtime. Phase 4
+  needs that shared seam (or its minimal lunar/Earth subset) before a
+  continuous large-world journey can be validated without precision jitter.
+\item \textbf{Orientation/ephemeris provider.} Current Moon state has no
+  axial rotation/prime meridian/libration and its phase is derived from the
+  active scene Sun direction rather than a general Sun--Moon orbit solution.
+  Phase 1 must define a documented lunar rotation/orientation and Sun/Earth
+  direction provider (analytical/configurable initially) and preserve the
+  existing Earth-local visual tests within tolerance; it must not claim
+  high-accuracy ephemerides without a separate provider.
+\item \textbf{Earth-local presentation vs persistent physics.} Existing
+  \code{MoonSettings} are authored per scene and include Earth-observer
+  effects (Moon Illusion, atmospheric refraction/compression/halo, Moonlight
+  tuning). The implementation must split body state from presentation settings
+  without breaking existing scenes, presets, serialization or Moonlight tests.
+  Scene switching must not recreate the body; multi-scene authoring of
+  different sky presets is expected to remain presentation, not identity.
+\item \textbf{Reference data limits.} The existing lunar assets are 2K global
+  maps plus a 1024$\times$512 LOLA elevation preview; high-resolution
+  navigable relief, collision, detailed crater geometry and surface
+  semantics do not exist. Phase 3 must define map/surface sampling and
+  procedural detail without regenerating NASA sources or pretending 2K data
+  supports arbitrary close-ups. NASA/LROC/LOLA provenance and licences remain
+  as documented.
+\item \textbf{Animation/other content dependency.} The complete lunar-surface
+  to flower animation also needs Earth terrain/atmosphere/flower content,
+  frame-aware deterministic animation tracks/observer state and a continuous
+  session/host lifecycle; those are separate dependencies and are not
+  implemented/claimed here. No unrelated planetary, solar-system or
+  vegetation features are prescribed by this report.
+\item \textbf{Compatibility/regression risk.} Refactoring the shared Moon
+  appearance/orientation may subtly change existing Earth-sky screenshots
+  (texture orientation, normal tangent signs, altitude/refraction defaults);
+  parity tolerances and Maximum-mode sky/Moon capture comparisons are
+  required. The existing \code{LayerImpostor} hand-off overlap behavior is
+  untouched and must remain covered by its own tests; it is not a model for
+  the single-owner Moon transition.
+\item \textbf{Performance uncertainty.} No timing/memory measurement was
+  taken. Page sizes, terrain detail, GPU raymarch cost, shadow cost and
+  near-pass cost must be measured on the actual host in Maximum mode after
+  implementation. The numbers in this report are source facts or arithmetic
+  estimates, not measured performance promises.
+\item \textbf{Non-goals.} No new planetary/solar-system runtime, no
+  N-body/ephemeris/SPICE integration, no lunar procedural texture
+  regeneration, no second billboard renderer, no LayerImpostor changes, no
+  runtime/asset edits and no implementation claims in this audit.
+\end{itemize}
+
+\section{Conclusion}
+
+The repository already provides the best possible astronomical Moon image in
+its existing \code{SkyRenderer}/\code{CelestialSphere.glsl} path: an analytic
+per-pixel, physically sized, phase-lit lunar disc from the real LROC/LOLA
+maps, shared with the equirectangular probe and integrated with atmospheric
+extinction, halo, lunar scatter, clouds and Moonlight. It should remain the
+only distant representation. The existing \code{LayerImpostor} is an
+optimised ground/tree billboard system whose assumptions, baked lighting,
+fixed view atlas, float32/20\,km culling and scene-owned lifetime make it the
+wrong vehicle for a phase-lit persistent Moon; adding a Moon-specific
+billboard or a three-tier hybrid would add cost, memory and transition risk
+without a visual benefit. The correct next step is one persistent lunar body
+with shared lunar textures/appearance, a world-space Moon-local analytic
+globe as the near-tier fallback, and a separately developed persistent
+Moon-local surface-page dependency. Selection is driven by camera distance,
+projected screen size and screen-space error with hysteresis and single-owner
+rationale; all resources and identity persist across camera/phase/
+representation/frame changes. This yields one Moon, one texture set, one
+appearance model and two clean tiers---the cheapest, cleanest and most
+visually continuous route consistent with the source architecture.
+
+\appendix
+\section{Key source locations}
+
+\begin{itemize}
+\item Moon CPU/model: \fpath{src/world/weather/MoonSettings.hpp/.cpp},
+  \fpath{MoonRuntime.hpp/.cpp}, \fpath{MoonPreset.hpp/.cpp},
+  \fpath{WeatherSystem.cpp}, \fpath{WeatherSimulation.cpp},
+  \fpath{MyApp.hpp} \code{updateMoonRuntime()}, \fpath{docs/specs/celestial-sky.md}.
+\item Moon GPU/sky: \fpath{src/render/passes/sky/SkyRenderer.hpp/.cpp},
+  \fpath{src/render/gpu/resources/SkySphere.hpp/.cpp},
+  \fpath{src/render/gpu/ubo/SkyUniform.hpp},
+  \fpath{shaders/includes/weather/CelestialSphere.glsl},
+  \fpath{MoonAtmosphere.glsl}, \fpath{shaders/renderer/sky/SkyRenderer.frag},
+  \fpath{SkyRendererEquirect.frag}, \fpath{src/render/scene/SceneRenderer.cpp}.
+\item Layer impostor: \fpath{src/world/layers/Layer.hpp/.cpp},
+  \fpath{LayerImpostor.hpp}, \fpath{LayerImpostorAtlas.hpp},
+  \fpath{LayerImpostorInstance.hpp}, \fpath{SdfModelImpostor.cpp},
+  \fpath{src/render/passes/tree/TreeImpostorRenderer.cpp},
+  \fpath{shaders/renderer/tree/TreeImpostor.vert/.frag},
+  \fpath{src/app/MyApp.cpp} \code{updateTreeRealLayer()} and
+  \code{prepareTabSwitch()}, \fpath{src/ui/widgets/LayersWidget.cpp}.
+\item World/terrain/streaming: \fpath{src/world/scenes/LocalScene.hpp},
+  \fpath{src/geometry/octree/Octree.hpp},
+  \fpath{src/render/passes/octree/OctreeRaymarchRenderer.hpp/.cpp},
+  \fpath{src/core/memory/MemoryBudgetConfig.cpp},
+  \fpath{src/geometry/octree/residency/},
+  \fpath{src/world/terrain/OpenWorldSurface.hpp},
+  \fpath{src/world/botanical/BotanicalPlanetaryCoordinate.hpp/.cpp},
+  \fpath{src/world/botanical/BotanicalPlanetaryVegetation.cpp},
+  \fpath{src/render/passes/matrix/MatrixSphereRenderer.hpp/.cpp}.
+\item Design context: \fpath{docs/planetary_engine_architecture_roadmap.tex},
+  \fpath{docs/solar_system_engine_architecture_roadmap.tex},
+  \fpath{docs/planetary_atmosphere_sky_rendering.tex},
+  \fpath{docs/galactic_engine_architecture_roadmap.tex}.
+\item Animation Lab: \fpath{docs/specs/animation-project.md},
+  \fpath{src/app/controllers/AnimationStudioController.cpp},
+  \fpath{src/app/controllers/AnimationAppSceneHost.cpp},
+  \fpath{src/core/animation/}.
+\end{itemize}
+
+\end{document}
