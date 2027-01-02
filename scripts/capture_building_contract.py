@@ -146,6 +146,10 @@ def write_roundedbox_scene(out: Path) -> tuple[Path, Path]:
     model_path = scenes / "roundedbox-contract.vkmodel"
     model_path.write_text(json.dumps(model, indent=2) + "\n")
     doc = json.loads((ccl.ROOT / "assets/scenes/empty.vkscene").read_text())
+    # SceneType "empty" bypasses SceneDocumentScene (no content builder), so
+    # use the generic non-empty "test" type with modelPrograms enabled; the
+    # document's camera/sceneKind/model list still drive SceneDocumentScene.
+    doc["sceneType"] = "test"
     doc["metadata"]["name"] = "RoundedBox Contract"
     doc["metadata"]["description"] = "TASK A1 roundedBox .vkmodel runtime validation."
     doc["sceneName"] = "RoundedBox Contract"
@@ -256,7 +260,10 @@ def main() -> int:
         out = ccl.ROOT / out
     out.mkdir(parents=True, exist_ok=True)
     env = ccl.collect_environment(out)
-    ccl.prepare_run_cwd(False)
+    # Isolate the runtime working directory from other tasks sharing the
+    # default civ-labs-cwd path (stale history symlinks can otherwise race).
+    ccl.RUN_CWD = Path("/tmp/opencode/historical-city-task02-cwd")
+    ccl.prepare_run_cwd(True)
     only = {x for x in args.only.split(",") if x}
     xwayland = None
     results = []
@@ -340,6 +347,10 @@ def main() -> int:
                     rounded = {"passed": False, "error": str(e)}
                     try:
                         seg = server.log_path.read_text(errors="replace")
+                        # Keep only the tail after the last successful lab load.
+                        marker = seg.rfind("LocalScene::loadScene()")
+                        if marker >= 0:
+                            seg = seg[marker:]
                         (out / "logs" / "contract-model__roundedbox-contract.log").write_text(seg)
                         rounded.update(analyze_text(seg))
                     except Exception:  # noqa: BLE001
