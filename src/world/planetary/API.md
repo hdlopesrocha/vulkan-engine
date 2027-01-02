@@ -650,3 +650,130 @@ public:
     std::size_t registeredCount() const;
 };
 ```
+
+## Earth atmosphere, clouds and weather (TASK 04)
+
+```cpp
+enum class EarthWeatherState : int {
+    Clear = 0, ThinClouds = 1, DenseClouds = 2, Storm = 3,
+    RainBearing = 4, Haze = 5, SunriseSunset = 6, Night = 7, Count = 8
+};
+const char* earthWeatherStateName(EarthWeatherState state);
+const char* earthWeatherStateSlug(EarthWeatherState state);
+bool earthWeatherStateFromString(const char* text, EarthWeatherState& out);
+
+struct EarthWeatherProfile {
+    float cloudCoverageScale = 1.0f; float cloudDensityScale = 1.0f;
+    float cloudAltitudeOffsetMeters = 0.0f; float hazeScale = 1.0f;
+    float storminess = 0.0f; float precipitation = 0.0f;
+    float sunIntensityScale = 1.0f; glm::vec3 sunTint{1.0f};
+    float ambientScale = 1.0f; float windScale = 1.0f;
+};
+EarthWeatherProfile earthWeatherProfile(EarthWeatherState state);
+EarthWeatherProfile lerpEarthWeatherProfile(const EarthWeatherProfile& a,
+                                            const EarthWeatherProfile& b, float t);
+EarthWeatherProfile evaluateEarthWeatherProfile(float stateCoordinate);
+
+struct EarthAtmosphereOverrides {
+    float atmosphereDensityScale = 1.0f; float visibilityKm = -1.0f;
+    float cloudCoverageScale = 1.0f; float cloudAltitudeOffsetMeters = 0.0f;
+    float cloudDensityScale = 1.0f; float weatherState = -1.0f;
+};
+
+struct EarthCloudLayerParameters {
+    bool enabled = false; float baseAltitudeMeters = 2000.0f;
+    float thicknessMeters = 400.0f; float coverage = 0.45f; float density = 1.0f;
+    float scale = 0.00045f; float windMultiplier = 1.0f;
+    float verticalDevelopment = 0.45f; float edgeErosion = 0.45f;
+    float internalVariation = 0.55f; float extinctionPerMeter = 0.018f;
+};
+
+struct EarthAtmosphereFrame { /* planet radius/top, scale heights, ozone,
+    rayleighCoefficient/mieCoefficient/ozoneCoefficient/hazeCoefficient,
+    mieAnisotropy, multipleScattering, skyExposure, sunColor/sunIntensity,
+    cloudsEnabled, cloudTimeSeconds/timeScale, windResponse, densityScale,
+    exposure, detail/shadow/ambient/silver/sunForward/multi-scatter/attenuation
+    controls, cloudTint, layers[3], dynamics, weatherState, weatherProfile,
+    deterministic step/octave budgets, parameterHash */ };
+
+struct EarthAtmosphereBuildInputs {
+    const AtmosphereSettings* atmosphere = nullptr;
+    const CloudSettings* clouds = nullptr;
+    const CloudDynamicsSettings* dynamics = nullptr;
+    EarthAtmosphereOverrides overrides{};
+    glm::vec3 sunColor{1.0f}; float sunIntensity = 1.0f;
+    float ambientStrength = 0.08f; float timeSeconds = 0.0f;
+    double planetRadiusMeters = 0.0; bool cloudsEnabled = true;
+};
+EarthAtmosphereFrame buildEarthAtmosphereFrame(const EarthAtmosphereBuildInputs&);
+
+class EarthAtmosphereModel {
+public:
+    struct Medium { double planetRadiusMeters, topAltitudeMeters,
+        scaleHeightRayleigh, scaleHeightMie, ozoneCenterMeters,
+        ozoneHalfWidthMeters; glm::dvec3 betaRayleigh, betaMie, betaOzone,
+        betaHaze; double mieAnisotropy, multipleScattering, skyExposure,
+        atmosphereDensityScale, visibilityKm, cloudAtmosphereAttenuation; };
+    struct RaySegment { bool hitsGround; double groundT; bool hitsAtmosphere;
+        double enterT, exitT, pathLength; };
+    static Medium buildMedium(const AtmosphereSettings& settings,
+        float densityScale = 1.0f, float visibilityKmOverride = -1.0f,
+        float hazeScale = 1.0f, double planetRadiusMeters = 6371000.0);
+    static bool intersectSphere(const glm::dvec3& origin,
+        const glm::dvec3& direction, double radius, double& tNear, double& tFar);
+    static RaySegment raySegment(const glm::dvec3& origin,
+        const glm::dvec3& direction, const Medium& medium);
+    static double rayleighDensity(double altitudeMeters, const Medium&);
+    static double mieDensity(double altitudeMeters, const Medium&);
+    static double ozoneDensity(double altitudeMeters, const Medium&);
+    static glm::dvec3 extinctionAtAltitude(double altitudeMeters, const Medium&);
+    static double rayleighPhase(double cosTheta);
+    static double miePhase(double cosTheta, double g);
+    static glm::dvec3 opticalDepthSegment(const glm::dvec3& origin,
+        const glm::dvec3& direction, double tStart, double tEnd,
+        const Medium&, int steps);
+    static glm::dvec3 opticalDepth(const glm::dvec3& origin,
+        const glm::dvec3& direction, const Medium&, int steps = 32,
+        double maxDistance = -1.0);
+    static glm::dvec3 transmittance(const glm::dvec3& origin,
+        const glm::dvec3& direction, const Medium&, int steps = 32,
+        double maxDistance = -1.0);
+    static glm::dvec3 sunTransmittance(const glm::dvec3& point,
+        const glm::dvec3& sunDirection, const Medium&, int steps = 16);
+    static glm::dvec3 scatter(const glm::dvec3& origin,
+        const glm::dvec3& direction, const glm::dvec3& sunDirection,
+        const glm::vec3& sunColor, double sunIntensity, const Medium&,
+        int steps = 20, int sunSteps = 8, double maxDistance = -1.0);
+};
+
+class EarthCloudModel {
+public:
+    static glm::dvec3 directionFromLatLon(double latitudeDeg, double longitudeDeg);
+    static glm::dvec2 latLonFromDirection(const glm::dvec3& direction);
+    static glm::dvec3 rotateAroundY(const glm::dvec3& direction, double angleRad);
+    static glm::dvec3 planetFixedFromInertialDirection(
+        const glm::dvec3& inertialDirection,
+        const glm::dquat& planetFixedToAstronomical);
+    static double valueNoise(const glm::dvec3& p);
+    static double fbm(const glm::dvec3& p, int octaves);
+    static double weatherMod(const glm::dvec3& planetFixedDirection,
+        const EarthAtmosphereFrame& frame);
+    static double verticalProfile(const EarthCloudLayerParameters&, double height01);
+    static double layerDensityAt(const glm::dvec3& pointPlanetFixed,
+        int layerIndex, const EarthAtmosphereFrame& frame);
+    static double densityAt(const glm::dvec3& pointPlanetFixed,
+        const EarthAtmosphereFrame& frame, int* dominantLayer = nullptr);
+    static double densityAtInertialPoint(const glm::dvec3& pointPlanetFixedOrigin,
+        const glm::dquat& planetFixedToAstronomical,
+        const EarthAtmosphereFrame& frame, int* dominantLayer = nullptr);
+    static double opticalDepthAlongRay(const glm::dvec3& originPlanetFixed,
+        const glm::dvec3& direction, const EarthAtmosphereFrame& frame,
+        int steps = 48);
+    static double transmittanceAlongRay(const glm::dvec3& originPlanetFixed,
+        const glm::dvec3& direction, const EarthAtmosphereFrame& frame,
+        int steps = 48);
+    static double sunTransmittanceAt(const glm::dvec3& pointPlanetFixed,
+        const glm::dvec3& sunDirectionPlanetFixed,
+        const EarthAtmosphereFrame& frame, int steps = 4);
+};
+```

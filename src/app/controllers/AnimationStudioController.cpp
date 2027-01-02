@@ -1181,6 +1181,57 @@ bool AnimationStudioController::currentPropertyValue(const std::string& id, Anim
         out = AnimationValue::fromFloat(id == "environment.sunElevation" ? elev : az);
         return true;
     }
+    if (id.rfind("earth.", 0) == 0) {
+        const EarthAtmosphereOverrides& ov = app_->earthAtmosphereOverrides_;
+        if (id == "earth.atmosphere.density") {
+            out = AnimationValue::fromFloat(ov.atmosphereDensityScale);
+            return true;
+        }
+        if (id == "earth.atmosphere.visibilityKm") {
+            const float fallback = app_->sceneRenderer
+                ? app_->sceneRenderer->getAtmosphereSettings().visibilityKm
+                : 25.0f;
+            out = AnimationValue::fromFloat(ov.visibilityKm >= 0.0f
+                ? ov.visibilityKm : fallback);
+            return true;
+        }
+        if (id == "earth.atmosphere.sunDirection") {
+            if (lighting::DirectionalLight* sun = app_->activeDirectionalLight()) {
+                const glm::vec3 dir = sun->getDirection();
+                out = AnimationValue::fromVec3(glm::dot(dir, dir) > 1.0e-12f
+                    ? -glm::normalize(dir) : glm::vec3(0.0f, 1.0f, 0.0f));
+                return true;
+            }
+            return false;
+        }
+        if (id == "earth.clouds.coverage") {
+            out = AnimationValue::fromFloat(ov.cloudCoverageScale);
+            return true;
+        }
+        if (id == "earth.clouds.altitudeMeters") {
+            const float base = app_->sceneRenderer
+                ? app_->sceneRenderer->getCloudSettings().lowBaseHeight
+                : 2000.0f;
+            out = AnimationValue::fromFloat(std::max(
+                base + ov.cloudAltitudeOffsetMeters, 0.0f));
+            return true;
+        }
+        if (id == "earth.clouds.density") {
+            out = AnimationValue::fromFloat(ov.cloudDensityScale);
+            return true;
+        }
+        if (id == "earth.weather.state") {
+            out = AnimationValue::fromFloat(ov.weatherState >= 0.0f
+                ? ov.weatherState : 0.0f);
+            return true;
+        }
+        if (id == "earth.camera.altitudeMeters") {
+            const float radius = static_cast<float>(kEarthPhysicalRadiusMeters);
+            out = AnimationValue::fromFloat(
+                std::max(glm::length(app_->camera.getPosition()) - radius, 0.0f));
+            return true;
+        }
+    }
     if (app_->sceneRenderer) {
         AtmosphereSettings& atmo = app_->sceneRenderer->getAtmosphereSettings();
         CloudSettings& clouds = app_->sceneRenderer->getCloudSettings();
@@ -2272,6 +2323,49 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
             }
             continue;
         }
+        if (id.rfind("earth.", 0) == 0) {
+            EarthAtmosphereOverrides& ov = app_->earthAtmosphereOverrides_;
+            if (id == "earth.atmosphere.density") {
+                ov.atmosphereDensityScale = std::clamp(value.component(0), 0.0f, 4.0f);
+                continue;
+            }
+            if (id == "earth.atmosphere.visibilityKm") {
+                ov.visibilityKm = std::clamp(value.component(0), 0.5f, 300.0f);
+                continue;
+            }
+            if (id == "earth.atmosphere.sunDirection") {
+                glm::vec3 d = value.vec3();
+                if (glm::dot(d, d) > 1.0e-10f) {
+                    if (lighting::DirectionalLight* sun = app_->activeDirectionalLight())
+                        sun->setDirection(-glm::normalize(d));
+                }
+                continue;
+            }
+            if (id == "earth.clouds.coverage") {
+                ov.cloudCoverageScale = std::clamp(value.component(0), 0.0f, 4.0f);
+                continue;
+            }
+            if (id == "earth.clouds.altitudeMeters") {
+                const float target = std::clamp(value.component(0), 0.0f, 30000.0f);
+                const float base = app_->sceneRenderer
+                    ? app_->sceneRenderer->getCloudSettings().lowBaseHeight
+                    : 2000.0f;
+                ov.cloudAltitudeOffsetMeters = target - base;
+                continue;
+            }
+            if (id == "earth.clouds.density") {
+                ov.cloudDensityScale = std::clamp(value.component(0), 0.0f, 4.0f);
+                continue;
+            }
+            if (id == "earth.weather.state") {
+                ov.weatherState = std::clamp(value.component(0), 0.0f, 7.0f);
+                continue;
+            }
+            if (id == "earth.camera.altitudeMeters") {
+                // Applied after camera tracks below.
+                continue;
+            }
+        }
         if (app_->sceneRenderer) {
             AtmosphereSettings& atmo = app_->sceneRenderer->getAtmosphereSettings();
             CloudSettings& clouds = app_->sceneRenderer->getCloudSettings();
@@ -2399,6 +2493,15 @@ void AnimationStudioController::applyValues(const std::unordered_map<std::string
                 static_cast<uint32_t>(i), app_->waterParams[i]);
     }
     applyCameraValue(values);
+    if (const auto it = values.find("earth.camera.altitudeMeters"); it != values.end()) {
+        const float altitude = std::max(it->second.component(0), 0.0f);
+        const float radius = static_cast<float>(kEarthPhysicalRadiusMeters);
+        glm::vec3 pos = app_->camera.getPosition();
+        float len = glm::length(pos);
+        glm::vec3 dir = len > 1.0e-4f ? pos / len : glm::vec3(0.0f, 0.0f, 1.0f);
+        pos = dir * (radius + altitude);
+        app_->camera.setPose(pos, app_->camera.getOrientation());
+    }
 }
 
 // ── Audio ───────────────────────────────────────────────────────────────────

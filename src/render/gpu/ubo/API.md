@@ -28,6 +28,7 @@ Block overview:
 | `VolumetricSunlightUniform` | `VolumetricSunlightUniform.hpp` | 272 B | volumetric set 3, binding 5 | `../../shaders/ubo/VolumetricSunlightUniform.glsl` |
 | `MatrixSphereUniform` | `MatrixSphereUniform.hpp` | 672 B | matrix scene set 0, binding 0 | `../../shaders/ubo/MatrixSphereUniform.glsl` |
 | `MatrixLensFlareUniform` | `MatrixLensFlareUniform.hpp` | 80 B | post-process set 0, binding 42 | `../../shaders/ubo/MatrixLensFlareUniform.glsl` |
+| `EarthGlobeUniform` | `EarthGlobeUniform.hpp` | 960 B | earth-globe set 0, binding 0 | `../../shaders/ubo/EarthGlobeUniform.glsl` |
 | `TornadoSettings` | `TornadoSettings.hpp` | CPU-only | none | none (packed into `WindTornado`) |
 | `WindFieldSettings` | `WindFieldSettings.hpp` | CPU-only | none | none (packed into `WindField`) |
 

@@ -728,3 +728,48 @@ Shared constants:
 - `SurfaceWaterCommon.glsl` — word-layout contract (header words 40, tile words 4, cell words 12); compute vs fragment binding blocks (`SurfaceWaterBlock`, `SurfaceWaterScratch`, `SurfaceWaterRain`, `SurfaceWaterImpacts`, `SurfaceWaterStats`); helpers `swParam*()`, `swCellsWordOffset()`, `swTileSlot()`, `swTileFromWorldCell()`, `swCellIndex()`, `swReadCellFrom()`, `swReadCellScratch()`, `swActiveRainCount()`, `swHash()/swRand()`.
 - `SurfaceWater.glsl` — `SurfaceWaterSample surfaceWaterSample(vec3 worldPos)`, `SurfaceWaterShading sampleSurfaceWaterShading(vec3 worldPos)` (fields depth/wetness/puddle/ripple/depthScale/rippleXZ), `vec2 surfaceWaterRippleNormal(vec2 xz, float energy, float phase, float rainAmount)`, `vec2 waterLayerRainRipple(vec2 xz, float detail)`.
 - `Lightning.glsl` — `float lightningFlashAmount()`, `vec3 lightningFlashColor()`, `vec3 lightningDirection()`, `vec3 lightningSkyRadiance(vec3 dir)`, `vec3 lightningSurfaceLighting(vec3 N, vec3 V, vec3 albedo, float specPower)`, `vec3 lightningWaterSpecular(vec3 N, vec3 V, float roughness)`.
+
+
+## `EarthAtmosphere.glsl` / `EarthClouds.glsl` (TASK 04)
+
+`EarthAtmosphere.glsl` declares no uniforms/bindings and depends only on its
+argument block (`EarthDS`, `EarthAtmoMedium` built by `earthAtmoMedium(vec4 shape,
+vec4 shape2, vec4 betaR, vec4 betaM, vec4 betaO, vec4 haze, vec4 density)`):
+
+- `earthRaySphereDS(oHi, oLo, dir, radius, out tNear, out tFar)` — stable
+  double-single sphere roots for camera-relative planet-fixed rays.
+- `earthApplyRadialResidual(p, residual, out radius)` — radial residual
+  correction preserving double-derived altitude.
+- `earthAtmoRayleighDensity/MieDensity/OzoneDensity`,
+  `earthAtmoExtinctionAt(altitude, medium)` — exponential/Rayleigh/Mie/Gaussian
+  ozone/visibility-haze extinction.
+- `earthAtmoSunTransmittance(point, sunDir, medium, steps)` — quadratic-spaced
+  sun path optical depth/transmittance with solid-planet shadow blocking.
+- `earthAtmoTransmittanceSegment(oHi, oLo, dir, tStart, tEnd, medium, steps)` —
+  coarse front transmittance for atmospheric haze of distant clouds.
+- `earthAtmoScatter(oHi, oLo, dir, sunDir, sunColor, sunIntensity, medium,
+  tStart, tEnd, viewSteps, sunSteps, out transmittanceOut)` — single
+  scattering (Rayleigh + HG Mie) with closest-approach split sampling and
+  bounded multiple-scattering lift; returns display-exposed radiance.
+- `earthAtmoRayleighPhase(cosTheta)`, `earthAtmoMiePhase(cosTheta, g)`.
+
+`EarthClouds.glsl` includes `../noise/Perlin.glsl` and
+`EarthAtmosphere.glsl`; it declares no uniforms/bindings and takes
+`EarthGlobeUniform eg` by value plus explicit layer vectors:
+
+- `earthCloudWeatherMod(dir, eg)` — WeatherSystem dynamics/front/storm
+  modulation.
+- `earthCloudShellInterval(oHi, oLo, dir, innerR, outerR, cameraRadius,
+  out enter, out exit)` — shell interval for outside/inside/below cameras.
+- `earthCloudLayerExtinctionLod(point, layerA, layerB, layerIndex, eg,
+  localWeatherMod, octaveCap)` and `earthCloudLayerExtinction(...)` — returns
+  per-metre extinction (3D 2-4 octave fBm + one fine octave, altitude profile,
+  coverage threshold, weather mod, edge erosion, internal variation).
+- `earthCloudPhaseHG(cosTheta, g)`.
+- `earthCloudMarchLayer(oHi, oLo, dir, sunDir, sunColor, sunIntensity, medium,
+  tStart, tEnd, steps, layerA, layerB, layerIndex, eg, localWeatherMod,
+  layerAtmSun, graze, lightSteps, out transmittance)` — front-to-back layer
+  integral with fixed steps, deterministic interleaved jitter, sunlight
+  absorption, multiple scattering/ambient and early-out.
+- `earthCloudSunShadow(surfacePoint, sunDir, eg)` — bounded per-layer cloud
+  shadow transmittance for surface sunlight.

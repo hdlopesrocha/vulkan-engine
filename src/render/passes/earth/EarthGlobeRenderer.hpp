@@ -11,6 +11,7 @@
 #include "src/render/gpu/core/TrackedHandle.hpp"
 #include "src/render/gpu/core/VulkanApp.hpp"
 #include "src/render/gpu/resources/Buffer.hpp"
+#include "src/world/planetary/EarthAtmosphereFrame.hpp"
 
 class VulkanApp;
 
@@ -53,6 +54,22 @@ public:
         float timeSeconds = 0.0f;
         uint32_t width = 1;
         uint32_t height = 1;
+
+        // Spherical atmosphere + volumetric cloud frame (built from the live
+        // WeatherSystem AtmosphereSettings/CloudSettings and overrides).
+        EarthAtmosphereFrame atmosphere{};
+        // Exact double-precision camera position relative to the planet
+        // centre in planet-fixed axes. When hasCameraPlanetFixedDouble is
+        // false the renderer derives it in double from cameraPosition and
+        // planetCentreLocal/orientation.
+        bool hasCameraPlanetFixedDouble = false;
+        glm::dvec3 cameraPlanetFixedDouble{0.0};
+        // Moon direction in scene-local/inertial frame for the space
+        // background; lighting uses the same sun direction as Earth.
+        glm::vec3 moonDirectionLocal{0.0f, 0.0f, 1.0f};
+        float moonAngularRadiusRad = 0.0f;
+        glm::vec3 moonTint{1.0f};
+        float moonBrightness = 0.0f;
     };
 
     EarthGlobeRenderer();
@@ -116,4 +133,5 @@ private:
     std::uint64_t gpuMapBytes_ = 0;
     int uploadCount_ = 0;
     bool loggedFirstDraw_ = false;
+    bool loggedAtmosphere_ = false;
 };

@@ -117,3 +117,22 @@ Field groups and offsets, in declaration order:
 - Related API: [`../types/API.md`](../types/API.md), [`../ssbo/API.md`](../ssbo/API.md), [`../includes/API.md`](../includes/API.md).
 
 - `SkyUniform.glsl` tail (offsets 976..1088): `lightningColorFlash`, `lightningDirectionDistance`, `lightningParams`, `precipitationFx`, `surfaceWaterGrid`, `surfaceWaterLayout`, `surfaceWaterVisual`, `surfaceWaterWeather` (matches `src/render/gpu/ubo/SkyUniform.hpp`).
+
+
+## `EarthGlobeUniform.glsl` (960 B, shared with `src/render/gpu/ubo/EarthGlobeUniform.hpp`)
+
+Persistent Earth globe/atmosphere/cloud frame block bound at the earth pass
+set 0 binding 0. Total 960 B: the original 432 B surface prefix
+(`viewProjection`, `invViewProjection`, camera/viewport, planet centre/radius,
+relief/map dimensions, sun direction/intensity/colour/ambient, planet-fixed
+orientation quaternion, render params, camera basis/tan-half-FOV, 8 refined
+terrain spheres) plus 528 B TASK 04 append: `cameraPlanetHi/Lo`
+(double-single camera planet-fixed position + altitude), `atmosphereShape/
+Shape2`, `atmosphereBetaR/M/O/Haze/Density` (scaled Rayleigh/Mie/ozone/haze
+coefficients, exposure/absorption/visibility/density/ambient/sun intensity),
+`earthCloudTime/LightA/LightB/LightC/Shadow/Weather`, three cloud layer
+parameter pairs (`cloudLayerLow/Mid/High A/B`), `cloudDynamicsA..G` (packed
+`CloudDynamicsSettings`), `moonDirectionRadius/TintBrightness`,
+`renderDiagnostics/2` (deterministic step/octave budgets) and `cloudTint`
+(rgb + cloudsEnabled). Offsets are pinned in both headers with static_assert
+and mirrored by `EarthGlobeRenderer::prepareFrame`.

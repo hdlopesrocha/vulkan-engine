@@ -54,6 +54,17 @@ public:
     PlanetaryGeodeticCoordinate startCoordinate{
         0.0, 0.0, 0.0, kEarthPhysicalRadiusMeters};
 
+    // Optional deterministic Earth atmosphere/cloud parameters (serialized
+    // only when non-default; generated cloud volumes/caches are never stored).
+    float atmosphereDensity = 1.0f;
+    float atmosphereVisibilityKm = -1.0f; // < 0 automatic from AtmosphereSettings
+    float cloudCoverageScale = 1.0f;
+    float cloudAltitudeOffsetMeters = 0.0f;
+    float cloudDensityScale = 1.0f;
+    float weatherState = -1.0f; // < 0 automatic; 0..7 EarthWeatherState coordinate
+
+    bool hasAtmosphereOverrides() const;
+
     bool isValid(std::string* error = nullptr) const;
     glm::dquat orientationAtTime(double seconds) const;
     CelestialBodyState bodyStateAtTime(const glm::dvec3& centreAstronomical,

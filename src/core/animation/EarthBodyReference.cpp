@@ -37,7 +37,9 @@ bool containsGeometryKey(const geojson::Value& node) {
         "octree", "octreeNode", "nodes", "gpuBuffers", "buffers", "sdf",
         "sdfCorners", "chunks", "chunkPayloads", "triangles", "mesh",
         "marchingCubes", "surfaceNets", "dualContouring", "globalMap",
-        "globalMapPixels", "textureData", "residency", "records"};
+        "globalMapPixels", "textureData", "residency", "records",
+        "cloudVolume", "cloudVolumes", "cloudCache", "atmosphereCache",
+        "atmosphereLut", "cloudBuffer"};
     for (const char* key : forbidden) {
         if (node.find(key) != nullptr) return true;
     }
@@ -83,6 +85,15 @@ bool readGeodetic(const geojson::Value& node, const char* key,
 }
 
 } // namespace
+
+bool EarthBodyReference::hasAtmosphereOverrides() const {
+    return std::fabs(atmosphereDensity - 1.0f) > 1.0e-7f ||
+           std::fabs(atmosphereVisibilityKm + 1.0f) > 1.0e-7f ||
+           std::fabs(cloudCoverageScale - 1.0f) > 1.0e-7f ||
+           std::fabs(cloudAltitudeOffsetMeters) > 1.0e-6f ||
+           std::fabs(cloudDensityScale - 1.0f) > 1.0e-7f ||
+           std::fabs(weatherState + 1.0f) > 1.0e-7f;
+}
 
 bool EarthBodyReference::isValid(std::string* error) const {
     auto fail = [&](const char* message) {
@@ -133,6 +144,23 @@ bool EarthBodyReference::isValid(std::string* error) const {
     if (std::fabs(destinationCoordinate.planetRadiusMeters - radiusMeters) > 1.0 ||
         std::fabs(startCoordinate.planetRadiusMeters - radiusMeters) > 1.0)
         return fail("earth geodetic coordinates must use the Earth radius");
+    if (!std::isfinite(atmosphereDensity) || atmosphereDensity < 0.0f ||
+        atmosphereDensity > 4.0f)
+        return fail("earth atmosphere density is out of range");
+    if (!std::isfinite(atmosphereVisibilityKm) ||
+        (atmosphereVisibilityKm >= 0.0f &&
+         (atmosphereVisibilityKm < 0.5f || atmosphereVisibilityKm > 300.0f)))
+        return fail("earth atmosphere visibility is out of range");
+    if (!std::isfinite(cloudCoverageScale) || cloudCoverageScale < 0.0f ||
+        cloudCoverageScale > 4.0f || !std::isfinite(cloudDensityScale) ||
+        cloudDensityScale < 0.0f || cloudDensityScale > 4.0f ||
+        !std::isfinite(cloudAltitudeOffsetMeters) ||
+        cloudAltitudeOffsetMeters < -2000.0f ||
+        cloudAltitudeOffsetMeters > 30000.0f)
+        return fail("earth cloud parameters are out of range");
+    if (!std::isfinite(weatherState) ||
+        (weatherState >= 0.0f && weatherState > 7.0f))
+        return fail("earth weather state is out of range");
     if (error != nullptr) error->clear();
     return true;
 }
@@ -183,6 +211,17 @@ void EarthBodyReference::writeJson(JsonWriter& w) const {
     writeGeodetic(w, destinationCoordinate);
     w.key("startCoordinate");
     writeGeodetic(w, startCoordinate);
+    if (hasAtmosphereOverrides()) {
+        w.key("atmosphere");
+        w.beginObject();
+        w.key("density"); w.number(atmosphereDensity);
+        w.key("visibilityKm"); w.number(atmosphereVisibilityKm);
+        w.key("cloudCoverageScale"); w.number(cloudCoverageScale);
+        w.key("cloudAltitudeOffsetMeters"); w.number(cloudAltitudeOffsetMeters);
+        w.key("cloudDensityScale"); w.number(cloudDensityScale);
+        w.key("weatherState"); w.number(weatherState);
+        w.endObject();
+    }
     w.endObject();
 }
 
@@ -269,6 +308,43 @@ bool EarthBodyReference::readJson(const geojson::Value& node,
         return fail(error ? *error : "earthBody.destinationCoordinate invalid");
     if (!readGeodetic(node, "startCoordinate", parsed.startCoordinate, error))
         return fail(error ? *error : "earthBody.startCoordinate invalid");
+    if (const auto* atmo = node.find("atmosphere")) {
+        if (!atmo->isObject())
+            return fail("earthBody.atmosphere must be an object");
+        if (containsGeometryKey(*atmo))
+            return fail("earthBody.atmosphere must not serialize cloudVolume/cloudCache/atmosphereCache data");
+        double number = 0.0;
+        if (atmo->find("density") != nullptr) {
+            if (!readNumber(*atmo, "density", number))
+                return fail("earthBody.atmosphere.density is invalid");
+            parsed.atmosphereDensity = static_cast<float>(number);
+        }
+        if (atmo->find("visibilityKm") != nullptr) {
+            if (!readNumber(*atmo, "visibilityKm", number))
+                return fail("earthBody.atmosphere.visibilityKm is invalid");
+            parsed.atmosphereVisibilityKm = static_cast<float>(number);
+        }
+        if (atmo->find("cloudCoverageScale") != nullptr) {
+            if (!readNumber(*atmo, "cloudCoverageScale", number))
+                return fail("earthBody.atmosphere.cloudCoverageScale is invalid");
+            parsed.cloudCoverageScale = static_cast<float>(number);
+        }
+        if (atmo->find("cloudAltitudeOffsetMeters") != nullptr) {
+            if (!readNumber(*atmo, "cloudAltitudeOffsetMeters", number))
+                return fail("earthBody.atmosphere.cloudAltitudeOffsetMeters is invalid");
+            parsed.cloudAltitudeOffsetMeters = static_cast<float>(number);
+        }
+        if (atmo->find("cloudDensityScale") != nullptr) {
+            if (!readNumber(*atmo, "cloudDensityScale", number))
+                return fail("earthBody.atmosphere.cloudDensityScale is invalid");
+            parsed.cloudDensityScale = static_cast<float>(number);
+        }
+        if (atmo->find("weatherState") != nullptr) {
+            if (!readNumber(*atmo, "weatherState", number))
+                return fail("earthBody.atmosphere.weatherState is invalid");
+            parsed.weatherState = static_cast<float>(number);
+        }
+    }
     std::string validationError;
     if (!parsed.isValid(&validationError))
         return fail("earthBody: " + validationError);

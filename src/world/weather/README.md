@@ -20,6 +20,8 @@ the active scene through the live mirror.
 
 **API reference:** [API.md](API.md)
 
+TASK 04 Earth planetary atmosphere/clouds consume the live blocks authored here through `buildEarthAtmosphereFrame` and deterministic `EarthWeatherState`/`EarthWeatherProfile` modulation in `src/world/planetary/`; see [`docs/specs/earth-atmosphere-volumetric-clouds.md`](../../../docs/specs/earth-atmosphere-volumetric-clouds.md). No second weather engine or generated cloud volume is added.
+
 ## Contents
 
 | File | Purpose |

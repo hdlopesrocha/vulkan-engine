@@ -132,6 +132,31 @@ void AnimationPropertyRegistry::registerBuiltins() {
     add("environment.clouds.densityScale", "Cloud Density Scale", "Atmosphere",
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.1f, 4.0f);
 
+    // ── Earth planetary atmosphere / volumetric clouds (TASK 04) ────────
+    add("earth.atmosphere.density", "Earth Atmospheric Density", "Atmosphere",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f,
+        true, "Multiplier on the Earth spherical atmosphere density.");
+    add("earth.atmosphere.visibilityKm", "Earth Atmospheric Visibility (km)",
+        "Atmosphere", AnimationValueType::Float, InterpolationMode::Linear,
+        true, 0.5f, 300.0f, true,
+        "Horizontal visibility used for Earth aerosol/haze extinction.");
+    add("earth.atmosphere.sunDirection", "Earth Sun Direction", "Atmosphere",
+        AnimationValueType::Vec3, InterpolationMode::Linear, true, -1.0f, 1.0f,
+        true, "Unit direction toward the sun in the astronomical frame.");
+    add("earth.clouds.coverage", "Earth Cloud Coverage Scale", "Atmosphere",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("earth.clouds.altitudeMeters", "Earth Cloud Altitude (m)", "Atmosphere",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f,
+        30000.0f, true, "Low cloud-layer base altitude above the reference sphere.");
+    add("earth.clouds.density", "Earth Cloud Density", "Atmosphere",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 4.0f);
+    add("earth.weather.state", "Earth Weather State", "Atmosphere",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 7.0f,
+        true, "0 Clear, 1 Thin, 2 Dense, 3 Storm, 4 Rain-bearing, 5 Haze, 6 Sunrise/Sunset, 7 Night.");
+    add("earth.camera.altitudeMeters", "Earth Camera Altitude (m)", "Camera",
+        AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f,
+        40000000.0f, true, "Radial altitude of the camera above the Earth reference sphere.");
+
     // ── Wind / water / vegetation ───────────────────────────────────────
     add("environment.wind.speed", "Wind Speed Multiplier", "Weather",
         AnimationValueType::Float, InterpolationMode::Linear, true, 0.0f, 5.0f);

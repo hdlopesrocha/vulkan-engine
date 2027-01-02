@@ -1599,11 +1599,20 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
             return lookPose(dir * (surfaceRadius + altitude), glm::vec3(0.0f),
                             glm::vec3(0.0f, 1.0f, 0.0f), 32000000.0f);
         }
+        if (view == "orbit") {
+            const glm::vec3 dir = latLonDirection(18.0f, 8.0f);
+            const float surfaceRadius = terrain.surfaceRadiusAtDirection(dir);
+            return lookPose(dir * (surfaceRadius + 22000000.0f),
+                            glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f),
+                            40000000.0f);
+        }
         float latitude = 48.0f;
         float longitude = -100.0f;
         float altitude = 300000.0f;
         float farPlane = 6000000.0f;
         bool oblique = false;
+        float targetOffsetScale = 2.5f;
+        float targetOffsetMin = 300.0f;
         if (view == "regional") {
             latitude = 10.0f; longitude = 20.0f; altitude = 300000.0f;
             farPlane = 6000000.0f;
@@ -1619,6 +1628,30 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
         } else if (view == "coast") {
             latitude = 40.0f; longitude = -78.0f; altitude = 6000.0f;
             farPlane = 200000.0f; oblique = true;
+        } else if (view == "limb") {
+            latitude = 12.0f; longitude = 20.0f; altitude = 650000.0f;
+            farPlane = 16000000.0f; oblique = true;
+            targetOffsetScale = 4.2f; targetOffsetMin = 1200000.0f;
+        } else if (view == "upper") {
+            latitude = 18.0f; longitude = 5.0f; altitude = 180000.0f;
+            farPlane = 4000000.0f; oblique = true;
+            targetOffsetScale = 4.0f; targetOffsetMin = 300000.0f;
+        } else if (view == "entry") {
+            latitude = 48.0f; longitude = -100.0f; altitude = 82000.0f;
+            farPlane = 2500000.0f; oblique = true;
+            targetOffsetScale = 2.6f; targetOffsetMin = 150000.0f;
+        } else if (view == "clouds" || view == "cloud-layer") {
+            latitude = 48.0f; longitude = -100.0f; altitude = 16000.0f;
+            farPlane = 800000.0f; oblique = true;
+            targetOffsetScale = 3.2f; targetOffsetMin = 24000.0f;
+        } else if (view == "descent") {
+            latitude = 48.0f; longitude = -100.0f; altitude = 3400.0f;
+            farPlane = 260000.0f; oblique = true;
+            targetOffsetScale = 4.5f; targetOffsetMin = 9000.0f;
+        }
+        if (const char* altEnv = std::getenv("VULKAN_EARTH_ALTITUDE_M")) {
+            const double alt = std::atof(altEnv);
+            if (std::isfinite(alt)) altitude = static_cast<float>(alt);
         }
         const glm::vec3 dir = latLonDirection(latitude, longitude);
         const glm::vec3 surfacePoint = terrain.surfacePointAtDirection(dir);
@@ -1626,12 +1659,13 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
         const glm::vec3 up = dir;
         const glm::vec3 position = dir * (surfaceRadius + altitude);
         glm::vec3 target = surfacePoint;
-        if (oblique) {
+        if (oblique || altitude > 100000.0f) {
             const glm::vec3 reference =
                 std::fabs(dir.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f)
                                         : glm::vec3(1.0f, 0.0f, 0.0f);
             const glm::vec3 east = glm::normalize(glm::cross(dir, reference));
-            target = surfacePoint + east * std::max(altitude * 2.5f, 300.0f);
+            target = surfacePoint + east *
+                std::max(altitude * targetOffsetScale, targetOffsetMin);
         }
         return lookPose(position, target, up, farPlane);
     }

@@ -5,6 +5,8 @@
 #include <iostream>
 #include <stdexcept>
 
+#include <glm/gtx/quaternion.hpp>
+
 #include "src/render/gpu/core/VulkanApp.hpp"
 #include "src/render/gpu/ubo/EarthGlobeUniform.hpp"
 #include "src/render/scene/DescriptorAllocator.hpp"
@@ -344,7 +346,12 @@ void EarthGlobeRenderer::prepareFrame(VulkanApp* app, uint32_t frameIndex,
         glm::vec4(sunDir, std::max(params.sunIntensity, 0.0f));
     u.sunColor = glm::vec4(params.sunColor,
                            std::clamp(params.ambientStrength, 0.0f, 1.0f));
-    const glm::quat q = glm::normalize(params.planetFixedToLocal);
+    const glm::quat q = (params.planetFixedToLocal.w * params.planetFixedToLocal.w +
+                         params.planetFixedToLocal.x * params.planetFixedToLocal.x +
+                         params.planetFixedToLocal.y * params.planetFixedToLocal.y +
+                         params.planetFixedToLocal.z * params.planetFixedToLocal.z) > 1.0e-12f
+        ? glm::normalize(params.planetFixedToLocal)
+        : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     u.orientation = glm::vec4(q.x, q.y, q.z, q.w);
     const int refinedCount = std::clamp(params.refinedRegionCount, 0, 8);
     for (int i = 0; i < 8; ++i) {
@@ -352,7 +359,7 @@ void EarthGlobeRenderer::prepareFrame(VulkanApp* app, uint32_t frameIndex,
             i < refinedCount ? params.refinedTerrainRegions[static_cast<std::size_t>(i)]
                              : glm::vec4(0.0f);
     }
-    u.renderParams = glm::vec4(1.0f, 96.0f, 0.0f,
+    u.renderParams = glm::vec4(1.0f, 192.0f, 0.0f,
                                static_cast<float>(refinedCount));
     const glm::vec3 cameraForward = glm::length(params.cameraForward) > 1.0e-6f
         ? glm::normalize(params.cameraForward) : glm::vec3(0.0f, 0.0f, -1.0f);
@@ -365,7 +372,140 @@ void EarthGlobeRenderer::prepareFrame(VulkanApp* app, uint32_t frameIndex,
     u.cameraRightTanX = glm::vec4(cameraRight,
         std::max(params.tanHalfFovX, 0.01f));
     u.cameraUp = glm::vec4(cameraUp, 0.0f);
+
+    // ── Spherical atmosphere + volumetric clouds ──────────────────────────
+    const EarthAtmosphereFrame& frame = params.atmosphere;
+    const double radius = frame.planetRadiusMeters > 1.0
+        ? frame.planetRadiusMeters
+        : static_cast<double>(std::max(params.referenceRadiusMeters, 1.0f));
+    const double topAltitude = std::max(frame.atmosphereTopAltitudeMeters, 1000.0);
+    glm::dvec3 cameraPlanetFixed;
+    if (params.hasCameraPlanetFixedDouble) {
+        cameraPlanetFixed = params.cameraPlanetFixedDouble;
+    } else {
+        const glm::dquat qd(q.w, q.x, q.y, q.z);
+        const glm::dvec3 localCamera(params.cameraPosition);
+        const glm::dvec3 centre(params.planetCentreLocal);
+        const glm::dvec3 rel = localCamera - centre;
+        const glm::dquat inv(-qd.x, -qd.y, -qd.z, qd.w);
+        cameraPlanetFixed = glm::rotate(inv, rel);
+    }
+    const glm::dvec3 hiD = glm::dvec3(
+        static_cast<double>(static_cast<float>(cameraPlanetFixed.x)),
+        static_cast<double>(static_cast<float>(cameraPlanetFixed.y)),
+        static_cast<double>(static_cast<float>(cameraPlanetFixed.z)));
+    const glm::dvec3 loD = cameraPlanetFixed - hiD;
+    u.cameraPlanetHi = glm::vec4(
+        static_cast<float>(hiD.x), static_cast<float>(hiD.y),
+        static_cast<float>(hiD.z),
+        static_cast<float>(glm::length(cameraPlanetFixed) - radius));
+    u.cameraPlanetLo = glm::vec4(static_cast<float>(loD.x),
+                                 static_cast<float>(loD.y),
+                                 static_cast<float>(loD.z), 0.0f);
+    u.atmosphereShape = glm::vec4(
+        static_cast<float>(radius), static_cast<float>(topAltitude),
+        std::max(frame.rayleighScaleHeightMeters, 1.0f),
+        std::max(frame.mieScaleHeightMeters, 1.0f));
+    u.atmosphereShape2 = glm::vec4(
+        frame.ozoneCenterAltitudeMeters, frame.ozoneHalfWidthMeters,
+        frame.mieAnisotropy, std::max(frame.multipleScattering, 0.0f));
+    u.atmosphereBetaR = glm::vec4(frame.rayleighCoefficient,
+                                  std::max(frame.skyExposure, 0.0f));
+    u.atmosphereBetaM = glm::vec4(frame.mieCoefficient,
+                                  std::max(frame.absorptionScale, 0.0f));
+    u.atmosphereBetaO = glm::vec4(frame.ozoneCoefficient, frame.visibilityKm);
+    u.atmosphereHaze = glm::vec4(frame.hazeCoefficient,
+                                 frame.cloudAtmosphereAttenuation);
+    u.atmosphereDensity = glm::vec4(
+        frame.atmosphereDensityScale, std::max(frame.ambientScale, 0.0f),
+        std::max(frame.sunIntensity, 0.0f), 0.0f);
+    u.earthCloudTime = glm::vec4(
+        frame.cloudTimeSeconds, frame.cloudTimeScale, frame.cloudWindResponse,
+        frame.cloudDetailStrength);
+    u.earthCloudLightA = glm::vec4(
+        frame.cloudDensityScale, frame.cloudExposure,
+        frame.cloudShadowStrength, frame.cloudAmbientBoost);
+    u.earthCloudLightB = glm::vec4(
+        frame.cloudSilverLining, frame.cloudSunForwardG,
+        frame.cloudMultipleScattering, frame.cloudInternalLightAttenuation);
+    u.earthCloudLightC = glm::vec4(
+        frame.cloudDensityLightingResponse, frame.cloudAmbientSkyContribution,
+        frame.cloudMoonlightContribution, frame.cloudShadowOpticalDepth);
+    u.earthCloudShadow = glm::vec4(
+        frame.cloudShadowOverlapFloor, frame.weatherProfile.storminess,
+        frame.weatherProfile.precipitation,
+        static_cast<float>(static_cast<int>(frame.weatherState)));
+    u.earthCloudWeather = glm::vec4(
+        frame.weatherProfile.storminess, frame.weatherProfile.precipitation,
+        frame.weatherProfile.windScale, 0.0f);
+    auto packLayer = [](const EarthCloudLayerParameters& layer,
+                        glm::vec4& a, glm::vec4& b) {
+        a = glm::vec4(layer.baseAltitudeMeters, layer.thicknessMeters,
+                      layer.coverage, layer.density);
+        b = glm::vec4(layer.scale, layer.windMultiplier,
+                      layer.verticalDevelopment, layer.extinctionPerMeter);
+    };
+    packLayer(frame.layers[0], u.cloudLayerLowA, u.cloudLayerLowB);
+    packLayer(frame.layers[1], u.cloudLayerMidA, u.cloudLayerMidB);
+    packLayer(frame.layers[2], u.cloudLayerHighA, u.cloudLayerHighB);
+    const CloudDynamicsSettings& dyn = frame.dynamics;
+    u.cloudDynamicsA = glm::vec4(dyn.enabled ? 1.0f : 0.0f, dyn.time,
+                                 dyn.humidity, dyn.temperatureC);
+    u.cloudDynamicsB = glm::vec4(dyn.pressureHpa, dyn.stability,
+                                 dyn.verticalMotion, dyn.convection);
+    u.cloudDynamicsC = glm::vec4(dyn.cloudDevelopment, dyn.cloudWater,
+                                 dyn.stormIntensity,
+                                 dyn.precipitationPotential);
+    u.cloudDynamicsD = glm::vec4(dyn.precipitationRate, dyn.windShear,
+                                 dyn.windX, dyn.windZ);
+    u.cloudDynamicsE = glm::vec4(dyn.frontDirX, dyn.frontDirZ,
+                                 dyn.frontPositionKm, dyn.frontWidthKm);
+    u.cloudDynamicsF = glm::vec4(dyn.frontStrength, dyn.stormCenterXKm,
+                                 dyn.stormCenterZKm, dyn.stormRadiusKm);
+    u.cloudDynamicsG = glm::vec4(dyn.developmentStage, dyn.visibilityKm,
+                                 dyn.surfaceWetness,
+                                 dyn.evaporationPotential);
+    const glm::vec3 moonDir = glm::length(params.moonDirectionLocal) > 1.0e-5f
+        ? glm::normalize(params.moonDirectionLocal)
+        : glm::vec3(0.0f, 0.0f, 1.0f);
+    u.moonDirectionRadius = glm::vec4(
+        moonDir, std::max(params.moonAngularRadiusRad, 0.0f));
+    u.moonTintBrightness = glm::vec4(
+        params.moonTint, std::max(params.moonBrightness, 0.0f));
+    u.renderDiagnostics = glm::vec4(
+        frame.cloudStepsLow, frame.cloudStepsMid, frame.cloudStepsHigh,
+        frame.cloudLightSteps);
+    u.renderDiagnostics2 = glm::vec4(
+        frame.atmosphereViewSteps, frame.atmosphereSunSteps,
+        frame.cloudOctavesFar, frame.cloudOctavesNear);
+    u.cloudTint = glm::vec4(frame.cloudTint,
+                            frame.cloudsEnabled ? 1.0f : 0.0f);
     std::memcpy(slot.ubo.mappedData, &u, sizeof(u));
+    if (!loggedAtmosphere_) {
+        loggedAtmosphere_ = true;
+        const double altitude = glm::length(cameraPlanetFixed) - radius;
+        std::cout << "[EarthGlobeRenderer] atmosphere: radius=" << radius
+                  << " m top=" << topAltitude << " m cameraAlt=" << altitude
+                  << " m sunDir=" << sunDir.x << "," << sunDir.y << ","
+                  << sunDir.z << " sunIntensity=" << frame.sunIntensity
+                  << " betaR=" << frame.rayleighCoefficient.x << ","
+                  << frame.rayleighCoefficient.y << ","
+                  << frame.rayleighCoefficient.z
+                  << " visibilityKm=" << frame.visibilityKm
+                  << " multiScatter=" << frame.multipleScattering
+                  << " clouds=" << (frame.cloudsEnabled ? 1 : 0)
+                  << " weather=" << static_cast<int>(frame.weatherState)
+                  << " layers=" << frame.layers[0].coverage << "/"
+                  << frame.layers[1].coverage << "/"
+                  << frame.layers[2].coverage
+                  << " stepsAtm=" << frame.atmosphereViewSteps
+                  << "/" << frame.atmosphereSunSteps
+                  << " stepsCloud=" << frame.cloudStepsLow << "/"
+                  << frame.cloudStepsMid << "/" << frame.cloudStepsHigh
+                  << " light=" << frame.cloudLightSteps
+                  << " uboBytes=" << sizeof(EarthGlobeUniform)
+                  << " gpuMapBytes=" << gpuMapBytes_ << std::endl;
+    }
 }
 
 void EarthGlobeRenderer::draw(VkCommandBuffer cmd, uint32_t frameIndex,

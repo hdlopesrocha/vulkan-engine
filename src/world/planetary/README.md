@@ -78,9 +78,49 @@ camera-driven Earth terrain refinement:
 | `EarthTerrainOctree.hpp/.cpp` | Persistent Earth-fixed octree (zero-chunk root init, progressive refinement, SDF/surface queries, body transforms, stable world id). |
 | `EarthQuiescenceGate.hpp/.cpp` | Earth CPU external-consumer quiescence gate. |
 | `EarthChunkResidency.hpp/.cpp` | Camera/predictive Earth dyadic chunk registration, paging, restoration and memory-budget integration. |
+| `EarthWeatherState.hpp/.cpp` | Eight deterministic Earth weather state ids, names, slugs and parser. |
+| `EarthWeatherProfile.hpp/.cpp` | Continuous Earth weather modulation profiles and interpolation. |
+| `EarthAtmosphereOverrides.hpp` | Scalar Animation Lab/headless Earth atmosphere/cloud overrides. |
+| `EarthCloudLayerParameters.hpp` | Resolved spherical cloud layer parameter POD. |
+| `EarthAtmosphereFrame.hpp/.cpp` | Deterministic renderer-ready Earth atmosphere/cloud frame builder from live WeatherSystem blocks and overrides. |
+| `EarthAtmosphereModel.hpp/.cpp` | CPU double-precision spherical Earth atmosphere model (density, optical depth/transmittance, scattering, multiple scattering). |
+| `EarthCloudModel.hpp/.cpp` | CPU deterministic spherical cloud layer/rotation/weather model. |
 
 Specification: [`docs/specs/earth-global-planetary-representation.md`](../../../docs/specs/earth-global-planetary-representation.md)
 Report: [`docs/reports/earth_global_planetary_representation_implementation.tex`](../../../docs/reports/earth_global_planetary_representation_implementation.tex)
+
+## Earth spherical atmosphere, volumetric clouds and entry (TASK 04)
+
+The same folder owns the deterministic, Vulkan-free Earth atmosphere and
+cloud models plus the renderer-ready frame state:
+
+- `EarthWeatherState` / `EarthWeatherProfile`: eight deterministic states
+  (clear, thin, dense, storm, rain-bearing, haze, sunrise/sunset, night),
+  names/slugs/parser and continuous profile interpolation; deterministic
+  cloud/atmosphere/sun modulation, no generated volumes or caches.
+- `EarthAtmosphereOverrides`: scalar Animation Lab/headless overrides
+  (density, visibility, cloud coverage/altitude/density, Earth weather state).
+- `EarthCloudLayerParameters`: resolved spherical cloud layer parameters
+  (altitude, thickness, coverage, density, scale, wind, profile, extinction).
+- `EarthAtmosphereFrame`: renderer-ready POD built from the live
+  WeatherSystem-authored `AtmosphereSettings`/`CloudSettings` plus overrides;
+  carries Rayleigh/Mie/ozone/haze coefficients, spherical geometry, cloud
+  dynamics, deterministic step/octave budgets and a parameter hash. Nothing
+  generated is serialized; GPU memory is only the existing map and three
+  960 B UBO slots.
+- `EarthAtmosphereModel`: double-precision CPU spherical atmosphere model
+  (altitude density, Rayleigh/Mie/ozone/haze extinction, curved-shell view and
+  sun optical depth/transmittance, single scattering + bounded multiple
+  scattering, night blocking, sunrise reddening), test twin of
+  `shaders/includes/weather/EarthAtmosphere.glsl`.
+- `EarthCloudModel`: deterministic CPU spherical cloud model (seamless 3D
+  noise in planet-fixed coordinates, three layer profiles, weather mod,
+  Earth rotation inverse transform, optical depth / sun transmittance),
+  test twin of `shaders/includes/weather/EarthClouds.glsl`.
+
+See [`docs/specs/earth-atmosphere-volumetric-clouds.md`](../../../docs/specs/earth-atmosphere-volumetric-clouds.md)
+and `scripts/test_earth_atmosphere_clouds.sh` /
+`scripts/capture_earth_atmosphere_clouds.sh`.
 
 ## Contents
 
@@ -138,4 +178,6 @@ Report: [`docs/reports/earth_global_planetary_representation_implementation.tex`
   Moon-local floats, so the active scene capture demonstrates the octree
   through the real raymarcher/shadows, while full astronomical double-precision
   camera-relative rendering of both Earth and Moon is a later task. Earth
-  terrain/atmosphere and complete cinematic animation are not implemented here.
+  terrain and its persistent global representation are implemented; Earth
+  spherical atmosphere/volumetric clouds are added by TASK 04 (above), while
+  the complete cinematic entry and final botanical destination remain TASK 05.

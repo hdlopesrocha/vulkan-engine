@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <utility>
@@ -188,9 +189,15 @@ void EarthGlobalScene::loadScene(
     }
 
     pending_ = false;
+    // Optional atmosphere/cloud capture isolation: keep Level-A global Earth
+    // with zero detailed terrain chunks at every camera altitude (also proves
+    // the atmosphere/cloud pass is independent of terrain chunk residency).
+    const bool disableTerrainChunks =
+        std::getenv("VULKAN_EARTH_ZERO_TERRAIN") != nullptr &&
+        std::getenv("VULKAN_EARTH_ZERO_TERRAIN")[0] != '0';
     // If the document supplies an initial near-Earth camera, refine lazily for
     // it now; a far (global) pose deliberately leaves zero terrain chunks.
-    if (document && document->camera.valid) {
+    if (!disableTerrainChunks && document && document->camera.valid) {
         const glm::vec3 position = document->camera.position;
         const std::vector<EarthRefinementRegion> regions =
             earth_->planRefinement([&]() {
@@ -242,6 +249,10 @@ void EarthGlobalScene::onEvent(const EventPtr& event) {
 std::vector<std::size_t> EarthGlobalScene::processPendingEvents() {
     if (!pending_ || !earth_ || !body_) return {};
     pending_ = false;
+    if (const char* env = std::getenv("VULKAN_EARTH_ZERO_TERRAIN");
+        env && env[0] != '0') {
+        return {};
+    }
     EarthRefinementPlanner::Request request;
     request.cameraPlanetFixed = glm::dvec3(pendingCamera_);
     const glm::dvec3 len = glm::length(request.cameraPlanetFixed) > 1.0e-6

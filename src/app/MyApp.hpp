@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <glm/gtx/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <vulkan/vulkan.h>
 #include <GLFW/glfw3.h>
@@ -188,6 +189,9 @@
 #include "src/app/controllers/MatrixSphereRuntime.hpp"
 #include "src/render/passes/matrix/MatrixSphereRenderer.hpp"
 #include "src/render/passes/earth/EarthGlobeRenderer.hpp"
+#include "src/world/planetary/EarthAtmosphereFrame.hpp"
+#include "src/world/planetary/EarthAtmosphereOverrides.hpp"
+#include "src/world/planetary/EarthWeatherState.hpp"
 #include "src/world/scenes/components/EarthGlobalScene.hpp"
 #include "src/app/controllers/HumanCharacterStudioController.hpp"
 #include "src/app/controllers/ClothesLabController.hpp"
@@ -1218,6 +1222,9 @@ public:
     bool weatherLibraryLoaded_ = false;
     // Per-frame derived lunar geometry/illusion/phase/Moonlight state.
     weather::MoonRuntime moonRuntime_{};
+    // Deterministic Earth atmosphere/cloud Animation Lab / headless overrides.
+    // Neutral defaults reproduce the live WeatherSystem-authored look.
+    EarthAtmosphereOverrides earthAtmosphereOverrides_{};
     // Weather/season/time-of-day driver: each scene owns its own instance in
     // its SceneEnvironment; activeWeather_ points at the active scene's system.
     EventManager eventManager;
@@ -2146,6 +2153,43 @@ public:
     // ── setup() sections ─────────────────────────────────────────────────────
     void advanceBoot() {
         bootStage = static_cast<BootStage>(static_cast<uint32_t>(bootStage) + 1u);
+    }
+
+    // Headless deterministic Earth atmosphere/cloud overrides
+    // (VULKAN_EARTH_DENSITY, VULKAN_EARTH_VISIBILITY_KM,
+    // VULKAN_EARTH_CLOUD_COVERAGE, VULKAN_EARTH_CLOUD_ALTITUDE,
+    // VULKAN_EARTH_CLOUD_DENSITY, VULKAN_EARTH_WEATHER).
+    void applyEarthAtmosphereEnvOverrides() {
+        if (const char* env = std::getenv("VULKAN_EARTH_DENSITY"))
+            earthAtmosphereOverrides_.atmosphereDensityScale = std::clamp(
+                static_cast<float>(std::atof(env)), 0.0f, 4.0f);
+        if (const char* env = std::getenv("VULKAN_EARTH_VISIBILITY_KM"))
+            earthAtmosphereOverrides_.visibilityKm = std::clamp(
+                static_cast<float>(std::atof(env)), 0.5f, 300.0f);
+        if (const char* env = std::getenv("VULKAN_EARTH_CLOUD_COVERAGE"))
+            earthAtmosphereOverrides_.cloudCoverageScale = std::clamp(
+                static_cast<float>(std::atof(env)), 0.0f, 4.0f);
+        if (const char* env = std::getenv("VULKAN_EARTH_CLOUD_ALTITUDE"))
+            earthAtmosphereOverrides_.cloudAltitudeOffsetMeters = std::clamp(
+                static_cast<float>(std::atof(env)), -2000.0f, 30000.0f);
+        if (const char* env = std::getenv("VULKAN_EARTH_CLOUD_DENSITY"))
+            earthAtmosphereOverrides_.cloudDensityScale = std::clamp(
+                static_cast<float>(std::atof(env)), 0.0f, 4.0f);
+        if (const char* env = std::getenv("VULKAN_EARTH_WEATHER")) {
+            EarthWeatherState state;
+            if (earthWeatherStateFromString(env, state)) {
+                earthAtmosphereOverrides_.weatherState =
+                    static_cast<float>(static_cast<int>(state));
+            } else {
+                earthAtmosphereOverrides_.weatherState = std::clamp(
+                    static_cast<float>(std::atof(env)), 0.0f,
+                    static_cast<float>(static_cast<int>(EarthWeatherState::Count) - 1));
+            }
+        }
+        if (const char* env = std::getenv("VULKAN_EARTH_ATMOSPHERE")) {
+            if (env[0] == '0')
+                earthAtmosphereOverrides_.atmosphereDensityScale = 0.0f;
+        }
     }
 
     // Headless overrides for the atmosphere block (tests / benchmarks).
@@ -3377,6 +3421,7 @@ public:
                   << std::endl;
         applyAtmosphereEnvOverrides();
         applyCloudEnvOverrides();
+        applyEarthAtmosphereEnvOverrides();
         applySkyEnvOverrides();
         applyVolumetricEnvOverrides();
         // Initialize application-owned water params with two default elements
@@ -3918,6 +3963,7 @@ public:
         // them so the weather defaults never mask an explicit env request.
         applyAtmosphereEnvOverrides();
         applyCloudEnvOverrides();
+        applyEarthAtmosphereEnvOverrides();
         applySkyEnvOverrides();
         applyVolumetricEnvOverrides();
         applySunEnvOverride();
@@ -6406,8 +6452,14 @@ public:
                         global.terrain().maxReliefMeters();
                     params.seaLevelMeters =
                         global.parameters().seaLevelMeters;
-                    params.planetFixedToLocal =
-                        glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+                    const glm::dquat bodyOrientation =
+                        earthScene->earthBody()->orientationAtTime(
+                            static_cast<double>(mainTime));
+                    params.planetFixedToLocal = glm::quat(
+                        static_cast<float>(bodyOrientation.w),
+                        static_cast<float>(bodyOrientation.x),
+                        static_cast<float>(bodyOrientation.y),
+                        static_cast<float>(bodyOrientation.z));
                     glm::vec3 sunDir = -uboStatic.lightDirection;
                     if (glm::length(sunDir) < 1.0e-5f) {
                         const glm::vec3 camDir = glm::length(
@@ -6421,9 +6473,56 @@ public:
                     params.sunColor = uboStatic.lightColor;
                     params.sunIntensity = 1.0f;
                     params.ambientStrength = 0.08f;
+
+                    // Build the deterministic spherical atmosphere + cloud
+                    // frame from the live WeatherSystem-authored blocks and
+                    // Animation Lab/headless overrides.
+                    EarthAtmosphereBuildInputs earthInputs;
+                    earthInputs.atmosphere =
+                        &sceneRenderer->getAtmosphereSettings();
+                    earthInputs.clouds =
+                        &sceneRenderer->getCloudSettings();
+                    earthInputs.dynamics =
+                        &sceneRenderer->getCloudSettings().dynamics;
+                    earthInputs.overrides = earthAtmosphereOverrides_;
+                    earthInputs.sunColor = uboStatic.lightColor;
+                    earthInputs.sunIntensity = 1.0f;
+                    earthInputs.ambientStrength = 0.08f;
+                    earthInputs.timeSeconds = cloudTimeFreeze_ >= 0.0f
+                        ? cloudTimeFreeze_ : mainTime;
+                    earthInputs.planetRadiusMeters =
+                        earthScene->earthBody()->radiusMeters();
+                    earthInputs.cloudsEnabled = settings.cloudsEnabled;
+                    params.atmosphere =
+                        buildEarthAtmosphereFrame(earthInputs);
+                    params.sunColor = params.atmosphere.sunColor;
+                    params.sunIntensity = params.atmosphere.sunIntensity;
+                    params.ambientStrength = params.atmosphere.ambientScale;
+                    const SkySettings& earthSky =
+                        sceneRenderer->getSkySettings();
+                    params.moonDirectionLocal =
+                        glm::length(moonRuntime_.physicalDirection) > 1.0e-5f
+                        ? glm::normalize(moonRuntime_.physicalDirection)
+                        : glm::vec3(0.0f, 0.0f, 1.0f);
+                    params.moonAngularRadiusRad =
+                        earthSky.moon.enabled
+                        ? moonRuntime_.physicalAngularRadiusRad : 0.0f;
+                    params.moonTint = earthSky.moon.tint;
+                    params.moonBrightness = earthSky.moon.enabled
+                        ? earthSky.moon.brightness *
+                              std::max(moonRuntime_.phaseFactor, 0.0f)
+                        : 0.0f;
                     params.viewProjection = uboStatic.viewProjection;
                     params.invViewProjection = uboStatic.invViewProjection;
                     params.cameraPosition = uboStatic.viewPosition;
+                    // Double-precision camera planet-fixed position for the
+                    // spherical atmosphere/cloud/clip geometry.
+                    const glm::dvec3 relCamera =
+                        glm::dvec3(params.cameraPosition) -
+                        glm::dvec3(params.planetCentreLocal);
+                    params.cameraPlanetFixedDouble = glm::rotate(
+                        glm::conjugate(bodyOrientation), relCamera);
+                    params.hasCameraPlanetFixedDouble = true;
                     params.cameraForward = camera.getForward();
                     params.cameraRight = camera.getRight();
                     params.cameraUp = camera.getUp();
