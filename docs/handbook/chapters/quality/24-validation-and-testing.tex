@@ -1322,3 +1322,31 @@ default-off noise floor but measured slower tile-local traversal (across-run
 median 39.36 vs 27.36\,ms; total GPU median 220.88 vs 207.91\,ms), leading to
 Option B stop/no-go with the prototype left default off. Full report:
 \fpath{docs/morton_coherent_ray_batching_gpu_tile_local_prototype.tex}.
+
+
+\paragraph{Task 05 hair contract and Maximum validation.}
+\fpath{scripts/test_human_hair_system.sh} builds/runs
+\fpath{tests/human_hair_system_test.cpp} (\textbf{120 checks, 0 failures})
+covering the validated hair profile, linear-light independent pigmentation,
+schema-5 explicit/full-chain migration/future rejection/atomicity/content-hash
+sensitivity/legacy scene compatibility, independent deterministic variation
+substream, surface follicle attachment/merged-skin projection/hairless palms
+and soles/scalp hairline+facial+body regional coverage, preserved scalp cap and
+brow/lash geometry, fibre control effects, deformation and L/R stability,
+bounded worst-case allocation, GPU header/strand/node layout and CPU decode
+parity, BVH bounds, capacity truncation/invalid/non-finite rejection/no-OOB,
+Task 04 192 B/286-word/descriptor preservation, appended hair diagnostics
+(211 modes total) and shader/Studio/controller source contracts. The runner
+logs measured CPU generation/pack/upload/GPU-memory metrics. Maximum-mode
+visual evidence uses \code{VULKAN_ANIMATION_AUTOTEST=human_anatomy_validation}
+with \code{VULKAN_HUMAN_ANATOMY_SWEEP=hair_} and existing camera views,
+producing neutral/dense/straight/wavy/curly/long/short/hairline/recession/crown/
+sideburn/beard/moustache/eyebrow/eyelash/body/pigment/variation/LOD/head-turn/
+diagnostic captures under \fpath{logs/human-hair-system/visual/} with contact
+sheets and inspection notes; see the Task 05 report for exact counts, capture
+grouping, image inspection findings and measured performance. The validation
+selects the compact character flat module
+(\code{OctreeRaymarchShadeFlatCharacter.frag.spv}; full dynamic character field
+and hair retained, static background compact) so the RADV ACO cold compile
+completes on the reference host without driver crash; \code{VULKAN_OCTREE_COMPACT_CHARACTER_SHADE=0}
+forces the standard flat module.

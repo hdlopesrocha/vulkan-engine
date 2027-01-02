@@ -1,0 +1,193 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=flexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Human Hair Biology and Procedural Hair System: Task 05 Phase-0 Audit}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Human Hair Biology and Procedural Hair System Audit}}
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Baseline and scope}
+\label{sec:baseline}
+
+Baseline: \code{c276d91a} (Task 04 advanced dermatological pigmentation model
+completed). The working tree already contains: five-chromophore linear-light
+skin model, schema 4 with \code{migrateV3ToV4()}, 286-word (4,576\,B) v3 skin
+GPU sidecar with 20 nail frames at word 152, \code{commitSkinMaterialEdit()},
+eleven skin inspection modes (total 205 visualization modes), and the
+published Task 04 report \fpath{docs/human_dermatological_pigmentation_model.tex}.
+Task 04's styling leaves hair as the legacy brown branch and explicitly records
+hair as out of scope. This audit covers the actual hair-related implementation
+at baseline before any Task 05 edit.
+
+\section{Existing hair implementation}
+\label{sec:existing}
+
+\subsection{Data model and persistence}
+\begin{itemize}
+\item \code{SkinParameters} owns only scalar \code{hairFollicleDensity}
+  (default 0.55, used for appendage preview primitives) plus regional
+  \code{follicle} texture modifiers. There is no dedicated hair profile,
+  pigmentation model, fibre diameter/length/curl/waviness/taper/region controls
+  or hair seed.
+\item \code{FacialParameters} owns the six existing eyelash controls
+  (\code{upperEyelashDensity}, \code{lowerEyelashDensity},
+  \code{eyelashLength}, \code{eyelashThickness}, \code{eyelashCurvature},
+  \code{eyelashVariation}) and eyebrow controls (\code{browHeight},
+  \code{browArch}, \code{browThickness}, \code{browProminence}), all schema-4
+  serialized and used by the existing procedural generators.
+\item \code{SkinAppendageCatalogue} contains 13 hair-follicle descriptors
+  (scalp, eyebrow, eyelash, beard, axilla, trunk, abdomen, upper arm, forearm,
+  thigh, lower leg, dorsal hand, dorsal foot, bilateral variants; 20 entries),
+  with density/depth/size/orientation/hair-bearing fields. Palms and soles are
+  hairless by omission. The catalogue is descriptive only: the builder makes
+  1--5 short capsule placeholders per entry, not a strand system.
+\item \code{CharacterRegion} has 36 stable ids; no hair-specific region enum
+  exists. \code{CharacterAnatomySchema::kCurrentVersion = 4}, supported range
+  [1,4], explicit missing/1/2/3 chains, canonical JSON/content hash domain
+  \code{vulkan-engine.anatomy-profile.v4}. \code{CharacterVariationMetadata}
+  stores the Task 03 seed/algorithm/request metadata; \code{DeterministicPrng}
+  is the single SplitMix64 + xoshiro256** request-owned PRNG.
+\end{itemize}
+
+\subsection{Geometry generators}
+\begin{itemize}
+\item \code{buildStaticHairLayer()} in
+  \fpath{src/geometry/character/CharacterAnatomyBuilder.cpp} adds nine fixed
+  ellipsoid lobes (top, back, crown, forelock, two front lobes and two
+  sideburn/temporal lobes) in \code{HairClothing}/\code{Hair} material. The
+  geometry is static and does not react to hairline height, temporal
+  recession, crown coverage, sideburn length or asymmetry.
+\item Eyebrows: a 15-station tapered swept brow body plus 3 rows of
+  12/10/8 deterministic swept hair fibres rooted on the supraciliary ridge,
+  driven by expression/action state and \code{browThickness}.
+\item Eyelashes: deterministic upper (up to 76) and lower (up to 34) five-station
+  curved, tapered swept fibres rooted on the actual eyelid margins in per-eye
+  zero-blend hair groups; roots follow blink/squint/open state. These already
+  meet the Task 01 eyelid/eyelash upgrade and must not be duplicated.
+\item Body hair: only the sparse appendage placeholder capsules from
+  \code{buildStaticSkinAppendages()} (5--10\,mm lengths, unordered surface
+  samples); no regional scalp/sideburn/beard/moustache/body strand coverage.
+\end{itemize}
+
+\subsection{GPU and shading}
+\begin{itemize}
+\item \code{CharacterMaterialStyle::Hair = 4} and \code{Eyelash = 25} are
+  existing styles. \code{CharacterMaterialShaderStyle} maps all 64 CPU styles
+  into the 0..34 GPU palette.
+\item \code{RaymarchDynamicShade.glsl} \code{RM_CHAR_STYLE_HAIR} uses a fixed
+  brown albedo, hash-cell fine/clump factors, a sinusoidal stripe and neutral
+  specular (\code{roughness} 0.56--0.68, \code{specStrength} 0.075). It has no
+  fibre tangent, no directional hair highlight, no root-to-tip variation, no
+  pigmentation control and no hair LOD. \code{RM_CHAR_STYLE_EYELASH} uses a
+  warm dark-brown coherent-noise branch.
+\item \code{DynamicSdfBodyGpu} is 192\,B, \code{kCharacterSdfMaxWords = 262144}
+  vec4 words (4\,MiB) in set-2 binding 7. The combined character field uses
+  ~86k--113k words in production, followed by the 286-word v3 skin sidecar at
+  \code{body.cutMax.z}. There is no hair word block or hair GPU representation.
+\item Character hits are ray-marched SDF hits; dynamic shading supports
+  directional/point/moon lights, SDF shadows, reflection, AO and 205
+  visualization modes (skin inspection ids 0..11 in the skin sidecar header).
+\end{itemize}
+
+\subsection{Studio and tests}
+The Human Character Studio has 26 sections; the Skin Editor edits skin and
+pigmentation with a sidecar-only commit path; the Face Editor exposes the
+existing eyelash/brow controls. There is no Hair Editor, no hair material
+update path, no hair-specific test suite and no hair validation sweep group.
+Existing suites that constrain this task: \code{human_anatomy_test},
+\code{human_anatomy_validation_test}, \code{human_anatomy_persistence_test},
+\code{human_skin_pigmentation_test}, \code{human_population_variation_test},
+\code{human_integumentary_system_test}, \code{human_character_test},
+\code{scene_document_test}, shader compile and the stadium pipeline gate.
+
+\section{Architectural options}
+\label{sec:options}
+
+Three options were evaluated against the actual ray-marched renderer.
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{2.8cm}p{4.0cm}p{4.0cm}p{4.2cm}@{}}
+\toprule
+Criterion & Analytic SDF primitives per strand & Separate compact strand buffer (chosen) & Hybrid cap + compact strands (chosen variant) \\
+\midrule
+CPU generation & One or more 112\,B primitive + 64\,B swept segment per fibre; 8k fibres = 1.5--3\,MiB and BVH rebuild & Fixed 6-vec4 (96\,B) strand + 4-vec4 (64\,B) BVH node; bounded 8192 cap; ~1.8\,MiB worst case & Same strand record, plus existing cap/eyebrow/eyelash SDF geometry retained for LOD and existing facial integration \\
+GPU representation & Every strand enters \code{CharacterSdfModel} domains; combined-field BVH traversal and smooth union evaluated for every ray step & Binding-7 append-only block after the untouched 286-word skin sidecar; BVH traversal only in analytic hair ray intersection; SDF field/word count unchanged & Far LOD uses existing cap; near/medium use hair block; no second renderer/descriptor/binding \\
+Raymarch cost & Strand SDF evaluated at every sphere-trace step and gradient/shadow call; dense scalp costly and can perturb combined field Lipschitz effects & Analytic ray-box BVH + 2 tapered segments per fibre, only for character body candidate intervals; optional shadow skip at distance & Same near cost, medium simplifies to clumped/1-segment shading and disables hair shadow fetch; far cap only \\
+Shadows & Free via combined field but high per-step cost & \code{rmDynamicOccluded} tests hair BVH, distance-capped & Near hair self-shadow; medium/far fall back to cap/SDF shadow \\
+Rebuild/LOD & Full combined field / primitive BVH rebuild on every change & Hair block regenerated and rewritten independently; material/fibre changes avoid anatomy/SDF/skin rebuild & Cap geometry rebuild only for scalp-shape controls; strand edits incremental \\
+Mismatch with existing contract & Would grow 4\,MiB word buffer and change combined-field semantics/capacity & Preserves 192\,B body, 286-word sidecar offsets, descriptor bindings and combined-field packing by appending after sidecar & Preserves all Task 04 contracts; only adds an optional appended block interpreted by shaders and CPU helpers \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Decision.} Reject turning every fibre into an ordinary analytic SDF
+primitive: it increases combined-field word/BVH/raymarch/shadow cost and couples
+dense hair to skin SDF evaluation. Implement a compact, bounded, versioned GPU
+strand block appended after the unchanged skin sidecar in the existing binding-7
+word buffer, rendered by the existing octree raymarch dynamic-SDF path, combined
+with the existing SDF scalp cap/eyebrows/eyelashes for far LOD and legacy
+facial geometry. Document exact layout, offsets, alignment, version, capacity
+and upload lifecycle. No second renderer, pipeline, descriptor set or material
+framework is introduced.
+
+\section{Risks and dependencies}
+\label{sec:risks}
+
+\begin{itemize}
+\item \textbf{Shader compile budget:} RADV cold-compile sensitivity of the solid
+shade module (Task 04 note). Keep hair BVH/intersection helpers compact,
+branch-light and shared; validate SPIR-V and warm pipeline cache for captures.
+\item \textbf{Capacity:} combined field word count varies with visualization
+layers. Reserve a conservative 8192-strand cap, compute available words before
+appending, clamp per-domain budgets deterministically, never resize beyond
+\code{kCharacterSdfMaxWords}; fail safely (cap-only) if no room.
+\item \textbf{Visual realism:} thin ray-intersected fibres at human hair
+diameters are subpixel; use distance-aware effective radius/LOD, dense
+low-discrepancy/clumped placement, directional dual-lobe fibre specular,
+root--tip pigment/darkening, soft translucent backlight and matte cap coverage
+to avoid spikes, tubes, helmet/shell or plastic look. Inspect Maximum captures.
+\item \textbf{Integration:} preserve existing eyebrows/eyelashes (no duplicate
+generators), preserve Task 04 skin semantics and schema-4 migration, all
+CharacterRegion ids, 205 older modes and 192\,B body record.
+\item \textbf{Persistence:} schema 5 must preserve schema 1--4 migration
+semantics, neutral legacy defaults, canonical ordering/hash and failure
+atomicity; existing scenes must load with deterministic neutral hair.
+\end{itemize}
+
+\paragraph{Dependencies.} Task 01 eyelid/eyelash geometry, Task 03 variation
+metadata/PRNG, Task 04 skin/sidecar/schema/Studio sidecar path, and the existing
+dynamic SDF shader pipeline. No population statistics or ethnicity presets are
+available or invented; defaults are neutral documented anatomical authoring
+choices.
+
+\end{document}

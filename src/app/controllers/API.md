@@ -155,3 +155,8 @@ orchestration). Full signature-level API is in
 - `ClothesLabController`/`OutfitRuntime` now distinguish scene document
   `clothesLab.defaultOutfit`/`outfitDirectory` values instead of hard-coding
   `outfit.casual`/`assets/outfits` in the app sync path.
+
+
+## Task 05 hair controller API
+- `HumanCharacterStudioController::commitHairMaterialEdit()` — validate/apply hair-only profile edits, regenerate the bounded hair block from current posed deformer primitives, rewrite appended hair words in place preserving SDF geometry/skin sidecar/nail frames, update primary bounds and measured hair diagnostics; falls back to `commitAnatomyEdit()`/`rebuildBodies()` when no trailing hair block exists or a social character block follows.
+- `characterSdfWords()` layout: combined-field words + 286-word v3 skin sidecar (offset `cutMax.z`) + optional version-1 hair block (offset `cutMax.z+286`, bounded `CharacterHairGpuBuffer::kMaxWords`, absolute cap `kCharacterSdfMaxWords`).

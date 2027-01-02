@@ -238,3 +238,7 @@ climate forcing, hierarchy radii/focus, species mask/scales, applied metrics,
 reset/pause/resume/step/advance 1/5 years/focus detail, location/entity
 inspection, and all 14 `InsectDebugChannel` CPU debug maps. See
 `docs/specs/insect-ecology-pollination-soil-networks.md`.
+
+
+## Task 05 Hair Editor section
+`HumanCharacterStudioWidget` appends a 27th **Hair Editor** section (existing section indices unchanged): shaded/hair diagnostic mode combo (density/direction/roots/pigment/hairline coverage/LOD), scalp grooming controls (density, length, hairline height/shape, temporal recession, crown coverage, sideburn length, asymmetry), fibre shaft controls (diameter, curl radius/amount, independent waviness, taper, inclination, growth bias, roughness, directional specular, clumping, per-strand variation, continuous vellus fraction, variation intensity, stable seed), independent hair pigmentation sliders + derived linear/sRGB swatch, facial hair lengths/grooming/regional density, existing eyebrow/eyelash controls (no duplicate generators), per-domain regional modifier selector, and derived Strand/BVH/GPU-memory/LOD/build readouts from `CharacterHairSystem::estimateMetrics` and controller diagnostics. Material/fibre edits use incremental `commitHairMaterialEdit()`; cap-shape/facial brow/lash geometry edits use `commitAnatomyEdit()`.

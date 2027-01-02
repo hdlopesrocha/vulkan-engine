@@ -911,3 +911,39 @@ under `logs/human-digestive-validation/` and
 `logs/reports/human-digestive-validation/`; original Task 15 evidence is
 preserved under `logs/human-digestive-system/`.
 
+
+
+## Task 05 hair validation sweeps
+`VULKAN_HUMAN_ANATOMY_SWEEP=hair_` (or `all`) runs the appended deterministic
+Task 05 hair matrix in the existing `human_anatomy_validation` offline project:
+neutral default/profile, dense straight short/long, wavy, curly, cropped/long,
+hairline high, temporal recession, crown thinning, long sideburns, sparse/dense/
+groomed beard, moustache variation, existing eyebrow/eyelash sparse/dense,
+sparse/dense regional body hair (chest/arm/leg), dark/light/red-yellow/grey
+pigmentation, high natural variation, head-turn pose, near/medium/far LOD views
+(`closeup-face`, `muscle-anterior-full`, `front`) and six appended hair
+diagnostics (`hair-density`, `hair-direction`, `hair-roots`, `hair-pigment`,
+`hairline-coverage`, `hair-lod`). Hair frames use the existing commit path;
+the default scene views/counts (288) are unchanged. The new CPU contract runner
+is `scripts/test_human_hair_system.sh` (hair profile/pigmentation/schema-5/
+determinism/geometry/GPU packing/BVH/shader contracts); validation is run with
+`VULKAN_GRAPHICS_QUALITY=maximum` and captures stored under
+`logs/human-hair-system/visual/`. Human/anatomy validation automatically
+selects the RADV ACO-safe compact character flat module
+(`OctreeRaymarchShadeFlatCharacter.frag.spv`; full dynamic character field,
+Task 04 skin sidecar and Task 05 hair block/BVH retained; non-character
+dynamic bodies and the full static material graph compiled out); set
+`VULKAN_OCTREE_COMPACT_CHARACTER_SHADE=0` to force the standard flat module.
+At the default 1280x720 Maximum capture (`VULKAN_ANIMATION_WIDTH=1280`,
+`VULKAN_ANIMATION_HEIGHT=720`) the `human_anatomy_validation` autotest and
+`VULKAN_HUMAN_ANATOMY_SWEEP=hair_` / `VULKAN_HUMAN_ANATOMY_VIEW(s)` controls
+produce the capture set; logs contain no validation errors. Human/anatomy validation automatically
+selects the RADV ACO-safe compact character flat module
+(`OctreeRaymarchShadeFlatCharacter.frag.spv`; full dynamic character field,
+Task 04 skin sidecar and Task 05 hair block/BVH retained, non-character
+dynamic bodies and the full static material graph compiled out); set
+`VULKAN_OCTREE_COMPACT_CHARACTER_SHADE=0` to force the standard flat module.
+At the default 1280x720 Maximum capture (`VULKAN_ANIMATION_WIDTH=1280`,
+`VULKAN_ANIMATION_HEIGHT=720`) the same `human_anatomy_validation` autotest
+and `VULKAN_HUMAN_ANATOMY_SWEEP=hair_` / `VULKAN_HUMAN_ANATOMY_VIEW(s)`
+controls produce the capture set; logs contain no validation errors.

@@ -727,3 +727,18 @@ and toggles, caps/update intervals, render quality/LOD/body cap, climate
 response/forcing, hierarchy radii/focus, species mask/scales, applied metrics,
 focus/reset/pause/resume/step/advance 1/5 years, location/entity inspection and
 14-channel CPU debug map (\code{setInsectEcologyWorld()}).
+
+
+\paragraph{Task 05 Hair Editor.}
+The Human Character Studio widget appends a 27th \emph{Hair Editor} section
+(existing section indices unchanged). It exposes hair diagnostic modes
+(density/direction/roots/pigment/hairline coverage/LOD), scalp grooming and
+hairline controls, fibre shaft/curl/waviness/taper/growth/roughness/specular/
+clumping/asymmetry/vellus controls, independent hair pigmentation and swatch,
+facial/body regional density and grooming controls, the existing eyebrow/
+eyelash controls (no duplicate generators), per-domain length/diameter/curl/
+pigment scales, and derived estimates for regional strand counts, average
+diameter/length, GPU block bytes/peak capacity and current LOD label. Pure
+hair material/fibre edits call \code{commitHairMaterialEdit()} (in-place hair
+block rewrite preserving SDF geometry, body record and skin sidecar); cap
+shape/facial brow-lash geometry edits use \code{commitAnatomyEdit()}.

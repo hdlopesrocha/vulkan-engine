@@ -157,3 +157,7 @@ geometric fit margins without runtime radius over-expansion (the collision
 path is covered by a CPU regression). See
 `docs/clothes_lab_runtime_validation_closure.tex` and
 `docs/specs/clothes-lab.md` §15 for the closure matrix and evidence paths.
+
+
+## Task 05 hair editor controller path
+`HumanCharacterStudioController::appendCharacterFieldBody` packs the bounded hair block after the skin sidecar using `CharacterHairSystem::generate` on the visible posed epidermis primitives and `CharacterHairGpuBuffer::append`, expands the primary body AABB to include fibre extents, and publishes exact hair diagnostics (`hairStrandCount/CandidateCount/RejectedCount/WordCount/Bytes/BvhNodeCount/PeakCapacityStrands/lastHairBuildMs/hairIncrementalUpdateCount`) in `CharacterDiagnostics`. New `commitHairMaterialEdit()` validates the profile, regenerates the compact strand block from the current posed deformer primitives and rewrites only the appended hair words in place (preserving geometry words, 192 B body, Task 04 skin sidecar and nail frames); multi-character scenes with following social word blocks fall back to the existing repack path. Scalp-cap shape controls still use `commitAnatomyEdit()`.

@@ -340,3 +340,24 @@ accidental canonical serialization changes within schema version 4.
   `tests/human_skin_pigmentation_test.cpp` (runner
   `scripts/test_human_dermatological_pigmentation.sh`, logs under
   `logs/human-dermatological-pigmentation/`).
+
+
+## Schema 5 — Hair biology profile (Task 05)
+Current `CharacterAnatomySchema::kCurrentVersion = 5` (supported versions 1..5).
+`migrateV4ToV5()` is an explicit pure JSON step: it validates the schema-4
+region/generation/pigmentation shapes, copies every schema-4 member unchanged,
+stamps `schemaVersion: 5` and installs the neutral deterministic
+`HairBiologyProfile` JSON under `hair` (algorithmVersion 1, default seed
+string, neutral pigmentation/scalp/fibre/grooming and all 20 regional domain
+objects). `migrateToCurrent()` chains missing/1 -> 2 -> 3 -> 4 -> 5, 2 -> 3 -> 4
+-> 5, 3 -> 4 -> 5 and 4 -> 5; versions > 5 are rejected before interpretation
+with the input/output untouched on failure. Task 04 skin migration semantics
+(`migrateV3ToV4()` pinning `useChromophoreModel=false`, legacy scalar fields,
+286-word v3 sidecar decoding) are unchanged; schema-4 saved characters load
+with neutral hair defaults and their skin appearance/fields preserved verbatim.
+The `hair` block is canonical fixed-order JSON (every persistent field, all 20
+region arrays in stable HairDomain order, exact decimal string seed) and
+participates in `CharacterAnatomyProfile::contentHash()` under domain
+`vulkan-engine.anatomy-profile.v5`. Missing `hair` in a schema-5 document loads
+the same neutral defaults; malformed/non-finite/out-of-range hair data is
+rejected atomically. No hair population statistics or identity fields exist.

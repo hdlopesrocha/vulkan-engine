@@ -189,3 +189,13 @@ preserved unchanged. See
   `scripts/test_human_anatomy_persistence.sh` (current schema 4 and preserved schema-3 migration,
   canonical pinned hash, metadata round-trip, repository scenes and unchanged
   GPU skin sidecar).
+
+
+## Hair variation substream (Task 05)
+The generator writes `profile.hair.seed = DeterministicPrng::mixSeed(request.seed, 0x484149523035ull)`
+using its own salt/substream. It is independent of skeletal/dental variation
+seeds, skin/facial values and reference-dataset trait values; no ANSUR II hair
+morphology/colour statistics exist and `hair.profile` is explicitly
+`ReferenceCoverageStatus::Unsupported` (neutral authoring defaults + independent
+hair seed preserved). Full profile regeneration from metadata reproduces the
+same hair seed/profile deterministically.

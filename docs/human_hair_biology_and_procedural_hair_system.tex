@@ -1,0 +1,618 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,
+  columns=flexible,xleftmargin=0.4em,xrightmargin=0.4em}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}{>{\centering\arraybackslash}p{1.6cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+\DeclareRobustCommand{\fpath}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\setlength{\emergencystretch}{3em}
+\sloppy
+
+\title{Vulkan Engine --- Human Hair Biology and Procedural Hair System}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+
+\hypersetup{pdfauthor={Henrique Lopes Rocha},
+  pdftitle={Vulkan Engine -- Human Hair Biology and Procedural Hair System}}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope, baseline and deliverables}
+\label{sec:scope}
+
+This report records TASK 05, the human hair biology and procedural hair system,
+implemented on baseline commit \code{c276d91a} (Task 04 advanced
+dermatological pigmentation model completed). It adds a dedicated validated,
+serializable hair biology profile independent of Task 04 skin chromophores and
+FacialParameters brow/lash geometry; deterministic surface-based follicle
+placement over the actual anatomy; continuous scalp/facial/body regional
+distribution with hairless palms/plantar soles; a compact bounded GPU fibre/BVH
+block appended after the preserved 286-word v3 skin sidecar in the existing
+binding-7 character word buffer; linear-light directional hair shading in the
+existing raymarch renderer; real near/medium/far LOD; schema-5 persistence and
+migration; a dedicated Studio Hair Editor; six appended diagnostic modes; CPU,
+geometry, GPU-packing, shader, regression and Maximum-mode visual/perf
+validation. The 192-byte \code{DynamicSdfBodyGpu} record, Task 04 skin sidecar
+v3 286-word layout, nail-frame offset 152, combined-field packing, descriptor
+contracts, \code{kCharacterSdfMaxWords=262144} and all existing enum ids are
+preserved.
+
+\paragraph{Phase-0 audit.}
+The baseline audit is published separately as
+\fpath{docs/human_hair_system_task05_audit.tex}: it records the six existing
+eyelash controls, brow controls, 13-entry \code{SkinAppendageCatalogue} hair
+descriptor set, nine fixed scalp-cap ellipsoids, deterministic swept eyebrow
+rows and five-station eyelash fibres, sparse appendage placeholders, legacy
+brown shader branch, 205 visualization modes and schema 4, and analyses the
+three architecture options below before implementation.
+
+\paragraph{Deliverables.}
+\begin{enumerate}
+\item Core hair model: \code{HairDomain}, \code{HairPigmentation},
+  \code{HairBiologyProfile} and \code{HairSystemMetrics} in
+  \fpath{src/core/character/}; independent linear-light hair colour;
+  continuous vellus/terminal blend; 20 regional domains mapped onto existing
+  CharacterRegion/appendage ids; equal/valid/hash/JSON contracts.
+\item Deterministic variation: seeded SplitMix64/xoshiro256** streams per
+  domain, stable per-character hair seed derived in
+  \code{IndividualVariationGenerator} from an independent salt/substream, no
+  global/time/frame/camera/GPU state, no ANSUR/population/ethnicity hair
+  presets or invented statistics.
+\item Geometry: \code{CharacterHairStrand}, \code{CharacterHairGpuHeader},
+  \code{CharacterHairGpuBuffer} and \code{CharacterHairSystem}; R2
+  low-discrepancy surface sampling and merged-skin root/mid/tip projection;
+  bone-rest-frame pose-stable placement; scalp hairline/temporal recession/
+  crown/sideburn continuity; eyebrow/eyelash preservation; body regional
+  coverage; hairless palms/soles.
+\item Compact GPU representation and shader: version-1 hair block after the
+  unchanged skin sidecar (8-vec4 header + 6-vec4/96\,B strands + 4-vec4/64\,B
+  BVH nodes; 8192-strand/1,835,072\,B peak cap), analytic tapered-capsule
+  segment intersection with BVH pruning, directional dual-lobe fibre specular,
+  root-tip variation, hair transmission, shared pigment use by cap/brows/lashes
+  and distance LOD.
+\item Persistence schema 5: \code{migrateV4ToV5()} and complete missing/1/2/3/
+  4 chains, canonical JSON/hash v5, failure atomicity, neutral legacy hair
+  defaults, unchanged Task 04 skin migration semantics.
+\item Studio: appended 27th Hair Editor section, all scalp/fibre/pigmentation/
+  facial/body controls, existing brow/lash reuse, derived fibre/GPU/LOD
+  readouts, incremental \code{commitHairMaterialEdit()} path, six appended
+  diagnostic modes (211 modes total).
+\item Validation: new 120-check CPU/geometry/GPU-layout/shader suite, all
+  affected regression suites, \code{make -j8 debug} zero new task warnings,
+  shader SPIR-V validation, \code{make docs}, Maximum-mode visual captures and
+  contact sheets under \fpath{logs/human-hair-system/visual/}, and measured
+  CPU/GPU performance/memory.
+\end{enumerate}
+
+\paragraph{Strict non-goals preserved.}
+No ethnicity/race hair presets, classification, inference or invented
+population hair statistics; no skin chromophore reuse as hair pigment; Task 04
+skin model unchanged; no duplicate eyebrow/eyelash generators; no second
+character renderer/pipeline/descriptor system/material framework; no conversion
+of every strand into ordinary analytic SDF primitives; no breaking scalp
+cap/facial geometry; no change to the 192\,B body record or 286-word v3 skin
+sidecar; no enum or CharacterRegion renumbering; no nondeterministic/unbounded
+allocation; no uncontrolled transparent overdraw; no placeholders/partial
+prototype.
+
+\section{Architecture decision and alternatives}
+\label{sec:architecture}
+
+The three options evaluated against the actual ray-marched renderer were:
+(a) one or more ordinary analytic SDF primitives per strand; (b) a separate
+compact GPU strand buffer rendered by a new pass; and (c) hybrid: preserve the
+existing SDF scalp cap/brow/lash geometry and append a compact IEEE-friendly
+strand+BVH block to the existing character word buffer, rendered inside the
+existing octree dynamic-SDF trace/shade path.
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}p{2.3cm}YYY@{}}
+\toprule
+Criterion & Analytic SDF per strand & Separate strand buffer/renderer & Hybrid cap + compact block (chosen) \\
+\midrule
+CPU generation & 112\,B primitive + segments + BVH per fibre; 8k fibres exceed 2--3 MiB and rebuild combined BVH & new generator/upload/lifecycle & fixed 96\,B fibre + 64\,B BVH node (6/4 vec4), 8192 cap/1.83 MB peak, bounded pack \\
+GPU/ray cost & every sphere-trace step evaluates strand SDFs, gradients, shadows and combined-field groups & additional pipeline/descriptor/render pass & BVH only for character intervals; analytic ray vs tapered capsule; no combined-field growth; far LOD skips block \\
+Shadows & free but cost multiplies every shadow/reflection march step & duplicate shadow integration & existing \code{rmDynamicOccluded} tests hair BVH; far cap SDF shadow remains; near/medium self-shadow \\
+Rebuild/LOD & full primitive/field rebuild & separate rebuild lifecycle & hair-only word rewrite in place; cap reshape via existing builder; medium clump/far cap transitions \\
+Contracts & changes combined field/layout/192B risk & new descriptor/binding/renderer & preserves 192\,B body, 286-word sidecar, nail offset, binding-7 capacity, existing pipelines; only appends after sidecar and derives offset as \code{skinOffset+286} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Decision.}
+Ordinary SDF-per-strand was rejected because dense scalp/beard/body hair would
+inflate combined-field word/BVH/raymarch/gradient/shadow cost and couple hair
+to skin evaluation. A separate renderer/buffer/descriptor was rejected to honour
+the single existing character renderer and descriptor contracts. The chosen
+hybrid stores a bounded compact strand/BVH block in the existing binding-7 word
+buffer immediately after the untouched v3 skin sidecar, is validated against
+\code{rmDynParams.z}, and is consumed by the existing trace/shade shader while
+the existing cap/brow/lash SDF geometry provides far-LOD coverage and facial
+integration. No new pipeline, descriptor, binding or material framework exists.
+
+\section{Biological and authoring data model}
+\label{sec:model}
+
+\subsection{Units, ranges and distinctions}
+\code{HairBiologyProfile} is owned by \code{CharacterAnatomyProfile::hair} and
+serialized as the dedicated \code{hair} block; it does not overload
+\code{SkinParameters} or \code{FacialParameters}. Physical units are explicit:
+fibre shaft diameter in micrometres (15--140\,\textmu m, default 70),
+terminal scalp length in millimetres (0.5--400\,mm, default 22), beard/
+moustache/body lengths in millimetres (0.3--80\,mm; defaults 8/6/11), explicit
+curl radius in millimetres (3--500\,mm, default 45) with curl amount
+(0--1) controlling curvature $= \text{curlAmount}/\text{curlRadius}$, waviness
+(0--1, independent sinusoidal component), taper as tip/root radius ratio
+(0.05--0.95, default 0.35), inclination relative to surface normal
+(0--88$^\circ$, default 58$^\circ$), local growth direction bias (--1..1),
+roughness (0--1), directional specular strength (0--1), clumping, asymmetry,
+per-strand variation, continuous vellus fraction (0--1), variation intensity
+and stable 64-bit seed + algorithm version 1. Scalp grooming exposes density,
+length, hairline height (0--1), temporal recession, crown coverage, sideburn
+length and hairline shape; facial grooming exposes beard/moustache lengths and
+trim neatness; 20 stable \code{HairDomain} entries carry density, length,
+diameter, curl, eumelanin/pheomelanin/pigmentation-grey scales.
+
+Follicle, fibre, pigmentation, regional distribution, scalp, facial, body,
+grooming and individual variation stay distinct: follicle placement is
+geometry-only surface sampling; fibre properties are shaft controls; hair
+pigmentation is independent of Task 04 skin chromophores; regional domains are
+a documented refinement of existing CharacterRegion/appendage ids (not a
+parallel anatomical region system); grooming modifies length/curl/waviness/
+clumping; individual variation uses the existing DeterministicPrng framework
+with an independent substream. Vellus-like and terminal-like fibres emerge
+continuously by interpolating diameter (20\,\textmu m vellus basis to terminal),
+length (2.4\,mm basis to terminal) and pigmentation dilution by the continuous
+terminalisation factor; there is no binary fibre-type switch.
+
+\subsection{Independent hair pigmentation}
+\code{HairPigmentation} stores eumelanin and pheomelanin controls
+(0--1.5, relative artistic optical loads, not molar concentrations),
+grey/white fibre fraction, fibre-to-fibre variation and regional variation.
+Its linear-light reduced optical response is
+\begin{equation}
+\mathbf{a} = e\,(1.55,2.10,2.60) + p\,(0.52,0.92,1.95),\qquad
+\mathbf{c} = (0.64,0.58,0.50)\odot e^{-\mathbf{a}},
+\end{equation}
+blended toward a melanin-free grey/white keratin scatter
+$(0.34,0.33,0.31)$ by grey fraction and bounded luminance tone
+$0.84+0.32t$, clamped to $[0,1]$ linear RGB. There is no gamma-space
+absorption; display sRGB is derived only for swatches/readouts. The exact
+constants are mirrored in \code{rmCharHairLinearColor} and pinned by tests.
+Hair and skin are independent in both directions: skin edits cannot alter hair
+pigmentation and hair edits cannot alter Task 04 chromophores.
+
+\subsection{References and provenance}
+No hair population dataset is bundled in the repository (ANSUR II contains
+anthropometric measurements only, no hair morphology/colour). No cohort,
+population, race/ethnicity or invented statistical distribution is used.
+Defaults are neutral deterministic anatomical authoring values chosen to match
+the calibrated 1.75\,m character scale and standard qualitative hair anatomy
+(terminal scalp shafts tens of micrometres in diameter, vellus fibres finer/
+shorter/paler, scalp hairline/temporal recession/crown/occipital topology,
+beard/moustache/chin/jaw/cheek and regional body-hair patterning, palms and
+soles hairless). Individual variation is explicit per-character seeded
+procedural variation, not a measured population model. All population-related
+coverage entries are marked Unsupported with explanatory notes.
+
+\section{Deterministic variation and follicle placement}
+\label{sec:geometry}
+
+\code{CharacterHairSystem::generate} consumes the visible posed epidermis
+primitives (outer \code{SkinEpidermis} layer/style) and the
+\code{CharacterSkeleton}/\code{SkeletonPose}. Placement is surface-based, not
+world-grid-based: each primitive contributes a bounded candidate count from its
+actual surface area and samples it with an R2 low-discrepancy sequence shifted
+by a deterministic per-primitive seed phase, while acceptance, jitter-free
+property draws and per-domain variation use per-domain SplitMix64/xoshiro256**
+streams seeded from \code{profile.hair.seed}. Each candidate is mapped back to
+its owning bone rest frame, classified by anatomical rest-space masks, accepted
+within per-domain caps scaled to the global 8192 bound, and projected onto the
+merged outer skin+hair-cap union (rest-space and posed-space validation) so
+overlapping torso/limb/face primitives, the existing far-LOD scalp cap,
+ear/finger concavities and neighbouring digits never leave roots hidden inside
+or floating over the visible surface; mid/tip points that would re-enter the
+union are pushed clear along the local SDF gradient (up to three iterations) or
+rejected. The resulting roots/mid/tip/normal are transformed into posed space
+by the same bone delta as SDF primitives, making placement stable and L/R
+mirrored under pose deformation. Roots are embedded slightly below the surface;
+growth direction is constructed from the local surface tangent flow (scalp
+crown whorl with lateral part sweep/outward-down flow, facial downward/lateral,
+body gravity/outward), inclination relative to outward normal, clumping field
+and per-strand variation. The two-segment path is a quadratic Bezier: a short
+root-tangent exit followed by a gravity/anatomical-flow drape direction, so
+short hair keeps its exit angle while long hair bends downward instead of
+radiating outward as spikes; curl is a smooth circular-arc deflection with
+turning angle
+$\text{curlAmount}\cdot\text{curlScale}\cdot L/\text{curlRadius}$, followed
+by an independent waviness displacement perpendicular to the bend plane.
+Thresholds are smoothstepped across hairline/recession/crown/sideburn/facial/
+body masks, with hairlineShape raising the temples and lowering the central
+forelock; boundary continuity is checked in tests and visual captures.
+
+\paragraph{Scalp cap and hairline.}
+The existing nine-lobe SDF scalp cap is retained as far-LOD coverage/underlay
+and continuously extended by the profile hairline height, temporal recession,
+crown coverage, sideburn length, hairline shape and asymmetry controls; neutral
+defaults preserve historical bounds/continuity. Scalp roots are sampled on the
+actual Head epidermis and then projected onto the merged skin+cap outer surface
+with a continuous hairline mask (frontal/temporal/vertex/crown/occipital
+domains, temporal recession, M-shaped shape control, asymmetry and crown/
+occipital coverage), so the detailed fibres emerge from the visible hair
+surface and share the same anatomical hairline field.
+
+\paragraph{Facial hair and preserved brows/lashes.}
+Beard, moustache, chin, jaw, cheek and sideburn roots are classified by
+normalized head/face coordinates on actual Face/Mouth epidermis primitives
+(nose, eyes, ears and lip/mucosa primitives excluded from sampling; ears/nose
+still included in the merged skin projection obstacle union), with grooming
+trim neatness reducing length variance/curl/waviness/clumping and regional
+density/length controls. Existing eyebrow and eyelash SDF generators are
+preserved unchanged (no duplicate compact fibre strands are emitted for those
+domains); their material branches use the shared hair pigmentation block and
+remain tested by the existing anatomy/eyelid contracts.
+
+\paragraph{Body distribution and hairless regions.}
+Chest/abdomen/back/upper arms/forearms/legs/dorsal hands/dorsal feet use
+existing CharacterRegion primitives with smooth anatomical density modulations
+(sternal/pectoral, midline abdominal, upper back, distal forearm, lower leg,
+sparse dorsal extremities), regional densities/scales and non-uniform
+distribution. Palmar hand normal masks and plantar sole normal masks are
+explicitly rejected; no hair is generated on palms/soles, and dorsal
+hand/foot regions are checked to lie on the correct anatomical side.
+
+\section{Compact GPU fibre representation}
+\label{sec:gpu}
+
+The hair block is appended immediately after the unchanged 286-word
+(4,576\,B) version-3 \code{CharacterSkinGpuSidecar} in set-2 binding-7
+\code{rmCharWords}. Its offset is derived as \code{skinWordOffset + 286}
+(\code{cutMax.z} continues to store the skin offset only). No descriptor,
+binding or pipeline is added; \code{DynamicSdfParamsGpu.counts.z} already
+uploads the complete word count. All words are vec4 (16\,B) std430-friendly
+with no padding.
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{1.4cm}p{1.2cm}p{10.9cm}@{}}
+\toprule
+Region & Size & Fields / offsets \\
+\midrule
+Header & 8 vec4 @0 (128\,B) &
+[0] version=1, headerWords=8, strandWords=6, nodeWords=4;
+[1] totalWords, strandOffset=8, strandCount, nodeOffset;
+[2] nodeCount, rootNode, flags(bit0 visible), diagnosticMode 0..6;
+[3] eumelanin, pheomelanin, greyWhiteFraction, fibreVariation;
+[4] roughness, specularStrength, clumping, asymmetry;
+[5] curlRadiusMm, waviness, taper, inclinationDegrees;
+[6] nearLodDistanceM, mediumLodDistanceM, farLodDistanceM, densityScale;
+[7] minRenderRadiusMicrometres, capBlend, hairlineHeight, temporalRecession. \\
+Strand & 6 vec4 @8, 96\,B each &
+root.xyz/rootRadius; mid.xyz/midRadius; tip.xyz/tipRadius;
+rootNormal.xyz + packed meta bits as IEEE float bits;
+eumelanin/pheomelanin/greyWhite/tone;
+curlRadiusMm/waviness/roughness/specularStrength. Meta bits:
+domain 5 bits (0..4), material style 6 bits (5..10), clump 7 bits
+(11..17), asymmetry 7 bits (18..24), variant rank 7 bits (25..31). \\
+BVH node & 4 vec4 @nodeOffset, 64\,B each &
+boundsMin.xyz + leftChild (internal) or startStrand (leaf);
+boundsMax.xyz + rightChild or strandCount;
+isLeaf/startStrand/strandCount/maxRadius; reserved zeros. \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Total words are $8+6N+4M$ with $M\le 2N-1$; structural peak capacity is 8192
+strands and 114,692 vec4 = 1,835,072\,B. \code{append()} also receives the
+renderer's absolute word capacity \code{kCharacterSdfMaxWords=262144} (4 MiB)
+and deterministically shrinks the strand prefix to fit; invalid/non-finite/
+degenerate strands are skipped; a failed header allocation leaves the vector
+untouched. Upload uses the existing character word buffer snapshot path;
+material-only changes rewrite the block in place (or rebuild the word vector
+for multi-character fallback) without touching SDF geometry or skin sidecar.
+
+\section{Hair shading, material and LOD}
+\label{sec:shading}
+
+\paragraph{Shader decoding and shading.}
+\code{rmCharHairRead} validates version, stride constants, exact offsets/
+totalWords, \code{base+totalWords<=rmDynParams.z}, strand count $\le8192$,
+node count $\le2N$, visibility and root before any indexed access; malformed/
+truncated/legacy blocks fall back to cap-only shading. The trace's
+\code{rmCharHairIntersect} traverses the compact AABB BVH (box pruning against
+nearest hit) only inside the character field body interval and tests two
+analytic tapered-capsule segments per fibre using a quadratic infinite-cone
+side solve with endpoint sphere caps and a distance-aware minimum render radius
+for subpixel fibres (the angular pixel footprint is recovered from adjacent
+inverse-view-projection rays so steep/top-down cameras do not inflate fibre
+widths through the view-rotation term in \code{viewProjection[1][1]}). Hair hits return \code{RM_CHAR_HAIR_MATERIAL_FLAG |
+strandIndex} and can replace the SDF hit when closer; shadow rays also test the
+hair BVH. Shading (within the existing \code{rmShadeDynamicHit} and
+\code{CharacterMaterialStyle::Hair} family) computes the fibre tangent and
+root-tip fraction from the strand polyline, evaluates the shared linear-light
+pigment colour, applies root darkening/tip lightening and dual-lobe
+Kajiya-Kay-style $\sin(T,H)$ tangent highlights plus restrained backlit
+subsurface/transmission and scene directional/point/moon lighting/shadows.
+The existing SDF cap and eyebrows use the shared hair header pigment with
+coherent fibre/clump variation and directional sheen; existing eyelashes use
+the shared hair pigment in their existing warm dark-brown fibre branch. No
+plastic isotropic highlight, gamma-space pigment absorption or skin
+chromophore reuse is present.
+
+\paragraph{Distance-aware LOD.}
+Three stable regimes are driven by camera distance to the character bounds and
+broadcast by the existing shader camera ray:
+near ($<0.90$\,m) renders detailed two-segment curved fibres with full
+directional shading and hair self-shadow; medium ($0.90$--$3.20$\,m) groups
+midpoints toward the root-tip chord, widens effective coverage, simplifies
+shading and reduces fibre detail; far ($>3.20$\,m) skips the hair block and
+uses the compact existing scalp SDF cap (with matching hairline/colour) as
+coverage. Transitions use smoothstep-controlled clump/radius blending and
+gradual far fade so no popping/gaps/silhouette jumps are introduced; there is
+no independent camera or visibility system. Six appended diagnostic modes
+(\code{hair-density}, \code{hair-direction}, \code{hair-roots},
+\code{hair-pigment}, \code{hairline-coverage}, \code{hair-lod}; ids appended
+after \code{skin-carotenoid}, 211 modes total) visualize coverage, tangent
+direction, root proximity, pigment channels, hairline coverage and near/
+medium/far LOD on cap and fibres.
+
+\section{Schema-5 persistence and migration}
+\label{sec:schema}
+
+\code{CharacterAnatomySchema::kCurrentVersion = 5}, supported range
+$[1,5]$. \code{migrateV4ToV5()} validates schema-4 region/generation/
+pigmentation shapes, copies every schema-4 member unchanged, stamps version 5
+and installs the neutral deterministic \code{HairBiologyProfile} JSON.
+\code{migrateToCurrent()} explicitly chains missing/1 $\to 2 \to 3 \to 4 \to 5$,
+2 $\to 3 \to 4 \to 5$, 3 $\to 4 \to 5$ and 4 $\to 5$; versions newer than 5 are
+rejected before interpretation with output untouched on failure. Task 04 skin
+migration semantics (v1$\to$2 positional regions to keyed object, v2$\to$3
+neutral generation metadata, v3$\to$4 legacy-pinned chromophore block) are
+unchanged. Legacy profiles/scenes receive neutral deterministic hair defaults
+while preserving legacy skin/face/skeleton/generation values. The canonical
+JSON includes every persistent hair field, all 20 regional arrays in stable
+domain order and the exact decimal-string seed; the content hash domain is
+\code{vulkan-engine.anatomy-profile.v5}. Malformed/non-finite/out-of-range hair
+data fails atomically; missing hair in schema 5 gets the same deterministic
+defaults; repeated load/save/canonical JSON/content hash are byte-stable.
+
+\section{Human Character Studio Hair Editor}
+\label{sec:studio}
+
+The existing Human Character Studio widget appends a 27th non-tabbed
+\emph{Hair Editor} section (all existing section indices preserved): hair
+diagnostic mode combo with channel legend; scalp density/length/hairline
+height/temporal recession/crown coverage/sideburn length/hairline shape/
+asymmetry controls; fibre diameter/curl radius/curl amount/waviness/taper/
+inclination/growth bias/roughness/specular/clumping/per-strand variation/
+vellus fraction/variation intensity/stable seed readout; independent hair
+eumelanin/pheomelanin/grey/colour variation/regional variation sliders and
+derived linear/sRGB pigment swatch; facial beard/moustache/grooming/body length
+and all regional density controls; existing eyebrow/eyelash controls reused
+without duplicate generators; per-domain length/diameter/curl/eumelanin/
+pheomelanin/grey scale selector; and derived readouts for estimated regional
+strand counts, average diameter/length, effective pigment, current GPU block
+strands/BVH nodes/bytes/peak capacity, LOD thresholds/current editor label and
+measured build/incremental update counters. Pure hair material/fibre edits use
+\code{commitHairMaterialEdit()}, which regenerates the compact block from the
+current posed deformer primitives and rewrites only appended hair words in
+place (preserving geometry words, 192\,B body, skin sidecar and nail frames);
+scalp cap-shape and facial brow/lash geometry edits use the existing
+\code{commitAnatomyEdit()} dirty-region/deformer path.
+
+\section{Tests, validation and Maximum visual evidence}
+\label{sec:validation}
+
+\subsection{Automated CPU, geometry, GPU-packing and shader tests}
+All task suites pass with zero failures. Logs are stored under
+\fpath{logs/human-hair-system/tests/}; the measured CPU/pack metrics are also
+archived under \fpath{logs/human-hair-system/perf/}.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}p{2.3cm}Y@{}}
+\toprule
+Suite / check & Result & Coverage \\
+\midrule
+\code{test_human_hair_system.sh} & \textbf{120 / 0} & validated \code{HairBiologyProfile}, independent linear-light \code{HairPigmentation}, schema-5 explicit/full-chain migration/future rejection/atomicity/hash sensitivity/legacy compatibility, independent variation substream, surface placement and merged skin+cap attachment, hairless palms/soles, scalp/facial/body domains, preserved brow/lash geometry, fibre controls, pose/L-R stability, bounded worst-case allocation, GPU header/strand/node layout + CPU decode parity, BVH bounds, capacity truncation/invalid/non-finite rejection/no-OOB, Task 04 192\,B/286-word/descriptor preservation, appended diagnostics (211 modes), shader/Studio/controller contracts \\
+\code{test_human_anatomy_persistence.sh} & \textbf{490 / 0} & schema 5, v1--v5 migrations, canonical JSON/content hash, saved characters, unchanged Task 04 sidecar layout \\
+\code{test_human_dermatological_pigmentation.sh} & \textbf{91 / 0} & Task 04 skin chromophore regression \\
+\code{test_human_population_variation.sh} & \textbf{261 / 0} & Task 03 variation and independent hair substream checks \\
+\code{test_human_integumentary_system.sh} & \textbf{33 / 0} & Task 13 integumentary regression \\
+\code{test_human_anatomy.sh} & \textbf{3185 / 0} & full multilayer anatomy contract \\
+\code{test_human_anatomy_validation.sh} & \textbf{2427 / 0} & validation scene, 288 views, camera/pose/project contracts \\
+\code{test_human_character.sh} & \textbf{2050 / 0} & Human Character Studio foundation/animation contract \\
+\code{test_scene_documents.sh} & \textbf{436 / 0} & scene-document compatibility \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\code{make -j8 debug} succeeds with zero warnings (build log archived at
+\fpath{logs/human-hair-system/build.log}). All 89 compiled shader modules pass
+\code{spirv-val --target-env vulkan1.3} (0 failures,
+\fpath{logs/human-hair-system/shader_validation_summary.log}); the compact
+character module is
+\fpath{bin/shaders/renderer/octree/OctreeRaymarchShadeFlatCharacter.frag.spv}.
+
+\subsection{Maximum visual evidence and inspection}
+Maximum-mode captures (\code{VULKAN_GRAPHICS_QUALITY=maximum},
+1280$\times$720, actual generated anatomy and Vulkan renderer) comprise the
+40-frame hair matrix in \fpath{logs/human-hair-system/visual/sweep_batches/}
+(batches \code{0-10}, \code{10-20}, \code{20-30}, \code{30-40}, each with its
+own \code{run.log}, \code{manifest.json} and saved \code{.vkanim} project) plus
+four contact sheets under
+\fpath{logs/human-hair-system/visual/contact_sheets/sheet_00-09.png} through
+\code{sheet_30-39.png}, an index \fpath{frame_index.json} and
+\fpath{logs/human-hair-system/visual/INSPECTION_NOTES.md}. The matrix covers
+neutral front/profile, dense straight short/long, wavy, curly, cropped, long,
+high hairline, temporal recession, crown thinning, long sideburns,
+sparse/dense/groomed beard, moustache, existing eyebrow/eyelash sparse/dense,
+sparse/dense regional body hair (chest/arm/leg), dark/light/red-yellow/grey
+pigmentation, high natural variation, animated head-turn pose, near/medium/far
+LOD views and all six diagnostic modes. Logs contain no validation errors;
+all 40 frames completed in four cache/device-reset-safe batches.
+The reviewed captures show: coherent scalp hairline with separated central
+forelock and temples; dense straight long hair draping as a curtain instead
+of radial spikes; readable wavy/curly silhouettes; layered beard/moustache and
+regional body hair (chest denser than sparse; forearm and lower-leg strands
+visible); independent dark/light/red-yellow/grey palettes with matching
+cap/brow/lash material; preserved sparse/dense brow and lash geometry;
+pose-stable head-turn placement; far-LOD cap coverage with individual strands
+retained at near/medium distances; and distinct unlit diagnostic channels
+(density/direction/roots/pigment/hairline/LOD). Instrumented checks also
+exposed and fixed three defects before the final capture set: scalp roots had
+been sampled under the SDF cap (fixed by outer skin+cap projection), strong
+curl/long-hair paths initially radiated outward (fixed with the curved drape
+path), and the view-rotation term in \code{viewProjection[1][1]} inflated fibre
+widths on top-down cameras (fixed with inverse-VP pixel-angle recovery).
+Remaining visual limitations are stated in Section~\ref{sec:limitations}:
+crown view uses a thinned profile to keep the top-down mat legible, extreme
+existing-eyelash macro density is capped at the safe validation values, and
+the neutral short style reads stylised rather than photograph-real.
+
+\section{Measured performance and memory}
+\label{sec:performance}
+
+\subsection{CPU generation, packing and memory}
+Three runs of the dedicated CPU suite binary measured (median and range):
+default profile generation 303.9\,ms (281.3--321.4\,ms) for 6,593 strands
+(5,988 scalp, 462 facial, 797 body), 55,946 vec4 = 895,136\,B with 4,095 BVH
+nodes; dense worst-profile generation 557.0\,ms (479.7--560.1\,ms) for 7,030
+strands, 58,568 vec4 = 937,088\,B; pack/upload preparation 3.3\,ms
+(3.3--3.8\,ms). The structural worst-case capacity is 8,192 strands,
+$8+8{,}192\cdot6+(2\cdot8{,}192-1)\cdot4=114{,}692$ vec4 = 1,835,072\,B.
+The profile readout estimates 7,247 strands / 1,159,712\,B (1,152\,B per
+100 strands) at defaults; each strand record is 96\,B plus about 40\,B of
+4-vec4 BVH node share for the balanced tree (13.6\% tree overhead), within
+the existing 4\,MiB binding-7 character word buffer. Generation cost grew from
+the pre-hair baseline because root/mid/tip now project and clear against the
+merged skin+cap SDF union; it remains bounded and deterministic.
+Raw logs: \fpath{logs/human-hair-system/perf/hair_cpu_runs.log}.
+
+\subsection{GPU near/medium/far, shadows, dense cases and cap baseline}
+The GPU benchmark uses the real \code{human_anatomy_validation} scene at
+1280$\times$720 Maximum quality with shadows enabled in all runs, 3 steady
+frames per process, two independent process runs per scenario (16 runs total).
+All GPU-frame values below are mean\,ms over runs with observed run range in
+brackets; all timings include the unchanged Task 04 skin traversal/shading
+and the full scene, so absolute values are dominated by the existing
+raymarcher and are sensitive to host load (another concurrent agent build).
+Protocol and raw logs are in \fpath{logs/human-hair-system/perf/}.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}p{3.1cm}p{1.5cm}YYYY@{}}
+\toprule
+Scenario (2 runs) & GPU mean [range] & Traversal & Solid shade & CPU update & CPU record \\
+\midrule
+Cap baseline near (\code{HAIR_OFF}) & 1697 [1687--1708] & 1385 & 309 & 0.93 & 6.68 \\
+Default near & 1769 [1732--1805] & 1398 & 349 & 0.49 & 2.85 \\
+Cap baseline medium & 671 [669--673] & 538 & 111 & 0.91 & 6.00 \\
+Default medium & 657 [638--675] & 529 & 115 & 0.54 & 2.97 \\
+Default far & 604 [574--634] & 462 & 112 & 0.48 & 2.68 \\
+Dense scalp 120\,mm & 1687 [1673--1701] & 1338 & 315 & 0.48 & 3.04 \\
+Dense facial 24\,mm & 3746 [3720--3773] & 2943 & 790 & 0.51 & 3.76 \\
+Combined dense medium & 700 [697--704] & 539 & 138 & 0.50 & 2.55 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Relative to the cap-only baseline at the same camera, default near hair adds
+4.2\% mean GPU frame time (solid shading +12.9\%, traversal +0.9\%); default
+medium is within run noise (--2.1\% mean, solid shade +4.4\%); the combined
+dense scalp+beard+body profile adds 4.4\% at medium (solid shade +24.8\%,
+traversal +0.2\%). Far view skips the compact block and runs the cap-only
+path. Dense facial close-up is the worst observed case: 3.75\,s/frame because
+thousands of 24\,mm beard fibres fill the macro frame and both their
+intersection traversal and fibre shading dominate; dense scalp at 120\,mm
+remains comparable to the default near frame at a different camera. The CPU
+record time is lower on hair-enabled runs because override commits and frame
+setup path differ slightly across runs, not because of a rendering shortcut;
+the full logs show identical pipeline/scene setup and validation-clean
+execution. No GPU frame-time claims are made from differences smaller than
+the observed host-run variability; the near and dense-facial deltas exceed the
+repeated-run spread, while the medium default difference is explicitly
+reported as noise-level.
+
+
+\section{Known limitations and unsupported biology}
+\label{sec:limitations}
+
+\begin{itemize}
+\item Hair is a deterministic procedural approximation: fibres are two-segment
+  curved tapered capsules, clumps are a procedural direction/geometry bias, and
+  there is no strand--strand collision, combing/dynamics, fluid interaction,
+  explicit medulla/cuticle scale structure or physically integrated multiple
+  scattering. It is not a measured population hair model and has no
+  race/ethnicity/age/sex inference or ANSUR hair statistics.
+\item Shaft diameter/length/curl/waviness/taper/pigmentation values are
+  authoring controls with documented ranges; vellus/terminal transition is a
+  continuous interpolation of artistic fibre properties, not a validated
+  histological classification.
+\item Follicle distribution is surface-sampled low-discrepancy placement with
+  bounded caps and merged-skin projection; individual real follicular unit
+  geometry beyond the anatomical masks is not simulated (no explicit hair
+  follicle openings in skin SDF beyond existing procedural pores).
+\item The compact BVH/strand block is bounded to 8192 strands and 4 MiB
+  binding-7 capacity; dense worst-case profiles are deterministically truncated
+  rather than allocated without bound. Far LOD uses the existing SDF cap and
+  therefore cannot show individual long strands beyond 3.2\,m.
+\item Existing eyebrows/eyelashes remain swept SDF fibres with their original
+  geometry controls; hair profile integration is material/pigmentation shared
+  header, not a replacement generator. Scalp/beard roots use authored anatomical
+  zones over actual surface primitives, not a facial-landmark inverse-UV
+  parameterization.
+\item On the reference RADV Mesa 25.2.8 host, ACO cold compilation of the full
+  static solid-shade flat module (even with debug OpNames stripped) exceeds the
+  driver's compiler memory budget and SIGSEGVs before any hair code executes.
+  Human/anatomy validation therefore auto-selects the compact character flat
+  module (\code{OctreeRaymarchShadeFlatCharacter.frag.spv};
+  \code{-DOCTREE_CHARACTER_COMPACT_SHADE}), which preserves the entire dynamic
+  character/hair/skin path and replaces only the non-character dynamic bodies and
+  static material graph with a compact Lambert/sky response. Standard
+  non-character scenes keep the unchanged full flat/procedural/compressed
+  modules; \code{VULKAN_OCTREE_COMPACT_CHARACTER_SHADE=0} opts out. This is a
+  driver cold-compile limitation, not a runtime correctness dependency.
+\item No transparent/dithered hair overdraw/alpha blending is used; hair
+  slivers use bounded tapered geometry with distance-aware minimum render
+  radius (recovered from inverse-view-projection rays so top-down cameras are
+  stable), so extremely close-up subpixel fibre coverage remains an
+  approximation rather than physically exact hair scattering.
+\item The existing procedural eyelash SDF generator is extremely expensive at
+  the extreme macro `closeup-eyelash` camera when its density is pushed toward
+  its maximum: in the compact validation run a 0.6/0.35 upper/lower density
+  profile could exceed the RADV GPU watchdog timeout during the combined-field
+  march. The validation dense-lash frame therefore uses 0.28/0.12 (about
+  2.8x the sparse 0.10/0.04 frame) so the full 40-frame suite completes cleanly;
+  the hair system itself does not add or replace eyelash SDF primitives.
+\end{itemize}
+
+\section{Future work}
+\label{sec:future}
+
+Separate future tasks could add a real public hair morphology/pigmentation
+dataset with explicit provenance/cohort/licence to replace neutral defaults,
+per-follicle/pore skin integration, dual-scattering/Kajiya-Kay--Marschner
+multi-lobe shading, explicit combing/physics or groom layers, higher-capacity
+tiled strand acceleration or mesh/ribbon representation with measured cost
+comparisons, and optional export/import of hair groom presets—always preserving
+schema migration, determinism, the existing renderer contracts and the strict
+non-goals above.
+
+\end{document}

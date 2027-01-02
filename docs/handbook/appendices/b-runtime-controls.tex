@@ -474,3 +474,33 @@ Maximum-quality verification uses existing
 \fpath{scripts/test_insect_ecology.sh},
 \fpath{scripts/bench_insect_ecology.sh} and
 \fpath{scripts/generate_insect_ecology_maps.sh}.
+
+
+\paragraph{Task 05 hair validation controls.}
+\code{VULKAN_OCTREE_COMPACT_CHARACTER_SHADE} (default on for human/anatomy startup
+controls; set \code{0} to force the standard flat module) selects the RADV
+ACO-safe compact character flat shading module
+(\code{OctreeRaymarchShadeFlatCharacter.frag.spv}; full dynamic character field,
+Task 04 skin sidecar and Task 05 hair block/BVH retained, non-character dynamic
+bodies and heavy static material graph compiled out).
+\code{VULKAN_HUMAN_ANATOMY_SWEEP=hair_} selects the appended deterministic hair
+matrix (neutral/dense straight short+long/wavy/curly/short/long/hairline high/
+temporal recession/crown thin/sideburns long/beard sparse+dense+groomed/
+moustache/eyebrow+eyelash sparse+dense/body sparse+dense+arm+leg/dark/light/
+red-yellow/grey/variation/head-turn/near+medium+far LOD/occipital/6 hair
+diagnostics) in the existing \code{human_anatomy_validation} offline project.
+\code{VULKAN_HUMAN_ANATOMY_MODE=hair-density|hair-direction|hair-roots|hair-pigment|hairline-coverage|hair-lod}
+selects the six appended hair diagnostics interactively (211 visualization
+modes total). Hair-only edits in Studio and \code{commitHairMaterialEdit()}
+rewrite the appended binding-7 hair block in place; the 192 B
+\code{DynamicSdfBodyGpu}, Task 04 286-word v3 skin sidecar, nail frames at word
+152, combined-field packing, \code{kCharacterSdfMaxWords=262144} and existing
+descriptor bindings are unchanged. Maximum captures require
+\code{VULKAN_GRAPHICS_QUALITY=maximum}; evidence is stored under
+\fpath{logs/human-hair-system/}. Capture/benchmark hair overrides
+\code{VULKAN_HUMAN_ANATOMY_HAIR_OFF}, \code{HAIR_DENSITY},
+\code{HAIR_LENGTH_MM}, \code{HAIR_CURL_AMOUNT},
+\code{HAIR_CURL_RADIUS_MM}, \code{HAIR_BEARD_LENGTH_MM} and
+\code{HAIR_BODY_LENGTH_MM} (prefixed \code{VULKAN_HUMAN_ANATOMY_}) edit the
+hair profile and commit through \code{commitHairMaterialEdit()} without an
+anatomy rebuild.

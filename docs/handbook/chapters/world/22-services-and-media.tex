@@ -1670,3 +1670,35 @@ timeline export still uses the active sequence's render settings while
 individual sequences export through their own local-timeline MP4 path, paused
 interactive presentation during capture, manifest-based frame caching, and rare
 sparse sub-pixel silhouette scheduling noise.
+
+
+\paragraph{Task 05 human hair biology and procedural hair system.}
+The Human Character Studio adds a dedicated schema-5 \code{HairBiologyProfile}
+under \code{anatomy.hair} (independent from Task 04 skin chromophores and
+existing facial brow/lash controls): 20 stable hair domains mapping existing
+\code{CharacterRegion}/appendage ids (palms/plantar soles hairless), explicit
+physical fibre controls (diameter \textmu m, length mm, curl radius/amount,
+independent waviness, taper, inclination, growth bias, roughness, directional
+specular, clumping, asymmetry, continuous vellus fraction), independent
+linear-light hair pigmentation (eumelanin/pheomelanin/grey-white/fibre and
+regional variation), scalp hairline/temporal-recession/crown/sideburn controls,
+facial beard/moustache/chin/jaw/cheek grooming and regional body hair, and an
+independent deterministic seed/substream. Deterministic surface sampling over
+actual posed epidermis primitives projects roots onto the merged skin union and
+generates bounded compact fibre records rendered by the existing raymarch
+renderer; existing nine-lobe scalp SDF cap, eyebrow and eyelash generators are
+preserved and extended in material/shape, never duplicated.
+\code{CharacterHairSystem} returns bounded \code{CharacterHairStrand} records;
+\code{CharacterHairGpuBuffer} packs the version-1 8-vec4 header + 6-vec4
+strands + 4-vec4 BVH block (8192-strand / 1.83 MB peak cap) after the v3 skin
+sidecar in binding 7 while preserving the 192 B body and 286-word sidecar.
+Near/medium/far LOD uses detailed curved two-segment fibres, clumped reduced
+detail, and the existing cap at distance; missing hooks cast shadows and
+backlit fibre shading. Schema 5 adds \code{migrateV4ToV5()} and complete
+missing/1/2/3/4 chains with neutral legacy hair defaults and unchanged Task 04
+skin semantics; canonical JSON/hash v5 includes every hair/seed field. The
+Studio adds a 27th \emph{Hair Editor} section with all scalp/fibre/pigmentation/
+facial/body controls, existing brow/lash controls, derived fibre/GPU/LOD
+readouts and six appended hair diagnostics (211 modes total); hair-only edits
+use incremental \code{commitHairMaterialEdit()} preserving geometry and skin
+sidecar. Report: \fpath{docs/human_hair_biology_and_procedural_hair_system.tex}.

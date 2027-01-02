@@ -296,3 +296,13 @@ experimental GPU evaluation path. \fpath{src/ui/widgets/SdfCompressionWidget.*}
 exposes per-scene selection; \fpath{docs/advanced_sdf_compression.tex} is the
 architecture report and \fpath{docs/specs/sdf_compression.md} the integration
 specification.
+
+
+Task 05 adds `HairDomain`, `HairPigmentation`, `HairBiologyProfile` and
+`HairSystemMetrics` under \fpath{src/core/character/}; `CharacterHairStrand`,
+`CharacterHairGpuHeader`, `CharacterHairGpuBuffer` and `CharacterHairSystem`
+under \fpath{src/geometry/character/}; hair block/diagnostic handling in
+\fpath{shaders/includes/octree/RaymarchDynamicSdf.glsl} and
+\fpath{RaymarchDynamicShade.glsl}; incremental controller path in
+\fpath{src/app/controllers/HumanCharacterStudioController.*}; and the 27th
+Hair Editor section in \fpath{src/ui/widgets/HumanCharacterStudioWidget.*}.

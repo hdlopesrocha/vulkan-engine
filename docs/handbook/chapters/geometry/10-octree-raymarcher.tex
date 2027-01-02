@@ -948,3 +948,36 @@ point or replace the gradient normal of a displaced/CSG field. Keeping this
 distinction clear prevents reintroducing a retired QEF payload or a second
 geometry truth.
 \end{keyidea}
+
+
+\paragraph{Task 05 compact hair fibre block.}
+The Task 05 hair system appends a version-1 bounded block after the unchanged
+286-word v3 skin sidecar inside the same set-2 binding-7 character word buffer
+(offset derived as \code{skinSidecarOffset+286}; no new descriptor, pipeline or
+renderer). The 8-vec4 header carries version/strides/total words/offsets/counts/
+root/flags/diagnostic mode/global pigment/material/shape/LOD/render/hairline
+metadata; each strand is 6 vec4 (root/mid/tip + radii, normal + packed bitfield
+domain/material/clump/asymmetry/variant rank, per-fibre pigment/tone, curl
+radius/waviness/roughness/specular); BVH nodes are 4 vec4. Capacity is bounded
+to 8192 strands (1,835,072 B peak) and truncated to the binding-7 4 MiB limit.
+\code{rmCharHairRead} validates version/layout/counts/word bounds against
+\code{rmDynParams.z} before any indexed read. The trace evaluates analytic
+tapered-capsule segments inside a BVH only for character body intervals, with
+distance-aware min render radius, medium clump midpoint/radius blend and
+far cap-only skip; hair hits use material flag \code{0x200000|strandIndex}.
+Shading adds dual-lobe tangent specular, root-to-tip colour variation, hair
+subsurface/transmission, shared linear-light hair pigmentation for strand,
+cap/brow and eyelash materials, and six unlit hair diagnostic outputs; the
+192 B body record, Task 04 sidecar layout and frozen water module remain
+unchanged. The flat human shade module strips debug OpNames in the optimizer
+to keep RADV cold-compile memory bounded; full procedural and compact-stadium
+modules preserve their live OpName symbols. On the reference RADV Mesa 25.2.8
+host the full stripped flat module still exceeds ACO cold-compile memory, so
+human/anatomy validation selects the compact character flat module
+\code{OctreeRaymarchShadeFlatCharacter.frag.spv}
+(\code{-DOCTREE_NO_PROCEDURAL_SDF -DOCTREE_CHARACTER_COMPACT_SHADE}); it keeps
+the complete dynamic character field (skin sidecar, hair block/BVH/segments,
+hair shading and diagnostics) and a compact Lambert/sky static background while
+compiling out non-character dynamic bodies and the heavy static material graph.
+The per-frame compact module selection is cleaned up in
+\code{OctreeRaymarchRenderer::cleanup()}.

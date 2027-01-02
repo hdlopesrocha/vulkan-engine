@@ -2000,3 +2000,42 @@ subject to A2 root budgets and the separate A3.1 LOD/impostor dependency.
 
 \paragraph{ADR-76 --- Earth spherical atmosphere, volumetric clouds and continuous entry (\statusCurrent).}
 \textbf{Context:} TASK 03 rendered only the global Earth surface pass; approaches from space lacked physical atmospheric limb/scattering/transmittance, planetary-scale volumetric clouds, coherent weather/illumination and deterministic Animation Lab controls. \textbf{Decision:} extend the existing Earth solid-scope pass in place with an analytic spherical atmosphere (Rayleigh/Mie/ozone/visibility haze, exponential altitude density, curved shells, double-single camera-relative geometry, adaptive view sampling and bounded sun steps, single scattering plus a bounded multiple-scattering lift), three planet-fixed spherical procedural cloud shells built from live \code{CloudSettings}/\code{CloudDynamicsSettings} + deterministic 8-state \code{EarthWeatherProfile}, cloud sunlight absorption/self-shadow/atmosphere/ambient lighting, coherent surface sun/atmosphere/cloud shadow and a procedural star/Moon background. Reuse existing \code{AtmosphereSettings}, \code{CloudSettings}, WeatherSystem/\code{.vkweather}, Animation Lab property/track and \code{.vkanim} infrastructure; no global cloud volume/cache/texture is generated or serialized. Expose \code{earth.*} deterministic tracks, optional non-default \code{EarthBodyReference.atmosphere} fields and headless env/capture hooks (including \code{VULKAN\_EARTH\_ZERO\_TERRAIN=1} isolation). \textbf{Consequences:} complete spherical atmosphere/clouds render with zero detailed terrain chunks at all tested altitudes, deterministic fixed-step sampling (no temporal history) keeps direct seek equal to playback, GPU pass measured at 17--38\,ms total (Medium budgets, 1280x720, Maximum preset) with 2\,MiB map + 2.8\,KiB UBO memory and no cloud textures; 180-check CPU/static suite and 17 Maximum captures pass validation-clean. Limits: global map is procedural geography, local octree terrain does not receive spherical atmosphere fog, cloud shapes/lighting are bounded procedural approximations and final cinematic descent/botanical destination remain TASK 05. \textbf{Evidence:} \fpath{docs/specs/earth-atmosphere-volumetric-clouds.md}, \fpath{docs/reports/earth_atmosphere_volumetric_clouds_implementation.tex}, \fpath{src/world/planetary/EarthAtmosphere*}, \fpath{src/world/planetary/EarthCloud*}, \fpath{shaders/includes/weather/EarthAtmosphere.glsl}, \fpath{shaders/includes/weather/EarthClouds.glsl}, \fpath{tests/earth_atmosphere_clouds_test.cpp}, \fpath{logs/earth-atmosphere-volumetric-clouds/}.
+
+\paragraph{ADR-77 --- Human hair biology and compact procedural hair system (Task 05; \statusCurrent).}
+\textbf{Context:} the baseline had a fixed nine-lobe SDF scalp cap, sparse
+appendage placeholders, preserved eyebrow/eyelash SDF generators, a scalar
+skin.\code{hairFollicleDensity} preview and a fixed brown hair shader branch,
+with no hair profile, pigmentation, surface follicle placement, LOD or GPU
+fibre representation. \textbf{Decision:} add a dedicated schema-5
+\code{HairBiologyProfile} under \code{anatomy.hair} independent from Task 04
+skin and facial parameters, with explicit physical fibre controls, continuous
+vellus/terminal blend, independent linear-light \code{HairPigmentation}, 20
+stable hair domains mapped onto existing CharacterRegion/appendage ids
+(palms/soles hairless), independent deterministic seed substream, and complete
+schema-5 migrations preserving Task 04 skin semantics. Generate bounded
+surface-sampled strands (\code{CharacterHairSystem}) over actual posed skin
+primitives with merged-skin projection, then pack a compact version-1 GPU block
+appended after the unchanged 286-word v3 skin sidecar in binding 7 (8-word
+header, 6-vec4/96 B strands, 4-vec4/64 B BVH nodes; 8192-strand/1.83 MB peak
+cap), rendered by the existing octree raymarch dynamic-SDF path rather than
+converting strands to ordinary SDF primitives or adding a second renderer.
+Shade through existing \code{CharacterMaterialStyle::Hair}/\code{Eyelash}
+with dual-lobe tangent fibre specular, root-tip colour, hair subsurface/
+transmission, independent linear-light pigmentation and near/medium/far
+distance LOD (detailed fibres, clumped reduced detail, existing cap); preserve
+existing cap/brow/lash geometry and extend cap controls + hair material.
+Append six hair diagnostics (211 modes total), add a 27th Studio Hair Editor
+with incremental \code{commitHairMaterialEdit()}, and add CPU/geometry/GPU/
+shader contract tests plus Maximum-mode captures and performance measurements.
+\textbf{Consequences:} hair shading/geometry are deterministic procedural
+approximations, not measured hair-population or fibre/clump simulation; no
+welded/ribbon/SDF-converted strand system; the compact BVH ray test is bounded
+to 8192 strands and far LOD uses the existing cap; extreme cold RADV compile of
+the expanded solid-shade module requires the optimizer's flat-module debug
+strip / warmed cache; scalp/beard/body masks use anatomical authoring zones and
+merged skin projection rather than a full follicular microgeometry solver.
+\textbf{Evidence:} \fpath{docs/human_hair_biology_and_procedural_hair_system.tex},
+\fpath{docs/human_hair_system_task05_audit.tex}, \fpath{tests/human_hair_system_test.cpp},
+the compact character validation module \fpath{OctreeRaymarchShadeFlatCharacter.frag.spv},
+\fpath{src/core/character/Hair*}, \fpath{src/geometry/character/CharacterHair*},
+\fpath{logs/human-hair-system/}.

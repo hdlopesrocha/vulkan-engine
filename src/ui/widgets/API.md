@@ -151,3 +151,8 @@ Abstract UI-to-controller interface: project/clock/registry access, playback/pre
 - `GardenLabWidget(...)` — **Historical Gardens Lab**: period/region/typology/architectural influence/layout style, dimensions/slope, water enable/density, planting density, preferred trees/shrubs/flowers, season/detail/architecture/seed, comparison entries and regenerate/views.
 - `AgricultureLabWidget(...)` — **Historical Agriculture Lab**: period/region/tradition/terrain/field layout/parcel scale/crop density/dimensions/slope, crop multi-selection, orchard/vineyard/livestock/irrigation toggles, preferred orchard trees, season/detail/buildings/boundaries/seed, comparison entries and regenerate/views.
 - All four are registered by `MyApp` as `WidgetCategory::Scene` panels (available/show only for the matching active lab scene), edit `CivilizationLabController`, mark dirty revisions, optionally auto-apply on edit release, and call `MyApp::applyCivilizationLabRecipe()` to replace the active tab's `.vkscene` document and rebuild live with the current camera.
+
+
+## Task 05 Hair Editor API
+- `HumanCharacterStudioWidget`: 27-section combo appends `Hair Editor` (`renderHairEditor()`), leaving existing indices intact; exposes `HairBiologyProfile`/`HairPigmentation` controls, existing `FacialParameters` brow/eyelash controls, appended hair diagnostic modes, derived `HairSystemMetrics`/GPU estimate/LOD/current diagnostics readouts, and routes edits to `commitHairMaterialEdit()` or `commitAnatomyEdit()`.
+- Added private state `selectedHairDomain_`.

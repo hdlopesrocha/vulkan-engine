@@ -119,3 +119,27 @@ authoring data and never derived from physical appearance.
 validation/hash and consumed by `CharacterAnatomyBuilder`'s existing mouth and
 tongue geometry (no new primitive count). See
 [`docs/human_voice_and_speech_upgrade.tex`](../../../docs/human_voice_and_speech_upgrade.tex).
+
+
+## Task 05 — hair biology profile and schema 5
+Current anatomy persistence schema is **5** (`CharacterAnatomySchema::kCurrentVersion=5`,
+supported `1..5`). `CharacterAnatomyProfile` owns a dedicated
+`HairBiologyProfile hair` serialized under `hair`, independent from
+`SkinParameters`/`SkinPigmentation` and `FacialParameters`. New core files:
+
+| File | Role |
+|---|---|
+| `HairDomain.hpp/.cpp` | 20 stable hair authoring domains (scalp frontal/temporal/vertex/crown/occipital, sideburns, eyebrows/eyelashes material-only existing geometry, moustache/chin/jaw/cheeks, chest/abdomen/back/upper arms/forearms/legs/dorsal hands/feet) mapped onto existing `CharacterRegion`/`SkinAppendageCatalogue` ids with keys/display names and default terminalisation. |
+| `HairPigmentation.hpp/.cpp` | Independent hair pigmentation (`eumelanin` [0,1.5], `pheomelanin` [0,1.5], `greyWhiteFraction`, `fibreVariation`, `regionalVariation`) with linear-light optical-depth colour (`linearColor`, `linearColor()`/`srgbColor()`) and JSON codec; never reads Task 04 skin chromophores. |
+| `HairBiologyProfile.hpp/.cpp` | Validated serializable hair profile: seed/algorithm version/variation intensity, scalp grooming (density, length mm, hairline height/shape, temporal recession, crown coverage, sideburn length), fibre controls (diameter µm, length mm, explicit curl radius/curl amount, independent waviness, taper, inclination, growth bias, roughness, directional specular, clumping, asymmetry, per-strand variation, continuous vellus fraction), facial/body lengths and grooming, and 20-domain density/length/diameter/curl/eumelanin/pheomelanin/grey arrays; sanitize/valid/equality/JSON and derived average-fibre readout. |
+| `HairSystemMetrics.hpp` | Derived Hair Editor/report readout POD (estimated scalp/facial/body/existing geometry counts, average diameter/length, effective pigment/linear/sRGB, GPU strand/BVH word/byte estimates and peak capacity, current LOD label). |
+
+`CharacterAnatomySchema` adds `migrateV4ToV5()` (copies schema-4 data/skin
+verbatim, stamps 5 and installs neutral deterministic `hair`), missing/1/2/3/4
+-> 5 chains, future-version rejection and failure atomicity while retaining
+`migrateV1ToV2/V2ToV3/V3ToV4` semantics unchanged. `CharacterAnatomyProfile`
+canonical JSON/content hash domain is `vulkan-engine.anatomy-profile.v5` and
+includes every persistent hair field plus the stable hair seed;
+`IndividualVariationGenerator` derives `profile.hair.seed` from a dedicated
+independent salt/substream (no ANSUR hair statistics, no population/ethnic
+presets) and covers `hair.profile` as Unsupported.

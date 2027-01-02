@@ -522,3 +522,25 @@ The existing per-slot descriptor update already binds the immutable
 consumer, and Task G logs `Task G frame slot=...` bindings for validation and
 benchmark evidence without adding a second revision or retirement system. See
 `docs/specs/progressive_raymarch_integration.md`.
+
+
+## Task 05 hair block in character words
+The existing set-2 binding-7 character word buffer (`kCharacterSdfMaxWords=262144` vec4, 4 MiB per slot) carries an optional version-1 hair block appended immediately after the unchanged 286-word v3 skin sidecar (`offset = skinWordOffset + 286`): 8-word header + 6 vec4 per strand + 4 vec4 per BVH node (see `src/geometry/character/CharacterHairGpuBuffer.hpp`), bounded to 8192 strands/1,835,072 B peak and truncated to the available binding capacity. `DynamicSdfParamsGpu.counts.z` continues to carry the total uploaded word count; no new descriptor/binding/pipeline or change to the 192 B body or skin sidecar layout is introduced. Hair hits are produced in the existing dynamic SDF trace/shading path (see `shaders/includes/octree/README.md`).
+
+**Compact character flat module (RADV ACO-safe validation).** The full
+`OctreeRaymarchShadeFlat.frag.spv` (~1.17 MB stripped, ~1.6 MB unstripped)
+still exceeds RADV Mesa 25.2.8 ACO cold-compile memory on the reference host
+and SIGSEGVs while creating the hit-record shading pipeline, even before any
+hair shader work. `OctreeRaymarchShadeFlatCharacter.frag.spv` is therefore
+built from the same `OctreeRaymarchShade.frag` source with
+`-DOCTREE_NO_PROCEDURAL_SDF=1 -DOCTREE_CHARACTER_COMPACT_SHADE=1` (~759 KiB
+stripped): it compiles out non-character dynamic bodies (brick/mortar wall
+fragments), the full static material graph and unused debug paths, uses a
+compact Lambert/sky static background response, and preserves the complete
+dynamic character field (Task 04 skin sidecar, Task 05 hair block/BVH/segments,
+hair shading, brow/lash/eyelash material and all hair diagnostic modes).
+`OctreeRaymarchRenderer::setCharacterCompactFlatShader(true)` builds it as the
+flat pipeline at initialization when requested by `MyApp` startup human
+controls, or lazily for later human scenes; `VULKAN_OCTREE_COMPACT_CHARACTER_SHADE=0`
+disables it. Standard non-human scenes keep the unchanged flat/procedural/
+compressed modules.
