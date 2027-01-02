@@ -9,7 +9,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     src/core/io/DocumentJson.cpp \
     src/core/io/JsonWriter.cpp \
     $(find src/world/history -name '*.cpp' | sort) \
-    $(find src/world/civilizations -name '*.cpp' ! -name '*LabScene.cpp' ! -name '*LabRecipe.cpp' | sort) \
+    $(find src/world/civilizations -name '*.cpp' ! -name '*LabScene.cpp' ! -name 'BuildingPlacementScene.cpp' ! -name 'BuildingPlacement.cpp' ! -name 'BuildingPlacementTransform.cpp' ! -name 'BuildingWorldBounds.cpp' ! -name 'BuildingRootBudget.cpp' ! -name 'BuildingBatchStamper.cpp' ! -name 'BuildingMultiRootStamper.cpp' ! -name '*LabRecipe.cpp' | sort) \
     src/world/civilizations/AgricultureLabRecipe.cpp \
     tests/historical_agriculture_test.cpp \
     -o "$OUT"
