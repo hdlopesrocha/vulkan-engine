@@ -43,6 +43,8 @@ Files:
 | `madeira.vkscene` | Madeira GLO-30 terrain, Atlantic and scene forest |
 | `madeira-river-cinematic.vkscene` | Madeira river cinematic (`sceneType` `madeira-river-cinematic`): same 112 x 88 km GLO-30/UTM 28N georeference and OSM woodland/water, dense nine-layer OSM scene forest, tropical/subtropical Atlantic afternoon `initialEnvironment`, and three additive foreground vegetation layers around the Ribeira da Janela corridor (Madeira Tropical Canopy, Madeira Banana Plants, Madeira Riverbank Trees) built by `MadeiraCinematicScene`. Companion project: `assets/animations/madeira_river_cinematic.vkanim`; see `docs/specs/madeira-river-cinematic.md`. |
 | `desert.vkscene` | Desert dunes, canyon rocks and eight plant layers |
+| `moon-terrain.vkscene` | Persistent lunar surface scene (`moon-terrain`): Moon-local SDF octree at 1737.4 km radius with deterministic craters/highlands/maria/mountains/fine displacement, progressive global/regional/local/maximum LOD, no authored geometry; framed with `VULKAN_MOON_VIEW=far|regional|local|surface` or `VULKAN_CAMERA`, also selectable via `VULKAN_MOON_SCENE=1`. |
+
 | `test.vkscene` | Single selected TestShape with per-role materials |
 | `music.vkscene` | Seven music-reactive capsules with explicit object list |
 | `pattern-test.vkscene` | Secondary-SDF pattern displacement test |

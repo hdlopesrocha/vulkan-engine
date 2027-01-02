@@ -212,3 +212,11 @@ keys with explicit frames are resolved to astronomical double coordinates,
 interpolated continuously (including quaternion slerp and exact key-frame
 association), and never accumulate state, so direct frame seek equals
 sequential playback bit-for-bit and the hot path performs no heap allocations.
+
+The persistent lunar octree applies the same frame separation: its
+\code{sdf[8]} corners, nodes and dyadic chunk keys are Moon-fixed/local data;
+\code{CelestialBodyState} supplies only the double rigid transform to the
+astronomical frame. Moving the Moon updates the transform without touching
+nodes, and its deterministic terrain field is a bounded 1-Lipschitz radial
+graph $f(p)=(|p|-R_M-h(\hat p))/L$ with crater/maria/highland/ridge/fine
+components; see \fpath{docs/specs/moon-persistent-octree.md}.

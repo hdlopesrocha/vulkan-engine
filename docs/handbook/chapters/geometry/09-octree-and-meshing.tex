@@ -1685,3 +1685,49 @@ tables, exact acceptance matrix and formal closure decision are in
 \fpath{docs/camera_prioritized_morton_task_h_implementation.tex} and
 \fpath{logs/camera-prioritized-morton/task-h/}; Task G historical results
 remain in \fpath{docs/camera_prioritized_morton_task_g_implementation.tex}.
+
+\subsection{Persistent Moon-local lunar octree and progressive LOD}
+\label{sec:lunar-persistent-octree}
+The Moon domain (\fpath{src/world/planetary/}) reuses the existing
+\code{Octree}/\code{OctreeNode} storage, node payload fields, SDF corner
+conventions and raymarcher. One root cube centred on the Moon-local origin
+covers the complete body: half extent $2^{21}=2{,}097{,}152$\,m, edge
+$4{,}194{,}304$\,m, fixed chunk lattice $262{,}144$\,m. Octree nodes store
+Moon-local coordinates only; the astronomical centre and orientation live in
+a separate double-precision \code{CelestialBodyState}. Updating that state or
+moving the Moon changes only the rigid body transform; node pointers,
+structure generation, SDF values and node metadata are bit-identical and the
+chunk store world id stays tied to the Moon body identity and terrain seed.
+
+The terrain field \code{MoonTerrainSdf} is a pure radial-graph SDF
+$f(p)=(|p|-R_\oplus-h(\hat p))/L$ (with $R_\oplus=1{,}737{,}400$\,m), built
+from seed-offset CPU Perlin/fBm maria, highlands, ridged mountains, fine
+displacement and a deterministic non-overlapping crater catalogue (bowl
+depression, Gaussian raised rim, bounded support). The analytic slope bound
+of the layered noise and crater profiles sets a conservative $L$ so
+$|\nabla f|\le1$; no triangle mesh or isosurface extraction is used.
+
+\code{MoonLodPolicy} selects Global, Regional, Local and Maximum tiers from
+terrain altitude, focal length and a projected cell-pixel budget with
+hysteresis; default cell sizes are 131\,km, 32\,km, 4\,km and 32\,m with
+region radii 131\,km, 16\,km and 1\,km. Refinement applies a
+\code{MoonTerrainRegionSdf} sphere around the camera's sub-surface point
+through \code{Octree::apply}; the region field returns \code{+INFINITY} outside its
+sphere and a region-preserving replace operation keeps stored values outside
+the region. \code{Octree::shape} descends when a clipped shape's centre sample
+is \code{INFINITY} but \code{check(cube)} is not disjoint, letting a small region
+sphere refine inside the large root while preserving the global coarse
+representation. Solid interior cells are not materialised; outside-region
+nodes keep their identity and values.
+
+Chunk residency (\code{MoonChunkResidency}) reuses \code{ChunkResidencyManager},
+\code{ChunkStore}, \code{ChunkPager}, \code{ChunkOctreeAttachment} and
+\code{OCTREE_GZIP}. Dyadic keys use the Moon-stable manifest/world id;
+camera-distance discovery registers existing surface subtrees and persisted
+files near the sub-surface point, coalescing duplicate loads; clean persisted
+chunks page out transactionally (root and other nodes remain) and page in with
+exact field/version restoration, including after store reopen. A CPU
+quiescence gate can refuse transitions without losing residency. The
+\code{moon-terrain.vkscene} scene wraps the live opaque layer octree
+non-owningly and refines on camera events through the existing raymarcher and
+shadow path.

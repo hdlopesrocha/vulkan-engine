@@ -584,6 +584,11 @@ objects and programs.
     edits on the opaque terrain. No georeference fields or model geometry remain
     in the scene documents or C++ loaders.
   - **Madeira River Cinematic** (`madeira-river-cinematic`):
+- `moon-terrain.vkscene` (`sceneKind: "moon-terrain"`): persistent Moon-local
+    SDF octree built by `MoonTerrainScene` from `terrainSeed`/crater/relief/LOD
+    configuration; select `VULKAN_MOON_VIEW=far|regional|local|surface` for the
+    initial framing tier. The document stores only recipe parameters, never
+    octree nodes/SDF arrays/GPU buffers.
     `sceneKind: "satellite-dem"` with `sceneConfiguration.madeiraCinematic`
     (`enabled`, river/segment km, tropical/banana/riparian counts, offsets,
     seed) wrapping `MadeiraTerrain` in `MadeiraCinematicScene`; adds three

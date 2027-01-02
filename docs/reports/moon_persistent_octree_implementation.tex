@@ -1,0 +1,401 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=1.65cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{seqsplit}
+\usepackage[hidelinks]{hyperref}
+\lstset{basicstyle=\ttfamily\small,frame=single,columns=fullflexible,breaklines=true}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}p{8cm}}
+\DeclareRobustCommand{\code}[1]{\texttt{\expandafter\seqsplit\expandafter{\detokenize{#1}}}}
+\newcommand{\fpath}[1]{\path{#1}}
+\newcommand{\measured}{\textcolor{green!40!black}{\textbf{[M]}}}
+\newcommand{\source}{\textcolor{blue!45!black}{\textbf{[S]}}}
+\setlist[itemize]{leftmargin=1.35em,itemsep=1pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=1pt,topsep=2pt}
+\setlength{\emergencystretch}{3em}
+\setlength{\tabcolsep}{4pt}
+\sloppy
+\title{Persistent Lunar Octree and Navigable Moon Surface\\[0.35em]
+\large TASK 02 --- Implementation Report}
+\author{Henrique Lopes Rocha\\\url{https://hdlopesrocha.github.io/}}
+\date{2 January 2027}
+\hypersetup{
+  pdftitle={Persistent Lunar Octree and Navigable Moon Surface --- TASK 02 Implementation Report},
+  pdfauthor={Henrique Lopes Rocha}
+}
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Scope, result and evidence boundary}
+
+This report records TASK 02: the Moon as a persistent, Moon-local,
+navigable SDF octree surface built on the repository's existing octree,
+SDF renderer, chunk residency/persistence and Animation Lab systems. Baseline
+was \code{79f4bf57} (\code{planetary: add multi-scale coordinate frames and
+camera trajectory foundation}) in an isolated worktree; Task 01 coordinate
+frames, camera trajectory and the \code{MoonToEarthJourney} fixture were
+inspected and reused.
+
+The implementation provides: one persistent Moon-local octree root covering
+the complete lunar volume; deterministic procedural lunar relief evaluated as
+a pure, conservative 1-Lipschitz SDF (maria, highlands, ridged mountains,
+roughness, fine displacement and bounded deterministic impact craters with
+bowls and raised rims); four-tier camera-dependent progressive refinement
+(Global/Regional/Local/Maximum) without whole-Moon maximum resolution;
+critical orbital-movement invariance (Moon position/orientation updates only
+the transform, preserving node pointers/structure/content bit-for-bit);
+reuse of \code{ChunkResidencyManager}/\code{ChunkPager}/\code{ChunkStore} and
+\code{OCTREE_GZIP} for lunar disk paging and restoration; a document-driven
+\code{moon-terrain} scene through the existing octree raymarcher/shadows; Task
+01 trajectory navigation from the lunar surface toward space; and an optional
+no-geometry \code{LunarBodyReference} in Animation Lab \code{.vkanim}.
+
+\paragraph{Scope limits.} Earth terrain/atmosphere, a complete
+Moon-to-Earth cinematic animation, a multi-body double-precision GPU render
+graph and global cube-sphere page partition are subsequent tasks. The live
+scene renders the lunar octree in Moon-local coordinates through the existing
+renderer; physical body/orbital transforms and chunk identities are kept in
+double/Moon-local form. No Earth terrain or atmospheric descent is claimed.
+
+\section{Existing architecture reused}
+
+\begin{itemize}
+\item \textbf{Octree and node format:} \fpath{src/geometry/octree/Octree.*},
+  \code{OctreeNode}/\code{OctreeNodePayload}, existing SDF corner convention
+  \code{sdf[8]} (preserving \code{brushIndex}, \code{hsv}, \code{blockId},
+  \code{bits}, \code{lod}, \code{chunkLod}, \code{version}), \code{Simpifier},
+  \code{Octree::apply}, \code{getSdfAt}/getSdfAndGradient. No second node or
+  octree format exists.
+\item \textbf{SDF and noise:} \code{SignedDistanceFunction},
+  \code{BoundingSphere}/\code{BoundingCube}, existing CPU
+  \code{stb_perlin_noise3} relief infrastructure (as used by SDF effects),
+  \code{SimpleBrush}, \code{TriplanarMappingPainter} and the existing
+  raymarch trace/shade, shadow and lighting pipeline.
+\item \textbf{Residency/persistence:} \fpath{src/geometry/octree/residency/}:
+  \code{ChunkResidencyManager}, \code{ChunkPager} bounded asynchronous workers,
+  \code{ChunkStore} atomic durable files, \code{ChunkCodec} exact
+  \code{OCTREE_GZIP}, \code{ChunkOctreeAttachment} transactional detach/attach
+  and \code{MemoryBudgetController}/region accounting. No parallel manager or
+  chunk format was added.
+\item \textbf{Task 01 planetary foundation:} \code{PlanetaryBodyId},
+  \code{CelestialBodyState}, \code{PlanetaryRigidTransform},
+  \code{PlanetaryFrameSystem}, \code{PlanetaryGeodeticCoordinate},
+  \code{MoonToEarthJourney}, \code{MoonSettings}/\code{MoonRuntime} and
+  \code{PlanetaryCameraTrajectory}.
+\item \textbf{Scenes and Animation Lab:} generic \code{SceneContentBuilder},
+  \code{SceneDocumentScene}, `.vkscene` library/document validation, camera
+  event/provider hooks and \code{AnimationProject}/\code{AnimationSequence}
+  JSON/versioning/content-hash infrastructure.
+\end{itemize}
+
+\section{Lunar octree structure and Moon-local identity}
+
+\code{MoonTerrainOctree} (\fpath{src/world/planetary/}) owns one persistent
+\code{Octree} root cube centred on the Moon-local origin:
+\begin{equation}
+  \text{root} = [-2^{21}, +2^{21}]^3\ \mathrm{m} = [-2{,}097{,}152,
+  +2{,}097{,}152]^3\ \mathrm{m},\quad L_{\text{root}}=4{,}194{,}304\ \mathrm{m},
+\end{equation}
+with fixed existing chunk lattice \code{chunkSize = 262{,}144 m} (256 km) and
+Moon radius $R_M=1{,}737{,}400$ m. Every terrain point, SDF corner and chunk
+key is Moon-local/Moon-fixed; the root's bounding cube contains the complete
+lunar body including maximum relief. Brush index 8 (rock material) and
+\code{TriplanarMappingPainter} are stored through the normal node material
+fields.
+
+Body identity and world identity are separate from orbital state:
+\code{worldId()} derives from the Moon body id and deterministic terrain
+recipe (seed/crater counts/radius digest), e.g.
+\code{moon-body:Moon:terrain-v1:<seed>:<hash>}. \code{MoonTerrainOctree}
+keeps a double-precision \code{CelestialBodyState} (centre quaternion and
+body-fixed orientation) and exposes explicit \code{moonFixedToAstronomical}/
+\code{astronomicalToMoonFixed} rigid transforms. Terrain/octree methods never
+read the orbital state and no node coordinate includes the astronomical
+centre.
+
+\section{Deterministic lunar terrain and pure SDF}
+
+\code{MoonTerrainSdf} evaluates a radial-graph SDF in Moon-local space:
+\begin{equation}
+  u=\frac{p}{|p|},\qquad
+  f(p)=\frac{|p|-R_M-h(u)}{L},\qquad h(u)=
+  \underbrace{b(u)(0.68+0.32\,\text{highland}(u))}_{\text{maria/highlands}}
+  +\underbrace{m(u)}_{\text{mare bias}}
+  +\underbrace{r(u)\,\text{highland}(u)}_{\text{ridged mountains}}
+  +\underbrace{q(u)}_{\text{fine roughness}}
+  +\underbrace{\sum_c h_c(u)}_{\text{craters}} .
+\end{equation}
+No Marching Cubes, Surface Nets, Dual Contouring, QEF or authoritative
+triangle mesh is generated or consulted. The zero set is evaluated directly
+by existing SDF interpolation/raymaching.
+
+\paragraph{Relief layers.}
+\begin{itemize}
+\item \textbf{Base and maria/highlands:} three seed-offset Perlin/fBm octaves
+  (frequencies 1.6, 3.7, 7.9; amplitudes 1200, 550, 180 m scaled by relief
+  scale) form broad highlands; a low-frequency smooth threshold creates
+  darker/lower maria with $-1100$ m bias and reduced base amplitude.
+\item \textbf{Mountains:} three ridged octaves $(1-|n|)^2$ (frequencies 5.2,
+  11.3, 23.7; amplitudes 800, 380, 140 m) are applied in highlands.
+\item \textbf{Roughness/fine displacement:} seven Perlin octaves from
+  frequency 40 to 6000 (amplitudes 85 down to 0.3 m) provide broad surface
+  roughness down to fine displacement.
+\item \textbf{Craters:} deterministic splitmix64 catalogue with three size
+  classes (6 large 65--190 km, 24 medium 7--45 km, 72 small 0.7--5.5 km radii
+  by default; 102 total). Each crater has a raised Gaussian rim centered near
+  $0.95r$ ($\sigma=0.18r$), a bowl depression $-d(1-x^2)^2$ for $x<1$ with
+  $d=\operatorname{clamp}(0.16r,20,9000)$ m and rim height
+  $\operatorname{clamp}(0.22d,8,2400)$ m. Support discs ($1.8r$) are
+  rejection-placed non-overlapping, so at most one crater contributes at a
+  point. The test measures crater center depression, rim elevation above
+  surroundings and spherical surface-radius lowering.
+\item \textbf{Lipschitz safety:} $L$ is computed from conservative analytic
+  slope bounds of all Perlin octaves ($3AF$ per octave with mask safety
+  factors), ridged octaves ($6AF$), fine octaves and the maximum individual
+  crater derivative divided by $R_M$:
+  $L=\sqrt{1+S^2}\cdot1.02$. The measured default factor is $L=1.2245$;
+  sampled random pairs gave maximum $|\Delta f|/|\Delta p|=0.8168 \le 1$ over
+  2,500 pairs. Dividing by positive $L$ preserves the zero set while
+  guaranteeing $|\nabla f|\le1$ for existing sphere tracing/octree pruning.
+\end{itemize}
+The same parameter set is bit-deterministic across evaluations and repeats;
+changing the seed changes relief. The conservative bounding sphere reported to
+the octree contains the complete Moon with maximum relief plus margin.
+
+On the default 64-direction sample the measured elevation range is
+$[-996, 1852]$ m (the full catalogue includes deeper/higher craters up to the
+conservative bound); the crater catalogue has 102 entries. \measured
+
+\section{Progressive octree refinement and LOD}
+
+\code{MoonLodPolicy} selects a tier from Moon-local camera altitude, focal
+length $F=H/(2\tan(\mathrm{fov}_y/2))$, projected cell-pixel budgets and
+hysteresis (1.2 default). The cell altitude threshold solves
+\begin{equation}
+  \varepsilon_{\text{px}} = \frac{cF}{a+c} \le \varepsilon_{\max}
+  \quad\Longrightarrow\quad
+  a_{\max}(c,\varepsilon_{\max}) = c\left(\frac{F}{\varepsilon_{\max}}-1\right).
+\end{equation}
+Default tiers: Global $c=131{,}072$ m ($\varepsilon_{\max}=48$ px,
+whole-Moon); Regional $c=32{,}768$ m ($20$ px, $r=131{,}072$ m); Local
+$c=4{,}096$ m ($8$ px, $r=16{,}384$ m); Maximum $c=32$ m ($3$ px,
+$r=1{,}024$ m). The built-in capture scene overrides Global to 65{,}536 m and
+Local to 2{,}048 m for visual framing; the measured CPU baseline and table use
+the library defaults. Hysteresis uses $1.2\times$ altitude margins; direct
+transitions are allowed so a scene/initial camera can refine immediately.
+
+Refinement uses the existing \code{Octree::apply} with
+\code{MoonTerrainRegionSdf}: exact lunar SDF inside the tier sphere and
+\code{+INFINITY} outside, plus a region-preserving replace operation (replace
+sampled finite corners, keep existing otherwise) and solid-interior
+preservation. The only core octree change is a small traversal fix in
+\code{Octree::shape}: if the shape-centre sample is the non-finite
+\code{INFINITY} sentinel but \code{SignedDistanceFunction::check(cube)} says
+the cube is not disjoint, traversal descends instead of pruning. This lets a
+small clipped refinement sphere reach its region inside the large Moon root
+while existing finite SDF behaviour is unchanged. Existing nodes are kept;
+solid interiors are not materialised; a stationary camera/same tier/region is
+a deterministic no-op.
+
+Measured default tier progression (CPU O2 test build; final run on the shared
+host): global 8,905 nodes (912 KiB reserved, 34.5 ms init), regional 9,345
+nodes (2.7 ms), local 9,865 nodes (3.0 ms), maximum 31,545 nodes with 11,048
+max-resolution leaves near camera (187.6 ms refinement under concurrent host
+load; an earlier isolated run measured 21.9 ms init and 82.6 ms max refinement;
+3,104 KiB reserved). These are bounded local refinements versus an
+estimated full-Moon 32 m surface of order $10^{10}$ cells, and far below
+32 GB RAM. Coarse global nodes away from the camera remain; normals at sampled
+surface points were all outward (24/24, max angle 0.016 rad) and refined leaf
+corners inside the region equal the exact lunar SDF (no crack seams); shared
+corners retain exact values outside the clip. \measured
+
+\section{Persistence and critical orbital-movement invariance}
+
+The critical invariant is implemented structurally and verified directly.
+\code{setBodyState}, \code{setOrbitalPosition} and \code{setOrientation} only
+write the separate \code{CelestialBodyState}. They do not call any octree
+reset/apply/save/page function. The test captures the complete tree node list
+(paths, pointers, SDF bits, brush/HSV/UV, bits/lod/chunkLod/version, children,
+cube geometry) and content/pointer hashes, then moves the Moon through 12
+different \code{MoonRuntime}/journey orbital positions and orientations:
+every iteration verifies same root pointer/identity, same
+\code{structureGeneration}, identical node content and pointer hashes, identical
+sampled stored SDF, same node count/memory and unchanged world-id hash.
+Moon-local $\leftrightarrow$ astronomical round-trip error is below $10^{-6}$ m
+and transforms match \code{PlanetaryFrameSystem::MoonFixed}; world id remains
+Moon-stable. Same parameters rebuild a byte-identical octree content/topology
+hash; a different seed changes it. \measured
+
+\section{Residency, disk paging and memory management}
+
+\code{MoonChunkResidency} wraps the existing persistence stack. The store
+manifest is \
+\code{ChunkStoreManifest} with the Moon world id/hash, root cube, 256 km
+\code{chunkSize}, \code{DyadicSubdivision} levels 0--12 and layer 0
+\code{lunar-surface}. Keys are stable integer
+\code{(worldIdHash,0,gx,gy,gz,level)} on the Moon-local lattice.
+
+\paragraph{Discovery and priority.}
+\code{discoverSurfaceChunks} walks the persistent octree for surface chunk
+subtrees at the requested dyadic level sorted by camera distance.
+\code{registerNearbyChunks} merges those with persisted files around the
+camera's sub-surface point (for chunks detached in an earlier session) and
+registers nearest distinct keys first. This avoids whole-Moon scans and
+duplicate chunk loading.
+
+\paragraph{Paging and compression.}
+\code{saveChunkAndWait}/\code{pageOutChunkAndWait}/\code{pageInChunkAndWait}
+poll the existing non-blocking manager/pager; disk I/O and gzip run on pager
+workers. In the 64 MiB-budget residency test a local-chunk subtree of 929 node
+records saves as a 14,584-byte \code{OCTREE_GZIP} file versus 89,232 bytes of
+raw 96-byte node records plus 48-byte preamble ($\sim$6.1$\times$ store
+compression; measured inclusion of header); the manager validates the header,
+publishes atomically and records \code{CleanPersisted}/\code{ExactOctree}.
+Page-out passes through the CPU \code{MoonQuiescenceGate} (a disabled gate
+refuses page-out while keeping the chunk resident), transactionally detaches
+the subtree from the live tree while preserving the persistent root and other
+nodes, and releases node/block/payload memory. Page-in coalesces a second
+request issued while loading, restores exact node fields, LOD and versions
+(equal \code{ChunkSnapshot} nodes/version table), and returns the octree to its
+original content hash. Reopening the store with a new manager discovers the
+persisted key near the camera and restores it from disk without regeneration.
+Camera-dependent priority/residency diagnostics, distance touch and 64 MiB
+Task 27 budget/region accounting were exercised. \measured
+
+\section{Rendering integration and Maximum captures}
+
+\code{MoonTerrainScene} is a generic \code{SceneContentBuilder} and
+\code{IEventHandler} for \code{sceneKind = "moon-terrain"}. It wraps the live
+opaque layer \code{Octree} non-owningly as the persistent lunar octree (no
+node copy), applies the document terrain/LOD parameters from
+\code{assets/scenes/moon-terrain.vkscene}, and responds to existing
+\code{CameraMovedEvent} through the post-frame \code{processPendingEvents}
+hook to refine the local region. It returns changed layer indices so the
+existing \code{MyApp}/raymarch table publication path rebuilds normally. The
+scene is rendered by the existing octree raymarcher trace/shade passes, SDF
+shadows and lighting/material path---there is no separate lunar renderer.
+\code{VULKAN_MOON_SCENE=1} selects it; \code{VULKAN_MOON_VIEW=far|regional|
+local|surface} selects initial framing; \code{VULKAN_CAMERA} still overrides.
+\code{scripts/capture_moon_octree.sh} runs Maximum-quality headless captures
+with validation checks; the resulting PNGs/logs and measured GPU timings are
+under \fpath{logs/moon-persistent-octree/}. Measured Maximum-mode captures
+(debug O0 build, 1280x720, 4 ready frames, validation-clean logs): global
+far view 35,465 nodes / 18,496 raymarch table nodes, GPU mean 431.7 ms
+(median 572.6 ms, 4 frames); regional 35,465 -> 35,721 nodes, GPU mean
+575.5 ms; local 35,465 -> 36,713 nodes, GPU mean 718.7 ms; maximum surface
+35,465 -> 53,641 nodes, GPU mean 1,916.6 ms (traversal 1,279.3 ms, solid
+635.3 ms) on this debug build/shared host. These are debug-build GPU
+measurements, not release performance claims; the captured PNGs show the
+orbital sphere, regional/global LOD boundary, local terrain and close-up
+crater/roughness detail with the existing raymarcher/shadows. \measured{} (see generated
+capture table/log). Limitations: the live scene frame is Moon-local float
+coordinates rather than a full double-precision Earth/Moon multi-body render
+graph.
+
+\section{Animation Lab and camera navigation integration}
+
+\code{LunarBodyReference} is an optional top-level \code{.vkanim} block written
+only when enabled. It references the persistent lunar body identity
+(\code{body: "moon"}, \code{persistentBodyId}), physical parameters
+(1,737,400 m radius, deterministic seed, crater counts, relief scales), LOD
+cell sizes and starting geodetic coordinate. The camera motion remains the
+Task 01 \code{AnimationSequence::planetaryTrajectory}. Generated octree nodes,
+SDF arrays, chunk payloads and GPU buffers are never serialized; the JSON
+reader rejects \code{octree}/\code{octreeNode}/\code{nodes}/\code{gpuBuffers}/
+\code{sdf}/\code{chunks}/\code{triangles} keys. Existing projects omit the
+block byte-compatibly. \code{AnimationProject-test} additions cover omission,
+serialization/round-trip/content hash, validation failures, forbidden GPU keys
+and direct frame seek versus sequential playback bit-equality.
+
+The navigation test uses the Task 01 six-stage trajectory and
+\code{PlanetaryFrameSystem} to sample 601 timestamps from lunar surface to
+space toward Earth without teleporting into a separate scene; sampled poses
+are valid, the camera never enters the lunar body, orientation changes are
+continuous (max angle step 0.0514 rad over the dense sample), and the
+persistent lunar octree is refined along the camera's approach/away path while
+staying one persistent Moon resource. Measured max per-sample movement is
+$4.90\times10^6$ m over the 200 s cruise/transit fixture, continuous with no
+frame/asset rejection. \measured
+
+\section{Tests, build and measurements}
+
+\begin{longtable}{@{}L{4.3cm}Y@{}}
+\toprule
+Check & Result \\
+\midrule
+\endhead
+Lunar CPU suite & \code{scripts/test_moon_persistent_octree.sh} / \code{tests/lunar_octree_test.cpp}: \textbf{142 checks, 0 failures}. Includes SDF spherical/crater/determinism/Lipschitz, global octree coverage/node fields, 12-state orbital invariance, deterministic rebuild, four-tier LOD bounds/normals/continuity/hysteresis, real \code{ChunkResidencyManager} save/page-out/page-in/coalescing/reopen/priority/gate/64 MiB budget, Task 01 navigation and \code{LunarBodyReference}. \\
+Scene document suite & \code{scripts/test_scene_documents.sh}: \textbf{436 checks, 0 failures} including the new \code{moon-terrain.vkscene}. \\
+Existing CPU regressions & \code{test_disk_backed_chunk_residency.sh}: 537 checks, 0 failures; \code{test_octree_paint.sh}: 18 checks, 0 failures (clipped-shape octree traversal change preserved existing behaviour). \\
+Animation Studio CPU suite & \code{scripts/test_animation_studio.sh --cpu}: all passed; \code{animation_project_test.cpp} reports \textbf{397 checks, 0 failures} including lunar reference omission/round-trip/content-hash/validation/seek checks. \\
+Debug build & \code{make -j8 debug}: success; zero warnings in task-owned files (pre-existing unrelated warnings remain outside task scope). \\
+Handbook & \code{make docs}: builds \code{logs/handbook/main.pdf}. \\
+Maximum captures & \code{scripts/capture_moon_octree.sh}: \code{far}/\code{regional}/\code{local}/\code{surface} Maximum-quality headless renders; validation-clean logs; see evidence folder. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Measured CPU/memory summary.}
+Measured terrain SDF evaluation is 0.39 us/query; octree init 24.1 ms (8,905
+nodes / 912 KiB); per-tier refinement regional 1.8 ms, local 2.3 ms, maximum
+82.0 ms; residency save 10.6 ms, page-out 0.8 ms, page-in 1.4 ms (small-test
+chunk). These final locked-run values are recorded in the test log (the
+shared host shows normal run-to-run variance, e.g. earlier 0.46--0.38 us and
+34.5--21.9 ms init)
+(\fpath{logs/moon-persistent-octree/lunar_octree_test.log}); dominant costs are
+the deterministic SDF corner evaluations during regional/maximum refinement and
+gzip worker completion. Global build uses 8,905 nodes/912 KiB; max local
+refinement uses 31,545 nodes/3,104 KiB. Residency test chunk 929 nodes,
+14,584 B persisted versus 89,232 B raw. \measured
+
+\section{Remaining limitations and blockers}
+
+\begin{itemize}
+\item The global partition is one Moon-local octree root with dyadic chunk
+  subtrees, not a cube-sphere/quadtree page forest; whole-Moon global detail is
+  deliberately coarse and full 32 m resolution is never global.
+\item The Moon scene renderer currently uses Moon-local float coordinates in
+  the existing single-scene renderer; full double-precision camera-relative
+  multi-body rendering (Earth terrain/atmosphere/Moon globe/paging handoff)
+  and the complete cinematic journey remain subsequent tasks.
+\item The lunar scene's GPU paging/residency integration uses the shared CPU
+  residency gate/tests; live in-scene GPU page-out gate provider and
+  progressive GPU streaming for lunar chunks are not wired in this task.
+\item No Earth terrain/atmosphere, no complete Moon-to-Earth cinematic
+  playback, and no new lunar material texture set were added; brush index 8
+  uses the existing material/shading pipeline.
+\item Automatic cross-vendor GPU validation beyond this host's Radeon/Vulkan
+  configuration is not available; Maximum captures were run on the provided
+  host pipeline with validation-layer log checks.
+\end{itemize}
+
+\section{Task files and reproducibility}
+
+Code and tests: \fpath{src/world/planetary/} (terrain parameters/SDF/region,
+LOD tier/settings/plan/policy, persistent octree, quiescence gate, lunar chunk
+residency, existing journey fixture), \fpath{src/world/scenes/components/MoonTerrainScene.*},
+\fpath{src/world/scenes/document/SceneDocumentScene.cpp},
+\fpath{src/world/scenes/SceneType.hpp}, \fpath{src/app/MyApp.hpp},
+\fpath{src/core/animation/LunarBodyReference.*} and
+\fpath{src/core/animation/AnimationProject.*}, \fpath{src/geometry/octree/Octree.cpp}
+(clipped-shape descent), \fpath{assets/scenes/moon-terrain.vkscene},
+\fpath{tests/lunar_octree_test.cpp}, \fpath{tests/animation_project_test.cpp},
+\fpath{scripts/test_moon_persistent_octree.sh},
+\fpath{scripts/capture_moon_octree.sh}, docs/specs/handbook and this report.
+Evidence is under \fpath{logs/moon-persistent-octree/} and report PDF under
+\fpath{logs/reports/moon-persistent-octree/}.
+
+\end{document}

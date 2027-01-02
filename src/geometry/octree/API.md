@@ -265,3 +265,10 @@ part of this module yet.
 ### Phase 5 helpers
 - `bool Octree::intersectLocked(const Ray&, glm::vec3& outPos) const` — same walk as `intersect` when the caller already holds a shared `treeMutex`.
 - `size_t UniqueChangeCollector::discardCube(const glm::vec3& min, float length)` — erase pending entries whose stored cube lies inside the target chunk cube without dereferencing `OctreeNode*`.
+
+## Clipped shape traversal note
+
+`Octree::apply`/`shape` descends through clipped `SignedDistanceFunction`s
+whose centre sample is `INFINITY` when `check(cube) != Disjoint`, allowing a
+local `MoonTerrainRegionSdf` refinement sphere inside a larger persistent root.
+Existing finite SDF behaviour and the `OctreeNode` payload format are unchanged.

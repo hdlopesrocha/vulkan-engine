@@ -1097,3 +1097,21 @@ season/weather/atmosphere parameters. Sea level is simulated separately from
 terrain elevation; final simulated sea level becomes the effective Open World
 water level while sky/weather renderers remain unchanged. See
 \fpath{docs/specs/geological-time-machine.md}.
+
+\paragraph{Lunar persistent octree surface.}
+The Moon domain adds a persistent Moon-local SDF octree behind the existing
+SDF renderer and shadows (\fpath{src/world/planetary/}, scene
+\code{assets/scenes/moon-terrain.vkscene}). Its root covers the whole lunar
+volume; deterministic craters, maria, highlands, mountains, roughness and fine
+displacement are evaluated directly as a 1-Lipschitz SDF and stored in normal
+\code{OctreeNode} corner payloads. Camera-driven Global/Regional/Local/Maximum
+refinement adds detail only in a bounded local Moon-local sphere; orbital
+movement updates the separate body transform only. Disk paging reuses the
+existing chunk residency manager and exact gzip chunk store, while
+\code{LunarBodyReference} in \code{.vkanim} references the Moon identity,
+physical/terrain parameters, LOD sizes and starting coordinate without
+serializing octree/GPU state. See
+\fpath{docs/specs/moon-persistent-octree.md} and
+\fpath{src/world/planetary/README.md}. The existing sky/Moon disc remains the
+far celestial tier; Earth terrain/atmosphere and a complete double-precision
+multi-body render graph remain later tasks.

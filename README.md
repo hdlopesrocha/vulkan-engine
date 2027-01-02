@@ -162,6 +162,16 @@ subtraction; see
   [src/render/gpu/pipeline/README.md](src/render/gpu/pipeline/README.md) and the handbook
   chapter on pipeline management
   ([docs/handbook/chapters/runtime/06-pipeline-management.tex](docs/handbook/chapters/runtime/06-pipeline-management.tex)).
+- **Persistent lunar octree surface** — Vulkan-free Moon-local domain
+  (`src/world/planetary/`) with a deterministic 1-Lipschitz crater/maria/
+  highland/mountain/fine-displacement SDF stored in the existing
+  `OctreeNode` payload format, one Moon-stable root cube, four-tier camera LOD
+  with bounded regional refinement, orbital-movement invariance (body
+  transforms separate from persistent nodes) and existing
+  `ChunkResidencyManager`/`OCTREE_GZIP` disk paging. The `moon-terrain` scene
+  uses the existing octree raymarcher/shadows and `.vkanim` references the
+  body without serializing geometry. See
+  [docs/specs/moon-persistent-octree.md](docs/specs/moon-persistent-octree.md).
 - **Multi-scale planetary navigation foundation** — Vulkan-free tier-0
   planetary coordinate/reference-frame layer (`src/core/planetary/`): stable
   Earth/Moon body identities and double-precision physical state, seven
@@ -272,6 +282,7 @@ top-level API index are in [API.md](API.md); project specifications live under
 | Scene-owned lighting and weather | [docs/specs/scene-lighting.md](docs/specs/scene-lighting.md) |
 | Physically based atmosphere, sky and volumetric weather | [docs/specs/physical-atmosphere-sky-volumetrics.md](docs/specs/physical-atmosphere-sky-volumetrics.md), [report](docs/reports/physical_atmosphere_sky_volumetrics.tex) |
 | Moon rendering, Moon Illusion and Moonlight | [docs/specs/celestial-sky.md](docs/specs/celestial-sky.md), [handbook ch. 19](docs/handbook/chapters/world/19-weather-sky-atmosphere-lighting.tex) |
+| Persistent lunar octree surface and navigable Moon | [docs/specs/moon-persistent-octree.md](docs/specs/moon-persistent-octree.md), [report](docs/reports/moon_persistent_octree_implementation.tex), [handbook ch. 9/19](docs/handbook/chapters/geometry/09-octree-and-meshing.tex) |
 | Multi-scale planetary coordinate frames and Moon→Earth navigation | [docs/specs/planetary-coordinate-navigation.md](docs/specs/planetary-coordinate-navigation.md), [report](docs/reports/moon_to_earth_coordinate_navigation_task01.tex), [handbook ch. 4](docs/handbook/chapters/foundations/04-mathematical-foundations.tex) |
 | GPU SDF Surface Effects System | [docs/specs/surface_effects.md](docs/specs/surface_effects.md), [report](docs/sdf_surface_effects_and_raymarch.tex), [handbook ch. 16](docs/handbook/chapters/materials/16-material-mixing-and-shading.tex) |
 | Surface texture mapping algorithms and diagnostics | [docs/specs/surface_texture_mapping.md](docs/specs/surface_texture_mapping.md), [handbook ch. 15](docs/handbook/chapters/materials/15-surface-mapping.tex) |

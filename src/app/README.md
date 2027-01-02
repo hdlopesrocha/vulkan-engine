@@ -332,3 +332,12 @@ stage and frame-slot warmup, and `VULKAN_TASK_H_FRAME_TRACE=1` records per-frame
 are opt-in diagnostics only; default full-table behavior and real Task E
 coordinator consumption are unchanged.
 - **Civilization labs runtime:** `MyApp` owns `CivilizationLabController` and the four Scene-category lab widgets (`ArchitectureLabWidget`, `ReligiousLabWidget`, `GardenLabWidget`, `AgricultureLabWidget`). `syncCivilizationLabRuntime()` configures the active lab recipe from its `.vkscene` configuration, auto-shows only the matching widget, and exposes deterministic diagnostics; `applyCivilizationLabRecipe()` writes the edited recipe to a copied `SceneDocument` and calls `SceneManager::requestReplaceDocument()` to rebuild live in the same tab with the camera preserved; `applyCivilizationLabView()` frames selected/all/exterior/interior views. Menus: `File > New Scene Tab / Generate Scene > Civilization Labs`; headless selection aliases and `VULKAN_CIVILIZATION_LAB_AUTOTEST_SEED`/`_COMPARE`/`VULKAN_CIVILIZATION_LAB_VIEW` hooks support regression captures. Runtime captures and validation are documented in `docs/civilization_labs_runtime_validation_closure.tex`.
+
+## Lunar terrain scene
+
+`VULKAN_MOON_SCENE=1` (or `VULKAN_MOON_SURFACE_SCENE=1`) selects the built-in
+`moon-terrain` scene (`assets/scenes/moon-terrain.vkscene`). `VULKAN_MOON_VIEW`
+selects the initial framing tier (`far`, `regional`, `local`, `surface`); an
+explicit `VULKAN_CAMERA` still overrides it. The scene uses the existing octree
+raymarcher, SDF shadows and material/lighting path; `scripts/capture_moon_octree.sh`
+captures Maximum-quality evidence under `logs/moon-persistent-octree/`.

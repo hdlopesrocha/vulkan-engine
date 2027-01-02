@@ -105,3 +105,11 @@ representation/packer and GLSL evaluation library are compiled and
 experimental; see the report limitations).
 
 Phase 5: `Octree::intersectLocked()` lets a caller-held shared lock cover an intersection plus subsequent SDF queries; `UniqueChangeCollector::discardCube()` drops pending raw-node events by copied cube bounds without dereferencing nodes.
+
+## Clipped regional refinement
+
+`Octree::shape` treats a non-finite (INFINITY) shape-centre sample as a
+possible clipped/regional field: when `SignedDistanceFunction::check(cube)`
+reports the cube is not disjoint, traversal still descends so a bounded
+`MoonTerrainRegionSdf` inside a much larger root cube can refine its local
+region without touching existing nodes outside it.

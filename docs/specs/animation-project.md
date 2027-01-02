@@ -101,6 +101,23 @@ anchors, `contentHash()` covers the serialized trajectory, and
 render-relative poses). The core frame architecture is specified in
 [`planetary-coordinate-navigation.md`](planetary-coordinate-navigation.md).
 
+## Lunar body reference
+
+An optional top-level `lunarBody` block (`LunarBodyReference`) references the
+persistent lunar body used by a Moon-to-Earth Animation Lab project. It stores
+only stable logical/physical identity and recipe data: `body: "moon"`,
+`persistentBodyId`, `radiusMeters` (1,737,400 m), `terrainSeed`, crater class
+counts, base/rough relief scales, Global/Regional/Local/Maximum LOD cell sizes
+and `startCoordinate` (latitude/longitude/elevation/radius). Camera motion
+remains `AnimationSequence::planetaryTrajectory`. The block is written only
+when `enabled` is true so existing `.vkanim` files stay byte-compatible;
+`validate()` checks Moon body identity, radius, LOD ordering and coordinate
+validity; `contentHash()` includes it. Generated octree nodes, SDF corner
+arrays, chunk payloads and GPU buffers are never serialized, and
+`LunarBodyReference::readJson` rejects `octree`/`octreeNode`/`nodes`/
+`gpuBuffers`/`sdf`/`chunks`/`triangles` keys. The persistent octree/world
+resource is owned by the lunar body runtime; `.vkanim` only references it.
+
 ## Resumable exports
 
 Non-streaming exports maintain an atomic `manifest.json` v2 beside the
