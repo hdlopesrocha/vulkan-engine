@@ -1519,7 +1519,12 @@ SettlementLayoutResult SettlementLayoutPlanner::plan(
             const SettlementStreetFront& front = result.streetFronts[fi];
             if (front.sampleFrontPoints.empty()) continue;
             std::vector<glm::dvec2> frontPts;
+            std::vector<glm::dvec2> frontBoundaryPts;
             std::vector<glm::dvec2> backPts;
+            const double frontMargin = std::min(
+                0.25, std::max(0.05,
+                               request.config.roadShoulderClearanceMeters *
+                                   0.5));
             double minAvailable = std::numeric_limits<double>::max();
             for (std::size_t k = 0; k < front.sampleFrontPoints.size(); ++k) {
                 const glm::dvec2 p = front.sampleFrontPoints[k];
@@ -1539,9 +1544,10 @@ SettlementLayoutResult SettlementLayoutPlanner::plan(
                 available = std::max(0.0, available - 0.05);
                 minAvailable = std::min(minAvailable, available);
                 frontPts.push_back(p);
+                frontBoundaryPts.push_back(p - o * frontMargin);
                 backPts.push_back(p + o * available);
             }
-            std::vector<glm::dvec2> boundary = frontPts;
+            std::vector<glm::dvec2> boundary = frontBoundaryPts;
             for (auto it = backPts.rbegin(); it != backPts.rend(); ++it)
                 boundary.push_back(*it);
             std::vector<glm::dvec2> cleaned;
@@ -1557,7 +1563,7 @@ SettlementLayoutResult SettlementLayoutPlanner::plan(
             if (!SettlementArea::polygonIsSimple(cleaned, &boundaryError) ||
                 !(polygonAreaAbs(cleaned) > 1.0e-4)) {
                 if (minAvailable > 0.25) {
-                    std::vector<glm::dvec2> fallback = frontPts;
+                    std::vector<glm::dvec2> fallback = frontBoundaryPts;
                     for (std::size_t k = 0; k < frontPts.size(); ++k) {
                         const std::size_t li = frontPts.size() - 1 - k;
                         fallback.push_back(frontPts[li] +

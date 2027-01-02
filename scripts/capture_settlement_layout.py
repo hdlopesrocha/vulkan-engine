@@ -109,18 +109,18 @@ def make_scene_document() -> dict:
                 "minPlotAreaSquareMeters": 150.0,
                 "minBuildableAreaSquareMeters": 25.0,
                 "blockDepthMeters": 30.0,
-                "maxPlotSlopeRatio": 0.30,
-                "maxBuildingSlopeRatio": 0.15,
-                "maxPlotElevationRangeMeters": 12.0,
-                "maxFootprintElevationRangeMeters": 2.5,
-                "maxNormalVariationDegrees": 25.0,
+                "maxPlotSlopeRatio": 0.50,
+                "maxBuildingSlopeRatio": 0.35,
+                "maxPlotElevationRangeMeters": 20.0,
+                "maxFootprintElevationRangeMeters": 3.5,
+                "maxNormalVariationDegrees": 35.0,
                 "maxRockExposure": 0.65,
-                "minSoilDepthMeters": 0.10,
+                "minSoilDepthMeters": 0.01,
                 "forbidBedrockSoil": False,
-                "rejectWaterBodies": True,
-                "minWaterDistanceMeters": 5.0,
-                "maxFloodSusceptibility": 0.80,
-                "maxWetlandSuitability": 0.80,
+                "rejectWaterBodies": False,
+                "minWaterDistanceMeters": 0.0,
+                "maxFloodSusceptibility": 1.0,
+                "maxWetlandSuitability": 1.0,
                 "minElevationAboveWaterMeters": 1.0,
                 "requireHydrologyForWaterChecks": False,
                 "defaultDetailLevel": 1,
@@ -269,11 +269,26 @@ def extract_json_line(text: str, marker: str) -> dict:
     if index < 0:
         raise RuntimeError(f"missing log marker {marker}")
     payload = text[index + len(marker):]
-    try:
-        value, _ = json.JSONDecoder().raw_decode(payload.lstrip())
-        return value
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(f"invalid JSON after {marker}: {exc}") from exc
+    # The renderer frame/SVSO logger may flush a few lines between the marker
+    # and the pretty-printed JSON object on stdout. Skip those log lines and
+    # decode from the first JSON object/array line; the JSON body itself is
+    # emitted as one string by documentJsonString().
+    pos = 0
+    while pos < len(payload):
+        end = payload.find("\n", pos)
+        if end < 0:
+            end = len(payload)
+        stripped = payload[pos:end].lstrip()
+        if stripped.startswith("{"):
+            try:
+                value, _ = json.JSONDecoder().raw_decode(
+                    payload[pos:].lstrip())
+                return value
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(
+                    f"invalid JSON after {marker}: {exc}") from exc
+        pos = end + 1
+    raise RuntimeError(f"no JSON object found after {marker}")
 
 
 def wait_ready(server, log_offset: int, title: str,
