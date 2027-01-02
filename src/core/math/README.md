@@ -10,7 +10,7 @@ renderers.
 
 | File / folder | Purpose |
 | --- | --- |
-| `Camera.hpp` / `Camera.cpp` | Event-driven camera (`IEventHandler`): view/projection matrices, absolute pose, forward/up/right accessors, translate/rotate controls and `getFovYDegrees`. |
+| `Camera.hpp` / `Camera.cpp` | Event-driven camera (`IEventHandler`): view/projection matrices (direct orientation-basis view matrix that stays exact at planetary coordinates), absolute pose, forward/up/right accessors, translate/rotate controls and `getFovYDegrees`. |
 | `HeightFunction.hpp`, `HeightMap.hpp` / `HeightMap.cpp`, `HeightFieldColumn.hpp` | Pure `y = f(x, z)` interface, its finite bounding box plus SDF conversion, and the cached height+normal column sample used by the octree. |
 | `RasterHeightFunction.hpp` / `RasterHeightFunction.cpp` | Image/tile-backed height field: mosaics GeoTIFF tiles (`/vsizip/` EU-DEM zips) through libgdal, or reads a single GeoTIFF / 16-bit PNG, maps values to world-metre elevation, samples bilinearly and reports the pixel footprint as the minimum usable tile size. |
 | `PerlinSurface.*`, `GradientPerlinSurface.*` | Procedural terrain height fields: single Perlin and gradient-weighted multi-octave Perlin (with beach flattening). Open World SDF surfaces (`OpenWorldSurface`, Fibonacci terrain and the shared column grid) live in [`../world/terrain/`](../world/terrain/README.md). |

@@ -161,7 +161,9 @@ parallel manager or format.
 
 ## Out of scope / limits
 
-Earth terrain and atmosphere, complete orbiter/descent cinematic playback,
+TASK 03 implements the persistent global Earth representation and its
+procedural terrain refinement in `docs/specs/earth-global-planetary-representation.md`;
+Earth atmosphere, complete orbiter/descent cinematic playback,
 double-precision GPU camera-relative rendering of both bodies through a full
 multi-body render graph, GPU-side paging/quiescence provider in the Moon scene,
 and cube-sphere/quadtree global partition are not part of this task. The Moon

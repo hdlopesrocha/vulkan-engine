@@ -25,6 +25,63 @@ octree and navigable lunar surface for the Moon-to-Earth journey foundation:
 **Specification:** [`docs/specs/moon-persistent-octree.md`](../../../docs/specs/moon-persistent-octree.md)
 **Implementation report:** [`docs/reports/moon_persistent_octree_implementation.tex`](../../../docs/reports/moon_persistent_octree_implementation.tex)
 
+
+## Persistent global Earth representation (TASK 03)
+
+The same folder implements the persistent global Earth planetary body and
+camera-driven Earth terrain refinement:
+
+- `EarthPlanetaryBody` / `EarthGlobalRepresentation`: stable Earth identity
+  (`earth`), 6,371 km radius, planet-fixed coordinates, base orientation,
+  spin rotation state, double astronomical transforms/geodetic conversions and
+  the always-available Level-A global spherical representation (exact
+  `EarthTerrainSdf` sampling + compact deterministic equirectangular RGBA float
+  map: elevation, material class, water depth, moisture). The map is
+  procedural geography, not measured data, and needs zero octree chunks.
+- `EarthTerrainSdf`: deterministic 1-Lipschitz radial-graph procedural Earth
+  SDF (continents/islands, ocean shelves/floors, plains, plateaus, valleys,
+  ridged mountain ranges, polar ice, river channels, lake basins, fine detail)
+  with `EarthSurfaceClass` land/ocean/biome classification and stable normals.
+  No triangles/Marching Cubes/Surface Nets/Dual Contouring/QEF are used.
+- `EarthTerrainOctree`: persistent Earth-fixed root cube (half extent 2^23 m,
+  length 2^24 m, chunk lattice 524,288 m, max chunk level 16). Initialization
+  seeds an empty finite root sentinel and generates **zero** surface/chunk
+  nodes. `EarthRefinementPlanner`/`EarthLodPolicy`/`EarthRefinementRegion`
+  schedule bounded priority-ordered patches (current camera vicinity,
+  predicted trajectory, visible region, seam neighborhoods) at
+  Global/Regional/Local/Maximum cells/radii; `refineForCamera`/
+  `refineRegion` apply them through existing `Octree::apply` with
+  `EarthTerrainRegionSdf`. Body orbital/orientation/rotation transforms never
+  rebuild or invalidate octree/global data.
+- `EarthChunkResidency`: existing `ChunkResidencyManager`/`ChunkStore`/
+  `OCTREE_GZIP` reuse with Earth-stable manifest/layer `earth-surface`,
+  camera registration, predictive Task-01 trajectory chunk registration and
+  `ChunkPriority::Prefetch`, async save/page-out/page-in/reopen, quiescence
+  gate and 32 GB-class memory budgeting.
+- `EarthQuiescenceGate`: CPU external-consumer gate for Earth page-out.
+- `EarthBodyReference` lives in `src/core/animation/` and persists only stable
+  Earth identity/terrain/LOD/orientation-rotation/destination/refinement
+  fields into `.vkanim` (never octree nodes, map pixels, chunks or GPU data).
+
+| File | Purpose |
+|---|---|
+| `EarthSurfaceClass.hpp` | Stable ocean/shallow/beach/grassland/forest/desert/mountain-rock/snow-ice/plateau/river/lake material ids + names/water predicates. |
+| `EarthSurfaceSample.hpp` | Deterministic planet-fixed sample (elevation, radius, point, normal, class, land/water, depth, moisture). |
+| `EarthTerrainParameters.hpp/.cpp` | Validated procedural Earth recipe/global-map dimensions. |
+| `EarthTerrainSdf.hpp/.cpp` | Deterministic 1-Lipschitz procedural Earth SDF, classification, normals and feature queries. |
+| `EarthGlobalStats.hpp` | Global map coverage/classification/elevation/radius statistics. |
+| `EarthGlobalRepresentation.hpp/.cpp` | Persistent Level-A exact sampling, deterministic global map, stats, stable recipe world id. |
+| `EarthPlanetaryBody.hpp/.cpp` | Persistent Earth body identity, radius, double astronomical transform, geodetic conversions, orientation/rotation state and global representation. |
+| `EarthTerrainRegionSdf.hpp/.cpp` | Spherical regional clip wrapper for Earth octree refinement. |
+| `EarthLodTier.hpp`, `EarthLodSettings.hpp/.cpp`, `EarthLodPlan.hpp`, `EarthLodPolicy.hpp/.cpp` | Four-level Earth LOD tiers and screen-space-error/hysteresis policy. |
+| `EarthRefinementPriority.hpp`, `EarthRefinementRegion.hpp`, `EarthRefinementStats.hpp`, `EarthRefinementPlanner.hpp/.cpp` | Deterministic bounded priority-ordered refinement region planner and stats. |
+| `EarthTerrainOctree.hpp/.cpp` | Persistent Earth-fixed octree (zero-chunk root init, progressive refinement, SDF/surface queries, body transforms, stable world id). |
+| `EarthQuiescenceGate.hpp/.cpp` | Earth CPU external-consumer quiescence gate. |
+| `EarthChunkResidency.hpp/.cpp` | Camera/predictive Earth dyadic chunk registration, paging, restoration and memory-budget integration. |
+
+Specification: [`docs/specs/earth-global-planetary-representation.md`](../../../docs/specs/earth-global-planetary-representation.md)
+Report: [`docs/reports/earth_global_planetary_representation_implementation.tex`](../../../docs/reports/earth_global_planetary_representation_implementation.tex)
+
 ## Contents
 
 | File | Purpose |

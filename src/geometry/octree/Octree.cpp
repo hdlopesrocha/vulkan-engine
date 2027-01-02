@@ -1581,11 +1581,23 @@ void Octree::shape(
                         r.selectedLod = 0;
                         processed = true;
                     } else if(shapeSdfCenter > halfDiagonal) {
-                        SDF::copySDF(r.shapeSDF, r.resultSDF);
-                        r.shapeType = SpaceType::Empty;
-                        r.resultType = SpaceType::Empty;
-                        r.selectedLod = 0;
-                        processed = true;
+                        // A clipped/regional field uses +INFINITY as its
+                        // outside-domain sentinel. An all-INFINITY seed cell
+                        // can still intersect the shape's real domain (for a
+                        // regional sphere much smaller than the root cube),
+                        // so let the shape's conservative containment test
+                        // decide before classifying the whole cell Empty.
+                        const bool clippedOverlap =
+                            shapeSdfCenter == INFINITY &&
+                            args.function.check(frame.cube) !=
+                                ContainmentType::Disjoint;
+                        if (!clippedOverlap) {
+                            SDF::copySDF(r.shapeSDF, r.resultSDF);
+                            r.shapeType = SpaceType::Empty;
+                            r.resultType = SpaceType::Empty;
+                            r.selectedLod = 0;
+                            processed = true;
+                        }
                     }
                 } else {
                     r.shapeType = SDF::eval(r.shapeSDF);

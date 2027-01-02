@@ -19,6 +19,7 @@
 #include "src/core/animation/PlanetaryCameraTrajectory.hpp"
 #include "src/core/animation/PlanetaryTrajectoryKey.hpp"
 #include "src/core/animation/LunarBodyReference.hpp"
+#include "src/core/animation/EarthBodyReference.hpp"
 #include "src/core/planetary/PlanetaryFrameSystem.hpp"
 #include "src/core/planetary/PlanetaryRenderOrigin.hpp"
 
@@ -1504,6 +1505,146 @@ void testLunarBodyReferenceProject() {
     check(!LunarBodyReference::readJson(badLunar, rejected, &error),
           "lunar body reference rejects serialized GPU buffers");
 }
+
+void testEarthBodyReferenceProject() {
+    PlanetaryFrameSystem frames;
+    frames.setEarth(CelestialBodyState::earth(
+        glm::dvec3(1.49e11, 0.0, 0.0),
+        glm::dquat(1.0, 0.0, 0.0, 0.0)));
+    frames.setMoon(CelestialBodyState::moon(
+        glm::dvec3(1.49e11 + 3.844e8, 0.0, 0.0)));
+
+    AnimationProject project;
+    project.name = "Earth global approach reference";
+    project.addSequence("Earth journey");
+    AnimationSequence& sequence = project.activeSequence();
+    sequence.durationSeconds = 120.0;
+    sequence.planetaryTrajectory.enabled = true;
+    const PlanetaryTangentAnchor earthAnchor(
+        PlanetaryBodyId::Earth,
+        PlanetaryGeodeticCoordinate(38.7, -9.1, 0.0,
+                                    kEarthPhysicalRadiusMeters));
+    sequence.planetaryTrajectory.addKey(PlanetaryTrajectoryKey::fromLookAt(
+        0.0, PlanetaryReferenceFrame::EarthFixed,
+        glm::dvec3(400000.0, 0.0, 6800000.0), glm::dvec3(0.0, 0.0, 6371000.0),
+        glm::dvec3(0.0, 1.0, 0.0), 55.0, 100.0, &earthAnchor));
+    sequence.planetaryTrajectory.addKey(PlanetaryTrajectoryKey::fromLookAt(
+        120.0, PlanetaryReferenceFrame::EarthFixed,
+        glm::dvec3(480.0, 0.0, 6371500.0), glm::dvec3(0.0, 0.0, 6371000.0),
+        glm::dvec3(0.0, 1.0, 0.0), 55.0, 0.0, &earthAnchor));
+
+    std::string error;
+    const std::string withoutEarth = project.serialize();
+    check(withoutEarth.find("\"earthBody\"") == std::string::npos,
+          "disabled Earth body reference is omitted from .vkanim");
+
+    project.earthBody.enabled = true;
+    project.earthBody.persistentBodyId = "earth";
+    project.earthBody.body = PlanetaryBodyId::Earth;
+    project.earthBody.radiusMeters = kEarthPhysicalRadiusMeters;
+    project.earthBody.terrainSeed = 3;
+    project.earthBody.mountainReliefScale = 1.2f;
+    project.earthBody.baseOrientation = glm::dquat(0.92, 0.08, 0.37, -0.05);
+    project.earthBody.rotationAngleRad = 0.5;
+    project.earthBody.rotationRateRadPerSec = 1.5e-4;
+    project.earthBody.destinationCoordinate = PlanetaryGeodeticCoordinate(
+        38.7, -9.1, 25.0, kEarthPhysicalRadiusMeters);
+    project.earthBody.startCoordinate = PlanetaryGeodeticCoordinate(
+        48.0, -100.0, 0.0, kEarthPhysicalRadiusMeters);
+    check(project.earthBody.isValid(&error),
+          "Animation Lab Earth body reference validates");
+    check(project.validate(&error),
+          "project with Earth body reference and trajectory validates");
+    const std::string json = project.serialize();
+    check(json.find("\"earthBody\"") != std::string::npos &&
+              json.find("\"body\": \"earth\"") != std::string::npos &&
+              json.find("\"persistentBodyId\": \"earth\"") != std::string::npos &&
+              json.find("\"destinationCoordinate\"") != std::string::npos &&
+              json.find("\"baseOrientation\"") != std::string::npos &&
+              json.find("\"rotationRateRadPerSec\"") != std::string::npos &&
+              json.find("\"requireCameraVicinityRefinement\"") != std::string::npos &&
+              json.find("\"maximumCellSizeMeters\"") != std::string::npos,
+          "Earth body identity, radius, orientation/rotation, destination and refinement requirements serialize");
+    check(json.find("octree") == std::string::npos &&
+              json.find("gpuBuffers") == std::string::npos &&
+              json.find("chunkPayloads") == std::string::npos &&
+              json.find("globalMap") == std::string::npos &&
+              json.find("triangles") == std::string::npos,
+          ".vkanim never serializes generated Earth terrain/global map/GPU data");
+
+    AnimationProject loaded;
+    check(loaded.deserialize(json, &error),
+          "project with Earth body reference deserializes");
+    check(loaded.earthBody.enabled &&
+              loaded.earthBody.persistentBodyId == "earth" &&
+              loaded.earthBody.body == PlanetaryBodyId::Earth &&
+              loaded.earthBody.terrainSeed == project.earthBody.terrainSeed &&
+              std::fabs(loaded.earthBody.mountainReliefScale - 1.2f) < 1e-6f &&
+              loaded.earthBody.requireCameraVicinityRefinement &&
+              std::fabs(loaded.earthBody.rotationRateRadPerSec - 1.5e-4) < 1e-12 &&
+              std::fabs(loaded.earthBody.destinationCoordinate.latitudeDeg -
+                        38.7) < 1e-9,
+          "Earth body reference survives JSON round-trip");
+    check(loaded.contentHash() == project.contentHash(),
+          "Earth body reference participates in project content hash");
+    check(std::fabs(glm::dot(project.earthBody.orientationAtTime(0.0),
+                             project.earthBody.orientationAtTime(20.0))) <
+              0.999999999999,
+          "Earth reference rotation state advances deterministically");
+    check(project.earthBody.bodyStateAtTime(glm::dvec3(1.49e11, 0.0, 0.0), 10.0)
+                  .isValid(),
+          "Earth reference evaluates a valid body state at a frame time");
+
+    // Direct frame seek equals sequential playback for the approach trajectory.
+    PlanetaryCameraPose directPose;
+    check(sequence.planetaryTrajectory.evaluateAtFrame(60, 30, 1, frames,
+                                                       directPose),
+          "Earth reference trajectory evaluates at frame 60");
+    PlanetaryCameraPose sequentialPose;
+    for (int frame = 0; frame <= 60; ++frame) {
+        check(sequence.planetaryTrajectory.evaluateAtFrame(
+                  frame, 30, 1, frames, sequentialPose),
+              "sequential Earth trajectory evaluation succeeds");
+    }
+    check(sequentialPose.astronomicalPosition ==
+              directPose.astronomicalPosition &&
+              sequentialPose.astronomicalOrientation ==
+                  directPose.astronomicalOrientation,
+          "direct seek equals sequential Earth approach playback bit-for-bit");
+
+    AnimationProject invalid = project;
+    invalid.earthBody.body = PlanetaryBodyId::Moon;
+    check(!invalid.validate(&error) &&
+              error.find("earthBody") != std::string::npos,
+          "project validation rejects non-Earth body identity");
+    invalid = project;
+    invalid.earthBody.maximumCellSizeMeters = 0.0f;
+    error.clear();
+    check(!invalid.validate(&error) &&
+              error.find("earthBody") != std::string::npos,
+          "project validation rejects invalid Earth refinement requirements");
+    invalid = project;
+    invalid.earthBody.radiusMeters = 1737400.0;
+    error.clear();
+    check(!invalid.validate(&error) &&
+              error.find("earthBody") != std::string::npos,
+          "project validation rejects non-6371km Earth radius");
+    geojson::Value root;
+    std::string parseError;
+    check(geojson::parse(json, root, parseError),
+          "Earth project JSON parses for forbidden state rejection");
+    const geojson::Value* earthNode = root.find("earthBody");
+    check(earthNode != nullptr, "earthBody node present");
+    if (earthNode != nullptr) {
+        geojson::Value badEarth = *earthNode;
+        geojson::Value dummy;
+        dummy.type = geojson::Value::Type::Array;
+        badEarth.object.emplace_back("globalMap", dummy);
+        EarthBodyReference rejected;
+        check(!EarthBodyReference::readJson(badEarth, rejected, &error),
+              "Earth body reference rejects serialized terrain/GPU state");
+    }
+}
 }  // namespace
 
 int main() {
@@ -1518,6 +1659,7 @@ int main() {
     testSceneReferenceAndProjectPaths();
     testPlanetaryTrajectoryProject();
     testLunarBodyReferenceProject();
+    testEarthBodyReferenceProject();
     std::printf("animation project test: %d checks, %d failure(s)\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

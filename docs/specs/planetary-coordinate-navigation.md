@@ -150,3 +150,12 @@ No lunar or Earth surface geometry, octree, terrain chunks, atmospheric
 descent, botanical destination, GPU render integration, complete orbital
 mechanics/ephemeris, ellipsoidal Earth, time-varying orbit/orientation, or
 cinematic UI. Visual Moon/Earth renderers are separate subsequent tasks.
+
+## Downstream consumers
+
+TASK 02 (`docs/specs/moon-persistent-octree.md`) and TASK 03
+(`docs/specs/earth-global-planetary-representation.md`) consume these frames,
+body states, geodetic coordinates, rigid transforms and
+`PlanetaryCameraTrajectory` for the persistent lunar octree and the persistent
+global Earth representation/terrain refinement respectively; the original
+coordinate contract here is unchanged.

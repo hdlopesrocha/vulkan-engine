@@ -11,7 +11,7 @@ Vulkan-free world/domain layer (tier 2). Depends only on `src/core` and
 |---|---|
 | [`lighting/`](lighting/README.md) | Directional/point lights and `LightCollection`. |
 | [`weather/`](weather/README.md) | `WeatherSystem`, seasons/time-of-day, sky/cloud/atmosphere/water/wind/snow settings. |
-| [`planetary/`](planetary/README.md) | Deterministic Moon-to-Earth coordinate-navigation journey fixture over the core planetary frames and `MoonRuntime` ([API](planetary/API.md)). |
+| [`planetary/`](planetary/README.md) | Persistent Moon octree/terrain and persistent global Earth representation/terrain refinement over the core planetary frames, existing octree/SDF and chunk residency ([API](planetary/API.md)); also the Task-01 `MoonToEarthJourney` fixture. |
 | [`vegetation/`](vegetation/README.md) | Material vegetation rules, forest configuration/distribution, grass placement and clump helpers. |
 | [`trees/`](trees/README.md) | Procedural tree framework (attractor/growth/geometry/foliage/species), tree-biome catalogues, layer foliage assets and impostor placement/baking. |
 | [`plants/`](plants/README.md) | Fibonacci desert plant families, generators and caches. |

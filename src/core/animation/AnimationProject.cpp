@@ -1239,7 +1239,7 @@ bool knownTopLevelKey(const std::string& key) {
         "description", "engineVersion", "createdUtc", "scene", "timeline",
         "frameRate", "duration", "looping", "resolution", "renderSettings",
         "activeSequence", "sequences", "audioTracks", "speechTracks", "sceneRecipe",
-        "lunarBody", "commandLog", "simulation"
+        "lunarBody", "earthBody", "commandLog", "simulation"
     };
     for (const char* known : keys) if (key == known) return true;
     return false;
@@ -1571,6 +1571,11 @@ bool AnimationProject::validate(std::string* error,
         if (!lunarBody.isValid(&lunarError))
             return fail("lunarBody: " + lunarError);
     }
+    if (earthBody.enabled) {
+        std::string earthError;
+        if (!earthBody.isValid(&earthError))
+            return fail("earthBody: " + earthError);
+    }
     std::string simError;
     if (!simulation.validate(&simError))
         return fail("simulation: " + simError);
@@ -1640,6 +1645,9 @@ std::string AnimationProject::serialize() const {
     w.key("sceneRecipe"); sceneRecipe.writeJson(w);
     if (lunarBody.enabled) {
         w.key("lunarBody"); lunarBody.writeJson(w);
+    }
+    if (earthBody.enabled) {
+        w.key("earthBody"); earthBody.writeJson(w);
     }
     w.key("commandLog"); commandLog.writeJson(w);
     w.key("simulation"); simulation.writeJson(w);
@@ -1795,6 +1803,11 @@ bool AnimationProject::deserialize(const std::string& json, std::string* error) 
     if (const auto* lunar = root.find("lunarBody")) {
         std::string lunarError;
         if (!LunarBodyReference::readJson(*lunar, loaded.lunarBody, &lunarError))
+            return false;
+    }
+    if (const auto* earth = root.find("earthBody")) {
+        std::string earthError;
+        if (!EarthBodyReference::readJson(*earth, loaded.earthBody, &earthError))
             return false;
     }
     if (const auto* log = root.find("commandLog")) {

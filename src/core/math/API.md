@@ -7,7 +7,7 @@ Camera state, procedural noise and height fields, brush painting interfaces, win
 ### `Camera` (`Camera.hpp`)
 Event-driven view camera; inherits `IEventHandler`.
 - `Camera(const glm::vec3 &pos, const glm::quat &orient)` — starts with an identity projection.
-- `glm::mat4 getViewMatrix() const` — look-at matrix from the stored position and orientation.
+- `glm::mat4 getViewMatrix() const` — look-at matrix built directly from the stored orientation basis (not `glm::lookAt(position, position + forward, up)`), so the rotation stays exact at planet-fixed coordinates where `position + forward` quantizes to the world-position float ULP; only the translation dot products round.
 - `glm::mat4 getViewProjectionMatrix() const` — `projection * getViewMatrix()`.
 - `void setProjection(const glm::mat4 &proj)` — stores the projection matrix.
 - `void setPose(const glm::vec3 &pos, const glm::quat &orient)` — absolute pose; normalizes the orientation and bypasses input events.

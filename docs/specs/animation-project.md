@@ -361,3 +361,18 @@ copies under `output/animations/` and inspection frames under
   mode loading a `.vkanim` recipe/command project into a clean process,
   rebuilding, rendering a 3-frame H.264 MP4 twice and comparing decoded frames
   within tolerance, with logs/captures under `logs/animation-studio/`.
+
+## Earth body reference (`earthBody`)
+
+Optional top-level block written only when `EarthBodyReference::enabled` is
+true: `version` (1), `enabled`, `body` (`"earth"`), `persistentBodyId`
+(`"earth"`), `radiusMeters` (6,371,000), terrain seed/relief scales,
+global/regional/local/maximum LOD cell sizes and region radii,
+`requireCameraVicinityRefinement`, `baseOrientation` (`[w,x,y,z]`),
+`rotationAngleRad`, `rotationRateRadPerSec`, `destinationCoordinate` and
+`startCoordinate` (geodetic lat/lon/elevation/planetRadius). Generated octree
+nodes, SDF corners, global map pixels, chunk payloads, residency records and
+GPU buffers are never serialized; `readJson` rejects such geometry keys.
+`EarthBodyReference::orientationAtTime` / `bodyStateAtTime` evaluate the
+rotation state deterministically, and direct seek equals sequential playback
+for the shared `AnimationSequence::planetaryTrajectory`.

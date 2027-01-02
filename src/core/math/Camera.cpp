@@ -14,9 +14,31 @@ Camera::Camera(const glm::vec3 &pos, const glm::quat &orient)
 // publishes them to the EventManager.
 
 glm::mat4 Camera::getViewMatrix() const {
-    glm::vec3 f = getForward();
-    glm::vec3 u = getUp();
-    return glm::lookAt(position, position + f, u);
+    // Build the look-at basis directly from the stored orientation instead of
+    // calling glm::lookAt(position, position + f, u). At planetary coordinates
+    // (millions of metres, e.g. planet-fixed Earth/Moon scenes) `position + f`
+    // quantizes the forward vector to the world-position float ULP, rotating
+    // the view matrix by tens of degrees. The explicit basis keeps the rotation
+    // exact and only rounds the translation dot products.
+    const glm::vec3 f = getForward();
+    const glm::vec3 u = getUp();
+    glm::vec3 s = glm::cross(f, u);
+    const float sLen = glm::length(s);
+    if (!std::isfinite(sLen) || sLen < 1.0e-6f) {
+        const glm::vec3 fallback = std::fabs(f.y) < 0.9f
+            ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+        s = glm::cross(f, fallback);
+    }
+    s = glm::normalize(s);
+    const glm::vec3 up = glm::cross(s, f);
+    glm::mat4 view(1.0f);
+    view[0][0] = s.x;  view[1][0] = s.y;  view[2][0] = s.z;
+    view[0][1] = up.x; view[1][1] = up.y; view[2][1] = up.z;
+    view[0][2] = -f.x; view[1][2] = -f.y; view[2][2] = -f.z;
+    view[3][0] = -glm::dot(s, position);
+    view[3][1] = -glm::dot(up, position);
+    view[3][2] = glm::dot(f, position);
+    return view;
 }
 
 glm::mat4 Camera::getViewProjectionMatrix() const {

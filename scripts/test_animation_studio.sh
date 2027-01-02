@@ -55,6 +55,7 @@ CORE_SRCS=(
     src/core/animation/PlanetaryCameraTrajectory.cpp
     src/core/animation/PlanetaryTrajectoryKey.cpp
     src/core/animation/LunarBodyReference.cpp
+    src/core/animation/EarthBodyReference.cpp
     src/core/planetary/CelestialBodyState.cpp
     src/core/planetary/PlanetaryBodyId.cpp
     src/core/planetary/PlanetaryFrameSystem.cpp

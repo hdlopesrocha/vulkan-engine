@@ -55,3 +55,5 @@ namespaces; one public type per header.
 viseme intensity) under `AnimationProject::speechTracks`; they are serialized
 in `.vkanim` and used by Animation Studio speech authoring and deterministic
 playback. See `docs/specs/human-voice-and-speech.md`.
+
+`EarthBodyReference.hpp/.cpp` is the optional Animation Lab reference to the persistent Earth body: body identity (`Earth`), `persistentBodyId` (`"earth"`), 6,371 km radius, deterministic terrain seed/relief scales, global/regional/local/maximum LOD cell sizes and region radii, camera-vicinity refinement requirement flag, base planet-fixed orientation, rotation angle/rate (`orientationAtTime`, `bodyStateAtTime`), start and destination geodetic coordinates. It is serialized under top-level `.vkanim` key `earthBody` only when enabled and rejects serialized octree/SDF/global-map/chunk/GPU keys.
