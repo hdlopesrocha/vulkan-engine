@@ -62,6 +62,9 @@ class Octree: public BoundingCube {
     MemoryBudgetController* memoryBudgetController() const {
         return memoryBudgetController_;
     }
+    // Per-node byte estimate used by apply() refinement admission and by
+    // placement root-budget diagnostics (node + child block + payload).
+    static std::uint64_t estimatedBytesPerNode();
     void setMemoryRegion(MemoryRegionId region);
     OctreeMemoryStats memoryStats() const;
     // Counts live nodes in this tree and per axis-aligned XZ region grid of

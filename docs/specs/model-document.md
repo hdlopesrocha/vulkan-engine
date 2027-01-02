@@ -61,9 +61,17 @@ the existing `RoundedBoxDistanceFunction` with half extents as scale),
 
 Operations are expressed in the model's local frame. `ModelDocument::stamp()`
 rebases/resets the target octree to `base + rootOffset` with `rootLength` and
-maps every operation by the placement `base` translation and yaw about Y.
-`TorusDistanceFunction` bounds the complete ring (`major + minor` radius), so
-torus stamps such as the stadium centre circle are not culled.
+maps every operation by the placement `base` translation and yaw about Y;
+every call resets the target and destroys geometry stamped by earlier calls.
+`ModelDocument::stampInto()` is the non-resetting path: it validates the
+document first, requires a caller-configured octree root, never calls
+`reset()` or changes root bounds, rejects embedded-program documents, and
+applies the same ordered operations through the same shape builders, material
+brushes, triplanar painter, simplifier and local placement transform (shape
+`rotationDeg` yaw plus placement yaw; translation applied once). Batch and
+multi-root placement use `stampInto()`; legacy `stamp()` behaviour is
+unchanged. `TorusDistanceFunction` bounds the complete ring (`major + minor`
+radius), so torus stamps such as the stadium centre circle are not culled.
 
 ## Library and validation
 

@@ -71,12 +71,24 @@ public:
 
     // Rebases `octree` to the document root (translated to `base`), resets it
     // and applies all SDF operations in document order in the model's local
-    // frame (base translation + yawRadians about Y).
+    // frame (base translation + yawRadians about Y). Legacy behaviour: every
+    // call resets the target octree and destroys previously stamped geometry.
     bool stamp(Octree& octree,
                Octree::OctreeNodeDataHandler& updateHandler,
                Octree::OctreeNodeDataHandler& deleteHandler,
                const glm::vec3& base, float yawRadians = 0.0f,
                std::string* error = nullptr) const;
+
+    // Non-resetting path: assumes the caller configured the octree root and
+    // applies all validated SDF operations in document order using the same
+    // shape/material/painter/simplifier/placement transform as stamp(). Never
+    // calls reset() or changes the octree root bounds; validates the document
+    // before mutating the target. Program-bearing documents are rejected.
+    bool stampInto(Octree& octree,
+                   Octree::OctreeNodeDataHandler& updateHandler,
+                   Octree::OctreeNodeDataHandler& deleteHandler,
+                   const glm::vec3& base, float yawRadians = 0.0f,
+                   std::string* error = nullptr) const;
 
     // Canonical far-impostor solids in the model's local frame.
     std::vector<treeimpostor::Solid> impostorSolids(

@@ -542,6 +542,10 @@ Octree::Octree() : Octree(glm::vec3(0.0f), 1.0f) {
     this->chunkSize = 1.0f;
 }
 
+std::uint64_t Octree::estimatedBytesPerNode() {
+    return sizeof(OctreeNode) + sizeof(ChildBlock) + sizeof(OctreeNodePayload);
+}
+
 void Octree::setMemoryBudgetController(MemoryBudgetController *controller) {
     if (controller == nullptr || controller == memoryBudgetController_) return;
     // Migrate the existing live slab capacity from the private controller to
@@ -1158,12 +1162,10 @@ void Octree::applyImpl(
             memoryBudgetController_->admissionHeadroom(request);
         const std::uint64_t freeNodes =
             static_cast<std::uint64_t>(allocator->freeNodeSlots());
-        constexpr std::uint64_t kEstimateBytesPerNode =
-            sizeof(OctreeNode) + sizeof(ChildBlock) + sizeof(OctreeNodePayload);
         const std::uint64_t extra =
             headroom == std::numeric_limits<std::uint64_t>::max()
                 ? std::numeric_limits<std::uint64_t>::max()
-                : headroom / kEstimateBytesPerNode;
+                : headroom / Octree::estimatedBytesPerNode();
         const std::uint64_t allowance =
             extra == std::numeric_limits<std::uint64_t>::max()
                 ? extra

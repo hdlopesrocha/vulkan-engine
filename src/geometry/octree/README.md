@@ -50,8 +50,11 @@ GPU from these nodes.
   cancellation stops refinement without corrupting existing nodes; newly
   created nodes/blocks are recycled when a cell aborts. `Octree::memoryStats()`
   reports reserved vs used slab bytes, `countNodesByRegion()` reports
-  on-demand per-region node counts, and `reducedApplyCount()`/
-  `budgetDeniedApplyCount()` expose pressure outcomes. Existing octree data
+  on-demand per-region node counts, `Octree::estimatedBytesPerNode()` shares
+  the node+child-block+payload byte estimate used by refinement admission
+  (also reused by TASK A2 placement root-budget diagnostics, with no second
+  accounting system), and `reducedApplyCount()`/`budgetDeniedApplyCount()`
+  expose pressure outcomes. Existing octree data
   model, serialization format and SDF semantics are unchanged.
 - `OctreeNodePayloadPool` remains the exact persistent SDF/material payload
   deduplicator (canonical ±0/NaN keys, all payload fields in the hash/equality

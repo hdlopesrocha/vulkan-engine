@@ -615,6 +615,65 @@ bool readColor(const geojson::Value& node, const char* key, glm::vec3& out,
     return readVec3(node, key, out, context, error);
 }
 
+bool applyOperations(const ModelDocument& document, Octree& octree,
+                     Handler& updateHandler, Handler& deleteHandler,
+                     const Placement& placement, std::string* error) {
+    for (size_t i = 0; i < document.operations.size(); ++i) {
+        const geojson::Value& op = document.operations[i];
+        const std::string ctx = "operations[" + std::to_string(i) + "]";
+        const geojson::Value* shape = documentJsonMember(op, "shape");
+        if (!shape) {
+            if (error) *error = ctx + " missing shape";
+            return false;
+        }
+        std::vector<std::unique_ptr<SignedDistanceFunction>> pool;
+        float bias = 0.25f;
+        if (const geojson::Value* biasNode = documentJsonMember(op, "sdfBias")) {
+            if (documentJsonIsFiniteNumber(*biasNode))
+                bias = static_cast<float>(biasNode->number);
+        }
+        auto fn = buildShape(*shape, placement, bias, pool, ctx + ".shape",
+                             error);
+        if (!fn) {
+            if (error && error->empty()) *error = ctx + " produced no SDF";
+            return false;
+        }
+        std::string materialName;
+        if (!documentJsonReadString(op, "material", materialName)) {
+            if (error) *error = ctx + " missing material";
+            return false;
+        }
+        MaterialDef material;
+        if (!parseMaterial(document.materials, materialName, material, error))
+            return false;
+        double tile = document.defaultTile;
+        documentJsonReadNumber(op, "tile", tile);
+        double painterScale = document.defaultPainterScale;
+        documentJsonReadNumber(op, "painterScale", painterScale);
+        double localSimplifier = document.simplifier;
+        documentJsonReadNumber(op, "simplifier", localSimplifier);
+        std::string kind;
+        documentJsonReadString(op, "op", kind);
+        const Simplifier simplifierObj(static_cast<float>(localSimplifier));
+        const TriplanarMappingPainter painter(
+            glm::vec2(static_cast<float>(painterScale)));
+        const int brushIndex = material.procedural
+            ? makeProceduralBrush(material.base)
+            : material.base;
+        const SimpleBrush brush(brushIndex, material.hsv);
+        if (kind == "cut") {
+            octree.apply(DeleteSignedDistanceOperation(), *fn, brush, painter,
+                         static_cast<float>(tile), simplifierObj, updateHandler,
+                         deleteHandler);
+        } else {
+            octree.apply(AddSignedDistanceOperation(), *fn, brush, painter,
+                         static_cast<float>(tile), simplifierObj, updateHandler,
+                         deleteHandler);
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 ModelDocument::ModelDocument() {
@@ -684,6 +743,11 @@ bool ModelDocument::validate(std::string* error,
             if (error) *error = "dimension '" + key + "' is not finite";
             return false;
         }
+    }
+    if (!std::isfinite(rootOffset.x) || !std::isfinite(rootOffset.y) ||
+        !std::isfinite(rootOffset.z)) {
+        if (error) *error = "model rootOffset is not finite";
+        return false;
     }
     if (!std::isfinite(rootLength) || rootLength <= 0.0f ||
         !std::isfinite(simplifier) || simplifier < 0.0f ||
@@ -1089,61 +1153,45 @@ bool ModelDocument::stamp(Octree& octree, Handler& updateHandler,
     octree.setMin(base + rootOffset);
     octree.setLength(rootLength);
     octree.reset();
-    const Simplifier defaultSimplifier(simplifier);
-    for (size_t i = 0; i < operations.size(); ++i) {
-        const geojson::Value& op = operations[i];
-        const std::string ctx = "operations[" + std::to_string(i) + "]";
-        const geojson::Value* shape = documentJsonMember(op, "shape");
-        if (!shape) {
-            if (error) *error = ctx + " missing shape";
-            return false;
+    return applyOperations(*this, octree, updateHandler, deleteHandler,
+                           placement, error);
+}
+
+bool ModelDocument::stampInto(Octree& octree, Handler& updateHandler,
+                              Handler& deleteHandler, const glm::vec3& base,
+                              float yawRadians, std::string* error) const {
+    std::string validationError;
+    if (!validate(&validationError)) {
+        if (error) {
+            *error = "ModelDocument::stampInto validation failed: " +
+                     validationError;
         }
-        std::vector<std::unique_ptr<SignedDistanceFunction>> pool;
-        float bias = 0.25f;
-        if (const geojson::Value* biasNode = documentJsonMember(op, "sdfBias")) {
-            if (documentJsonIsFiniteNumber(*biasNode))
-                bias = static_cast<float>(biasNode->number);
-        }
-        auto fn = buildShape(*shape, placement, bias, pool, ctx + ".shape",
-                             error);
-        if (!fn) {
-            if (error && error->empty()) *error = ctx + " produced no SDF";
-            return false;
-        }
-        std::string materialName;
-        if (!documentJsonReadString(op, "material", materialName)) {
-            if (error) *error = ctx + " missing material";
-            return false;
-        }
-        MaterialDef material;
-        if (!parseMaterial(materials, materialName, material, error))
-            return false;
-        double tile = defaultTile;
-        documentJsonReadNumber(op, "tile", tile);
-        double painterScale = defaultPainterScale;
-        documentJsonReadNumber(op, "painterScale", painterScale);
-        double localSimplifier = simplifier;
-        documentJsonReadNumber(op, "simplifier", localSimplifier);
-        std::string kind;
-        documentJsonReadString(op, "op", kind);
-        const Simplifier simplifierObj(static_cast<float>(localSimplifier));
-        const TriplanarMappingPainter painter(
-            glm::vec2(static_cast<float>(painterScale)));
-        const int brushIndex = material.procedural
-            ? makeProceduralBrush(material.base)
-            : material.base;
-        const SimpleBrush brush(brushIndex, material.hsv);
-        if (kind == "cut") {
-            octree.apply(DeleteSignedDistanceOperation(), *fn, brush, painter,
-                         static_cast<float>(tile), simplifierObj, updateHandler,
-                         deleteHandler);
-        } else {
-            octree.apply(AddSignedDistanceOperation(), *fn, brush, painter,
-                         static_cast<float>(tile), simplifierObj, updateHandler,
-                         deleteHandler);
-        }
+        return false;
     }
-    return true;
+    if (hasProgram()) {
+        if (error) {
+            *error = "ModelDocument::stampInto does not execute embedded "
+                     "SceneProgram documents";
+        }
+        return false;
+    }
+    if (operations.empty()) {
+        if (error) *error = "ModelDocument::stampInto has no operations";
+        return false;
+    }
+    if (!std::isfinite(octree.getLengthX()) || octree.getLengthX() <= 0.0f) {
+        if (error) {
+            *error = "ModelDocument::stampInto requires a configured octree root "
+                     "with finite positive length";
+        }
+        return false;
+    }
+    Placement placement;
+    placement.base = base;
+    placement.yaw = yawRadians;
+    placement.yawDegrees = glm::degrees(yawRadians);
+    return applyOperations(*this, octree, updateHandler, deleteHandler,
+                           placement, error);
 }
 
 std::vector<treeimpostor::Solid> ModelDocument::impostorSolids(
