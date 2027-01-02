@@ -1,0 +1,39 @@
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\scriptsize}]
+  \node[phase,text width=3.7cm] (snapshot) at (2.0,8.4)
+    {\textbf{Immutable snapshot}\\ \code{WildlifeRenderAnimal} (behaviour, speed, phase, altitude, heading, ground normal) + profile + rest anatomy};
+  \node[phase,text width=3.7cm] (input) at (7.0,8.4)
+    {\textbf{Motion extraction}\\ \code{WildlifePoseInput}: sanitized motion/speed norm/flight weight, posture flags, legacy rest fallback inputs};
+  \node[phase,text width=3.7cm] (gait) at (12.0,8.4)
+    {\textbf{Gait selection}\\ \code{WildlifeGaitController}: explicit 13-species profiles, smooth speed/ flight blend, deterministic phase};
+  \node[phase,text width=3.7cm] (solver) at (12.0,5.2)
+    {\textbf{Hierarchical solver}\\ bounded joints root/torso/neck/head/limbs/feet/tail/wings/antennae/spines; 2-bone limb IK; stance/swing plane contact; secondary articulation; LOD};
+  \node[phase,text width=3.7cm] (pose) at (7.0,5.2)
+    {\textbf{Articulated pose}\\ \code{WildlifeArticulatedPose}: group/joint/limb/foot/wing/tail transforms, support states, effective \code{cacheHash()}};
+  \node[phase,text width=3.7cm] (builder) at (2.0,5.2)
+    {\textbf{Reusable builder}\\ \code{WildlifeAnatomyBuilder}: posed parts or exact Task 03 idle/rest legacy path; only 192 B capsule/ellipsoid records};
+  \node[io,text width=3.7cm] (records) at (2.0,1.8)
+    {\textbf{Shared dynamic-SDF}\\ unchanged \code{DynamicSdfBodyGpu} 192 B, \code{kCapsule}/\code{kEllipsoid}, palette marker, 2048 body cap};
+  \node[phase,text width=3.7cm] (renderer) at (7.0,1.8)
+    {\textbf{Renderer/cache}\\ \code{WildlifeRenderer}: cull before solve, near/mid/far LOD, raw-input fast path + effective pose hash, byte-identical reuse};
+  \node[note,anchor=west,text width=15.5cm] at (0.2,-0.9)
+    {All articulation is CPU-side, deterministic and bounded; no skeletal/triangle mesh, skinning, muscle/physics, new pass/pipeline/descriptor/buffer or per-animal GPU allocation};
+  \node[note,anchor=west,text width=15.5cm] at (0.2,-1.75)
+    {Documented limits: plane-based foot support from snapshot ground normal/elevation (no per-foot terrain queries/terrain-following IK), rigid distal approximation for $>2$ limb segments, deterministic transition/wing-phase approximations};
+  \draw[flow] (snapshot) -- (input);
+  \draw[flow] (input) -- (gait);
+  \draw[flow] (gait) -- (solver);
+  \draw[flow] (solver) -- (pose);
+  \draw[flow] (pose) -- (builder);
+  \draw[flow] (builder) -- (records);
+  \draw[flow] (records) -- (renderer);
+  \draw[flowd] (builder) -- (renderer);
+\end{tikzpicture}
+\caption{Task 04 hierarchical procedural articulation and species gait layer:
+snapshot motion extraction selects explicit species gait/flight modes, solves
+a bounded CPU pose hierarchy with support-plane stance/swing foot contact and
+secondary articulation, and feeds the existing 192 B analytic SDF builder;
+inactive rest poses preserve Task 03 idle/rest geometry byte-identically.}
+\label{fig:wildlife-articulation}
+\end{figure}

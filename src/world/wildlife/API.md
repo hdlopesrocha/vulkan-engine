@@ -118,9 +118,12 @@ WildlifeSpeciesAnatomy resolveWildlifeSpeciesAnatomy(
   `WildlifeMuzzleSpec.hpp`, `WildlifeBeakSpec.hpp`, `WildlifeJawSpec.hpp`,
   `WildlifeEyeSpec.hpp`, `WildlifeEarSpec.hpp`, `WildlifeAntennaSpec.hpp`,
   `WildlifeTuskSpec.hpp`, `WildlifeAntlerTine.hpp`, `WildlifeAntlerSpec.hpp`,
-  `WildlifeHornSpec.hpp`, `WildlifeFootSpec.hpp`,
-  `WildlifeLimbPairSpec.hpp`, `WildlifeWingSpec.hpp`, `WildlifeTailSpec.hpp`,
-  `WildlifeSpineSpec.hpp`, `WildlifeInsectBodySpec.hpp`.
+  `WildlifeHornSpec.hpp`, `WildlifeFootSpec.hpp`, `WildlifeLimbPairSpec.hpp`,
+  `WildlifeWingSpec.hpp`, `WildlifeTailSpec.hpp`, `WildlifeSpineSpec.hpp`,
+  `WildlifeInsectBodySpec.hpp`, plus Task 04 gait headers
+  `WildlifeGaitFamily.hpp`, `WildlifeGaitMode.hpp`,
+  `WildlifeGaitProfile.hpp/.cpp` (`WildlifeSpeciesAnatomy::gait` embedded,
+  explicit 13-species profiles, sanitize/contentHash).
 - Positions/centers are normalized `(L,H,L)` anatomical coordinates; radii
   normalized `(L,H,L)` for ellipsoids and `L` for capsule radii/lengths.
   Palette slots are explicit `WildlifePaletteSlot` values; `lodMask` bits
@@ -130,6 +133,38 @@ WildlifeSpeciesAnatomy resolveWildlifeSpeciesAnatomy(
   override), applies profile `hasEars/hasTail/hasAntlers/hasHorns/hasWings`
   flags, sanitizes and returns a value whose `contentHash()` invalidates the
   renderer pose cache on any anatomy/material/LOD edit.
+
+## `pose/` procedural articulation and gait layer (Task 04)
+
+See [`pose/API.md`](pose/API.md) for complete field lists. Entry points:
+
+```cpp
+struct WildlifePoseInput { /* snapshot-derived motion/pose inputs + legacy
+    Task 03 rest fallback fields; static extract(animal, profile, anatomy, lod) */ };
+struct WildlifeGaitSelection { /* up to 2 active mode/family/weights, idle
+    weight, flight mode/weight, phaseRad/cycleFraction/speedNorm/gaitStrength */ };
+class WildlifeGaitController {
+    static WildlifeGaitSelection select(const WildlifePoseInput&,
+                                        const WildlifeSpeciesAnatomy&);
+    static float smoothstep(float, float, float);
+    static float wrapPhaseFraction(float);
+};
+class WildlifePoseSolver {
+    static WildlifeArticulatedPose solve(const WildlifePoseInput&,
+                                         const WildlifeGaitSelection&,
+                                         const WildlifeSpeciesAnatomy&, int lod);
+};
+struct WildlifeArticulatedPose { /* root/torso/neck/head/ear-antenna-local/
+    insect/spine transforms, limb/foot/wing/tail poses, bounded joint array,
+    diagnostics + effective cacheHash() + findJoint(role,pair,segment,side) */ };
+```
+
+Supporting types one per header: `WildlifeTransform`, `WildlifeJointRole`,
+`WildlifeJoint`, `WildlifeFootPose`, `WildlifeLimbPose`, `WildlifeWingPose`,
+`WildlifeTailPose`, `WildlifePoseLimits.hpp` (`kWildlifePoseMaxJoints=80`,
+`kWildlifePoseMaxActiveModes=2`). The pose layer is Vulkan-free, deterministic,
+allocation-free (bounded stack arrays) and never mutates anatomy/profile/
+simulation state.
 
 ## `WildlifeConfig.hpp/.cpp`
 

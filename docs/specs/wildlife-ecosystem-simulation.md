@@ -96,7 +96,14 @@ It never mutates Wildlife simulation, population, ecology, profile or renderer
 geometry code. Task 03 keeps the same frozen scene/runtime/camera manifest for
 BEFORE/AFTER comparison and adds a separate supplementary manifest and
 `scripts/capture_wildlife_anatomy_task03_supplementary.py` for dedicated
-front/rear/dorsal/low-side anatomical inspection (Task 03 assets only). Environment overrides (`VULKAN_WILDLIFE_BASELINE_LAYOUT`,
+front/rear/dorsal/low-side anatomical inspection (Task 03 assets only). Task
+04 adds a separate animation camera manifest/script
+(`generate_wildlife_anatomy_task04_cameras.py`,
+`capture_wildlife_anatomy_task04.py`) and diagnostic-only
+`/render?wbehavior=..&wphase=..&wspeed=..&waltitude=..` pose overrides consumed
+by `WildlifeBaselineRuntime`; the frozen Task 01/03 scene/script/protocol is
+unchanged and re-run as Task 04 regression evidence into a separate assets
+directory. Environment overrides (`VULKAN_WILDLIFE_BASELINE_LAYOUT`,
 `_SPECIES`, `_BEHAVIOR`, `_SCALE`, `_SPEED`, `_PHASE`, `_ALTITUDE`,
 `_RENDER_QUALITY`, `_NEAR_LOD`, `_FAR_LOD`, `_MAX_BODIES`) and the frozen
 camera manifest are consumed by `scripts/capture_wildlife_anatomy_baseline.py`;
@@ -241,6 +248,119 @@ and committed evidence under
 See `docs/reports/wildlife_anatomy_biomechanics_task03_species_anatomy.tex`,
 `src/world/wildlife/anatomy/README.md`/`API.md` and
 `src/render/passes/wildlife/anatomy/README.md`/`API.md`.
+
+## Task 04 hierarchical procedural articulation, species gaits and ground contact
+
+Task 04 adds a dedicated Vulkan-free CPU pose layer between the immutable
+render snapshot and the Task 03 SDF builder:
+`WildlifeRenderAnimal -> WildlifePoseInput -> WildlifeGaitController ->
+WildlifeArticulatedPose -> WildlifeAnatomyBuilder -> DynamicSdfBodyGpu`.
+`src/world/wildlife/pose/` owns motion extraction, smooth gait selection,
+bounded hierarchical joints/transforms, foot stance/swing support-plane
+contact, analytic two-bone limb solving (rigid distal-chain approximation for
+more than two segments), body/neck/head/tail/wing/antenna/insect/spine
+secondary articulation, LOD simplification and effective pose cache hashing.
+It is not a skeletal/triangle mesh, skinning, muscle/soft-tissue or physics
+system; it creates no GPU buffer/descriptor/pipeline/pass and does not change
+the 192 B `DynamicSdfBodyGpu` record, `kDynamicSdfMaxBodies=2048`, palette
+encoding or shader primitives. Simulation profiles, population/ecology,
+persistence and the immutable snapshot contract are unchanged.
+
+- **Anatomy rest pose + explicit gait profiles.** `WildlifeSpeciesAnatomy`
+  keeps its Task 03 rest descriptors unchanged and embeds a bounded
+  `WildlifeGaitProfile gait` (up to 4 modes, transition width, per-species
+  body/hip/knee/ankle/neck/head/tail/wing/antenna limits, `sanitize()`,
+  explicit-field content hash included in anatomy `contentHash()`). Every one
+  of the 13 default species has explicit profile modes and parameters:
+  red/roe deer quadruped walk/trot (deer adds gallop at high speed; distinct
+  front/hind timing, torso pitch, head/neck stabilisation, tail, rigid antlers;
+  roe lighter/shorter/restrained); wild boar low heavy walk/trot with small
+  vertical bob/crouch, stronger shoulder response and no floating; European
+  hare compact walk then `HareBound` with hind propulsion, larger hind
+  stride/lift, torso pitch and vertical bound, near-synchronous sides,
+  restrained ear/tail; gray wolf canid diagonal walk/trot and gallop/bound
+  distinct from deer; red fox lighter agile walk/trot/gallop with smaller
+  displacement and stronger bushy-tail response; pheasant alternating bird
+  walk with folded wings independent of flight, extended feathered flight and
+  attached tail fan; mallard `DuckWaddle` with body roll/lateral sway, webbed
+  foot placement, attached head/neck and folded walking wings plus flight;
+  common hawk `RaptorWalk` with no waddle, talon placement and articulated
+  flight wings/tail; hedgehog low restrained short-limb walk/trot with dorsal
+  spine group following torso; common lizard splayed `ReptileUndulation` with
+  lateral torso wave, stable head and delayed damped lateral tail wave;
+  common frog crouch/short forelimb support and `FrogHop` powered by hind-limb
+  extension with torso compression/landing pulse and no tail; bumblebee
+  six-leg alternating `InsectTripod` (pair phases 0/pi/0 + side pi, stance
+  fraction 0.5 -> opposite tripods alternate 3 support/3 swing) with stable
+  body/restrained antennae and four-wing flight driven from the thorax with
+  fore/hind pair phase/amplitude offsets and faster wing frequency.
+- **Hierarchy and rest preservation.** Poses contain up to 80 bounded semantic
+  joints (`Root`, torso sections, neck, head, muzzle/jaw/beak/eyes/ears/
+  antennae/tusks/antlers/horns, limb segments/feet, tail chain/tip, wing
+  root/mid/tip/feather group, insect thorax/abdomen, spine group) with
+  parent-relative local transforms, world propagation, rest pivots and
+  per-axis limits. Head children share the head rigid transform; ears/antennae
+  add local secondary rotations; tail lobes/tip/feathers derive from posed
+  tail nodes; wing feathers/membranes attach along posed wing points and wing
+  rotation; hedgehog quills are a rigid group child of the nearest torso
+  transform. Idle/resting/sleeping zero-speed poses are inactive and the
+  builder runs the exact Task 03 legacy path, preserving idle/rest geometry
+  byte-identically (grazing/alert now use articulated neck/head posture and
+  are a documented Task 04 pose change). The default catalogue is never
+  mutated.
+- **Foot stance/swing and plane-based ground contact.** Each limb uses a
+  deterministic phase offset, stance fraction (>st 0.22..0.88), reach-clamped
+  stride, linear stance support-plane trajectory opposite body advance
+  (`speed * cycleSeconds * stanceFraction`, keeping world contact constant
+  when unclamped), smooth zero-boundary `sin^2(pi s)` bounded swing lift and
+  species foot swing pitch. Support is the animal-local ground plane derived
+  from snapshot `groundNormal`/`elevation` through the existing world
+  transform; there are **no per-foot terrain-height queries** and this is
+  plane-based foot contact, not terrain-following IK. Two-bone analytic limb
+  solving preserves segment lengths, clamps reachable distance, hip swing and
+  knee interior limits, keeps the rest bend pole and avoids singularities;
+  degenerate/unreachable chains fall back finitely; chains with >2 segments
+  use a documented rigid length-preserving distal extension. Limb root
+  position follows the nearest posed torso transform; foot orientation stays
+  ground-aligned in stance and pitches in swing.
+- **Body/head/tail/wing secondary and transitions.** Deterministic phase
+  functions drive torso bob/crouch/pitch/roll/lateral sway, boar shoulder
+  mass response, per-torso-part lizard lateral undulation, neck swing, head
+  pitch/yaw/roll counter-stabilisation and grazing/alert posture, restrained
+  ear/antenna secondary, delayed/damped tail wave, insect abdomen secondary,
+  and folded/extended flapping wings. Wing flap phase is deterministically
+  `locomotionPhase * wingFrequencyScale` (snapshot has no explicit wing phase
+  field). Continuous idle<->walk/fast and ground<->flight/landing transitions
+  use smooth normalized weights from speed/altitude/phase; discrete
+  grazing/alert posture uses static weights because the snapshot lacks
+  previous-behaviour/elapsed-transition state (documented deterministic
+  approximation; no hidden mutable renderer state). `hasWings` vs `canFly`
+  semantics and flight ownership in `WildlifeWorld` are unchanged.
+- **LOD and effective cache.** Near: full gait/contact/joint/secondary.
+  Mid: reduced secondary amplitudes (0.65x), same contact solve and species
+  gait silhouette. Far: no per-foot contact solve, bounded rigid limb swing,
+  reduced secondary (0.35x), species multi-part silhouette retained. Off-screen
+  and aggregate entries skip pose solve. `WildlifeArticulatedPose::cacheHash()`
+  hashes explicit effective transforms/joint/foot-support/body/wing/tail/
+  legacy fallback fields (no padding); the renderer adds a raw-input fast-path
+  signature and on raw changes re-solves the cheap pose to compare the
+  effective hash, so unchanged raw inputs reuse without solving, stationary
+  idle phase noise still reuses, and effective gait/contact/wing/anatomy/LOD/
+  profile changes invalidate.
+- **Diagnostics.** Frozen Task 01/03 cameras/scene evidence remain untouched.
+  Task 04 adds its own animation camera manifest/script, deterministic
+  animation stills (idle/walk/fast/resting/grazing/alert/flying/landing) and
+  temporal full-cycle phase sequences (representative quadruped walk/trot/
+  gallop, hare bound, frog hop, bird/duck/raptor walk, hawk/bee wingbeats, bee
+  tripod, lizard undulation, hedgehog walk), plus a reproduction of the 34
+  frozen views at Maximum for regression. The diagnostic-only
+  `WildlifeBaselineRuntime` exposes a thread-safe per-capture pose override
+  (`wbehavior/wphase/wspeed/waltitude` `/render` query) so one process can
+  capture phases without touching simulation/profile/renderer geometry.
+
+See `docs/reports/wildlife_anatomy_biomechanics_task04_articulation_gaits.tex`,
+`src/world/wildlife/pose/README.md`/`API.md` and evidence under
+`docs/reports/wildlife_anatomy_biomechanics_task04_assets/`.
 
 ## Species profiles
 
@@ -491,6 +611,18 @@ and evidence. Capture scripts: frozen
 supplementary `scripts/capture_wildlife_anatomy_task03_supplementary.py`
 (Task 03 manifest), both Maximum-quality genuine Vulkan captures.
 
+Task 04 adds `tests/wildlife_articulation_test.cpp` +
+`scripts/test_wildlife_articulation.sh` (hierarchy/attachment, all 13 gait
+profiles, species-specific families/flight, stance/swing support plane,
+segment lengths/limits/degenerate handling, LOD/cache determinism, numerical
+safety) and `tests/wildlife_articulation_benchmark.cpp` +
+`scripts/measure_wildlife_articulation_task04.sh` (per-species pose/SDF
+timing, motion build costs, cache hit/memory, overview/repeated/hedgehog-heavy
+occupancy). `scripts/capture_wildlife_anatomy_task04.py` writes genuine
+Maximum Task 04 animation stills/temporal sequences with metadata/hashes;
+the unchanged frozen baseline script is re-run into Task 04 assets for
+idle/rest regression. No Task 01/02/03 evidence is overwritten.
+
 Benchmark `tests/wildlife_ecosystem_benchmark.cpp` writes
 `logs/wildlife-ecosystem/measurement/wildlife_ecosystem_benchmark.json`;
 debug maps `tests/wildlife_ecosystem_debug_maps.cpp` write 12 PPM/PNG maps and
@@ -507,6 +639,13 @@ tables and limitations are in
 - 13 representative profiles; extensible catalogue only.
 - Local terrain sampling, not navmesh/flow-field pathfinding or full
   volumetric cliff/obstacle collision; movement time compression documented.
+- Task 04 articulation is bounded CPU-side procedural hierarchical posing, not
+  a skeletal/triangle mesh, skinning, muscle/soft-tissue or physics system;
+  foot support is plane-based from snapshot ground normal/elevation with no
+  per-foot terrain queries/terrain-following IK; `>2`-segment distal limb
+  chains use a documented rigid approximation; snapshot lacks elapsed
+  transition/wing-phase fields so those use deterministic approximations;
+  discrete posture changes are not time-eased.
 - Bounded per-cell aggregated ecological impacts; no per-animal terrain/SDF
   deformation; vegetation placement is updated on scene regeneration, not by
   wildlife directly.

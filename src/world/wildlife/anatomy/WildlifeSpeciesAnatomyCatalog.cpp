@@ -90,6 +90,68 @@ WildlifeLimbPairSpec makeLimb(
     return limb;
 }
 
+WildlifeGaitMode gaitMode(WildlifeGaitFamily family, float cycleSeconds,
+                          float speedStart, float speedEnd) {
+    WildlifeGaitMode m;
+    m.family = family;
+    m.cycleSeconds = cycleSeconds;
+    m.speedStartNorm = speedStart;
+    m.speedEndNorm = speedEnd;
+    return m;
+}
+
+void setLimbGait(WildlifeGaitMode& m,
+                 std::initializer_list<float> phases,
+                 std::initializer_list<float> stance,
+                 std::initializer_list<float> stride,
+                 std::initializer_list<float> lift) {
+    std::uint8_t i = 0u;
+    for (float v : phases) if (i < kWildlifeMaxLimbPairs) m.limbPhaseRad[i++] = v;
+    i = 0u;
+    for (float v : stance) if (i < kWildlifeMaxLimbPairs) m.stanceFraction[i++] = v;
+    i = 0u;
+    for (float v : stride) if (i < kWildlifeMaxLimbPairs) m.strideScale[i++] = v;
+    i = 0u;
+    for (float v : lift) if (i < kWildlifeMaxLimbPairs) m.liftScale[i++] = v;
+}
+
+WildlifeGaitMode flightMode(float cycleSeconds, float wingAmpDeg,
+                            float frequencyScale, float lagDeg,
+                            float baseElevationDeg, float legTuckDeg) {
+    WildlifeGaitMode m = gaitMode(WildlifeGaitFamily::Flight, cycleSeconds,
+                                  0.0f, 1.0f);
+    m.wingFlapAmpDeg = wingAmpDeg;
+    m.wingFrequencyScale = frequencyScale;
+    m.wingLagDeg = lagDeg;
+    m.wingBaseElevationDeg = baseElevationDeg;
+    m.legTuckDeg = legTuckDeg;
+    m.bodyBobNorm = 0.02f;
+    m.bodyBobFrequency = 1.0f;
+    m.bodyPitchAmpDeg = 2.0f;
+    m.headStabilisation = 0.8f;
+    m.tailAmpDeg = 10.0f;
+    m.tailLateralFraction = 0.5f;
+    m.antennaSecondaryDeg = 2.0f;
+    return m;
+}
+
+WildlifeGaitProfile defaultGaitProfile() {
+    WildlifeGaitProfile g;
+    g.modes[0] = gaitMode(WildlifeGaitFamily::QuadrupedWalk, 1.0f, 0.0f, 1.0f);
+    g.modes[1] = flightMode(0.34f, 40.0f, 2.0f, 8.0f, 0.0f, 55.0f);
+    g.modeCount = 2u;
+    g.transitionWidthNorm = 0.12f;
+    g.hipSwingLimitDeg = 55.0f;
+    g.kneeMinInteriorDeg = 20.0f;
+    g.kneeMaxInteriorDeg = 178.0f;
+    g.neckLimitDeg = 35.0f;
+    g.headPitchLimitDeg = 35.0f;
+    g.tailBendLimitDeg = 24.0f;
+    g.wingFlapLimitDeg = 70.0f;
+    g.sanitize();
+    return g;
+}
+
 void setEarsGeneric(WildlifeEarSpec& ears) {
     ears = WildlifeEarSpec{};
     ears.enabled = true;
@@ -422,6 +484,7 @@ WildlifeSpeciesAnatomy makeRoeDeer() {
     a.tail.tipCenter = glm::vec3(-0.33f, 0.53f, 0.0f);
     a.tail.tipRadii = glm::vec3(0.025f, 0.024f, 0.024f);
     a.tail.tipPalette = WildlifePaletteSlot::Secondary;
+    a.gait = defaultGaitProfile();
     return a;
 }
 
@@ -1337,6 +1400,396 @@ WildlifeSpeciesAnatomy makeBumblebee() {
     return a;
 }
 
+WildlifeGaitProfile makeGaitForSpecies(const std::string& id) {
+    constexpr float kPi = 3.14159265358979323846f;
+    WildlifeGaitProfile g;
+    g.transitionWidthNorm = 0.12f;
+    if (id == "red_deer") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::QuadrupedWalk,
+                                         1.05f, 0.0f, 0.42f);
+        setLimbGait(walk, {0.0f, kPi * 0.5f, 0.0f, 0.0f},
+                    {0.65f, 0.62f, 0.62f, 0.62f},
+                    {1.0f, 1.0f, 1.0f, 1.0f},
+                    {0.80f, 0.85f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.012f; walk.bodyBobFrequency = 2.0f;
+        walk.bodyPitchAmpDeg = 1.2f; walk.headStabilisation = 0.75f;
+        walk.neckPitchAmpDeg = 1.2f; walk.headPitchAmpDeg = 0.6f;
+        walk.tailAmpDeg = 5.0f; walk.tailLateralFraction = 0.3f;
+        walk.earSecondaryDeg = 3.0f; walk.shoulderDipDeg = 1.0f;
+        WildlifeGaitMode trot = gaitMode(WildlifeGaitFamily::QuadrupedTrot,
+                                         0.55f, 0.35f, 0.78f);
+        setLimbGait(trot, {0.0f, kPi, 0.0f, 0.0f},
+                    {0.45f, 0.45f, 0.45f, 0.45f},
+                    {1.1f, 1.1f, 1.0f, 1.0f},
+                    {0.9f, 0.9f, 1.0f, 1.0f});
+        trot.bodyBobNorm = 0.022f; trot.bodyBobFrequency = 2.0f;
+        trot.bodyPitchAmpDeg = 2.4f; trot.headStabilisation = 0.8f;
+        trot.neckPitchAmpDeg = 2.0f; trot.headPitchAmpDeg = 1.0f;
+        trot.tailAmpDeg = 8.0f; trot.tailLateralFraction = 0.25f;
+        trot.earSecondaryDeg = 4.0f; trot.shoulderDipDeg = 1.4f;
+        trot.footLiftNorm = 0.10f;
+        WildlifeGaitMode gallop = gaitMode(WildlifeGaitFamily::QuadrupedGallop,
+                                           0.42f, 0.70f, 1.0f);
+        setLimbGait(gallop, {0.0f, kPi * 0.75f, 0.0f, 0.0f},
+                    {0.35f, 0.38f, 0.45f, 0.45f},
+                    {1.25f, 1.3f, 1.0f, 1.0f},
+                    {1.1f, 1.15f, 1.0f, 1.0f});
+        gallop.sidePhaseRad = kPi * 0.35f;
+        gallop.bodyBobNorm = 0.045f; gallop.bodyBobFrequency = 1.0f;
+        gallop.bodyPitchAmpDeg = 5.0f; gallop.bodyPitchBaseDeg = 2.0f;
+        gallop.headStabilisation = 0.65f; gallop.neckPitchAmpDeg = 3.0f;
+        gallop.headPitchAmpDeg = 1.5f; gallop.tailAmpDeg = 15.0f;
+        gallop.tailLateralFraction = 0.2f; gallop.earSecondaryDeg = 6.0f;
+        gallop.shoulderDipDeg = 2.0f; gallop.footLiftNorm = 0.14f;
+        g.modes[0] = walk; g.modes[1] = trot; g.modes[2] = gallop;
+        g.modeCount = 3u;
+        g.hipSwingLimitDeg = 52.0f; g.neckLimitDeg = 36.0f;
+        g.tailBendLimitDeg = 20.0f;
+    } else if (id == "roe_deer") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::QuadrupedWalk,
+                                         0.85f, 0.0f, 0.45f);
+        setLimbGait(walk, {0.0f, kPi * 0.5f, 0.0f, 0.0f},
+                    {0.66f, 0.64f, 0.62f, 0.62f},
+                    {0.9f, 0.9f, 1.0f, 1.0f},
+                    {0.72f, 0.76f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.009f; walk.bodyBobFrequency = 2.0f;
+        walk.bodyPitchAmpDeg = 0.8f; walk.headStabilisation = 0.85f;
+        walk.neckPitchAmpDeg = 0.8f; walk.headPitchAmpDeg = 0.4f;
+        walk.tailAmpDeg = 3.0f; walk.tailLateralFraction = 0.25f;
+        walk.earSecondaryDeg = 2.0f; walk.shoulderDipDeg = 0.7f;
+        WildlifeGaitMode trot = gaitMode(WildlifeGaitFamily::QuadrupedTrot,
+                                         0.45f, 0.38f, 1.0f);
+        setLimbGait(trot, {0.0f, kPi, 0.0f, 0.0f},
+                    {0.46f, 0.46f, 0.45f, 0.45f},
+                    {0.95f, 0.95f, 1.0f, 1.0f},
+                    {0.8f, 0.8f, 1.0f, 1.0f});
+        trot.bodyBobNorm = 0.015f; trot.bodyBobFrequency = 2.0f;
+        trot.bodyPitchAmpDeg = 1.5f; trot.headStabilisation = 0.88f;
+        trot.neckPitchAmpDeg = 1.2f; trot.headPitchAmpDeg = 0.6f;
+        trot.tailAmpDeg = 4.0f; trot.tailLateralFraction = 0.2f;
+        trot.earSecondaryDeg = 2.5f; trot.shoulderDipDeg = 0.9f;
+        trot.footLiftNorm = 0.09f;
+        g.modes[0] = walk; g.modes[1] = trot;
+        g.modeCount = 2u;
+        g.hipSwingLimitDeg = 50.0f; g.neckLimitDeg = 34.0f;
+        g.tailBendLimitDeg = 18.0f;
+    } else if (id == "wild_boar") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::QuadrupedWalk,
+                                         1.15f, 0.0f, 0.42f);
+        setLimbGait(walk, {0.0f, kPi * 0.5f, 0.0f, 0.0f},
+                    {0.68f, 0.66f, 0.62f, 0.62f},
+                    {0.85f, 0.85f, 1.0f, 1.0f},
+                    {0.45f, 0.5f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.005f; walk.bodyBobFrequency = 2.0f;
+        walk.bodyCrouchNorm = 0.015f; walk.bodyPitchAmpDeg = 0.5f;
+        walk.headStabilisation = 0.6f; walk.neckPitchAmpDeg = 0.5f;
+        walk.headPitchAmpDeg = 0.5f; walk.tailAmpDeg = 4.0f;
+        walk.tailLateralFraction = 0.3f; walk.earSecondaryDeg = 2.0f;
+        walk.shoulderDipDeg = 1.5f; walk.footLiftNorm = 0.05f;
+        WildlifeGaitMode trot = gaitMode(WildlifeGaitFamily::QuadrupedTrot,
+                                         0.62f, 0.35f, 1.0f);
+        setLimbGait(trot, {0.0f, kPi, 0.0f, 0.0f},
+                    {0.52f, 0.52f, 0.45f, 0.45f},
+                    {0.95f, 0.95f, 1.0f, 1.0f},
+                    {0.55f, 0.6f, 1.0f, 1.0f});
+        trot.bodyBobNorm = 0.009f; trot.bodyBobFrequency = 2.0f;
+        trot.bodyCrouchNorm = 0.015f; trot.bodyPitchAmpDeg = 1.0f;
+        trot.headStabilisation = 0.6f; trot.neckPitchAmpDeg = 0.8f;
+        trot.headPitchAmpDeg = 0.7f; trot.tailAmpDeg = 6.0f;
+        trot.tailLateralFraction = 0.25f; trot.earSecondaryDeg = 3.0f;
+        trot.shoulderDipDeg = 2.5f; trot.footLiftNorm = 0.06f;
+        g.modes[0] = walk; g.modes[1] = trot;
+        g.modeCount = 2u;
+        g.bodyPitchLimitDeg = 12.0f; g.hipSwingLimitDeg = 42.0f;
+        g.neckLimitDeg = 30.0f; g.tailBendLimitDeg = 16.0f;
+    } else if (id == "european_hare") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::QuadrupedWalk,
+                                         0.75f, 0.0f, 0.34f);
+        setLimbGait(walk, {0.0f, kPi * 0.5f, 0.0f, 0.0f},
+                    {0.62f, 0.6f, 0.62f, 0.62f},
+                    {0.65f, 0.65f, 1.0f, 1.0f},
+                    {0.5f, 0.55f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.010f; walk.bodyBobFrequency = 2.0f;
+        walk.bodyCrouchNorm = 0.03f; walk.bodyPitchAmpDeg = 1.2f;
+        walk.headStabilisation = 0.7f; walk.headPitchAmpDeg = 0.8f;
+        walk.tailAmpDeg = 3.0f; walk.earSecondaryDeg = 4.0f;
+        walk.footLiftNorm = 0.055f;
+        WildlifeGaitMode bound = gaitMode(WildlifeGaitFamily::HareBound,
+                                          0.38f, 0.28f, 1.0f);
+        bound.limbPhaseRad = {{kPi, 0.0f, 0.0f, 0.0f}};
+        bound.sidePhaseRad = 0.18f;
+        bound.stanceFraction = {{0.28f, 0.34f, 0.62f, 0.62f}};
+        bound.strideScale = {{0.9f, 1.35f, 1.0f, 1.0f}};
+        bound.liftScale = {{0.8f, 1.2f, 1.0f, 1.0f}};
+        bound.footLiftNorm = 0.12f; bound.footSwingPitchDeg = 20.0f;
+        bound.bodyBobNorm = 0.085f; bound.bodyBobFrequency = 1.0f;
+        bound.bodyPitchAmpDeg = 8.0f; bound.bodyCrouchPulseNorm = 0.04f;
+        bound.headStabilisation = 0.65f; bound.headPitchAmpDeg = 2.0f;
+        bound.neckPitchAmpDeg = 2.5f; bound.tailAmpDeg = 5.0f;
+        bound.earSecondaryDeg = 5.0f;
+        g.modes[0] = walk; g.modes[1] = bound;
+        g.modeCount = 2u;
+        g.bodyPitchLimitDeg = 20.0f; g.hipSwingLimitDeg = 68.0f;
+        g.kneeMinInteriorDeg = 14.0f; g.neckLimitDeg = 35.0f;
+        g.tailBendLimitDeg = 18.0f;
+    } else if (id == "gray_wolf") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::QuadrupedWalk,
+                                         0.95f, 0.0f, 0.40f);
+        setLimbGait(walk, {0.0f, 0.0f, 0.0f, 0.0f},
+                    {0.62f, 0.62f, 0.62f, 0.62f},
+                    {1.05f, 1.05f, 1.0f, 1.0f},
+                    {0.7f, 0.75f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.014f; walk.bodyBobFrequency = 2.0f;
+        walk.bodyPitchAmpDeg = 0.8f; walk.headStabilisation = 0.85f;
+        walk.neckPitchAmpDeg = 0.8f; walk.headPitchAmpDeg = 0.4f;
+        walk.tailAmpDeg = 7.0f; walk.tailLateralFraction = 0.5f;
+        walk.earSecondaryDeg = 4.0f; walk.shoulderDipDeg = 0.8f;
+        WildlifeGaitMode trot = gaitMode(WildlifeGaitFamily::QuadrupedTrot,
+                                         0.5f, 0.36f, 0.76f);
+        setLimbGait(trot, {0.0f, 0.0f, 0.0f, 0.0f},
+                    {0.45f, 0.45f, 0.45f, 0.45f},
+                    {1.15f, 1.15f, 1.0f, 1.0f},
+                    {0.9f, 0.9f, 1.0f, 1.0f});
+        trot.bodyBobNorm = 0.020f; trot.bodyBobFrequency = 2.0f;
+        trot.bodyPitchAmpDeg = 1.8f; trot.headStabilisation = 0.85f;
+        trot.neckPitchAmpDeg = 1.6f; trot.headPitchAmpDeg = 0.8f;
+        trot.tailAmpDeg = 10.0f; trot.tailLateralFraction = 0.45f;
+        trot.earSecondaryDeg = 5.0f; trot.shoulderDipDeg = 1.1f;
+        trot.footLiftNorm = 0.10f;
+        WildlifeGaitMode gallop = gaitMode(WildlifeGaitFamily::QuadrupedGallop,
+                                           0.36f, 0.72f, 1.0f);
+        setLimbGait(gallop, {kPi * 0.85f, 0.0f, 0.0f, 0.0f},
+                    {0.32f, 0.32f, 0.45f, 0.45f},
+                    {1.35f, 1.35f, 1.0f, 1.0f},
+                    {1.2f, 1.2f, 1.0f, 1.0f});
+        gallop.sidePhaseRad = kPi * 0.25f;
+        gallop.bodyBobNorm = 0.055f; gallop.bodyBobFrequency = 1.0f;
+        gallop.bodyPitchAmpDeg = 7.0f; gallop.bodyPitchBaseDeg = 1.0f;
+        gallop.headStabilisation = 0.7f; gallop.neckPitchAmpDeg = 3.0f;
+        gallop.headPitchAmpDeg = 1.5f; gallop.tailAmpDeg = 16.0f;
+        gallop.tailLateralFraction = 0.35f; gallop.earSecondaryDeg = 8.0f;
+        gallop.footLiftNorm = 0.14f;
+        g.modes[0] = walk; g.modes[1] = trot; g.modes[2] = gallop;
+        g.modeCount = 3u;
+        g.bodyPitchLimitDeg = 20.0f; g.hipSwingLimitDeg = 55.0f;
+        g.neckLimitDeg = 36.0f; g.tailBendLimitDeg = 26.0f;
+    } else if (id == "red_fox") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::QuadrupedWalk,
+                                         0.70f, 0.0f, 0.36f);
+        setLimbGait(walk, {0.0f, 0.0f, 0.0f, 0.0f},
+                    {0.62f, 0.62f, 0.62f, 0.62f},
+                    {0.7f, 0.7f, 1.0f, 1.0f},
+                    {0.55f, 0.6f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.009f; walk.bodyBobFrequency = 2.0f;
+        walk.bodyPitchAmpDeg = 0.7f; walk.headStabilisation = 0.85f;
+        walk.tailAmpDeg = 10.0f; walk.tailLateralFraction = 0.6f;
+        walk.earSecondaryDeg = 4.5f;
+        WildlifeGaitMode trot = gaitMode(WildlifeGaitFamily::QuadrupedTrot,
+                                         0.40f, 0.30f, 0.74f);
+        setLimbGait(trot, {0.0f, 0.0f, 0.0f, 0.0f},
+                    {0.46f, 0.46f, 0.45f, 0.45f},
+                    {0.8f, 0.8f, 1.0f, 1.0f},
+                    {0.7f, 0.7f, 1.0f, 1.0f});
+        trot.bodyBobNorm = 0.014f; trot.bodyBobFrequency = 2.0f;
+        trot.bodyPitchAmpDeg = 1.4f; trot.headStabilisation = 0.85f;
+        trot.tailAmpDeg = 15.0f; trot.tailLateralFraction = 0.55f;
+        trot.earSecondaryDeg = 5.5f; trot.footLiftNorm = 0.085f;
+        WildlifeGaitMode gallop = gaitMode(WildlifeGaitFamily::QuadrupedGallop,
+                                           0.30f, 0.68f, 1.0f);
+        setLimbGait(gallop, {kPi * 0.8f, 0.0f, 0.0f, 0.0f},
+                    {0.34f, 0.34f, 0.45f, 0.45f},
+                    {0.95f, 0.95f, 1.0f, 1.0f},
+                    {0.9f, 0.9f, 1.0f, 1.0f});
+        gallop.sidePhaseRad = kPi * 0.2f;
+        gallop.bodyBobNorm = 0.035f; gallop.bodyBobFrequency = 1.0f;
+        gallop.bodyPitchAmpDeg = 5.0f; gallop.headStabilisation = 0.75f;
+        gallop.tailAmpDeg = 20.0f; gallop.tailLateralFraction = 0.45f;
+        gallop.earSecondaryDeg = 6.5f; gallop.footLiftNorm = 0.11f;
+        g.modes[0] = walk; g.modes[1] = trot; g.modes[2] = gallop;
+        g.modeCount = 3u;
+        g.bodyPitchLimitDeg = 18.0f; g.hipSwingLimitDeg = 60.0f;
+        g.neckLimitDeg = 36.0f; g.tailBendLimitDeg = 30.0f;
+    } else if (id == "pheasant") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::BirdWalk,
+                                         0.70f, 0.0f, 1.0f);
+        setLimbGait(walk, {0.0f, 0.0f, 0.0f, 0.0f},
+                    {0.55f, 0.62f, 0.62f, 0.62f},
+                    {1.0f, 1.0f, 1.0f, 1.0f},
+                    {0.55f, 1.0f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.010f; walk.bodyBobFrequency = 2.0f;
+        walk.bodyPitchAmpDeg = 0.7f; walk.bodyRollAmpDeg = 0.8f;
+        walk.headStabilisation = 0.85f; walk.headPitchAmpDeg = 0.4f;
+        walk.tailAmpDeg = 5.0f; walk.tailLateralFraction = 0.4f;
+        walk.tailDelayRad = 0.45f; walk.footLiftNorm = 0.06f;
+        WildlifeGaitMode flight = flightMode(0.32f, 38.0f, 2.0f, 12.0f,
+                                             0.0f, 55.0f);
+        flight.bodyPitchBaseDeg = -4.0f; flight.tailAmpDeg = 8.0f;
+        flight.tailLateralFraction = 0.5f; flight.headStabilisation = 0.8f;
+        g.modes[0] = walk; g.modes[1] = flight;
+        g.modeCount = 2u;
+        g.bodyPitchLimitDeg = 16.0f; g.hipSwingLimitDeg = 55.0f;
+        g.neckLimitDeg = 35.0f; g.tailBendLimitDeg = 22.0f;
+        g.wingFlapLimitDeg = 65.0f;
+    } else if (id == "mallard_duck") {
+        WildlifeGaitMode waddle = gaitMode(WildlifeGaitFamily::DuckWaddle,
+                                           0.80f, 0.0f, 1.0f);
+        setLimbGait(waddle, {0.0f, 0.0f, 0.0f, 0.0f},
+                    {0.62f, 0.62f, 0.62f, 0.62f},
+                    {0.55f, 0.55f, 1.0f, 1.0f},
+                    {0.35f, 0.35f, 1.0f, 1.0f});
+        waddle.bodyRollAmpDeg = 9.0f; waddle.bodySwayLateralNorm = 0.035f;
+        waddle.bodyBobNorm = 0.006f; waddle.bodyBobFrequency = 2.0f;
+        waddle.bodyPitchAmpDeg = 0.5f; waddle.headStabilisation = 0.9f;
+        waddle.neckPitchAmpDeg = 0.8f; waddle.headPitchAmpDeg = 0.3f;
+        waddle.tailAmpDeg = 4.0f; waddle.footLiftNorm = 0.045f;
+        waddle.footSwingPitchDeg = 8.0f;
+        WildlifeGaitMode flight = flightMode(0.30f, 34.0f, 2.0f, 10.0f,
+                                             0.0f, 55.0f);
+        flight.bodyPitchBaseDeg = -2.0f; flight.tailAmpDeg = 6.0f;
+        flight.headStabilisation = 0.88f;
+        g.modes[0] = waddle; g.modes[1] = flight;
+        g.modeCount = 2u;
+        g.bodyRollLimitDeg = 16.0f; g.bodyPitchLimitDeg = 14.0f;
+        g.hipSwingLimitDeg = 50.0f; g.neckLimitDeg = 34.0f;
+        g.tailBendLimitDeg = 18.0f; g.wingFlapLimitDeg = 62.0f;
+    } else if (id == "common_hawk") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::RaptorWalk,
+                                         0.95f, 0.0f, 1.0f);
+        setLimbGait(walk, {0.0f, 0.0f, 0.0f, 0.0f},
+                    {0.55f, 0.62f, 0.62f, 0.62f},
+                    {0.5f, 0.5f, 1.0f, 1.0f},
+                    {0.45f, 0.45f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.008f; walk.bodyBobFrequency = 2.0f;
+        walk.bodyPitchAmpDeg = 0.6f; walk.bodyRollAmpDeg = 0.0f;
+        walk.headStabilisation = 0.9f; walk.headPitchAmpDeg = 0.3f;
+        walk.tailAmpDeg = 4.0f; walk.tailLateralFraction = 0.3f;
+        walk.footLiftNorm = 0.05f; walk.footSwingPitchDeg = 14.0f;
+        WildlifeGaitMode flight = flightMode(0.34f, 48.0f, 1.8f, 15.0f,
+                                             0.0f, 60.0f);
+        flight.bodyPitchBaseDeg = -3.0f; flight.bodyRollAmpDeg = 4.0f;
+        flight.tailAmpDeg = 10.0f; flight.tailLateralFraction = 0.8f;
+        flight.headStabilisation = 0.85f;
+        g.modes[0] = walk; g.modes[1] = flight;
+        g.modeCount = 2u;
+        g.bodyPitchLimitDeg = 16.0f; g.hipSwingLimitDeg = 55.0f;
+        g.neckLimitDeg = 34.0f; g.tailBendLimitDeg = 24.0f;
+        g.wingFlapLimitDeg = 75.0f;
+    } else if (id == "hedgehog") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::QuadrupedWalk,
+                                         0.65f, 0.0f, 0.60f);
+        setLimbGait(walk, {0.0f, kPi * 0.5f, 0.0f, 0.0f},
+                    {0.68f, 0.66f, 0.62f, 0.62f},
+                    {0.35f, 0.35f, 1.0f, 1.0f},
+                    {0.18f, 0.20f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.006f; walk.bodyBobFrequency = 2.0f;
+        walk.bodyCrouchNorm = 0.015f; walk.bodyPitchAmpDeg = 0.5f;
+        walk.headStabilisation = 0.55f; walk.headPitchAmpDeg = 0.3f;
+        walk.tailAmpDeg = 2.0f; walk.earSecondaryDeg = 1.0f;
+        walk.footLiftNorm = 0.03f;
+        WildlifeGaitMode trot = gaitMode(WildlifeGaitFamily::QuadrupedTrot,
+                                         0.38f, 0.50f, 1.0f);
+        setLimbGait(trot, {0.0f, kPi, 0.0f, 0.0f},
+                    {0.58f, 0.58f, 0.45f, 0.45f},
+                    {0.42f, 0.42f, 1.0f, 1.0f},
+                    {0.22f, 0.22f, 1.0f, 1.0f});
+        trot.bodyBobNorm = 0.009f; trot.bodyBobFrequency = 2.0f;
+        trot.bodyCrouchNorm = 0.015f; trot.bodyPitchAmpDeg = 0.8f;
+        trot.headStabilisation = 0.55f; trot.tailAmpDeg = 3.0f;
+        trot.earSecondaryDeg = 1.5f; trot.footLiftNorm = 0.035f;
+        g.modes[0] = walk; g.modes[1] = trot;
+        g.modeCount = 2u;
+        g.bodyPitchLimitDeg = 10.0f; g.bodyRollLimitDeg = 10.0f;
+        g.hipSwingLimitDeg = 30.0f; g.neckLimitDeg = 22.0f;
+        g.tailBendLimitDeg = 12.0f;
+    } else if (id == "common_lizard") {
+        WildlifeGaitMode walk = gaitMode(WildlifeGaitFamily::ReptileUndulation,
+                                         0.65f, 0.0f, 0.55f);
+        setLimbGait(walk, {0.0f, kPi * 0.5f, 0.0f, 0.0f},
+                    {0.62f, 0.62f, 0.62f, 0.62f},
+                    {0.75f, 0.75f, 1.0f, 1.0f},
+                    {0.5f, 0.5f, 1.0f, 1.0f});
+        walk.bodyBobNorm = 0.006f; walk.bodyBobFrequency = 2.0f;
+        walk.undulationAmpNorm = 0.035f; walk.undulationYawDeg = 7.0f;
+        walk.undulationPhaseLagRad = 0.9f;
+        walk.headStabilisation = 0.85f; walk.neckPitchAmpDeg = 0.8f;
+        walk.headPitchAmpDeg = 0.4f; walk.headYawAmpDeg = 0.5f;
+        walk.tailAmpDeg = 22.0f; walk.tailLateralFraction = 1.0f;
+        walk.tailDelayRad = 0.7f; walk.tailDamping = 0.15f;
+        walk.footLiftNorm = 0.05f;
+        WildlifeGaitMode fast = gaitMode(WildlifeGaitFamily::ReptileUndulation,
+                                         0.38f, 0.50f, 1.0f);
+        setLimbGait(fast, {0.0f, kPi * 0.5f, 0.0f, 0.0f},
+                    {0.5f, 0.5f, 0.62f, 0.62f},
+                    {0.95f, 0.95f, 1.0f, 1.0f},
+                    {0.65f, 0.65f, 1.0f, 1.0f});
+        fast.bodyBobNorm = 0.010f; fast.bodyBobFrequency = 2.0f;
+        fast.undulationAmpNorm = 0.05f; fast.undulationYawDeg = 10.0f;
+        fast.undulationPhaseLagRad = 0.95f;
+        fast.headStabilisation = 0.9f; fast.tailAmpDeg = 28.0f;
+        fast.tailLateralFraction = 1.0f; fast.tailDelayRad = 0.8f;
+        fast.tailDamping = 0.15f; fast.footLiftNorm = 0.065f;
+        g.modes[0] = walk; g.modes[1] = fast;
+        g.modeCount = 2u;
+        g.bodyPitchLimitDeg = 12.0f; g.hipSwingLimitDeg = 60.0f;
+        g.neckLimitDeg = 30.0f; g.headYawLimitDeg = 28.0f;
+        g.tailBendLimitDeg = 34.0f;
+    } else if (id == "common_frog") {
+        WildlifeGaitMode crouch = gaitMode(WildlifeGaitFamily::FrogHop,
+                                           0.90f, 0.0f, 0.34f);
+        setLimbGait(crouch, {0.0f, kPi * 0.5f, 0.0f, 0.0f},
+                    {0.65f, 0.65f, 0.62f, 0.62f},
+                    {0.35f, 0.40f, 1.0f, 1.0f},
+                    {0.25f, 0.45f, 1.0f, 1.0f});
+        crouch.bodyCrouchNorm = 0.05f; crouch.bodyBobNorm = 0.008f;
+        crouch.bodyBobFrequency = 2.0f; crouch.bodyPitchAmpDeg = 0.8f;
+        crouch.headStabilisation = 0.4f; crouch.footLiftNorm = 0.04f;
+        WildlifeGaitMode hop = gaitMode(WildlifeGaitFamily::FrogHop,
+                                        0.48f, 0.28f, 1.0f);
+        hop.limbPhaseRad = {{kPi, 0.0f, 0.0f, 0.0f}};
+        hop.sidePhaseRad = 0.12f;
+        hop.stanceFraction = {{0.25f, 0.32f, 0.62f, 0.62f}};
+        hop.strideScale = {{0.75f, 1.2f, 1.0f, 1.0f}};
+        hop.liftScale = {{0.7f, 1.3f, 1.0f, 1.0f}};
+        hop.footLiftNorm = 0.10f; hop.footSwingPitchDeg = 18.0f;
+        hop.bodyBobNorm = 0.07f; hop.bodyBobFrequency = 1.0f;
+        hop.bodyPitchAmpDeg = 7.0f; hop.bodyCrouchNorm = 0.02f;
+        hop.bodyCrouchPulseNorm = 0.06f;
+        hop.headStabilisation = 0.55f; hop.headPitchAmpDeg = 1.5f;
+        hop.neckPitchAmpDeg = 1.5f;
+        g.modes[0] = crouch; g.modes[1] = hop;
+        g.modeCount = 2u;
+        g.bodyPitchLimitDeg = 20.0f; g.hipSwingLimitDeg = 75.0f;
+        g.kneeMinInteriorDeg = 10.0f; g.neckLimitDeg = 30.0f;
+        g.tailBendLimitDeg = 16.0f;
+    } else if (id == "bumblebee") {
+        WildlifeGaitMode tripod = gaitMode(WildlifeGaitFamily::InsectTripod,
+                                           0.28f, 0.0f, 1.0f);
+        setLimbGait(tripod, {0.0f, kPi, 0.0f, 0.0f},
+                    {0.50f, 0.50f, 0.50f, 0.50f},
+                    {1.0f, 0.9f, 0.85f, 1.0f},
+                    {0.5f, 0.5f, 0.5f, 1.0f});
+        tripod.bodyBobNorm = 0.004f; tripod.bodyBobFrequency = 2.0f;
+        tripod.bodyCrouchNorm = 0.01f; tripod.bodyPitchAmpDeg = 0.5f;
+        tripod.headStabilisation = 0.8f; tripod.antennaSecondaryDeg = 4.0f;
+        tripod.abdomenSecondaryDeg = 2.0f; tripod.footLiftNorm = 0.05f;
+        WildlifeGaitMode flight = flightMode(0.20f, 42.0f, 4.0f, 0.0f,
+                                             0.0f, 0.0f);
+        flight.wingPairPhaseRad = {{0.0f, kPi * 0.5f}};
+        flight.wingPairAmplitudeScale = {{1.0f, 0.85f}};
+        flight.bodyPitchAmpDeg = 1.5f; flight.headStabilisation = 0.9f;
+        flight.antennaSecondaryDeg = 6.0f; flight.abdomenSecondaryDeg = 3.0f;
+        g.modes[0] = tripod; g.modes[1] = flight;
+        g.modeCount = 2u;
+        g.bodyPitchLimitDeg = 12.0f; g.bodyRollLimitDeg = 12.0f;
+        g.hipSwingLimitDeg = 60.0f; g.tailBendLimitDeg = 10.0f;
+        g.wingFlapLimitDeg = 70.0f; g.antennaLimitDeg = 20.0f;
+    } else {
+        g = defaultGaitProfile();
+    }
+    g.sanitize();
+    return g;
+}
+
 std::vector<WildlifeSpeciesAnatomy> buildCatalogue() {
     std::vector<WildlifeSpeciesAnatomy> list;
     list.reserve(13);
@@ -1353,7 +1806,10 @@ std::vector<WildlifeSpeciesAnatomy> buildCatalogue() {
     list.push_back(makeCommonLizard());
     list.push_back(makeCommonFrog());
     list.push_back(makeBumblebee());
-    for (WildlifeSpeciesAnatomy& a : list) a.sanitize();
+    for (WildlifeSpeciesAnatomy& a : list) {
+        a.gait = makeGaitForSpecies(a.id);
+        a.sanitize();
+    }
     return list;
 }
 

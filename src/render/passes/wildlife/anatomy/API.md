@@ -15,6 +15,7 @@ struct WildlifeAnatomyBuildContext {
     int lod = 0;
     bool resting = false, grazing = false, alert = false, flying = false;
     float locomotionPhase = 0.0f, gaitAmplitude = 0.0f;
+    const WildlifeArticulatedPose* articulatedPose = nullptr;
 };
 ```
 
@@ -88,12 +89,15 @@ public:
     static void buildHorns(const WildlifeHornSpec&, const WildlifeAnatomyBuildContext&,
         std::vector<DynamicSdfBodyGpu>&, WildlifeAnatomyBuildStats* = nullptr);
     static void buildLimbPair(const WildlifeLimbPairSpec&, const WildlifeAnatomyBuildContext&,
-        std::vector<DynamicSdfBodyGpu>&, WildlifeAnatomyBuildStats* = nullptr);
+        std::vector<DynamicSdfBodyGpu>&, WildlifeAnatomyBuildStats* = nullptr,
+        uint8_t limbPairIndex = 0);
     static void buildFoot(const WildlifeFootSpec&, const glm::vec3& localFootMeters,
         float sideSign, const WildlifeAnatomyBuildContext&,
-        std::vector<DynamicSdfBodyGpu>&, WildlifeAnatomyBuildStats* = nullptr);
+        std::vector<DynamicSdfBodyGpu>&, WildlifeAnatomyBuildStats* = nullptr,
+        const WildlifeFootPose* footPose = nullptr);
     static void buildWingPair(const WildlifeWingSpec&, const WildlifeAnatomyBuildContext&,
-        std::vector<DynamicSdfBodyGpu>&, WildlifeAnatomyBuildStats* = nullptr);
+        std::vector<DynamicSdfBodyGpu>&, WildlifeAnatomyBuildStats* = nullptr,
+        uint8_t wingPairIndex = 0);
     static void buildTail(const WildlifeTailSpec&, const WildlifeAnatomyBuildContext&,
         std::vector<DynamicSdfBodyGpu>&, WildlifeAnatomyBuildStats* = nullptr);
     static void buildSpines(const WildlifeSpineSpec&, const WildlifeAnatomyBuildContext&,
@@ -106,7 +110,11 @@ public:
 `build()` resets `*stats` if supplied, then emits schema parts in
 deterministic order: torso parts -> insect tagmata/stripes -> neck -> head
 parts -> muzzle/beak/jaw/eyes/ears/antennae/tusks/antlers/horns -> explicit
-limb pairs -> wing pairs -> tail -> spines. Each operation validates input,
+limb pairs -> wing pairs -> tail -> spines. When
+`context.articulatedPose && articulatedPose->active`, posed transforms are
+applied per semantic group/limb/foot/wing/tail/insect/spine while preserving
+primitive order/stats; otherwise the exact Task 03 legacy rest/static path is
+used. Each operation validates input,
 emits only `DynamicSdfBodyGpu::kCapsule`/`kEllipsoid` wildlife-palette records
 with conservative AABBs and finite positive dimensions (`1e-4 m` numerical
 floor), and skips malformed/degenerate descriptors incrementing

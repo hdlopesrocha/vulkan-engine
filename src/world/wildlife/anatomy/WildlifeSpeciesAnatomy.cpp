@@ -389,6 +389,8 @@ void WildlifeSpeciesAnatomy::sanitize() {
         sanitizeLodMask(insect.lodMask);
     }
 
+    gait.sanitize();
+
     sanitizeVec3(centerOfMass, glm::vec3(0.0f, 0.55f, 0.0f),
                  -100.0f, 100.0f);
 }
@@ -625,5 +627,6 @@ std::uint64_t WildlifeSpeciesAnatomy::contentHash() const {
         h = hashCombine(h, static_cast<std::uint64_t>(insect.stripePalette));
         h = hashCombine(h, insect.lodMask);
     }
+    h = hashCombine(h, gait.contentHash());
     return h;
 }

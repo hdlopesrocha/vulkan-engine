@@ -32,6 +32,9 @@ public:
         std::uint32_t updatedAnimals = 0u;
         std::uint32_t reusedAnimals = 0u;
         std::uint32_t capSkippedAnimals = 0u;
+        // Number of visible non-aggregate animals whose (cheap) procedural
+        // pose was evaluated this frame (culled/capped animals are not solved).
+        std::uint32_t poseSolves = 0u;
     };
 
     // Optional anatomyOverrides (same indexing as profiles) replaces the
@@ -51,11 +54,16 @@ public:
                                          WildlifePaletteSlot slot);
 
     const Stats& stats() const { return stats_; }
+    // Measured CPU pose-cache memory diagnostics (sum of cached body-vector
+    // capacities in bytes and current cached animal entry count).
+    std::size_t bodyCacheCapacityBytes() const;
+    std::size_t poseCacheEntryCount() const;
     void reset();
 
 private:
     struct CachedPose {
-        std::uint64_t signature = 0u;
+        std::uint64_t signature = 0u;      // effective pose + shared inputs
+        std::uint64_t inputSignature = 0u; // raw snapshot pose inputs fast path
         std::vector<DynamicSdfBodyGpu> bodies;
     };
     std::unordered_map<std::uint64_t, CachedPose> poseCache_;

@@ -17,6 +17,7 @@
 #include "src/world/wildlife/anatomy/WildlifeMuzzleSpec.hpp"
 #include "src/world/wildlife/anatomy/WildlifeSpineSpec.hpp"
 #include "src/world/wildlife/anatomy/WildlifeTailSpec.hpp"
+#include "src/world/wildlife/anatomy/WildlifeGaitProfile.hpp"
 #include "src/world/wildlife/anatomy/WildlifeTaperedChain.hpp"
 #include "src/world/wildlife/anatomy/WildlifeTuskSpec.hpp"
 #include "src/world/wildlife/anatomy/WildlifeWingSpec.hpp"
@@ -56,6 +57,11 @@ struct WildlifeSpeciesAnatomy {
     WildlifeTailSpec tail;
     WildlifeSpineSpec spines;
     WildlifeInsectBodySpec insect;
+
+    // Explicit species gait profile (Task 04). Rest-pose anatomy descriptors
+    // above remain unmodified; the procedural pose solver consumes this profile
+    // to articulate the schema safely on the CPU.
+    WildlifeGaitProfile gait;
 
     // Approximate static-pose centre of mass in normalized (L,H,L) coordinates
     // (metadata/validation; does not drive simulation).

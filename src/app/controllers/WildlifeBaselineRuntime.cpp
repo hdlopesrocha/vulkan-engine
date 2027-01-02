@@ -79,7 +79,33 @@ std::string keyFromBehavior(std::uint8_t behavior) {
 
 } // namespace
 
+void WildlifeBaselineRuntime::setDiagnosticPoseOverride(
+    bool hasBehavior, const std::string& behaviorKey, bool hasPhase,
+    float phaseRad, bool hasSpeed, float speedMps, bool hasAltitude,
+    float altitudeMeters) {
+    std::lock_guard<std::mutex> lock(diagnosticOverrideMutex_);
+    diagnosticOverride_ = DiagnosticOverride{};
+    diagnosticOverride_.enabled = hasBehavior || hasPhase || hasSpeed ||
+                                  hasAltitude;
+    diagnosticOverride_.hasBehavior = hasBehavior;
+    diagnosticOverride_.behavior = behaviorFromKey(behaviorKey);
+    diagnosticOverride_.hasPhase = hasPhase;
+    diagnosticOverride_.phaseRad = std::isfinite(phaseRad) ? phaseRad : 0.0f;
+    diagnosticOverride_.hasSpeed = hasSpeed;
+    diagnosticOverride_.speedMps = std::isfinite(speedMps)
+        ? std::max(0.0f, speedMps) : 0.0f;
+    diagnosticOverride_.hasAltitude = hasAltitude;
+    diagnosticOverride_.altitudeMeters = std::isfinite(altitudeMeters)
+        ? std::max(0.0f, altitudeMeters) : 0.0f;
+}
+
+void WildlifeBaselineRuntime::clearDiagnosticPoseOverride() {
+    std::lock_guard<std::mutex> lock(diagnosticOverrideMutex_);
+    diagnosticOverride_ = DiagnosticOverride{};
+}
+
 void WildlifeBaselineRuntime::reset() {
+    clearDiagnosticPoseOverride();
     configuredDocument_ = nullptr;
     configured_ = false;
     loggedBuild_ = false;
@@ -342,9 +368,29 @@ void WildlifeBaselineRuntime::build(const glm::mat4& viewProj,
     outBodies.clear();
     if (!configured_ || animals_.empty()) return;
     const auto& profiles = defaultWildlifeSpeciesProfiles();
+    DiagnosticOverride override;
+    {
+        std::lock_guard<std::mutex> lock(diagnosticOverrideMutex_);
+        override = diagnosticOverride_;
+    }
+    std::vector<WildlifeRenderAnimal> effectiveAnimals;
+    if (override.enabled) {
+        effectiveAnimals = animals_;
+        for (WildlifeRenderAnimal& animal : effectiveAnimals) {
+            if (override.hasBehavior)
+                animal.behavior = override.behavior;
+            if (override.hasPhase)
+                animal.locomotionPhase = override.phaseRad;
+            if (override.hasSpeed)
+                animal.speedMps = override.speedMps;
+            if (override.hasAltitude)
+                animal.altitudeMeters = override.altitudeMeters;
+        }
+    }
     const WildlifeRenderSnapshot snapshot =
         WildlifeRenderSnapshot::createDiagnostic(
-            animals_, config_.renderQuality, config_.nearLodDistanceMeters,
+            override.enabled ? effectiveAnimals : animals_,
+            config_.renderQuality, config_.nearLodDistanceMeters,
             config_.farLodDistanceMeters, config_.maxRenderBodies);
     renderer_.build(snapshot, profiles, viewProj, cameraPosition, outBodies);
     bodyCount_ = outBodies.size();

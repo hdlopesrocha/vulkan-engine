@@ -9,6 +9,9 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "src/world/wildlife/pose/WildlifeArticulatedPose.hpp"
+#include "src/world/wildlife/pose/WildlifeTransform.hpp"
+
 namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
@@ -147,6 +150,8 @@ struct Frame {
     float phase = 0.0f;
     float gaitAmplitude = 0.0f;
     std::uint32_t seed = 0u;
+    const WildlifeArticulatedPose* pose = nullptr;
+    bool articulated = false;
 };
 
 Frame makeFrame(const WildlifeAnatomyBuildContext& context) {
@@ -179,6 +184,8 @@ Frame makeFrame(const WildlifeAnatomyBuildContext& context) {
     f.gaitAmplitude = std::clamp(finiteOr(context.gaitAmplitude, 0.0f),
                                  0.0f, 1.0f);
     f.seed = context.seed;
+    f.pose = context.articulatedPose;
+    f.articulated = f.pose != nullptr && f.pose->active;
     return f;
 }
 
@@ -196,10 +203,12 @@ glm::vec3 vec3ToMeters(const Frame& f, const glm::vec3& norm) {
 }
 
 float bodyDropNorm(const Frame& f) {
+    if (f.articulated) return 0.0f;
     return f.resting ? -0.16f : 0.0f;
 }
 
 float headDropNorm(const Frame& f) {
+    if (f.articulated) return 0.0f;
     float value = bodyDropNorm(f);
     if (f.grazing) value -= 0.18f;
     else if (f.alert) value += 0.05f;
@@ -207,10 +216,12 @@ float headDropNorm(const Frame& f) {
 }
 
 glm::vec3 bodyOffsetNorm(const Frame& f) {
+    if (f.articulated) return glm::vec3(0.0f);
     return glm::vec3(0.0f, bodyDropNorm(f), 0.0f);
 }
 
 glm::vec3 headOffsetNorm(const Frame& f) {
+    if (f.articulated) return glm::vec3(0.0f);
     return glm::vec3(0.0f, headDropNorm(f), 0.0f);
 }
 
@@ -322,14 +333,28 @@ void emitEllipsoidPartsInternal(
     Frame& f, std::span<const WildlifeEllipsoidPart> parts,
     const glm::vec3& poseOffsetNorm, std::uint32_t categorySalt,
     std::vector<DynamicSdfBodyGpu>& out,
-    WildlifeAnatomyBuildStats* stats, std::uint32_t* categoryCounter) {
+    WildlifeAnatomyBuildStats* stats, std::uint32_t* categoryCounter,
+    int poseGroup = 0) {
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const WildlifeEllipsoidPart& part = parts[i];
         if (!lodMaskContains(part.lodMask, f.lod)) continue;
-        const glm::vec3 centerNorm = part.center + poseOffsetNorm;
-        const glm::vec3 centerM = toLocalMeters(f, centerNorm);
         const glm::vec3 radiiM = toLocalMeters(f, part.radii);
-        const glm::quat localRot = quatFromEulerDeg(part.eulerDeg);
+        glm::vec3 centerM;
+        glm::quat localRot;
+        if (f.articulated) {
+            const WildlifeTransform& xf = poseGroup == 1
+                ? f.pose->headTransform
+                : (i < kWildlifeMaxTorsoParts
+                       ? f.pose->torsoTransforms[i]
+                       : f.pose->rootTransform);
+            centerM = xf.applyPoint(toLocalMeters(f, part.center));
+            localRot = glm::normalize(xf.rotation *
+                                      quatFromEulerDeg(part.eulerDeg));
+        } else {
+            const glm::vec3 centerNorm = part.center + poseOffsetNorm;
+            centerM = toLocalMeters(f, centerNorm);
+            localRot = quatFromEulerDeg(part.eulerDeg);
+        }
         const std::size_t before = out.size();
         emitEllipsoid(f, centerM, radiiM, localRot,
                       mixSeed(f.seed, categorySalt +
@@ -359,6 +384,11 @@ void emitMirroredChainInternal(
             const WildlifeTaperedNode& node = chain.nodes[idx];
             glm::vec3 p = node.position;
             p.z *= side;
+            if (f.articulated) {
+                const WildlifeTransform& xf = offsetMode == 1
+                    ? f.pose->headTransform : f.pose->rootTransform;
+                return xf.applyPoint(toLocalMeters(f, p));
+            }
             const float t = chain.nodeCount > 1u
                 ? static_cast<float>(idx) /
                       static_cast<float>(chain.nodeCount - 1u)
@@ -408,6 +438,41 @@ void emitMirroredChainInternal(
     }
 }
 
+void emitArticulatedNeck(Frame& f, const WildlifeTaperedChain& chain,
+                         const WildlifeArticulatedPose& pose,
+                         std::vector<DynamicSdfBodyGpu>& out,
+                         WildlifeAnatomyBuildStats* stats,
+                         std::uint32_t seedSalt) {
+    if (!lodMaskContains(chain.lodMask, f.lod)) return;
+    const std::uint8_t count = std::min<std::uint8_t>(
+        chain.nodeCount, std::min<std::uint8_t>(pose.neckPointCount,
+                                                kWildlifeMaxChainNodes));
+    if (count < 2u) return;
+    const std::uint32_t seedBase = mixSeed(f.seed, seedSalt);
+    const std::uint32_t slot = static_cast<std::uint32_t>(chain.palette);
+    if (f.farLod) {
+        emitCapsule(f, pose.neckPoints[0], pose.neckPoints[count - 1u],
+                    chain.nodes[0].radius * f.L,
+                    chain.nodes[count - 1u].radius * f.L,
+                    seedBase, slot, out, stats);
+        return;
+    }
+    for (std::uint8_t idx = 0; idx + 1u < count; ++idx) {
+        emitCapsule(f, pose.neckPoints[idx], pose.neckPoints[idx + 1u],
+                    chain.nodes[idx].radius * f.L,
+                    chain.nodes[idx + 1u].radius * f.L,
+                    seedBase + idx, slot, out, stats);
+    }
+    if (chain.jointSpheres && f.nearLod) {
+        for (std::uint8_t idx = 1u; idx + 1u < count; ++idx) {
+            const float r = chain.nodes[idx].radius * f.L;
+            emitEllipsoid(f, pose.neckPoints[idx], glm::vec3(r * 1.04f),
+                          glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                          seedBase + 64u + idx, slot, out, stats);
+        }
+    }
+}
+
 } // namespace
 
 void WildlifeAnatomyBuilder::addEllipsoid(
@@ -437,7 +502,7 @@ void WildlifeAnatomyBuilder::buildEllipsoidParts(
     std::uint32_t* categoryCounter) {
     Frame f = makeFrame(context);
     emitEllipsoidPartsInternal(f, parts, bodyOffsetNorm(f), 0x0100u, out,
-                               stats, categoryCounter);
+                               stats, categoryCounter, 0);
 }
 
 void WildlifeAnatomyBuilder::buildTaperedChain(
@@ -457,28 +522,44 @@ void WildlifeAnatomyBuilder::buildMuzzle(
     Frame f = makeFrame(context);
     if (!lodMaskContains(spec.lodMask, f.lod)) return;
     const std::size_t before = out.size();
-    const glm::vec3 offset = headOffsetNorm(f);
     const std::uint32_t seedBase = mixSeed(f.seed, 0x0300u);
-    const glm::vec3 baseM = toLocalMeters(f, spec.baseCenter + offset);
-    const glm::vec3 tipM = toLocalMeters(f, spec.tipCenter + offset);
+    const glm::vec3 offset = headOffsetNorm(f);
+    glm::vec3 baseM;
+    glm::vec3 tipM;
+    glm::quat tipRot(1.0f, 0.0f, 0.0f, 0.0f);
+    if (f.articulated) {
+        const WildlifeTransform& hx = f.pose->headTransform;
+        baseM = hx.applyPoint(toLocalMeters(f, spec.baseCenter));
+        tipM = hx.applyPoint(toLocalMeters(f, spec.tipCenter));
+        tipRot = hx.rotation;
+    } else {
+        baseM = toLocalMeters(f, spec.baseCenter + offset);
+        tipM = toLocalMeters(f, spec.tipCenter + offset);
+    }
     emitCapsule(f, baseM, tipM, spec.baseRadius * f.L, spec.tipRadius * f.L,
                 seedBase, static_cast<std::uint32_t>(spec.palette), out, stats);
     const glm::vec3 tipRadii = spec.hasTipRadii
         ? toLocalMeters(f, spec.tipRadii)
         : glm::vec3(spec.tipRadius * f.L);
-    emitEllipsoid(f, tipM, tipRadii, glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+    emitEllipsoid(f, tipM, tipRadii, tipRot,
                   seedBase + 1u, static_cast<std::uint32_t>(spec.palette),
                   out, stats);
     if (!f.farLod && spec.hasJaw) {
-        emitEllipsoid(f, toLocalMeters(f, spec.jawCenter + offset),
+        const glm::vec3 jawCenter = f.articulated
+            ? f.pose->headTransform.applyPoint(toLocalMeters(f, spec.jawCenter))
+            : toLocalMeters(f, spec.jawCenter + offset);
+        emitEllipsoid(f, jawCenter,
                       toLocalMeters(f, spec.jawRadii),
-                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f), seedBase + 2u,
+                      tipRot, seedBase + 2u,
                       static_cast<std::uint32_t>(spec.jawPalette), out, stats);
     }
     if (!f.farLod && spec.hasNose) {
-        emitEllipsoid(f, toLocalMeters(f, spec.noseCenter + offset),
+        const glm::vec3 noseCenter = f.articulated
+            ? f.pose->headTransform.applyPoint(toLocalMeters(f, spec.noseCenter))
+            : toLocalMeters(f, spec.noseCenter + offset);
+        emitEllipsoid(f, noseCenter,
                       toLocalMeters(f, spec.noseRadii),
-                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f), seedBase + 3u,
+                      tipRot, seedBase + 3u,
                       static_cast<std::uint32_t>(spec.nosePalette), out, stats);
     }
     if (stats) bump(stats->muzzle, out.size() - before);
@@ -493,11 +574,17 @@ void WildlifeAnatomyBuilder::buildBeak(
     const std::size_t before = out.size();
     const glm::vec3 offset = headOffsetNorm(f);
     const std::uint32_t seedBase = mixSeed(f.seed, 0x0400u);
-    const glm::vec3 baseM = toLocalMeters(f, spec.baseCenter + offset);
+    glm::vec3 baseM = toLocalMeters(f, spec.baseCenter + offset);
     glm::vec3 dirM = vec3ToMeters(f, spec.direction);
+    glm::vec3 up(0.0f, 1.0f, 0.0f);
+    if (f.articulated) {
+        const WildlifeTransform& hx = f.pose->headTransform;
+        baseM = hx.applyPoint(toLocalMeters(f, spec.baseCenter));
+        dirM = hx.applyVector(dirM);
+        up = hx.applyVector(glm::vec3(0.0f, 1.0f, 0.0f));
+    }
     if (glm::length(dirM) < 1.0e-6f) dirM = glm::vec3(1, 0, 0);
     dirM = glm::normalize(dirM);
-    const glm::vec3 up(0.0f, 1.0f, 0.0f);
     const float lengthM = spec.length * f.L;
     const float widthM = spec.width * f.L;
     const float heightM = spec.height * f.L;
@@ -570,9 +657,16 @@ void WildlifeAnatomyBuilder::buildJaw(
     Frame f = makeFrame(context);
     if (!lodMaskContains(spec.lodMask, f.lod)) return;
     const std::size_t before = out.size();
-    emitEllipsoid(f, toLocalMeters(f, spec.center + headOffsetNorm(f)),
-                  toLocalMeters(f, spec.radii),
-                  quatFromEulerDeg(spec.eulerDeg),
+    glm::vec3 centerM;
+    glm::quat rot = quatFromEulerDeg(spec.eulerDeg);
+    if (f.articulated) {
+        centerM = f.pose->headTransform.applyPoint(
+            toLocalMeters(f, spec.center));
+        rot = glm::normalize(f.pose->headTransform.rotation * rot);
+    } else {
+        centerM = toLocalMeters(f, spec.center + headOffsetNorm(f));
+    }
+    emitEllipsoid(f, centerM, toLocalMeters(f, spec.radii), rot,
                   mixSeed(f.seed, 0x0410u),
                   static_cast<std::uint32_t>(spec.palette), out, stats);
     if (stats) bump(stats->jaw, out.size() - before);
@@ -591,8 +685,13 @@ void WildlifeAnatomyBuilder::buildEyes(
         const float side = sideIndex == 0 ? 1.0f : -1.0f;
         glm::vec3 center = spec.center;
         center.z *= side;
-        emitEllipsoid(f, toLocalMeters(f, center + offset), radiiM,
-                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+        const glm::vec3 centerM = f.articulated
+            ? f.pose->headTransform.applyPoint(toLocalMeters(f, center))
+            : toLocalMeters(f, center + offset);
+        const glm::quat eyeRot = f.articulated
+            ? f.pose->headTransform.rotation
+            : glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        emitEllipsoid(f, centerM, radiiM, eyeRot,
                       mixSeed(f.seed, 0x0500u +
                               static_cast<std::uint32_t>(sideIndex)),
                       static_cast<std::uint32_t>(spec.palette), out, stats);
@@ -616,16 +715,31 @@ void WildlifeAnatomyBuilder::buildEars(
             f.seed, 0x0600u + static_cast<std::uint32_t>(sideIndex) * 11u);
         glm::vec3 baseNorm = spec.baseCenter;
         baseNorm.z *= side;
-        const glm::vec3 baseM = toLocalMeters(f, baseNorm + offset);
-        glm::vec3 dir(-std::sin(sweepRad) * std::cos(outRad),
-                      std::cos(outRad) * std::cos(sweepRad),
-                      side * std::sin(outRad));
-        if (glm::length(dir) < 1.0e-5f) dir = glm::vec3(0, 1, 0);
-        dir = glm::normalize(dir);
+        const glm::vec3 restBaseM = toLocalMeters(f, baseNorm);
+        glm::vec3 restDir(-std::sin(sweepRad) * std::cos(outRad),
+                          std::cos(outRad) * std::cos(sweepRad),
+                          side * std::sin(outRad));
+        if (glm::length(restDir) < 1.0e-5f) restDir = glm::vec3(0, 1, 0);
+        restDir = glm::normalize(restDir);
         const float lengthM = spec.length * f.L;
         const float widthM = spec.width * f.L;
         const float thicknessM = spec.thickness * f.L;
-        const glm::quat q = basisQuatYLateral(dir, glm::vec3(0.0f, 0.0f, 1.0f));
+        const glm::quat restQ = basisQuatYLateral(
+            restDir, glm::vec3(0.0f, 0.0f, 1.0f));
+        glm::vec3 baseM;
+        glm::vec3 dir;
+        glm::quat q;
+        if (f.articulated) {
+            const WildlifeTransform earXf = wildlifeTransformCompose(
+                f.pose->headTransform, f.pose->earLocalTransforms[sideIndex]);
+            baseM = earXf.applyPoint(restBaseM);
+            dir = glm::normalize(earXf.applyVector(restDir));
+            q = glm::normalize(earXf.rotation * restQ);
+        } else {
+            baseM = toLocalMeters(f, baseNorm + offset);
+            dir = restDir;
+            q = restQ;
+        }
         const glm::vec3 center = baseM + dir * (lengthM * 0.5f);
         emitEllipsoid(f, center,
                       glm::vec3(thicknessM * 0.5f, lengthM * 0.5f,
@@ -643,8 +757,18 @@ void WildlifeAnatomyBuilder::buildEars(
                         out, stats);
         }
         if (spec.hasInner && f.nearLod) {
-            const glm::vec3 innerCenter = center + dir * (lengthM * 0.02f) +
-                                          glm::vec3(0.010f * f.L, 0.0f, 0.0f);
+            glm::vec3 innerCenter;
+            if (f.articulated) {
+                const WildlifeTransform earXf = wildlifeTransformCompose(
+                    f.pose->headTransform, f.pose->earLocalTransforms[sideIndex]);
+                const glm::vec3 restInner = restBaseM + restDir *
+                    (lengthM * 0.5f) + restDir * (lengthM * 0.02f) +
+                    glm::vec3(0.010f * f.L, 0.0f, 0.0f);
+                innerCenter = earXf.applyPoint(restInner);
+            } else {
+                innerCenter = center + dir * (lengthM * 0.02f) +
+                              glm::vec3(0.010f * f.L, 0.0f, 0.0f);
+            }
             emitEllipsoid(f, innerCenter,
                           glm::vec3(thicknessM * 0.32f, lengthM * 0.34f,
                                     widthM * 0.30f),
@@ -678,23 +802,32 @@ void WildlifeAnatomyBuilder::buildAntennae(
             f.seed, 0x0700u + static_cast<std::uint32_t>(sideIndex) * 13u);
         glm::vec3 baseNorm = spec.baseCenter;
         baseNorm.z *= side;
-        glm::vec3 p = toLocalMeters(f, baseNorm + offset);
+        glm::vec3 prev = f.articulated
+            ? toLocalMeters(f, baseNorm)
+            : toLocalMeters(f, baseNorm + offset);
         glm::vec3 dirBase(std::cos(upwardRad) * std::cos(forwardRad),
                           std::sin(upwardRad),
                           side * std::sin(outwardRad));
         if (glm::length(dirBase) < 1.0e-5f) dirBase = glm::vec3(0, 1, 0);
         dirBase = glm::normalize(dirBase);
-        glm::vec3 prev = p;
+        const WildlifeTransform antennaXf = f.articulated
+            ? wildlifeTransformCompose(
+                  f.pose->headTransform, f.pose->antennaLocalTransforms[sideIndex])
+            : wildlifeTransformIdentity();
+        if (f.articulated) prev = antennaXf.applyPoint(prev);
         const std::uint8_t emittedSegments = f.farLod ? 1u : segments;
         if (f.farLod) {
-            glm::vec3 end = p;
+            glm::vec3 end = f.articulated
+                ? toLocalMeters(f, baseNorm)
+                : toLocalMeters(f, baseNorm + offset);
             for (std::uint8_t s = 0; s < segments; ++s) {
                 const float angle = -bendRad * static_cast<float>(s);
                 const glm::vec3 d = glm::angleAxis(
                     angle, glm::vec3(0, 0, 1)) * dirBase;
                 end += d * segmentLengthM;
             }
-            emitCapsule(f, p, end, spec.baseRadius * f.L,
+            if (f.articulated) end = antennaXf.applyPoint(end);
+            emitCapsule(f, prev, end, spec.baseRadius * f.L,
                         spec.tipRadius * f.L, seedBase,
                         static_cast<std::uint32_t>(spec.palette), out, stats);
             continue;
@@ -703,7 +836,12 @@ void WildlifeAnatomyBuilder::buildAntennae(
             const float angle = -bendRad * static_cast<float>(s);
             const glm::vec3 d = glm::angleAxis(
                 angle, glm::vec3(0, 0, 1)) * dirBase;
-            const glm::vec3 next = prev + d * segmentLengthM;
+            glm::vec3 next = prev + d * segmentLengthM;
+            if (f.articulated) {
+                // Apply the head-attached secondary transform to the direction
+                // so every segment stays rigidly attached to the head.
+                next = prev + antennaXf.applyVector(d) * segmentLengthM;
+            }
             const float t0 = static_cast<float>(s) /
                              static_cast<float>(segments);
             const float t1 = static_cast<float>(s + 1u) /
@@ -754,6 +892,8 @@ void WildlifeAnatomyBuilder::buildAntlers(
         auto beamPoint = [&](std::uint8_t idx) {
             glm::vec3 p = spec.beam.nodes[idx].position;
             p.z *= side;
+            if (f.articulated)
+                return f.pose->headTransform.applyPoint(toLocalMeters(f, p));
             p += offset;
             return toLocalMeters(f, p);
         };
@@ -803,7 +943,9 @@ void WildlifeAnatomyBuilder::buildAntlers(
             }
             glm::vec3 tipNorm = tine.tip;
             tipNorm.z *= side;
-            glm::vec3 tipM = toLocalMeters(f, tipNorm + offset);
+            glm::vec3 tipM = f.articulated
+                ? f.pose->headTransform.applyPoint(toLocalMeters(f, tipNorm))
+                : toLocalMeters(f, tipNorm + offset);
             if (glm::length(tipM - attach) < 2.0f * kSdfEpsilon) continue;
             const float baseR = tine.baseRadius * f.L;
             const glm::vec3 midM = glm::mix(attach, tipM, 0.55f);
@@ -842,7 +984,8 @@ void WildlifeAnatomyBuilder::buildHorns(
 void WildlifeAnatomyBuilder::buildFoot(
     const WildlifeFootSpec& spec, const glm::vec3& localFootMeters,
     float sideSign, const WildlifeAnatomyBuildContext& context,
-    std::vector<DynamicSdfBodyGpu>& out, WildlifeAnatomyBuildStats* stats) {
+    std::vector<DynamicSdfBodyGpu>& out, WildlifeAnatomyBuildStats* stats,
+    const WildlifeFootPose* footPose) {
     if (spec.kind == WildlifeFootKind::None) return;
     Frame f = makeFrame(context);
     if (!lodMaskContains(spec.lodMask, f.lod)) return;
@@ -853,7 +996,11 @@ void WildlifeAnatomyBuilder::buildFoot(
     const float yaw = degToRad(spec.yawDeg) * sideSign;
     const glm::vec3 forward = glm::angleAxis(yaw, glm::vec3(0, 1, 0)) *
                               glm::vec3(1, 0, 0);
-    const glm::quat footBasis = basisQuatXUp(forward, glm::vec3(0, 1, 0));
+    const glm::quat restFootBasis = basisQuatXUp(forward,
+                                                 glm::vec3(0, 1, 0));
+    const glm::quat footBasis = footPose && footPose->valid
+        ? glm::normalize(footPose->rotation * restFootBasis)
+        : restFootBasis;
     const glm::vec3 up = footBasis * glm::vec3(0, 1, 0);
     const glm::vec3 lateral = footBasis * glm::vec3(0, 0, 1);
     const float lengthM = spec.length * f.L;
@@ -980,7 +1127,8 @@ void WildlifeAnatomyBuilder::buildFoot(
 void WildlifeAnatomyBuilder::buildLimbPair(
     const WildlifeLimbPairSpec& spec,
     const WildlifeAnatomyBuildContext& context,
-    std::vector<DynamicSdfBodyGpu>& out, WildlifeAnatomyBuildStats* stats) {
+    std::vector<DynamicSdfBodyGpu>& out, WildlifeAnatomyBuildStats* stats,
+    std::uint8_t limbPairIndex) {
     if (spec.nodeCount < 2u) return;
     Frame f = makeFrame(context);
     if (!lodMaskContains(spec.lodMask, f.lod)) return;
@@ -994,26 +1142,35 @@ void WildlifeAnatomyBuilder::buildLimbPair(
             f.seed, 0x0C00u + static_cast<std::uint32_t>(sideIndex) * 31u);
         glm::vec3 nodes[kWildlifeMaxLimbNodes];
         float radii[kWildlifeMaxLimbNodes];
+        const std::uint8_t poseLimbIndex = static_cast<std::uint8_t>(
+            limbPairIndex * 2u + static_cast<std::uint8_t>(sideIndex));
         for (std::uint8_t idx = 0; idx < nodeCount; ++idx) {
-            const float t = static_cast<float>(idx) /
-                            static_cast<float>(nodeCount - 1u);
             glm::vec3 p = spec.nodes[idx].position;
             p.z *= side;
-            // Resting lowers the upper limb while the terminal foot stays on
-            // the ground; flying tucks optional bird legs backwards/up.
-            p.y += bodyDropNorm(f) * (1.0f - t);
-            if (f.flying && spec.tuckWhenFlying) {
-                p.x -= 0.16f * t;
-                p.y += 0.10f * t;
+            if (f.articulated && f.pose &&
+                poseLimbIndex < kWildlifeMaxLimbPairs * 2u &&
+                f.pose->limbs[poseLimbIndex].valid) {
+                nodes[idx] = f.pose->limbs[poseLimbIndex].nodes[idx];
+            } else {
+                // Resting lowers the upper limb while the terminal foot stays
+                // on the ground; flying tucks optional bird legs backwards/up.
+                p.y += bodyDropNorm(f) * (1.0f - idx /
+                    static_cast<float>(nodeCount - 1u));
+                const float t = static_cast<float>(idx) /
+                                static_cast<float>(nodeCount - 1u);
+                if (f.flying && spec.tuckWhenFlying) {
+                    p.x -= 0.16f * t;
+                    p.y += 0.10f * t;
+                }
+                if (idx > 0u && f.gaitAmplitude > 1.0e-4f) {
+                    const float sidePhase = side < 0.0f ? kPi : 0.0f;
+                    const float swing = std::sin(
+                        f.phase + spec.gaitPhaseOffsetRad + sidePhase) *
+                        f.gaitAmplitude * spec.gaitSwingFactor;
+                    p.x += swing * t * 0.30f;
+                }
+                nodes[idx] = toLocalMeters(f, p);
             }
-            if (idx > 0u && f.gaitAmplitude > 1.0e-4f) {
-                const float sidePhase = side < 0.0f ? kPi : 0.0f;
-                const float swing = std::sin(
-                    f.phase + spec.gaitPhaseOffsetRad + sidePhase) *
-                    f.gaitAmplitude * spec.gaitSwingFactor;
-                p.x += swing * t * 0.30f;
-            }
-            nodes[idx] = toLocalMeters(f, p);
             radii[idx] = std::max(kSdfEpsilon,
                                   spec.nodes[idx].radius * f.L);
         }
@@ -1044,8 +1201,13 @@ void WildlifeAnatomyBuilder::buildLimbPair(
         }
         if (spec.foot.kind != WildlifeFootKind::None &&
             lodMaskContains(spec.foot.lodMask, f.lod)) {
+            const WildlifeFootPose* footPose = nullptr;
+            if (f.articulated && f.pose &&
+                poseLimbIndex < kWildlifeMaxLimbPairs * 2u &&
+                f.pose->feet[poseLimbIndex].valid)
+                footPose = &f.pose->feet[poseLimbIndex];
             buildFoot(spec.foot, nodes[nodeCount - 1u], side, context, out,
-                      stats);
+                      stats, footPose);
         }
     }
     if (stats) {
@@ -1057,11 +1219,13 @@ void WildlifeAnatomyBuilder::buildLimbPair(
 void WildlifeAnatomyBuilder::buildWingPair(
     const WildlifeWingSpec& spec,
     const WildlifeAnatomyBuildContext& context,
-    std::vector<DynamicSdfBodyGpu>& out, WildlifeAnatomyBuildStats* stats) {
+    std::vector<DynamicSdfBodyGpu>& out, WildlifeAnatomyBuildStats* stats,
+    std::uint8_t wingPairIndex) {
     if (!spec.enabled) return;
     Frame f = makeFrame(context);
     if (!lodMaskContains(spec.lodMask, f.lod)) return;
     const std::size_t before = out.size();
+    const bool articulated = f.articulated && f.pose;
     const glm::vec3 offset = bodyOffsetNorm(f);
     const bool extended = f.flying;
     const float flap = extended
@@ -1095,9 +1259,34 @@ void WildlifeAnatomyBuilder::buildWingPair(
             p.z *= side;
             return toLocalMeters(f, p);
         };
-        const glm::vec3 rootM = sideLocal(rootN);
-        const glm::vec3 midM = sideLocal(midN);
-        const glm::vec3 tipM = sideLocal(tipN);
+        glm::vec3 rootM;
+        glm::vec3 midM;
+        glm::vec3 tipM;
+        glm::quat wingRot(1.0f, 0.0f, 0.0f, 0.0f);
+        float extension = extended ? 1.0f : 0.0f;
+        bool extendedSide = extended;
+        if (articulated) {
+            const std::uint8_t wingIndex = static_cast<std::uint8_t>(
+                wingPairIndex * 2u + static_cast<std::uint8_t>(sideIndex));
+            if (wingIndex >= kWildlifeMaxWingPairs * 2u ||
+                !f.pose->wings[wingIndex].valid)
+                continue;
+            const WildlifeWingPose& wp = f.pose->wings[wingIndex];
+            rootM = wp.root;
+            midM = wp.mid;
+            tipM = wp.tip;
+            wingRot = wp.rotation;
+            extension = std::clamp(wp.extension, 0.0f, 1.0f);
+            extendedSide = extension > 0.5f;
+        } else {
+            rootM = sideLocal(rootN);
+            midM = sideLocal(midN);
+            tipM = sideLocal(tipN);
+        }
+        const float featherLengthSide = articulated
+            ? glm::mix(spec.foldedFeatherLength, spec.extendedFeatherLength,
+                       extension) * f.L
+            : featherLength;
         const std::uint32_t armSlot = static_cast<std::uint32_t>(spec.palette);
         const std::uint32_t featherSlot =
             static_cast<std::uint32_t>(spec.featherPalette);
@@ -1108,9 +1297,15 @@ void WildlifeAnatomyBuilder::buildWingPair(
             const float span = glm::length(delta);
             if (span < 2.0f * kSdfEpsilon) continue;
             const glm::vec3 dir = delta / span;
-            const glm::vec3 normalHint = extended
-                ? glm::vec3(0.0f, 1.0f, 0.0f)
-                : glm::vec3(0.10f, 0.75f, side * 0.65f);
+            const glm::vec3 foldedNormal(0.10f, 0.75f, side * 0.65f);
+            const glm::vec3 extendedNormal(0.0f, 1.0f, 0.0f);
+            glm::vec3 normalHint = extendedSide ? extendedNormal
+                                                : foldedNormal;
+            if (articulated) {
+                const glm::vec3 restNormal = glm::mix(
+                    foldedNormal, extendedNormal, extension);
+                normalHint = glm::normalize(wingRot * restNormal);
+            }
             const glm::quat q = basisQuatXNormal(dir, normalHint);
             const glm::vec3 center = 0.5f * (rootM + tipM);
             const float widthM = spec.featherWidth * f.L;
@@ -1133,9 +1328,13 @@ void WildlifeAnatomyBuilder::buildWingPair(
                         spec.tipRadius * f.L, seedBase + 1u, armSlot, out,
                         stats);
         }
-        const glm::vec3 normalHint = extended
-            ? glm::vec3(0.0f, 1.0f, 0.0f)
-            : glm::vec3(0.0f, 0.15f, side);
+        const glm::vec3 foldedNormal(0.0f, 0.15f, side);
+        const glm::vec3 extendedNormal(0.0f, 1.0f, 0.0f);
+        glm::vec3 normalHint = extendedSide ? extendedNormal : foldedNormal;
+        if (articulated) {
+            normalHint = glm::normalize(wingRot * glm::mix(
+                foldedNormal, extendedNormal, extension));
+        }
         const float spreadRad = degToRad(spec.featherSpreadDeg);
         const float widthM = spec.featherWidth * f.L;
         const float thicknessM = spec.featherThickness * f.L;
@@ -1154,10 +1353,11 @@ void WildlifeAnatomyBuilder::buildWingPair(
             const float fanAngle = (t - 0.45f) * spreadRad;
             const glm::vec3 baseDir =
                 glm::normalize(glm::vec3(-1.0f, -0.08f, side * 0.18f));
-            const glm::vec3 dir = glm::normalize(
+            glm::vec3 dir = glm::normalize(
                 glm::angleAxis(fanAngle, glm::vec3(0, 1, 0)) * baseDir);
+            if (articulated) dir = glm::normalize(wingRot * dir);
             const float lenFactor = 0.82f + 0.30f * t;
-            const float len = featherLength * lenFactor;
+            const float len = featherLengthSide * lenFactor;
             const glm::vec3 center = attach + dir * (len * 0.5f);
             const glm::quat q = basisQuatXNormal(dir, normalHint);
             const std::uint32_t slot =
@@ -1186,6 +1386,9 @@ void WildlifeAnatomyBuilder::buildTail(
     if (spec.chain.nodeCount >= 2u &&
         lodMaskContains(spec.chain.lodMask, f.lod)) {
         auto nodeLocal = [&](std::uint8_t idx) {
+            if (f.articulated && f.pose && f.pose->tail.valid &&
+                idx < f.pose->tail.nodeCount)
+                return f.pose->tail.nodes[idx];
             glm::vec3 p = spec.chain.nodes[idx].position;
             p += offset;
             return toLocalMeters(f, p);
@@ -1256,9 +1459,18 @@ void WildlifeAnatomyBuilder::buildTail(
         }
     }
     if (spec.hasTip) {
-        emitEllipsoid(f, toLocalMeters(f, spec.tipCenter + offset),
-                      toLocalMeters(f, spec.tipRadii),
-                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f), seedBase + 60u,
+        glm::vec3 tipCenterM;
+        glm::quat tipRot(1.0f, 0.0f, 0.0f, 0.0f);
+        if (f.articulated && f.pose && f.pose->tail.valid &&
+            f.pose->tail.hasTip) {
+            tipCenterM = f.pose->tail.tipTransform.applyPoint(
+                toLocalMeters(f, spec.tipCenter));
+            tipRot = f.pose->tail.tipTransform.rotation;
+        } else {
+            tipCenterM = toLocalMeters(f, spec.tipCenter + offset);
+        }
+        emitEllipsoid(f, tipCenterM, toLocalMeters(f, spec.tipRadii),
+                      tipRot, seedBase + 60u,
                       static_cast<std::uint32_t>(spec.tipPalette), out, stats);
     }
     const std::uint8_t featherCount = f.nearLod
@@ -1267,7 +1479,14 @@ void WildlifeAnatomyBuilder::buildTail(
     if (featherCount > 0u) {
         glm::vec3 rootM(0.0f);
         glm::vec3 axisM(-1.0f, 0.0f, 0.0f);
-        if (spec.chain.nodeCount >= 2u) {
+        if (f.articulated && f.pose && f.pose->tail.valid &&
+            spec.chain.nodeCount >= 2u) {
+            rootM = f.pose->tail.nodes[0];
+            const std::uint8_t lastIdx = std::min<std::uint8_t>(
+                static_cast<std::uint8_t>(spec.chain.nodeCount - 1u),
+                static_cast<std::uint8_t>(f.pose->tail.nodeCount - 1u));
+            axisM = f.pose->tail.nodes[lastIdx] - rootM;
+        } else if (spec.chain.nodeCount >= 2u) {
             glm::vec3 rootN = spec.chain.nodes[0].position + offset;
             glm::vec3 endN = spec.chain.nodes[spec.chain.nodeCount - 1u]
                                  .position + offset;
@@ -1297,9 +1516,14 @@ void WildlifeAnatomyBuilder::buildTail(
             dir = glm::normalize(dir);
             const float len = featherLen * (1.0f - 0.18f * std::abs(u) * 2.0f);
             const float layer = ((j % 2u) == 0u ? 0.02f : -0.02f) * f.L;
-            const glm::vec3 center = rootM + dir * (len * 0.5f) +
-                                     glm::vec3(0.0f, layer, 0.0f);
-            const glm::quat q = basisQuatXNormal(dir, glm::vec3(0, 1, 0));
+            const glm::vec3 layerVec = f.articulated
+                ? f.pose->rootTransform.rotation * glm::vec3(0.0f, layer, 0.0f)
+                : glm::vec3(0.0f, layer, 0.0f);
+            const glm::vec3 center = rootM + dir * (len * 0.5f) + layerVec;
+            const glm::vec3 normalHint = f.articulated
+                ? f.pose->rootTransform.rotation * glm::vec3(0, 1, 0)
+                : glm::vec3(0, 1, 0);
+            const glm::quat q = basisQuatXNormal(dir, normalHint);
             const std::uint32_t slot =
                 (std::abs(u) > 0.28f && featherCount > 2u)
                     ? static_cast<std::uint32_t>(spec.featherTipPalette)
@@ -1346,13 +1570,20 @@ void WildlifeAnatomyBuilder::buildSpines(
         glm::vec3 normPoint = center + glm::vec3(
             radii.x * xf, radii.y * yf, radii.z * zf);
         if (normPoint.x > spec.maxForward) continue;
-        const glm::vec3 surfaceM = toLocalMeters(f, normPoint);
         const glm::vec3 metricNormal = glm::normalize(glm::vec3(
             xf / std::max(1.0e-4f, radii.x * f.L),
             yf / std::max(1.0e-4f, radii.y * f.H),
             zf / std::max(1.0e-4f, radii.z * f.L)));
         glm::vec3 dir = glm::normalize(metricNormal +
                                        glm::vec3(-spec.sweepBack, 0.25f, 0.0f));
+        glm::vec3 surfaceM = toLocalMeters(f, normPoint);
+        if (f.articulated && f.pose) {
+            // Spines are a rigid group child of the torso transform: the whole
+            // dorsal quill array follows body bob/pitch/roll coherently without
+            // animating hundreds of individual quills.
+            surfaceM = f.pose->spineTransform.applyPoint(surfaceM);
+            dir = glm::normalize(f.pose->spineTransform.applyVector(dir));
+        }
         const float lenScale = 0.82f +
             0.36f * static_cast<float>((i * 37u) % 11u) / 10.0f;
         const glm::vec3 basePt = surfaceM - dir * (lengthM * 0.12f);
@@ -1376,14 +1607,35 @@ void WildlifeAnatomyBuilder::buildInsectBody(
     const glm::vec3 offset = bodyOffsetNorm(f);
     const std::uint32_t seedBase = mixSeed(f.seed, 0x1000u);
     const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
-    emitEllipsoid(f, toLocalMeters(f, spec.headCenter + offset),
-                  toLocalMeters(f, spec.headRadii), identity, seedBase,
+    glm::vec3 headCenterM;
+    glm::vec3 thoraxCenterM;
+    glm::vec3 abdomenCenterM;
+    glm::quat headRot = identity;
+    glm::quat thoraxRot = identity;
+    glm::quat abdomenRot = identity;
+    if (f.articulated && f.pose) {
+        const WildlifeTransform& hxf = f.pose->insectHeadTransform;
+        const WildlifeTransform& txf = f.pose->insectThoraxTransform;
+        const WildlifeTransform& axf = f.pose->insectAbdomenTransform;
+        headCenterM = hxf.applyPoint(toLocalMeters(f, spec.headCenter));
+        thoraxCenterM = txf.applyPoint(toLocalMeters(f, spec.thoraxCenter));
+        abdomenCenterM = axf.applyPoint(toLocalMeters(f, spec.abdomenCenter));
+        headRot = hxf.rotation;
+        thoraxRot = txf.rotation;
+        abdomenRot = axf.rotation;
+    } else {
+        headCenterM = toLocalMeters(f, spec.headCenter + offset);
+        thoraxCenterM = toLocalMeters(f, spec.thoraxCenter + offset);
+        abdomenCenterM = toLocalMeters(f, spec.abdomenCenter + offset);
+    }
+    emitEllipsoid(f, headCenterM,
+                  toLocalMeters(f, spec.headRadii), headRot, seedBase,
                   static_cast<std::uint32_t>(spec.headPalette), out, stats);
-    emitEllipsoid(f, toLocalMeters(f, spec.thoraxCenter + offset),
-                  toLocalMeters(f, spec.thoraxRadii), identity, seedBase + 1u,
+    emitEllipsoid(f, thoraxCenterM,
+                  toLocalMeters(f, spec.thoraxRadii), thoraxRot, seedBase + 1u,
                   static_cast<std::uint32_t>(spec.thoraxPalette), out, stats);
-    emitEllipsoid(f, toLocalMeters(f, spec.abdomenCenter + offset),
-                  toLocalMeters(f, spec.abdomenRadii), identity, seedBase + 2u,
+    emitEllipsoid(f, abdomenCenterM,
+                  toLocalMeters(f, spec.abdomenRadii), abdomenRot, seedBase + 2u,
                   static_cast<std::uint32_t>(spec.abdomenPalette), out, stats);
     const std::uint8_t stripes = f.nearLod
         ? spec.stripeCountNear
@@ -1400,11 +1652,23 @@ void WildlifeAnatomyBuilder::buildInsectBody(
             spec.abdomenRadii.x * spec.stripeWidthScale,
             spec.abdomenRadii.y * spec.stripeRadiusScale,
             spec.abdomenRadii.z * spec.stripeRadiusScale);
-        emitEllipsoid(f, toLocalMeters(f, stripeCenter),
-                      toLocalMeters(f, stripeRadii), identity,
-                      seedBase + 4u + j,
-                      static_cast<std::uint32_t>(spec.stripePalette),
-                      out, stats);
+        if (f.articulated && f.pose) {
+            const WildlifeTransform& axf = f.pose->insectAbdomenTransform;
+            const glm::vec3 restStripe = spec.abdomenCenter;
+            glm::vec3 restStripeWithOffset = restStripe;
+            restStripeWithOffset.x += uf * spec.abdomenRadii.x * 0.68f;
+            emitEllipsoid(f, axf.applyPoint(toLocalMeters(f, restStripeWithOffset)),
+                          toLocalMeters(f, stripeRadii), axf.rotation,
+                          seedBase + 4u + j,
+                          static_cast<std::uint32_t>(spec.stripePalette),
+                          out, stats);
+        } else {
+            emitEllipsoid(f, toLocalMeters(f, stripeCenter),
+                          toLocalMeters(f, stripeRadii), identity,
+                          seedBase + 4u + j,
+                          static_cast<std::uint32_t>(spec.stripePalette),
+                          out, stats);
+        }
     }
     if (stats) bump(stats->insect, out.size() - before);
 }
@@ -1420,14 +1684,18 @@ void WildlifeAnatomyBuilder::build(const WildlifeSpeciesAnatomy& anatomy,
         f, std::span<const WildlifeEllipsoidPart>(
                anatomy.torsoParts.data(), anatomy.torsoPartCount),
         bodyOffsetNorm(f), 0x0100u, out, stats,
-        stats ? &stats->torso : nullptr);
+        stats ? &stats->torso : nullptr, 0);
 
     buildInsectBody(anatomy.insect, context, out, stats);
 
     {
         const std::size_t pre = out.size();
-        emitMirroredChainInternal(f, anatomy.neck, false, 2,
-                                  kWildlifeLodAll, out, stats, 0x0200u);
+        if (f.articulated && f.pose) {
+            emitArticulatedNeck(f, anatomy.neck, *f.pose, out, stats, 0x0200u);
+        } else {
+            emitMirroredChainInternal(f, anatomy.neck, false, 2,
+                                      kWildlifeLodAll, out, stats, 0x0200u);
+        }
         if (stats) bump(stats->neck, out.size() - pre);
     }
 
@@ -1435,7 +1703,7 @@ void WildlifeAnatomyBuilder::build(const WildlifeSpeciesAnatomy& anatomy,
         f, std::span<const WildlifeEllipsoidPart>(
                anatomy.headParts.data(), anatomy.headPartCount),
         headOffsetNorm(f), 0x0110u, out, stats,
-        stats ? &stats->head : nullptr);
+        stats ? &stats->head : nullptr, 1);
 
     buildMuzzle(anatomy.muzzle, context, out, stats);
     buildBeak(anatomy.beak, context, out, stats);
@@ -1449,11 +1717,11 @@ void WildlifeAnatomyBuilder::build(const WildlifeSpeciesAnatomy& anatomy,
 
     for (std::uint8_t i = 0; i < anatomy.limbPairCount &&
                             i < kWildlifeMaxLimbPairs; ++i)
-        buildLimbPair(anatomy.limbs[i], context, out, stats);
+        buildLimbPair(anatomy.limbs[i], context, out, stats, i);
 
     for (std::uint8_t i = 0; i < anatomy.wingPairCount &&
                             i < kWildlifeMaxWingPairs; ++i)
-        buildWingPair(anatomy.wings[i], context, out, stats);
+        buildWingPair(anatomy.wings[i], context, out, stats, i);
 
     buildTail(anatomy.tail, context, out, stats);
     buildSpines(anatomy.spines, context, out, stats);

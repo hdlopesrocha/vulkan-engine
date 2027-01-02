@@ -23,6 +23,7 @@
 #include "src/world/wildlife/anatomy/WildlifeTaperedChain.hpp"
 #include "src/world/wildlife/anatomy/WildlifeTuskSpec.hpp"
 #include "src/world/wildlife/anatomy/WildlifeWingSpec.hpp"
+#include "src/world/wildlife/pose/WildlifeFootPose.hpp"
 
 // Reusable CPU analytic SDF construction layer for wildlife anatomy. Every
 // operation emits the existing unchanged 192 B DynamicSdfBodyGpu capsule or
@@ -96,12 +97,14 @@ public:
     static void buildLimbPair(const WildlifeLimbPairSpec& spec,
                               const WildlifeAnatomyBuildContext& context,
                               std::vector<DynamicSdfBodyGpu>& out,
-                              WildlifeAnatomyBuildStats* stats = nullptr);
+                              WildlifeAnatomyBuildStats* stats = nullptr,
+                              std::uint8_t limbPairIndex = 0u);
     static void buildFoot(const WildlifeFootSpec& spec,
                           const glm::vec3& localFootMeters, float sideSign,
                           const WildlifeAnatomyBuildContext& context,
                           std::vector<DynamicSdfBodyGpu>& out,
-                          WildlifeAnatomyBuildStats* stats = nullptr);
+                          WildlifeAnatomyBuildStats* stats = nullptr,
+                          const WildlifeFootPose* footPose = nullptr);
     static void buildAntlers(const WildlifeAntlerSpec& spec,
                              const WildlifeAnatomyBuildContext& context,
                              std::vector<DynamicSdfBodyGpu>& out,
@@ -113,7 +116,8 @@ public:
     static void buildWingPair(const WildlifeWingSpec& spec,
                               const WildlifeAnatomyBuildContext& context,
                               std::vector<DynamicSdfBodyGpu>& out,
-                              WildlifeAnatomyBuildStats* stats = nullptr);
+                              WildlifeAnatomyBuildStats* stats = nullptr,
+                              std::uint8_t wingPairIndex = 0u);
     static void buildTail(const WildlifeTailSpec& spec,
                           const WildlifeAnatomyBuildContext& context,
                           std::vector<DynamicSdfBodyGpu>& out,

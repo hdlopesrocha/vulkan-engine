@@ -23,4 +23,14 @@ struct AgentRenderRequest {
     float fov = 60.0f;
     uint32_t width = 0;
     uint32_t height = 0;
+    // Diagnostic-only Task 04 wildlife capture override query parameters
+    // (wphase/wspeed/waltitude/wbehavior). Ignored by non-diagnostic scenes.
+    bool hasWildlifePhase = false;
+    float wildlifePhase = 0.0f;
+    bool hasWildlifeSpeed = false;
+    float wildlifeSpeed = 0.0f;
+    bool hasWildlifeAltitude = false;
+    float wildlifeAltitude = 0.0f;
+    bool hasWildlifeBehavior = false;
+    std::string wildlifeBehavior;
 };

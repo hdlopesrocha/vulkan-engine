@@ -15,6 +15,7 @@ public:
         uint32_t updatedAnimals = 0u;
         uint32_t reusedAnimals = 0u;
         uint32_t capSkippedAnimals = 0u;
+        uint32_t poseSolves = 0u; // actual procedural pose evaluations this frame
     };
 
     void build(const WildlifeRenderSnapshot& snapshot,
@@ -28,6 +29,8 @@ public:
                                          WildlifePaletteSlot slot);
 
     const Stats& stats() const;
+    std::size_t bodyCacheCapacityBytes() const;
+    std::size_t poseCacheEntryCount() const;
     void reset();
 };
 ```
@@ -42,6 +45,17 @@ public:
   `anatomyOverrides` is indexed like `profiles` and is intended for tests/
   tools: edits to anatomy fields invalidate cached bodies without changing
   animal/profile identity; profile flags are still applied.
+- Task 04 pose pipeline per visible non-aggregate animal:
+  `WildlifePoseInput::extract()` -> `WildlifeGaitController::select()` ->
+  `WildlifePoseSolver::solve()` -> `WildlifeAnatomyBuilder::build()` with
+  `context.articulatedPose` (inactive rest pose selects exact Task 03 legacy
+  output). The pose cache stores both a raw snapshot-input signature fast path
+  and the effective `poseSignature()` (shared world/profile/anatomy inputs +
+  `WildlifeArticulatedPose::cacheHash()`); unchanged raw inputs reuse without a
+  pose solve, changed raw inputs re-solve and reuse when the effective pose is
+  unchanged. `poseSolves` counts actual solves; culled/capped/aggregate items
+  are not solved. `bodyCacheCapacityBytes()` sums cached body-vector
+  capacities; `poseCacheEntryCount()` reports cached animal entries.
 - Bodies use `DynamicSdfBodyGpu::kCapsule`/`kEllipsoid` with finite
   position/rotation/bounds/shape/meta records. Wildlife palette records set
   `home = (rgb, 1.0)`, `meta.y = WildlifePaletteSlot`, and keep the profile

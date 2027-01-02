@@ -2363,6 +2363,55 @@ front/rear/dorsal/low-side views (13 species $\times$ 4) are archived in
 \fpath{docs/reports/wildlife_anatomy_biomechanics_task03_assets/} and
 \fpath{docs/reports/wildlife_anatomy_biomechanics_task03_species_anatomy.tex}.
 
+\paragraph{Task 04 hierarchical articulation, species gaits and ground contact.}
+\input{figures/tikz/wildlife-articulation.tex}
+Task 04 adds a Vulkan-free CPU pose layer between the immutable snapshot and
+the Task 03 SDF builder:
+\code{WildlifeRenderAnimal -> WildlifePoseInput -> WildlifeGaitController ->
+WildlifeArticulatedPose -> WildlifeAnatomyBuilder -> DynamicSdfBodyGpu}.
+\fpath{src/world/wildlife/pose/} contains motion extraction, smooth gait/
+flight selection, a bounded 80-joint semantic hierarchy (root/torso/neck/head
+with muzzle/jaw/beak/eyes/ears/antennae/tusks/antlers/horns attached, limb
+chains/feet, tail chain/tip, wing root/mid/tip/feather group, insect tagmata,
+hedgehog spine group), rigid parent-relative transforms with per-species
+rotation limits, stance/swing foot-cycle support-plane contact, analytic
+two-bone limb solving (distal chain rigid extension for more than two
+segments), body/neck/head/tail/wing/ear/antenna/insect secondary articulation,
+LOD simplification, blend length re-projection and effective pose hashing. All
+13 species embed explicit \code{WildlifeGaitProfile} modes in
+\code{WildlifeSpeciesAnatomy::gait} (deer/boar/wolf/fox quadruped walk/trot/
+gallop; roe lighter/restrained; hare compact walk to hind-powered bound;
+frog crouch to hind-powered hop with torso compression; pheasant bird walk +
+folded-wings-independent flight; duck waddle roll/sway; hawk raptor walk with
+no waddle + flight; hedgehog low restrained walk/trot + torso-attached spines;
+lizard splayed lateral undulation/stable head/delayed damped tail; bumblebee
+alternating 3+3 tripod + four-wing flight). Foot support is a plane derived
+from snapshot ground normal/elevation (not per-foot terrain queries or
+terrain-following IK); stance travel matches body advance when within reach,
+swing lift is bounded with zero boundary lift/pitch, and segment lengths/hip/
+knee limits are enforced. Idle/resting/sleeping zero-speed poses are inactive
+and execute the exact Task 03 legacy builder path byte-identically; grazing/
+alert use articulated neck/head posture (documented change). Continuous
+gait/flight/landing transitions use smooth weights from speed/altitude/phase;
+snapshot lacks elapsed transition state and explicit wing phase, so discrete
+posture and wingbeat phase use documented deterministic approximations with no
+hidden mutable renderer state. Near LOD solves full gait/contact/secondary,
+mid reduces secondary (0.65$\times$), far skips per-foot contact for a bounded
+rigid swing and reduced secondary (0.35$\times$); culled/capped/aggregate
+animals skip pose solving. The renderer caches a raw-input fast path plus the
+effective pose hash; the pose builder still emits only unchanged 192\,B
+\code{kCapsule}/\code{kEllipsoid} wildlife-palette records into the shared
+2048-body cap and adds no GPU pass/pipeline/buffer/descriptor/per-animal
+allocation, skeletal/triangle mesh, simulation/ecology change or new species.
+Task 04 evidence (separate from untouched Task 01/03 assets) contains the
+reproduced 34 frozen Maximum views, per-species idle/walk/fast/resting/grazing/
+alert/flight/landing stills, 8-phase full-cycle temporal sequences for
+representative gait families and wingbeats, metadata/SHA-256 and a dedicated
+articulation/gait benchmark and test suite. See
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task04_articulation_gaits.tex},
+\fpath{docs/reports/wildlife_anatomy_biomechanics_task04_assets/} and
+\fpath{src/world/wildlife/pose/README.md}/\fpath{API.md}.
+
 \subsection{Insect ecology, pollination, soil organisms and mycorrhizal networks (Phase 16)}
 \input{figures/tikz/insect-ecology.tex}
 The Phase 16 Vulkan-free extension in \fpath{src/world/insects/} adds the

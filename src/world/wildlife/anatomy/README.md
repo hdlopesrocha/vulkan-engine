@@ -1,8 +1,8 @@
 # `src/world/wildlife/anatomy/`
 
 Vulkan-free, renderer-independent data schema for species-specific wildlife
-anatomy (Task 03). Definitions are declarative normalized data; they never
-emit GPU primitives directly. The renderer-side
+anatomy (Task 03) and explicit per-species gait profiles (Task 04). Definitions
+are declarative normalized data; they never emit GPU primitives directly. The renderer-side
 [`WildlifeAnatomyBuilder`](../../../render/passes/wildlife/anatomy/README.md)
 consumes a `WildlifeSpeciesAnatomy` and emits existing 192 B
 `DynamicSdfBodyGpu` capsule/ellipsoid records. Schema and simulation profiles
@@ -63,8 +63,11 @@ serialize anatomy).
 | `WildlifeTailSpec.hpp` | Multi-segment tail chain plus bushy lobes, tip and feathered fan descriptor. |
 | `WildlifeSpineSpec.hpp` | Bounded deterministic dorsal spine array descriptor (region ellipsoid, forward cutoff, near/mid/far counts, spine dimensions). |
 | `WildlifeInsectBodySpec.hpp` | Three-region insect head/thorax/abdomen plus bounded geometric stripe segmentation. |
-| `WildlifeSpeciesAnatomy.hpp/.cpp` | Complete species anatomy schema, `sanitize()` validation/repair and deterministic explicit-field `contentHash()`. |
-| `WildlifeSpeciesAnatomyCatalog.hpp/.cpp` | Immutable 13-species explicit anatomy catalogue (`red_deer` … `bumblebee`), id lookup, generic custom-profile fallback, profile flag overlay and `resolveWildlifeSpeciesAnatomy()`. |
+| `WildlifeGaitFamily.hpp` | Explicit Task 04 procedural gait-family enum (`Idle`, `QuadrupedWalk/Trot/Gallop`, `HareBound`, `FrogHop`, `BirdWalk`, `DuckWaddle`, `RaptorWalk`, `ReptileUndulation`, `InsectTripod`, `Flight`) and names. |
+| `WildlifeGaitMode.hpp` | One bounded species gait mode: speed range, cycle seconds, per-limb-pair phase/stance/stride/lift, body bob/pitch/roll/sway/crouch/shoulder response, lateral undulation, neck/head stabilisation, tail wave response, ear/antenna/abdomen secondary and wing flap/frequency/lag/4-wing pair offsets. |
+| `WildlifeGaitProfile.hpp/.cpp` | Species gait profile: bounded `modes` array (capacity `kWildlifeMaxGaitModes=4`), transition width, per-species body/hip/knee/ankle/neck/head/tail/wing/antenna rotation limits, `sanitize()` repair and explicit-field `contentHash()`. Embedded in `WildlifeSpeciesAnatomy::gait`; never mutates rest descriptors. |
+| `WildlifeSpeciesAnatomy.hpp/.cpp` | Complete species anatomy schema (rest pose) plus embedded `WildlifeGaitProfile gait`, `sanitize()` validation/repair and deterministic explicit-field `contentHash()` (includes gait). |
+| `WildlifeSpeciesAnatomyCatalog.hpp/.cpp` | Immutable 13-species explicit anatomy + gait-profile catalogue (`red_deer` … `bumblebee`), id lookup, generic custom-profile fallback (with a default generic quadruped + flight gait), profile flag overlay and `resolveWildlifeSpeciesAnatomy()`. |
 
 ## Species catalogue and profile integration
 
@@ -99,6 +102,32 @@ shortcut is used.
 | `common_lizard` | Elongated multi-segment trunk/dorsal stripe, wedge snout/jaw, eyes, four laterally splayed clawed limbs with splayed toes/claws, long continuous multi-segment tapering reptilian tail. |
 | `common_frog` | Compact broad tailless body, broad head/snout, lower jaw/mouth line, prominent dorsal eyes, short forelimbs and powerful folded hind limbs with large webbed rear feet. |
 | `bumblebee` | Three tagmata (head/thorax/abdomen) with three black abdominal stripe bands over yellow body, compound eyes, two antennae, six legs in three explicit semantic pairs, four membrane wings in two distinct anatomical pairs (folded/extended configs). |
+
+## Task 04 explicit gait profiles
+
+Each catalogue anatomy embeds a sanitized `WildlifeGaitProfile gait` with
+explicit modes and per-species limits:
+- `red_deer`: `QuadrupedWalk` (lateral sequence), `QuadrupedTrot` (diagonal),
+  `QuadrupedGallop` (asymmetric rotary); `roe_deer`: lighter/shorter
+  `QuadrupedWalk`/`QuadrupedTrot` with restrained tail/head;
+- `wild_boar`: low/heavy `QuadrupedWalk`/`QuadrupedTrot` with strong shoulder
+  dip and short vertical bob/lift; `european_hare`: compact `QuadrupedWalk` →
+  hind-powered `HareBound`; `gray_wolf`: diagonal canid
+  `QuadrupedWalk`/`QuadrupedTrot` + `QuadrupedGallop`; `red_fox`: lighter,
+  smaller-stride diagonal/gallop gait with stronger bushy-tail response;
+- `pheasant`: `BirdWalk` + independent folded/extended feathered `Flight`;
+  `mallard_duck`: `DuckWaddle` (body roll/lateral sway, webbed foot) +
+  `Flight`; `common_hawk`: `RaptorWalk` (zero waddle roll) + `Flight`;
+- `hedgehog`: restrained short-limb `QuadrupedWalk`/`QuadrupedTrot`;
+  `common_lizard`: splayed `ReptileUndulation` with lateral torso wave,
+  stable head and delayed damped tail; `common_frog`: crouch/short forelimb
+  `FrogHop` + hind-powered hop with torso compression and no tail;
+  `bumblebee`: alternating three-pair `InsectTripod` (opposite tripods) +
+  faster four-wing `Flight` with distinct fore/hind phase/amplitude.
+
+The procedural pose solver in `src/world/wildlife/pose/` consumes these
+profiles; `WildlifeGaitProfile::sanitize()` repairs malformed fields and
+`contentHash()` participates in anatomy `contentHash()`.
 
 ## LOD, budgets and numerical notes
 

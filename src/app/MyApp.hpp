@@ -3544,6 +3544,16 @@ public:
                 },
                 .captureFrame = [this](const AgentRenderRequest& request, AgentRenderResult& out,
                                        std::string& error) {
+                    if (request.hasWildlifeBehavior || request.hasWildlifePhase ||
+                        request.hasWildlifeSpeed || request.hasWildlifeAltitude) {
+                        wildlifeBaselineRuntime_.setDiagnosticPoseOverride(
+                            request.hasWildlifeBehavior, request.wildlifeBehavior,
+                            request.hasWildlifePhase, request.wildlifePhase,
+                            request.hasWildlifeSpeed, request.wildlifeSpeed,
+                            request.hasWildlifeAltitude, request.wildlifeAltitude);
+                    } else {
+                        wildlifeBaselineRuntime_.clearDiagnosticPoseOverride();
+                    }
                     FrameCaptureParams params;
                     params.format = request.format;
                     params.includeUi = request.includeUi;

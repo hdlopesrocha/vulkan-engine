@@ -183,6 +183,48 @@ struct WildlifeInsectBodySpec {
 };
 ```
 
+## Task 04 gait profile headers
+
+```cpp
+enum class WildlifeGaitFamily : uint8_t {
+    Idle = 0, QuadrupedWalk, QuadrupedTrot, QuadrupedGallop, HareBound,
+    FrogHop, BirdWalk, DuckWaddle, RaptorWalk, ReptileUndulation,
+    InsectTripod, Flight, Count };
+const char* wildlifeGaitFamilyName(WildlifeGaitFamily);
+
+inline constexpr uint8_t kWildlifeMaxGaitModes = 4;
+
+struct WildlifeGaitMode { /* bounded explicit mode fields listed in
+    WildlifeGaitMode.hpp: cycleSeconds, speedStartNorm/EndNorm,
+    limbPhaseRad[4], stanceFraction[4], strideScale[4], liftScale[4],
+    sidePhaseRad, footLiftNorm, footSwingPitchDeg, bodyBobNorm/Frequency/
+    PhaseRad, bodyPitchAmp/Base/PhaseDeg, bodyRollAmp/PhaseDeg,
+    bodySwayLateralNorm, bodyCrouchNorm/PulseNorm, shoulderDipDeg,
+    undulationAmpNorm/YawDeg/PhaseLagRad, neckPitchAmp/Base/PhaseDeg,
+    headStabilisation, headPitchAmp/PhaseDeg, headYawAmpDeg, tailAmpDeg,
+    tailLateralFraction/DelayRad/Damping, earSecondaryDeg,
+    antennaSecondaryDeg, abdomenSecondaryDeg, wingFlapAmpDeg,
+    wingFrequencyScale, wingLagDeg, wingPairPhaseRad[2],
+    wingPairAmplitudeScale[2], wingBaseElevationDeg, legTuckDeg */ };
+
+struct WildlifeGaitProfile {
+    std::array<WildlifeGaitMode, kWildlifeMaxGaitModes> modes{};
+    uint8_t modeCount = 0;
+    float transitionWidthNorm = 0.12f;
+    float bodyPitchLimitDeg, bodyRollLimitDeg, hipSwingLimitDeg = ...;
+    float kneeMinInteriorDeg, kneeMaxInteriorDeg, ankleLimitDeg = ...;
+    float neckLimitDeg, headPitchLimitDeg, headYawLimitDeg,
+          headRollLimitDeg, tailBendLimitDeg, wingFlapLimitDeg,
+          antennaLimitDeg = ...;
+    void sanitize();
+    uint64_t contentHash() const;
+};
+```
+
+`WildlifeGaitProfile::sanitize()` clamps all mode/limit fields finitely,
+fills one generic walk mode when empty and is idempotent; `contentHash()`
+hashes every active mode field and limit explicitly (no padding).
+
 ## `WildlifeSpeciesAnatomy.hpp/.cpp`
 
 ```cpp
@@ -203,6 +245,7 @@ struct WildlifeSpeciesAnatomy {
     uint8_t wingPairCount = 0;
     WildlifeTailSpec tail; WildlifeSpineSpec spines;
     WildlifeInsectBodySpec insect;
+    WildlifeGaitProfile gait; // Task 04 explicit species gait profile
     glm::vec3 centerOfMass{0,0.55f,0};
     void sanitize();
     uint64_t contentHash() const;

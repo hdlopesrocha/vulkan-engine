@@ -406,7 +406,11 @@ World/World Genesis and existing ecological/environmental fields; see
 `docs/specs/wildlife-ecosystem-simulation.md` and
 `docs/reports/wildlife_ecosystem_simulation.tex`; Task 02's material/numerical
 correctness foundation is documented in
-`docs/reports/wildlife_anatomy_biomechanics_task02_material_correctness.tex`.
+`docs/reports/wildlife_anatomy_biomechanics_task02_material_correctness.tex`;
+Task 03's species-specific anatomy schema/builders and Task 04's hierarchical
+procedural articulation, explicit species gaits and ground contact are
+documented in `docs/reports/wildlife_anatomy_biomechanics_task03_species_anatomy.tex`
+and `docs/reports/wildlife_anatomy_biomechanics_task04_articulation_gaits.tex`.
 
 Phase 16 adds an optional persistent insect, pollination, soil-organism and
 mycorrhizal-network ecology (`src/world/insects/` +

@@ -83,6 +83,9 @@ wget -O frame.png http://localhost:8090/render
 curl -s 'http://localhost:8090/render?format=jpg' -o frame.jpg
 
 # Optional camera override + JPEG (smaller, good for vision models):
+# Optional diagnostic-only wildlife baseline pose override for one capture
+# (ignored by non-diagnostic scenes; runtime diagnostic, not simulation state):
+#   &wbehavior=walking&wphase=1.57&wspeed=1.4&waltitude=0.0
 curl -s 'http://localhost:8090/render?format=jpg&pos=900,1200,1800&target=0,0,0&fov=55' \
      -o frame.jpg
 ```

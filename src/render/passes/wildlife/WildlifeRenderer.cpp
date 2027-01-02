@@ -11,6 +11,10 @@
 #include "src/world/wildlife/WildlifeBehavior.hpp"
 #include "src/world/wildlife/WildlifeSpeciesCatalog.hpp"
 #include "src/world/wildlife/anatomy/WildlifeSpeciesAnatomyCatalog.hpp"
+#include "src/world/wildlife/pose/WildlifeArticulatedPose.hpp"
+#include "src/world/wildlife/pose/WildlifeGaitController.hpp"
+#include "src/world/wildlife/pose/WildlifePoseInput.hpp"
+#include "src/world/wildlife/pose/WildlifePoseSolver.hpp"
 
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
@@ -102,15 +106,13 @@ void applyWildlifePalette(DynamicSdfBodyGpu& body,
     body.meta.z = DynamicSdfBodyGpu::kWildlifePaletteStyle;
 }
 
-std::uint64_t poseSignature(const WildlifeRenderAnimal& a, int lod,
-                            const WildlifeSpeciesProfile& p,
-                            std::uint64_t anatomyHash) {
+std::uint64_t hashSharedGeometryInputs(const WildlifeRenderAnimal& a, int lod,
+                                       const WildlifeSpeciesProfile& p,
+                                       std::uint64_t anatomyHash) {
     std::uint64_t h = hashCombine64(0u, a.id);
     h = hashCombine64(h, mixBits(a.position.x));
     h = hashCombine64(h, mixBits(a.position.y));
     h = hashCombine64(h, mixBits(a.elevationMeters));
-    h = hashCombine64(h, mixBits(a.speedMps));
-    h = hashCombine64(h, mixBits(a.locomotionPhase));
     h = hashCombine64(h, mixBits(a.scale));
     h = hashCombine64(h, mixBits(a.altitudeMeters));
     h = hashCombine64(h, mixBits(a.groundNormal.x));
@@ -118,19 +120,15 @@ std::uint64_t poseSignature(const WildlifeRenderAnimal& a, int lod,
     h = hashCombine64(h, mixBits(a.groundNormal.z));
     h = hashCombine64(h, mixBits(a.heading.x));
     h = hashCombine64(h, mixBits(a.heading.y));
-    h = hashCombine64(h, a.behavior);
-    h = hashCombine64(h, a.activity);
-    h = hashCombine64(h, a.developmentalStage);
     h = hashCombine64(h, a.aggregate ? 1u : 0u);
     h = hashCombine64(h, a.aggregateCount);
     h = hashCombine64(h, static_cast<std::uint64_t>(lod));
     h = hashCombine64(h, a.speciesIndex);
-    // Effective anatomy definition (schema fields, indicators, LOD masks and
-    // palette slots) is hashed explicitly by contentHash(), so any anatomy
-    // edit invalidates cached animals even if id/profile values are unchanged.
+    // Effective anatomy definition (schema fields including Task 04 gait
+    // profile, indicators, LOD masks and palette slots) is hashed explicitly
+    // by contentHash().
     h = hashCombine64(h, anatomyHash);
-    // Material and anatomy inputs from the profile also affect generated
-    // geometry/palette and must invalidate the cached bodies when edited.
+    // Material and geometry inputs from the profile also affect emitted bodies.
     for (char c : p.id)
         h = hashCombine64(h, static_cast<std::uint64_t>(
             static_cast<unsigned char>(c)));
@@ -156,9 +154,40 @@ std::uint64_t poseSignature(const WildlifeRenderAnimal& a, int lod,
     h = hashCombine64(h, mixBits(p.accentColor.x));
     h = hashCombine64(h, mixBits(p.accentColor.y));
     h = hashCombine64(h, mixBits(p.accentColor.z));
-    // Gait amplitude depends on run speed normalisation.
     h = hashCombine64(h, mixBits(p.runSpeedMps));
     return h;
+}
+
+std::uint64_t poseSignature(const WildlifeRenderAnimal& a, int lod,
+                            const WildlifeSpeciesProfile& p,
+                            std::uint64_t anatomyHash,
+                            const WildlifeArticulatedPose& pose) {
+    std::uint64_t h = hashSharedGeometryInputs(a, lod, p, anatomyHash);
+    // Effective articulated pose hash covers gait selection/phase/transition
+    // weights, all joint local/world transforms, foot stance/swing/support
+    // state, body/head/tail/wing/antenna transforms and legacy rest flags.
+    h = hashCombine64(h, pose.cacheHash());
+    return h;
+}
+
+std::uint64_t rawPoseInputSignature(const WildlifeRenderAnimal& a, int lod,
+                                    const WildlifeSpeciesProfile& p,
+                                    std::uint64_t anatomyHash) {
+    std::uint64_t h = hashSharedGeometryInputs(a, lod, p, anatomyHash);
+    h = hashCombine64(h, mixBits(a.speedMps));
+    h = hashCombine64(h, mixBits(a.locomotionPhase));
+    h = hashCombine64(h, a.behavior);
+    h = hashCombine64(h, a.activity);
+    h = hashCombine64(h, a.developmentalStage);
+    return h;
+}
+
+std::uint64_t aggregateSignature(const WildlifeRenderAnimal& a, int lod,
+                                 const WildlifeSpeciesProfile& p,
+                                 std::uint64_t anatomyHash) {
+    // Aggregates never evaluate a procedural pose; their geometry is the
+    // count-scaled marker only.
+    return hashSharedGeometryInputs(a, lod, p, anatomyHash);
 }
 
 bool sphereInFrustum(const glm::mat4& viewProj, const glm::vec3& p,
@@ -174,6 +203,8 @@ bool sphereInFrustum(const glm::mat4& viewProj, const glm::vec3& p,
 void buildAnimalBodies(const WildlifeRenderAnimal& a,
                        const WildlifeSpeciesProfile& p, int lod,
                        const WildlifeSpeciesAnatomy& anatomy,
+                       const WildlifeArticulatedPose& pose,
+                       const WildlifePoseInput& poseInput,
                        std::vector<DynamicSdfBodyGpu>& out) {
     out.clear();
     if (out.capacity() < kInitialCachedBodyCapacity)
@@ -232,6 +263,8 @@ void buildAnimalBodies(const WildlifeRenderAnimal& a,
     ctx.flying = flying;
     ctx.locomotionPhase = a.locomotionPhase;
     ctx.gaitAmplitude = gaitAmp;
+    ctx.articulatedPose = &pose;
+    (void)poseInput;
     WildlifeAnatomyBuilder::build(anatomy, ctx, out);
 }
 } // namespace
@@ -244,6 +277,17 @@ glm::vec3 WildlifeRenderer::resolvePaletteColor(
 void WildlifeRenderer::reset() {
     poseCache_.clear();
     stats_ = Stats{};
+}
+
+std::size_t WildlifeRenderer::bodyCacheCapacityBytes() const {
+    std::size_t bytes = 0u;
+    for (const auto& entry : poseCache_)
+        bytes += entry.second.bodies.capacity() * sizeof(DynamicSdfBodyGpu);
+    return bytes;
+}
+
+std::size_t WildlifeRenderer::poseCacheEntryCount() const {
+    return poseCache_.size();
 }
 
 void WildlifeRenderer::build(const WildlifeRenderSnapshot& snapshot,
@@ -333,13 +377,54 @@ void WildlifeRenderer::build(const WildlifeRenderSnapshot& snapshot,
         const WildlifeRenderAnimal& a = *c.animal;
         const WildlifeSpeciesProfile& p = resolvedProfiles[a.speciesIndex];
         const WildlifeSpeciesAnatomy& anatomy = resolvedAnatomies[a.speciesIndex];
-        const std::uint64_t sig =
-            poseSignature(a, c.lod, p, anatomyHashes[a.speciesIndex]);
+        WildlifePoseInput poseInput;
+        WildlifeGaitSelection gaitSelection;
+        WildlifeArticulatedPose pose;
+        std::uint64_t sig = 0u;
+        std::uint64_t inputSig = 0u;
+        if (a.aggregate) {
+            sig = aggregateSignature(a, c.lod, p,
+                                     anatomyHashes[a.speciesIndex]);
+            inputSig = sig;
+        } else {
+            inputSig = rawPoseInputSignature(a, c.lod, p,
+                                             anatomyHashes[a.speciesIndex]);
+        }
         auto& cache = poseCache_[a.id];
-        bool reused = cache.signature == sig && !cache.bodies.empty() &&
-                      a.id != 0u;
+        bool reused = false;
+        if (a.id != 0u && !cache.bodies.empty()) {
+            if (cache.inputSignature == inputSig) {
+                reused = true;
+            } else if (!a.aggregate) {
+                // Raw snapshot pose inputs changed: solve the cheap procedural
+                // pose and compare the effective pose hash so irrelevant
+                // changes (e.g. phase while stationary rest) still reuse.
+                poseInput = WildlifePoseInput::extract(a, p, anatomy, c.lod);
+                gaitSelection = WildlifeGaitController::select(poseInput,
+                                                               anatomy);
+                pose = WildlifePoseSolver::solve(poseInput, gaitSelection,
+                                                 anatomy, c.lod);
+                ++stats_.poseSolves;
+                sig = poseSignature(a, c.lod, p,
+                                    anatomyHashes[a.speciesIndex], pose);
+                reused = cache.signature == sig;
+                if (reused) cache.inputSignature = inputSig;
+            }
+        }
         if (!reused) {
+            if (!a.aggregate && sig == 0u) {
+                poseInput = WildlifePoseInput::extract(a, p, anatomy, c.lod);
+                gaitSelection = WildlifeGaitController::select(poseInput,
+                                                               anatomy);
+                pose = WildlifePoseSolver::solve(poseInput, gaitSelection,
+                                                 anatomy, c.lod);
+                ++stats_.poseSolves;
+                sig = poseSignature(a, c.lod, p,
+                                    anatomyHashes[a.speciesIndex], pose);
+            }
             cache.bodies.clear();
+            cache.signature = sig;
+            cache.inputSignature = inputSig;
             if (a.aggregate) {
                 const float count = std::isfinite(
                     static_cast<float>(a.aggregateCount))
@@ -377,9 +462,9 @@ void WildlifeRenderer::build(const WildlifeRenderSnapshot& snapshot,
                 applyWildlifePalette(b, bodyMaterial);
                 cache.bodies.push_back(b);
             } else {
-                buildAnimalBodies(a, p, c.lod, anatomy, cache.bodies);
+                buildAnimalBodies(a, p, c.lod, anatomy, pose, poseInput,
+                                  cache.bodies);
             }
-            cache.signature = sig;
         }
         if (outBodies.size() + cache.bodies.size() >
             static_cast<std::size_t>(maxBodies)) {

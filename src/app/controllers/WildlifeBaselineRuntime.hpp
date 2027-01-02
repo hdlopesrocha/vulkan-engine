@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,17 @@ public:
                std::vector<DynamicSdfBodyGpu>& outBodies);
     void reset();
 
+    // Diagnostic-only Task 04 capture override: temporarily overrides the
+    // behaviour/speed/phase/altitude of the diagnostic snapshot animals for
+    // one /render query without touching WildlifeWorld, profiles or renderer
+    // geometry. Thread-safe (transport thread sets, render thread reads).
+    void setDiagnosticPoseOverride(bool hasBehavior,
+                                   const std::string& behaviorKey,
+                                   bool hasPhase, float phaseRad,
+                                   bool hasSpeed, float speedMps,
+                                   bool hasAltitude, float altitudeMeters);
+    void clearDiagnosticPoseOverride();
+
     bool configured() const { return configured_; }
     const CommandLine& commandLine() const { return config_; }
     const std::vector<WildlifeRenderAnimal>& animals() const {
@@ -55,6 +67,21 @@ public:
 
 private:
     static CommandLine parseConfig(const SceneDocument* document);
+
+    struct DiagnosticOverride {
+        bool enabled = false;
+        bool hasBehavior = false;
+        std::uint8_t behavior = 0u;
+        bool hasPhase = false;
+        float phaseRad = 0.0f;
+        bool hasSpeed = false;
+        float speedMps = 0.0f;
+        bool hasAltitude = false;
+        float altitudeMeters = 0.0f;
+    };
+
+    std::mutex diagnosticOverrideMutex_;
+    DiagnosticOverride diagnosticOverride_;
 
     const SceneDocument* configuredDocument_ = nullptr;
     bool configured_ = false;

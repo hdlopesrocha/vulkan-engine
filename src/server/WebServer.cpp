@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -849,6 +850,38 @@ void WebServer::sendAgentRender(int fd, const std::string& query) {
     }
     if (const std::string* height = get("height")) {
         request.height = static_cast<uint32_t>(std::strtoul(height->c_str(), nullptr, 10));
+    }
+    auto parseSingleFloat = [](const std::string& text, float& out) {
+        char* end = nullptr;
+        const double value = std::strtod(text.c_str(), &end);
+        if (!end || *end != '\0' || !std::isfinite(value)) return false;
+        out = static_cast<float>(value);
+        return true;
+    };
+    if (const std::string* phase = get("wphase")) {
+        if (!parseSingleFloat(*phase, request.wildlifePhase)) {
+            sendError(400, "Bad Request", "wphase must be a number");
+            return;
+        }
+        request.hasWildlifePhase = true;
+    }
+    if (const std::string* speed = get("wspeed")) {
+        if (!parseSingleFloat(*speed, request.wildlifeSpeed)) {
+            sendError(400, "Bad Request", "wspeed must be a number");
+            return;
+        }
+        request.hasWildlifeSpeed = true;
+    }
+    if (const std::string* altitude = get("waltitude")) {
+        if (!parseSingleFloat(*altitude, request.wildlifeAltitude)) {
+            sendError(400, "Bad Request", "waltitude must be a number");
+            return;
+        }
+        request.hasWildlifeAltitude = true;
+    }
+    if (const std::string* behavior = get("wbehavior")) {
+        request.hasWildlifeBehavior = true;
+        request.wildlifeBehavior = *behavior;
     }
 
     AgentRenderResult result;

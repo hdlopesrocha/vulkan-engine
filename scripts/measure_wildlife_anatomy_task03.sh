@@ -14,6 +14,12 @@ g++ -std=c++23 -O2 -Wall -Wextra -pthread -I. -Ithird_party \
     src/world/wildlife/WildlifeRenderSnapshot.cpp \
     src/world/wildlife/anatomy/WildlifeSpeciesAnatomy.cpp \
     src/world/wildlife/anatomy/WildlifeSpeciesAnatomyCatalog.cpp \
+    src/world/wildlife/anatomy/WildlifeGaitProfile.cpp \
+    src/world/wildlife/pose/WildlifeTransform.cpp \
+    src/world/wildlife/pose/WildlifePoseInput.cpp \
+    src/world/wildlife/pose/WildlifeGaitController.cpp \
+    src/world/wildlife/pose/WildlifeArticulatedPose.cpp \
+    src/world/wildlife/pose/WildlifePoseSolver.cpp \
     src/render/passes/wildlife/WildlifeRenderer.cpp \
     src/render/passes/wildlife/anatomy/WildlifeAnatomyBuilder.cpp \
     src/core/math/geometry/BoundingBox.cpp \
