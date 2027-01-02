@@ -164,7 +164,9 @@ void proc3ApplyStadiumLiveOverlay(
     s.ao = clamp(s.ao * (1.0 - max(-micro, 0.0) * 0.08 *
                          clamp(p.surfaceB.x, 0.0, 1.0)), 0.10, 1.0);
     if (proc3StadiumIsMetal(id)) {
-        s.metallic = mix(s.metallic, proc3StadiumCompactMetallic(p), 0.70);
+        // Compact metallic uses the full authored metallic (wet attenuation
+        // only); no 0.70 scaling, matching the profile table and full path.
+        s.metallic = clamp(proc3StadiumCompactMetallic(p), 0.0, 1.0);
     } else {
         s.metallic = 0.0;
     }
@@ -203,7 +205,8 @@ void proc3ApplyStadiumLiveOverlay(
 
 CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                             bool triplanar, vec3 pos, vec3 hitPos, vec3 geomN,
-                            vec3 surfaceN, bool sampleNormal, vec2 uvScale) {
+                            vec3 surfaceN, bool sampleNormal, vec2 uvScale,
+                            vec3 hsvPigment) {
     CornerMix result;
     result.albedo = vec3(0.0);
     result.opacity = 0.0;
@@ -392,9 +395,22 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
         const int m = c.material;
         const float s = c.scale;
         const float cw = weights[i];
-        const vec2 sx = uvX * s;
-        const vec2 sy = uvY * s;
-        const vec2 sz = uvZ * s;
+        // Per-profile physical feature scale for the generated procedural
+        // cache base: stadium profiles author coordinateFrequency (e.g. 0.5 ->
+        // 2 m architectural panels) so the 1024^2 base slice is not locked to
+        // a 1 m world repeat. Live overlay/micro uses the same frequency.
+        float cacheScale = s;
+#if !defined(OCTREE_NO_PROCEDURAL_SDF)
+        if (brushIsProcedural(m) && proc3BrushEnabled(m)) {
+            const ProceduralTextureParamsGpu cp = proc3BrushParams(m);
+            if (proc3StadiumMaterialSlot(cp)) {
+                cacheScale *= proc3CoordinateFrequencyField(cp.lipParams.z);
+            }
+        }
+#endif
+        const vec2 sx = uvX * cacheScale;
+        const vec2 sy = uvY * cacheScale;
+        const vec2 sz = uvZ * cacheScale;
 
         // Per-material surface mapping: each contribution resolves its own
         // effective mode and uses that mode's cached hit coordinate (scaled by
@@ -456,6 +472,10 @@ CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw,
                 : computeTriplanarAlbedoAlphaUVs(mw, m, sx, sy, sz);
         }
 
+        // Pigment HSV is applied to the material albedo before weathering,
+        // lighting, specular and reflection. Reserved river markers and the
+        // neutral (0, 0.5, 0.5) sentinel are left untouched.
+        albedoAlpha.rgb = applyHsvPigment(albedoAlpha.rgb, hsvPigment);
         const Material mat = materials[brushBaseIndex(m)];
         albedoAlpha.a *= clamp(materialSurfaceNamed(mat).surfaceOpacity, 0.0, 1.0);
         const float allowNormal = sampleNormal && cw >= normalCutoff ? 1.0 : 0.0;

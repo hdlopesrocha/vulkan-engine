@@ -344,11 +344,14 @@ void testCompositeCatalog() {
     if (!loaded) std::fprintf(stderr, "brush load error: %s\n", loadError.c_str());
     check(loaded, "document brushes load");
     if (!brushes.isObject()) return;
-    check(brushes.object.size() == 8u,
-          "document defines eight reusable composite brushes");
-    const char* required[] = {"stadium-seat", "goal-frame", "scoreboard",
-                              "roof-support", "advertising-board",
-                              "handrail", "floodlight", "bench"};
+    check(brushes.object.size() == 13u,
+          "document defines thirteen split/reusable composite brushes");
+    const char* required[] = {"stadium-seat", "goal-frame",
+                              "scoreboard-face", "scoreboard-frame",
+                              "roof-support-concrete", "roof-support-steel",
+                              "advertising-board", "advertising-board-frame",
+                              "handrail", "floodlight-body",
+                              "floodlight-lamps", "bench", "bench-seat"};
     int found = 0;
     for (const char* key : required) {
         const geojson::Value* node = jsonMember(brushes, key);
@@ -373,7 +376,7 @@ void testCompositeCatalog() {
         check(compiled.instructions.size() <= 256 &&
                   compiled.primitives.size() <= 256,
               "document brush within 256-slot budget");
-        check(entry.composite.primitiveCount() >= 4 &&
+        check(entry.composite.primitiveCount() >= 1 &&
                   entry.composite.primitiveCount() <= 24,
               "document brush compact reusable primitive count");
         CompositeBrushEvaluator evaluator(entry.composite);
@@ -403,8 +406,8 @@ void testCompositeCatalog() {
                   validateCompositeBrush(decoded.composite).valid,
               "document brush JSON decoded composite validates");
     }
-    check(found == 8,
-          "all eight required document brush keys are present");
+    check(found == 13,
+          "all thirteen required split/reusable document brush keys are present");
 }
 
 void testImpostorBaker() {

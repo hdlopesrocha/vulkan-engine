@@ -142,6 +142,8 @@ HSL helpers:
 
 - `vec3 hsvToRgb(vec3 hsv)` — H in [0,360], S/V in [0,1].
 - `vec3 rgbToHsv(vec3 rgb)` — inverse; H in [0,360], S/V in [0,1].
+- `bool hsvPigmentNeutral(vec3 hsv)` — true for the neutral `(0, 0.5, 0.5)` sentinel.
+- `vec3 applyHsvPigment(vec3 albedo, vec3 hsv)` — pre-light pigment transform on material albedo (hue rotation, `2*s`/`2*v` multipliers around the neutral sentinel; reserved negative-hue river markers pass through).
 
 ### Hierarchical material mixing (`noise/MixNoise.glsl`, `solid/MaterialMixCore.glsl`, `solid/MaterialMixSample.glsl`)
 
@@ -150,7 +152,7 @@ See [`noise/API.md`](noise/API.md) and [`solid/API.md`](solid/API.md) for the fu
 - `vec2 mixNoiseProject(vec3 worldPos, vec3 geomN)` — projection matching the surface orientation (`xz` floors, `zy`/`xy` walls) so cliffs do not stretch the mask.
 - `float mixNoiseShaped(vec3 worldPos, vec3 geomN, vec4 noise, vec4 blend, vec4 height, float coordIndex)` — one shaped, contrasting, smoothstepped fBm mask from the precomputed array; `coordIndex` decorrelates the second partition coordinate of >2-way mixes.
 - `MaterialMixResult mixEvaluateBrush(int brush, vec3 worldPos, vec3 geomN, float worldY)` — resolves a brush to at most four normalized contributions (level 2 → level 1, or explicit texture mix). `brushBaseIndex()` selects the table record; `brushIsProcedural()` propagates the MSB through direct, group and terrain mixes, and explicit texture-mixer entries may carry per-entry MSB themselves (a procedural brush also propagates it to entries without one).
-- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 hitPos, vec3 geomN, vec3 surfaceN, bool sampleNormal, vec2 uvScale)` — per-corner albedo/normal/parameter blend plus Surface Effects composed `emissive`/`height`; material properties use `materials[brushBaseIndex()]`. Procedural contributions evaluate the live 3D SDF material from the profile table (binding 45); loaded contributions sample `albedoArray`/`normalArray`/`heightArray` via `brushLayer()` and surface mapping. Each contribution applies its own `SurfaceEffectStack` after the base sample.
+- `CornerMix evaluateCornerMix(int brush, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 mw, bool triplanar, vec3 pos, vec3 hitPos, vec3 geomN, vec3 surfaceN, bool sampleNormal, vec2 uvScale, vec3 hsvPigment)` — per-corner albedo/normal/parameter blend plus Surface Effects composed `emissive`/`height`; material properties use `materials[brushBaseIndex()]`. Procedural contributions evaluate the live 3D SDF material from the profile table (binding 45); loaded contributions sample `albedoArray`/`normalArray`/`heightArray` via `brushLayer()` and surface mapping. `hsvPigment` is applied to the material albedo (`applyHsvPigment`) before Surface Effects, weather overlays and lighting (neutral `(0,0.5,0.5)` and river marker skipped). Stadium procedural cache sampling multiplies by the profile coordinate frequency (`coordinateFrequency`) so the generated cache base shares the live physical feature scale. Each contribution applies its own `SurfaceEffectStack` after the base sample.
 - `int mixPrimaryGroup(int brush)`, `uvec2 mixDebugIds(int brush)`, `vec4 mixTerrainGroupWeights(...)`, `vec4 mixGroupVariationWeights(...)`, `vec4 mixVegetationDensity(...)` — consumer and debug helpers; all index tables with the base brush index.
 
 ### Foliage helpers (`foliage/`)

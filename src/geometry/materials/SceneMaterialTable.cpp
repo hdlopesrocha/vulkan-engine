@@ -255,100 +255,156 @@ std::vector<MaterialProperties> sceneMaterialProperties(size_t materialCount,
             mat.tessMinLevel = 1.0f;
             mat.tessMaxLevel = 1.0f;
             mat.tessHeightScale = 0.0f;
-            mat.ambientFactor = 0.40f;
-            mat.specularStrength = 0.50f;
-            mat.shininess = 32.0f;
+            mat.ambientFactor = 0.27f;
+            mat.specularStrength = 0.04f;   // dielectric F0 (~4%)
+            mat.shininess = 24.0f;
             mat.roughnessFactor = 1.0f;
             mat.aoFactor = 1.0f;
             mat.useAO = true;
             mat.surfaceOpacity = 1.0f;
             mat.reflectionStrength = 0.0f;
             switch (slot) {
-                case 119u: // painted steel
-                    mat.roughnessFactor = 0.94f; mat.specularStrength = 0.52f;
-                    mat.shininess = 28.0f; mat.reflectionStrength = 0.16f;
+                case 113u: case 114u: case 115u: case 116u:
+                    // cast/exposed/roof/kerb architectural concrete: matte
+                    mat.ambientFactor = 0.26f;
+                    mat.specularStrength = 0.035f;
+                    mat.shininess = 20.0f;
+                    break;
+                case 117u: // concrete paving
+                    mat.ambientFactor = 0.26f;
+                    mat.specularStrength = 0.035f;
+                    mat.shininess = 20.0f;
+                    break;
+                case 118u: // asphalt
+                    mat.ambientFactor = 0.26f;
+                    mat.specularStrength = 0.030f;
+                    mat.shininess = 18.0f;
+                    break;
+                case 119u: // painted steel (dielectric paint coat)
+                    mat.ambientFactor = 0.36f;
+                    mat.roughnessFactor = 0.96f; mat.specularStrength = 0.055f;
+                    mat.shininess = 30.0f; mat.reflectionStrength = 0.10f;
                     break;
                 case 120u: // dark painted steel
-                    mat.roughnessFactor = 0.96f; mat.specularStrength = 0.48f;
-                    mat.shininess = 24.0f; mat.reflectionStrength = 0.14f;
+                    mat.ambientFactor = 0.36f;
+                    mat.roughnessFactor = 0.97f; mat.specularStrength = 0.050f;
+                    mat.shininess = 26.0f; mat.reflectionStrength = 0.08f;
                     break;
                 case 121u: // galvanised steel / structural metal
-                    mat.roughnessFactor = 0.88f; mat.specularStrength = 0.67f;
-                    mat.shininess = 48.0f; mat.reflectionStrength = 0.46f;
+                    mat.ambientFactor = 0.38f;
+                    mat.roughnessFactor = 0.88f; mat.specularStrength = 0.55f;
+                    mat.shininess = 56.0f; mat.reflectionStrength = 0.40f;
                     break;
                 case 122u: // weathered exterior metal
-                    mat.roughnessFactor = 0.96f; mat.specularStrength = 0.46f;
-                    mat.shininess = 20.0f; mat.reflectionStrength = 0.26f;
+                    mat.ambientFactor = 0.36f;
+                    mat.roughnessFactor = 0.96f; mat.specularStrength = 0.28f;
+                    mat.shininess = 24.0f; mat.reflectionStrength = 0.18f;
                     break;
                 case 123u: // polished stainless / handrail
-                    mat.roughnessFactor = 0.78f; mat.specularStrength = 0.82f;
-                    mat.shininess = 84.0f; mat.reflectionStrength = 0.72f;
+                    mat.ambientFactor = 0.38f;
+                    mat.roughnessFactor = 0.76f; mat.specularStrength = 0.72f;
+                    mat.shininess = 90.0f; mat.reflectionStrength = 0.62f;
                     break;
                 case 124u: // chrome
-                    mat.roughnessFactor = 0.62f; mat.specularStrength = 0.90f;
-                    mat.shininess = 120.0f; mat.reflectionStrength = 0.90f;
+                    mat.ambientFactor = 0.38f;
+                    mat.roughnessFactor = 0.60f; mat.specularStrength = 0.82f;
+                    mat.shininess = 128.0f; mat.reflectionStrength = 0.82f;
                     break;
                 case 125u: // architectural glass
-                    mat.surfaceOpacity = 0.50f; mat.roughnessFactor = 0.82f;
-                    mat.specularStrength = 0.78f; mat.shininess = 72.0f;
-                    mat.reflectionStrength = 0.78f;
-                    break;
-                case 126u: // clear glazing
-                    mat.surfaceOpacity = 0.36f; mat.roughnessFactor = 0.76f;
-                    mat.specularStrength = 0.74f; mat.shininess = 78.0f;
+                    mat.ambientFactor = 0.30f;
+                    mat.surfaceOpacity = 0.34f; mat.roughnessFactor = 0.86f;
+                    mat.specularStrength = 0.045f; mat.shininess = 120.0f;
                     mat.reflectionStrength = 0.62f;
                     break;
-                case 127u: // acrylic roof panels (dedicated roof profile)
-                    mat.surfaceOpacity = 0.78f; mat.roughnessFactor = 0.78f;
-                    mat.specularStrength = 0.72f; mat.shininess = 60.0f;
+                case 126u: // clear glazing
+                    mat.ambientFactor = 0.28f;
+                    mat.surfaceOpacity = 0.24f; mat.roughnessFactor = 0.82f;
+                    mat.specularStrength = 0.040f; mat.shininess = 140.0f;
                     mat.reflectionStrength = 0.52f;
                     break;
+                case 127u: // acrylic roof panels (dedicated roof profile)
+                    mat.ambientFactor = 0.28f;
+                    mat.surfaceOpacity = 0.74f; mat.roughnessFactor = 0.78f;
+                    mat.specularStrength = 0.045f; mat.shininess = 90.0f;
+                    mat.reflectionStrength = 0.40f;
+                    break;
                 case 128u: // moulded polymer seats
-                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.44f;
-                    mat.shininess = 22.0f; mat.reflectionStrength = 0.10f;
+                    mat.ambientFactor = 0.34f;
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.045f;
+                    mat.shininess = 22.0f; mat.reflectionStrength = 0.06f;
+                    break;
+                case 129u: case 130u: case 131u: case 132u:
+                    // paint / render / painted plaster (pre-light HSV pigment)
+                    mat.ambientFactor = 0.26f;
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.045f;
+                    mat.shininess = 24.0f; mat.reflectionStrength = 0.0f;
                     break;
                 case 133u: case 162u: case 163u: case 164u: case 165u:
                 case 166u: // LED display pixels (neutral + colour variants)
-                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.42f;
-                    mat.shininess = 28.0f; mat.reflectionStrength = 0.06f;
+                    mat.ambientFactor = 0.34f;
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.040f;
+                    mat.shininess = 24.0f; mat.reflectionStrength = 0.0f;
                     break;
                 case 134u: // visible lamp emitter
-                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.46f;
+                    mat.ambientFactor = 0.34f;
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.040f;
+                    mat.shininess = 24.0f; mat.reflectionStrength = 0.0f;
+                    break;
+                case 149u: // glazed ceramic wall (sanitary fixtures)
+                    mat.ambientFactor = 0.28f;
+                    mat.roughnessFactor = 0.88f; mat.specularStrength = 0.050f;
+                    mat.shininess = 60.0f; mat.reflectionStrength = 0.16f;
+                    break;
+                case 150u: // ceramic wall/floor tile (non-slip)
+                    mat.ambientFactor = 0.28f;
+                    mat.roughnessFactor = 0.90f; mat.specularStrength = 0.045f;
+                    mat.shininess = 42.0f; mat.reflectionStrength = 0.12f;
+                    break;
+                case 151u: // interior terrazzo/linoleum floor
+                    mat.ambientFactor = 0.28f;
+                    mat.roughnessFactor = 0.88f; mat.specularStrength = 0.040f;
                     mat.shininess = 34.0f; mat.reflectionStrength = 0.08f;
                     break;
-                case 149u: // glazed ceramic wall
-                    mat.roughnessFactor = 0.84f; mat.specularStrength = 0.62f;
-                    mat.shininess = 50.0f; mat.reflectionStrength = 0.20f;
-                    break;
-                case 150u: // ceramic floor
-                    mat.roughnessFactor = 0.88f; mat.specularStrength = 0.58f;
-                    mat.shininess = 44.0f; mat.reflectionStrength = 0.26f;
-                    break;
-                case 151u: // interior tiled/polished floor
-                    mat.roughnessFactor = 0.86f; mat.specularStrength = 0.58f;
-                    mat.shininess = 46.0f; mat.reflectionStrength = 0.22f;
+                case 152u: case 153u: // interior wall plaster / acoustic ceiling
+                    mat.ambientFactor = 0.26f;
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.040f;
+                    mat.shininess = 20.0f; mat.reflectionStrength = 0.0f;
                     break;
                 case 154u: // painted goal frame
-                    mat.roughnessFactor = 0.92f; mat.specularStrength = 0.56f;
-                    mat.shininess = 34.0f; mat.reflectionStrength = 0.16f;
+                    mat.ambientFactor = 0.34f;
+                    mat.roughnessFactor = 0.94f; mat.specularStrength = 0.055f;
+                    mat.shininess = 32.0f; mat.reflectionStrength = 0.08f;
                     break;
                 case 155u: // goal net fibre
-                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.30f;
-                    mat.shininess = 16.0f; mat.reflectionStrength = 0.02f;
+                    mat.ambientFactor = 0.32f;
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.030f;
+                    mat.shininess = 16.0f; mat.reflectionStrength = 0.0f;
                     break;
                 case 156u: // mirror
-                    mat.roughnessFactor = 0.50f; mat.specularStrength = 0.94f;
-                    mat.shininess = 140.0f; mat.reflectionStrength = 0.95f;
+                    mat.ambientFactor = 0.38f;
+                    mat.roughnessFactor = 0.48f; mat.specularStrength = 0.88f;
+                    mat.shininess = 140.0f; mat.reflectionStrength = 0.92f;
                     break;
                 case 157u: // lamp/floodlight housing
-                    mat.roughnessFactor = 0.94f; mat.specularStrength = 0.52f;
-                    mat.shininess = 28.0f; mat.reflectionStrength = 0.18f;
+                    mat.ambientFactor = 0.36f;
+                    mat.roughnessFactor = 0.94f; mat.specularStrength = 0.10f;
+                    mat.shininess = 30.0f; mat.reflectionStrength = 0.10f;
                     break;
                 case 135u: case 136u: case 137u: // finished / weathered wood
-                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.46f;
-                    mat.shininess = 28.0f; mat.reflectionStrength = 0.06f;
+                    mat.ambientFactor = 0.28f;
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.040f;
+                    mat.shininess = 26.0f; mat.reflectionStrength = 0.02f;
+                    break;
+                case 148u: case 158u: case 159u: case 160u: case 161u:
+                    // woven upholstery fabric
+                    mat.ambientFactor = 0.28f;
+                    mat.roughnessFactor = 1.0f; mat.specularStrength = 0.030f;
+                    mat.shininess = 14.0f; mat.reflectionStrength = 0.0f;
                     break;
                 default:
+                    // concrete/plaster/soil/rock/vegetation: matte dielectric
+                    mat.specularStrength = 0.035f;
+                    mat.shininess = 20.0f;
                     break;
             }
         }

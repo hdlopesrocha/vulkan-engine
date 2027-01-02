@@ -561,32 +561,31 @@ of the weather editor and persist in the scene environment.
 
 \subsection{Diffuse, specular, environment reflection and metallic response}
 
-Direct light accumulation uses Lambert diffuse plus a reflection-vector
-Phong/Blinn-type specular lobe:
+Direct light accumulation uses Lambert diffuse plus the shared
+energy-conserving half-vector specular lobe in
+\code{shaders/includes/solid/EnergySpecular.glsl}:
 \begin{align}
 \text{directDiffuse} &= \sum_L \text{albedo}\cdot
   \text{radiance}\cdot \text{ndl}\cdot \text{lit},\\
-\text{spec} &= \left[\max\!\left(\hat V\cdot
-  \operatorname{reflect}(-L,N),0\right)\right]^{p},\\
-p &= \max\!\left(\operatorname{mix}(\text{shininess},1,
+n &= \max\!\left(\operatorname{mix}(\text{shininess},2,
   \text{roughness}\cdot\text{roughnessFactor}),1\right),\\
-\text{directSpecular} &= \sum_L \text{radiance}\cdot\text{spec}\cdot
-  \text{lit}\cdot\text{specularStrength} \nonumber\\
-&\qquad\cdot \operatorname{mix}(1,\text{aoBlend},0.55).
+\text{lobe} &= \min\!\left(\frac{n+2}{2\pi},8\right)(N\cdot H)^n,\\
+F_0 &= \operatorname{mix}\!\left(\text{specularStrength},
+  \text{albedo},m\right),\\
+F &= F_0 + (1-F_0)(1-V\cdot H)^5,\\
+\text{directSpecular} &= \sum_L \text{radiance}\cdot F\cdot\text{lobe}\cdot
+  \text{ndl}\cdot \text{lit}\cdot \operatorname{mix}(1,\text{aoBlend},0.55).
 \end{align}
-The implementation uses the reflection-vector form rather than a half-vector
-Blinn-Phong form; the specular power is driven by the material's shininess
-and modulated by roughness and the material roughness factor. Direct specular
-is attenuated by cavity AO (55\% of the AO blend), while diffuse keeps its
-own albedo/AO energy.
-
-Metallic content is carried through \code{CornerMix} as an explicit channel
-(including procedural metalness and Lab blending). At composite time, metallic
-surfaces shift energy from diffuse to tinted specular:
+The lobe integral is bounded by $F_0$; matte architectural dielectrics use
+$F_0\approx0.03$--$0.06$ (concrete, plaster, paint, asphalt, wood, fabric,
+ceramic, floor), while metals and glass/acrylic keep explicit overrides.
+The previous unnormalised white $\mathrm{pow}(N\cdot R,p)$ lobe with
+amplitude 0.50 independent of roughness is removed. Metallic content still
+carries through \code{CornerMix} and shifts diffuse/specular energy:
 \begin{equation}
 \text{directDiffuse} \leftarrow \text{directDiffuse}\,(1-0.60\,m),\qquad
 \text{directSpecular} \leftarrow
-\text{directSpecular}\,\operatorname{mix}(1,1.8,m).
+\text{directSpecular}\,\operatorname{mix}(1,1.25,m).
 \end{equation}
 
 Environment reflection is an analytic sky approximation, not an extra octree
@@ -612,8 +611,11 @@ dielectrics plausible. Wet snow and procedural puddle/film responses boost
 \text{final} = \operatorname{mix}(\text{ambient}+\text{directDiffuse}+
 \text{directSpecular},\;\text{envReflection},\;\text{envFresnel}),
 \end{equation}
-followed by the optional paint/remove HSV tint and output with the blended
-albedo opacity alpha. The compact secondary solid shading used behind water
+with the per-vertex/brush HSV pigment applied to the material albedo before
+weathering, lighting, specular and reflection (neutral sentinel
+$(0,0.5,0.5)$ and the reserved river-surface marker are preserved), then
+output with the blended albedo opacity alpha. Weathering dust, dirt and rust
+colours are therefore not hue-shifted. The compact secondary solid shading used behind water
 reproduces the same material mix, snow/wet response, direct lights/shadows,
 specular and procedural-sky reflection without the full debug dispatch, so
 refraction/reflection hits stay in parity with the primary solid path.

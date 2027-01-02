@@ -70,7 +70,7 @@ float32. \\
 \fpath{src/geometry/procedural/ProceduralCompositionTechnique.*} & Union,
 Intersection and SurfaceShift enumeration and names. \\
 \fpath{src/render/gpu/resources/procedural/ProceduralMaterialGenerator.*} &
-GPU-only compute generator, 41-slot cache, scene table at binding 45,
+GPU-only compute generator, 43-slot cache, scene table at binding 45,
 thumbnails, active-brush gating and revision counter. \\
 \fpath{src/geometry/procedural/gpu_types/ProceduralTextureParamsGpu.hpp} &
 288-byte std430 mirror, also mirrored in
@@ -582,7 +582,7 @@ Lipschitz $L$ and CSG flag; every primary, shadow, water-lobe and secondary
 step uses $\Delta t=\eta\,\text{clearance}/\max(L,\epsilon)$ with
 $\eta=\code{RM_STEP_ETA}=0.98$ and clamps to the next cell face.
 
-\section{Brush index encoding and the 41-layer cache}
+\section{Brush index encoding and the 43-layer cache}
 
 The octree's per-vertex \code{int} carries the procedural selector in bit~31:
 \code{kProceduralBrushBit = 0x80000000}. The low 31 bits are the base
@@ -605,18 +605,20 @@ procedural bit to every variation; explicit Texture Mixer entries may also
 carry per-entry MSB, allowing one mixer to blend loaded and procedural
 materials.
 
-The cache has 41 slots over the five existing material texture arrays. It
+The cache has 43 slots over the five existing material texture arrays. It
 reuses the 33 legacy mixer layers $[113,146)$ (no longer sampled directly
-because mixing is evaluated on the GPU) and appends 8 reserve layers
-$[148,156)$, leaving two layers as a paint margin: 156 array layers in total
+because mixing is evaluated on the GPU) and appends 10 reserve layers
+$[148,158)$, leaving two layers as a paint margin: 158 array layers in total
 at the default $1024^2$ resolution. All 32 distinct variations of the built-in
-Material Groups fit simultaneously. Slots are assigned by base material,
-pinned while referenced by active brushes, and evicted least-recently-used
-only when all 41 slots are full; an evicted source base falls back to its
-loaded source layer and an evicted dedicated stadium base falls back to cache
-layer 0 until regenerated. The generator owns one host-visible 288-byte
+Material Groups and the 43 active Football Stadium bases fit simultaneously.
+Slots are assigned by base material, pinned while referenced by active
+brushes, and evicted least-recently-used only when all 43 slots are full; an
+evicted source base falls back to its loaded source layer. Dedicated stadium
+bases (199--252) are explicitly protected from LRU eviction: an overflow fails
+loudly (capacity exhausted) rather than silently evicting a stadium base or
+falling back to cache layer 0. The generator owns one host-visible 288-byte
 parameter buffer, one host-coherent scene table of 253 records
-($253\times 288=72{,}864$ bytes), 41 compute descriptor sets (one per slot),
+($253\times 288=72{,}864$ bytes), 43 compute descriptor sets (one per slot),
 a persistent $1024^2$ RGBA32F surface intermediate (16 MiB), one shared
 $1024^2$ RGBA8 preview (4 MiB) and a $64\times64\times253$ RGBA8 lit
 thumbnail array ($\approx 3.95$ MiB).
@@ -738,12 +740,14 @@ Football Stadium + RADV Mesa 25.2.8 only (\code{ProceduralShadeMode}): same
 source as full procedural, with dynamic-SDF, Surface-Effects/Graph runtime and
 generic Graph interpreter compiled out and a live \code{Proc3Stadium} overlay
 (\code{proc3ApplyStadiumLiveOverlay}) over the generated cache layer for bases
-199--252 / profiles 113--166. Compiled module is about 1.36~MB, below the RADV
+199--252 / profiles 113--166. Compiled module is about 1.37~MB, below the RADV
 ACO cold-compile cliff; logs identify \code{live mode=compact-stadium}. Never
 used as a flat fallback. The compact path includes
-\code{Proc3StadiumCompact.glsl} (strict half-Nyquist fade, live-profile
-metallic, translucent acrylic roof optical response driven by profile glaze)
-while full/flat SPIR-V stays byte-identical. \\
+\code{Proc3StadiumCompact.glsl} (strict half-Nyquist fade, full authored metal
+metallic, translucent acrylic roof optical response driven by profile glaze);
+the shared STADIUM-MAT-03 energy-conserving dielectric/metal specular and
+pre-light albedo HSV pigment changes alter full/flat/compact SPIR-V hashes,
+which are recorded and reproducibility-checked by the pipeline test. \\
 Flat water shade / opt-in procedural water shade & default flat; full only
 with \code{VULKAN_PROCEDURAL_WATER=1} & The flat water module samples baked
 procedural arrays for secondary solid hits by default and now compiles.
@@ -960,11 +964,12 @@ separate metallic or specular map. Metallic response is expressed through
 roughness/gloss and shading energy shifts, and the baked arrays are
 preview/fallback only, not the 3D source of truth.
 \item Distinguish counts: there are 113 source materials/base profiles, 156
-named subtypes, 163 categorized material files in 14 folders (191 GLSL files
-including 14 \code{Category.glsl} and 14 \code{Recipe.glsl}), and 112 recipes
-(48 new subtype + 64 curated existing). Only 41 cache layers exist:
-painting more than 41 distinct procedural materials simultaneously evicts LRU
-slots and falls back to loaded layers until regenerated. It is not a
+named subtypes, categorized material recipe files in 14 folders, and the
+expanded stadium recipe set. Only 43 cache layers exist: dedicated stadium
+bases (199--252) are protected from LRU eviction and the 43 active stadium
+bases fit simultaneously; painting more source procedural materials than the
+remaining slots evicts source LRU slots and falls back to loaded layers until
+regenerated. It is not a
 163-file GPU cache.
 \item The default Minimal preset disables the true-displacement/CSG march,
 not the live procedural shading evaluation. Do not describe Minimal as
@@ -1068,22 +1073,29 @@ pattern slots, so the stadium models use dedicated material/brush bases
 and \code{kBaseMaterialCount=253} keep CPU material indices, packed
 \code{header.x}, GPU profile-table indices and material-table indices equal.
 The 288-byte \code{ProceduralTextureParamsGpu} layout and geometry-only trace
-contract are unchanged. The nine stadium model programs resolve 129 active
-aliases to 41 distinct material bases, exactly filling the 41-layer procedural
-cache. \code{MaterialMixLibrary} keeps bases 199--252 direct (never expanding
+contract are unchanged. The nine stadium model programs resolve active aliases
+to 43 distinct material bases, fitting the enlarged 43-layer procedural cache
+and protected from silent LRU eviction. \code{MaterialMixLibrary} keeps bases 199--252 direct (never expanding
 the terrain-mix hierarchy); \code{publishMapping()} mirrors only those
 dedicated bases into the low \code{brushMap[base]} fallback as well as
 \code{brushMap[4096+base]}, and the stadium grass mask is restricted to
 material bases 229/230. \code{Proc3Math.glsl} maps material bases to profile
-IDs for category dispatch; two stadium-specific recipes
-(\code{Stadium_Smooth_Coating}, \code{Stadium_Brushed_Metal}) cover glass,
-polymer, paint, fabric, net, lamp, flower, polished/chrome/mirror surfaces,
-while profile 117 uses \code{Pavement_006} and profile 151 keeps the
-subtype-4 \code{Linoleum_Floor_001} floor recipe. \code{Proc3Stadium.glsl} (and its compact-live variant \code{Proc3StadiumCompact.glsl}) adds material-specific
-microgeometry, geometry-aware weathering packed into the unused
-\code{surfaceRuntime.y/z/w} words, optical clamps and LED emission on the live
-procedural path; it is compiled out of \code{OCTREE_NO_PROCEDURAL_SDF} so the
-flat solid-shade SPIR-V remains byte-identical to the cached baseline.
+IDs for category dispatch: architectural concrete profiles 113--116 use the
+refined formwork/seam/aggregate masonry recipe, profile 117 uses
+\code{Pavement_006}, metal brushed profiles use \code{Stadium_Brushed_Metal},
+profile 127 uses \code{Stadium_Acrylic_Roof}, LED profiles use
+\code{Stadium_LED_Module}, coating profiles use \code{Stadium_Smooth_Coating},
+\code{Stadium_Paint_Render}, \code{Stadium_Fabric_Weave},
+\code{Stadium_Net_Fibre}, \code{Stadium_Floor_Terrazzo} and
+\code{Stadium_Ceiling_Panel}, and ceramic profile 150 uses the refined
+\code{Worn_Ceramic} tile grid. \code{Proc3Stadium.glsl} (and its compact-live
+variant \code{Proc3StadiumCompact.glsl}) adds material-specific microgeometry,
+geometry-aware weathering packed into the unused \code{surfaceRuntime.y/z/w}
+words, optical clamps and LED emission on the live procedural path; it is
+compiled out of \code{OCTREE_NO_PROCEDURAL_SDF}. The shared
+\code{EnergySpecular.glsl} lobe and \code{Hsv.glsl} pre-light pigment helper
+also affect the full and flat modules, so the pre-task byte-identical invariant
+is superseded by the documented new hashes and source/bin reproducibility gate.
 \code{ProcGraphCommon.glsl} and \code{ProceduralMaterialScene.glsl} bounds-check
 all definition/entry graph lookups, and graph-less stadium profiles fall back
 to their generated cache layer under \code{OCTREE_NO_LEGACY_PROCEDURAL}.

@@ -144,6 +144,48 @@ void proc3BuildMetal(const ProceduralTextureParamsGpu p, vec3 q, vec3 wq,
         f.jointMask = clamp(smoothstep(0.02, -0.06, pit) * C.w, 0.0, 1.0);
         f.bump = clamp(-plate * 0.3, 0.0, 1.0) * 0.20;
 #endif
+    } else if (mode == 12) {
+        // LED display module grid: dark matte housing modules with thin
+        // seams; live pixel emission is added by the shading overlay.
+        float cc = max(2.0, floor(cells + 0.5));
+        Proc3Cell c = proc3Cell(wq, vec3(cc), 1, seed + 33.0);
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.cellHash = c.hash;
+#endif
+        float br = clamp(bevel * 0.4, 0.005, 0.04);
+        float plate = procSdRoundBox(c.local, vec3(0.5 - jw * 0.5 - br), br) * 2.0;
+        float micro = proc3Wave(q, vec3(48.0, 48.0, 44.0), seed + 35.0);
+        f.sdSolid = plate + micro * 0.008 + f.macro * erg * 0.2;
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.secondaryMix = clamp(0.30 + 0.35 * c.hash + 0.15 * micro + C.z,
+                               0.0, 1.0);
+        f.jointMask = clamp((1.0 - smoothstep(jw * 0.25, jw * 0.85, c.edge)) *
+                            0.55 * C.w, 0.0, 1.0);
+        f.strata = clamp(0.5 + 0.5 * micro, 0.0, 1.0);
+        f.bump = max(0.0, 0.5 - c.edge) * 0.05;
+#endif
+    } else if (mode == 13) {
+        // Polycarbonate / acrylic roof panels: large-format sheets with
+        // restrained micro-ribs and thin seams (no oval/rivet motif).
+        float cc = max(1.0, floor(cells + 0.5));
+        Proc3Cell c = proc3Cell(wq, vec3(cc), 0, seed + 37.0);
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.cellHash = c.hash;
+#endif
+        float br = clamp(bevel * 0.35, 0.004, 0.03);
+        float panel = procSdRoundBox(c.local,
+                          vec3(0.5 - jw * 0.45 - br), br) * 2.0;
+        float rib = proc3Wave(q, vec3(4.0, 5.0, 3.0), seed + 39.0);
+        float fine = proc3Wave(q, vec3(28.0, 6.0, 24.0), seed + 41.0);
+        f.sdSolid = panel + (rib * 0.10 + fine * 0.02) * B.x + f.macro * erg * 0.2;
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.secondaryMix = clamp(0.34 + 0.32 * c.hash + 0.16 * rib + C.z,
+                               0.0, 1.0);
+        f.jointMask = clamp((1.0 - smoothstep(jw * 0.25, jw * 0.85, c.edge)) *
+                            0.45 * C.w, 0.0, 1.0);
+        f.strata = clamp(0.5 + 0.5 * rib, 0.0, 1.0);
+        f.bump = max(0.0, rib) * 0.06;
+#endif
     } else if (mode == 4 || mode == 5 || mode == 11) { // panels/greeble/worn
         float cellY = max(1.0, cells);
         float cellX = max(1.0, floor(cellY * max(aspect, 0.5) + 0.5));

@@ -47,7 +47,7 @@ procedural lookup and bits 0–30 are the normal base brush/material index
 | `isProceduralBrush(b)` | bit 31 set, excluding the `-1` discard sentinel |
 | `isValidBrush(b)` | painted brush, including valid negative procedural indices |
 | `kProceduralBrushMapOffset` | `4096` (reserved BrushMap table range) |
-| `kProceduralExtraPoolLayers` | `8` appended cache reserve layers |
+| `kProceduralExtraPoolLayers` | `10` appended cache reserve layers |
 
 Loaded-texture indices are unchanged (MSB clear). A procedural brush resolves as
 follows:
@@ -79,7 +79,7 @@ procedural brush is prepared, `ProceduralMaterialGenerator::ensureBrush()`
 walks the `MaterialMixLibrary` (direct, group variations, terrain mixer groups,
 texture mixer entries) and assigns cache slots for every base material the
 shader may sample. All 32 distinct variations of the built-in Material Groups
-fit simultaneously in the 41-layer cache. `ensureBase()`/`ensureBrush()` are
+fit simultaneously in the 43-layer cache (33 reused mixer layers + 10 reserve layers). `ensureBase()`/`ensureBrush()` are
 checked (`bool` + diagnostic) and enforce slot capacity/pinned-pool failures
 without corrupting existing mappings. Semantic tree builders publish plain raw
 procedural-brush requests through a mutex-backed `ProceduralMaterialActivation`
@@ -353,12 +353,13 @@ handle=...)`, and selection logs `shade=procedural live_mode=compact-stadium`.
 The flat module stays bound only while the async job is pending or if the
 live job genuinely fails, in which case the log explicitly includes
 `fallback=flat`. `VULKAN_DISABLE_PROCEDURAL_SHADING=1` remains the explicit
-manual flat compatibility switch. The flat solid-shade SPIR-V stays
-byte-identical to the previous cached baseline.
+manual flat compatibility switch. The shared STADIUM-MAT-03 energy-conserving
+specular and pre-light albedo HSV changes alter both full and flat solid-shade
+SPIR-V relative to the pre-task baseline; the new hashes and reproducible
+compile gate are recorded in the implementation report.
 
 The compact live path includes `Proc3StadiumCompact.glsl` in place of the
-shared `Proc3Stadium.glsl` (full and flat modules still include the original,
-keeping their SPIR-V byte-identical): it adds a strict Nyquist fade
+shared `Proc3Stadium.glsl`: it adds a strict Nyquist fade
 (`proc3StadiumDetailFade`, full <=0.20 cycles/pixel and zero at 0.50) for all
 stadium micro/weathering/LED waves, applies live-profile metallic
 (`proc3StadiumCompactMetallic`, `surfaceA.z*(1-0.35*surfaceA.w)`) to metal
@@ -577,20 +578,23 @@ control is a dead field for any texture.
 
 The generator reuses the 33 legacy mixer array layers (`[113,146)`, already
 allocated and unused for sampling because Material Groups/Terrain Group Mixers
-are GPU-evaluated) plus 8 appended reserve layers (`[148,156)`). The default
-array shape is therefore 156 layers at 1024² (source 113, mixer/cache 33, paint
-margin 2, reserve 8). Cache slots are assigned by base material, pinned while
-referenced, and LRU-evicted only when the 41-slot cache overflows. Mapping
-pairs remain fallback-safe: an evicted source base falls back to its loaded
-source layer, while an evicted dedicated stadium base falls back to cache
-layer 0 until regenerated; low brushMap entries 113--198 are never modified.
+are GPU-evaluated) plus 10 appended reserve layers (`[148,158)`). The default
+array shape is therefore 158 layers at 1024² (source 113, mixer/cache 33, paint
+margin 2, reserve 10). Cache slots are assigned by base material, pinned while
+referenced, and LRU-evicted only when the 43-slot cache overflows. Dedicated
+stadium material bases (199--252) are protected from silent LRU eviction: the
+reserve is sized so all 43 active stadium bases fit simultaneously, and an
+overflow fails loudly (capacity exhausted) instead of evicting a stadium base
+or falling back to cache layer 0. Mapping pairs remain fallback-safe for
+source bases: an evicted source base falls back to its loaded source layer;
+low brushMap entries 113--198 are never modified.
 
 `ProceduralMaterialGenerator::update()` coalesces edits (80 ms throttle / 30 ms
 settle) and dispatches at most one pending base per frame: profile edits run
 surface + normal (+ preview when selected), selection of an already generated
 base only re-runs preview, and steady state does no work. The generator owns
 one host-visible 288-byte parameter buffer, one host-coherent scene-wide
-253-record profile table (~72.9 KiB), 41 compute descriptor sets (one per
+253-record profile table (~72.9 KiB), 43 compute descriptor sets (one per
 cache slot, persistent storage layer views), lazily registered sampled-image
 ImGui descriptors (`ImGui_ImplVulkan_AddTexture`) for the shared preview and
 thumbnails, and
@@ -794,11 +798,11 @@ with `VULKAN_BENCH_REPORT=1` and writes `logs/sdf_materials_bench/results.csv`.
 Representative measurements (AMD RADV Rembrandt, 1024², debug build,
 timestamps quantized to ~0.5–1 ms): one 113-family texture generation runs
 surface+normal in ~1–7 ms GPU / ~5–10 ms CPU; all 113 bases generate cleanly in
-one run (with 72 cache evictions since 41 slots < 113). The 33 Dynamic
+one run (with 70 cache evictions since 43 slots < 113). The 33 Dynamic
 Materials group generations complete cleanly before the scene build. Memory:
-array allocation 156 layers × 5 maps = 4160 MiB at 1024² (baseline 148 layers
-= 3947 MiB; the 8 extra reserve layers add 213 MiB, while 33 mixer layers are
-reused rather than added), generator scratch = 16 MiB RGBA32F intermediate +
+array allocation 158 layers × 5 maps = 4213 MiB at 1024² with mip chain
+(baseline 148 layers = 3947 MiB; the 10 extra reserve layers add ~267 MiB,
+while 33 mixer layers are reused rather than added), generator scratch = 16 MiB RGBA32F intermediate +
 4 MiB shared preview + 3.95 MiB 64x64x253 thumbnail array; the picker thumbnail
 pass is one compute dispatch on first Test-scene request and after settled
 profile edits (immediately presented as sampled-image ImGui descriptors).
@@ -880,10 +884,11 @@ profile edits (immediately presented as sampled-image ImGui descriptors).
   (plus fallback retry/telemetry when debug displacement views are active),
   and legacy height normal uses the same central helper; benchmark and GPU
   validation for real frames remain with the main integration agent.
-* The 41-slot cache fits all 32 Material Group variations plus 9 direct
-  textures. Painting more than 41 distinct procedural materials simultaneously
-  in one scene evicts the LRU slot (evicted brushes fall back to loaded source
-  layers until regenerated).
+* The 43-slot cache fits all 32 Material Group variations plus up to 11 direct
+  textures. Dedicated stadium bases (199--252) are protected from LRU eviction:
+  the 43 active stadium bases fit simultaneously, and overflow fails loudly
+  instead of silently evicting a stadium base or falling back to cache layer 0.
+  Source procedural bases still LRU-evict and fall back to their loaded layers.
 * The existing five-map channel set is preserved: no separate metallic or
   specular map exists; shininess/metallic/gloss modulate the roughness map and
   existing engine shading.
@@ -925,10 +930,13 @@ base the CPU material index, packed `header.x`, GPU table index and material
 table index are identical; `header.y/z/w` carry the authored family, subtype
 and seed. `MaterialMixLibrary` leaves bases 199--252 in direct mode, so they
 never expand through the terrain-mix hierarchy. The nine stadium `.vkmodel`
-programs declare 129 active material aliases over 41 distinct stadium material
-bases (199--252), exactly fitting the 41-layer procedural cache (33 reused
-mixer/cache layers + 8 reserve layers; the initial source base 0 slot is
-evicted by `Stadium_Rock`).
+programs declare active material aliases over 43 distinct stadium material
+bases (199--252, adding precast facade concrete base 200 and ceramic wall/floor
+tile base 236 in addition to the previous 41), exactly fitting the enlarged
+43-layer procedural cache (33 reused mixer/cache layers + 10 reserve layers).
+Dedicated stadium bases are protected from LRU eviction in
+`ProceduralMaterialActivation::assignBase()`; the reserve has no silent
+overflow path.
 
 `ProceduralMaterialGenerator::publishMapping()` publishes the generated cache
 layer to `brushMap[4096 + base]` for every valid base and, only for the
@@ -942,26 +950,39 @@ The stadium grass-mask override uses dedicated grass material bases 229/230
 sampler.
 
 The category dispatcher uses `proc3StadiumProfileId()` (`Proc3Math.glsl`,
-material base 199..252 -> profile ID 113..166): masonry profile 117 uses
-`Pavement_006`; metal profiles 123/124/156 use `Stadium_Brushed_Metal`;
-coating profiles 125/126/128/129--132/134/145/148/155/158--161 use
-`Stadium_Smooth_Coating`; coating profile 151 uses `Plaster_002`. Profiles
-123/124/156 are authored in the Metal family. `Proc3Stadium.glsl` adds
+material base 199..252 -> profile ID 113..166): masonry concrete profiles
+113--116 use the refined architectural `Rough_Concrete`/`Cracked_Concrete`
+formwork/seam/aggregate recipe (no periodic chevron waves) and profile 117 uses
+`Pavement_006`; metal profiles 123/124/156 use `Stadium_Brushed_Metal`, 127
+uses `Stadium_Acrylic_Roof` (large polycarbonate panels, no oval/rivet motif)
+and LED profiles 133/162--166 use `Stadium_LED_Module` (dark matte module grid);
+coating profiles 125/126/128/134/145 use `Stadium_Smooth_Coating`, 129--132 and
+152 use `Stadium_Paint_Render` (matte paint/render with pre-light HSV pigment),
+148/158--161 use `Stadium_Fabric_Weave`, 155 uses `Stadium_Net_Fibre`, 151 uses
+`Stadium_Floor_Terrazzo` (large-format terrazzo/linoleum) and 153 uses
+`Stadium_Ceiling_Panel` (modular acoustic ceiling); ceramic profile 150 uses
+the refined `Worn_Ceramic` tile grid. Profiles 123/124/156 are authored in the
+Metal family. `Proc3Stadium.glsl` adds
 material-specific microgeometry, geometry-aware weathering
 (`surfaceRuntime.y/z/w` packed from optional
 `sceneConfiguration.proceduralWeathering`), optical clamps and LED emission on
 the live procedural shading path. `Proc3Stadium.glsl` is compiled out of flat
-(`OCTREE_NO_PROCEDURAL_SDF`) and geometry-only builds, and the flat solid
-shade module remains byte-identical to the cached RADV-safe baseline
-(1,591,668 B). `ProcGraphCommon.glsl` and `ProceduralMaterialScene.glsl`
+(`OCTREE_NO_PROCEDURAL_SDF`) and geometry-only builds. The shared solid shading
+path carries the STADIUM-MAT-03 energy-conserving dielectric/metal specular
+lobe (`EnergySpecular.glsl`) and pre-light albedo HSV pigment
+(`applyHsvPigment` in `Hsv.glsl`), so the full/flat SPIR-V hashes differ from
+the pre-task baseline; the new hashes and reproducibility gate are recorded
+in the implementation report and `scripts/test_stadium_live_procedural_pipeline.sh`. `ProcGraphCommon.glsl` and `ProceduralMaterialScene.glsl`
 bounds-check every `definitionGraphs[113]` / `entryGraphs[8]` lookup; under
 `OCTREE_NO_LEGACY_PROCEDURAL` graph-less stadium brushes fall back to their
 generated cache layer in `MaterialMixSample.glsl` instead of returning a
 neutral sample. For Football Stadium on RADV Mesa 25.2.8 the compact
-live-stadium module (`OctreeRaymarchShadeStadium.frag.spv`, about 1.36 MB)
+live-stadium module (`OctreeRaymarchShadeStadium.frag.spv`, about 1.37 MB)
 keeps live `Proc3Stadium` microgeometry/weathering/optical/LED evaluation via
-`proc3ApplyStadiumLiveOverlay` over that cache layer and compiles below the
-driver failure; unaffected drivers/scenes keep the full module. The live
+`proc3ApplyStadiumLiveOverlay` over that cache layer (now with full authored
+metal metallic and per-profile coordinate frequency scaling of the base cache)
+and compiles below the driver failure; unaffected drivers/scenes keep the full
+module. The live
 validation evidence, day/night captures, probe logs and remaining limitations
 are recorded in `docs/live_procedural_shading_radv_crash_isolation.tex` and
 `logs/stadium-live-procedural-validation/`; the previous flat-compatibility

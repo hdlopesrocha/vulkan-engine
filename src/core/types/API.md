@@ -39,7 +39,7 @@ Per-brush image table uploaded to the GPU as a `(type, index)` table.
 - `inline constexpr uint32_t kProceduralBrushBit = 0x80000000u` — most significant bit marking a procedural texture lookup.
 - `inline constexpr uint32_t kBrushBaseMask = 0x7fffffffu` — low-bit mask recovering the base brush/material index.
 - `inline constexpr uint32_t kProceduralBrushMapOffset = 4096u` — `BrushMap` base offset for `baseMaterial -> procedural cache layer`.
-- `inline constexpr uint32_t kProceduralExtraPoolLayers = 8u` — appended cache layers beyond the 33 reused legacy mixer layers.
+- `inline constexpr uint32_t kProceduralExtraPoolLayers = 10u` — appended cache layers beyond the 33 reused legacy mixer layers (43-slot pool / 158 texture-array layers; stadium bases protected from LRU eviction).
 - `inline constexpr bool isProceduralBrush(int brush)` — true when bit 31 is set and `brush != DISCARD_BRUSH_INDEX`.
 - `inline constexpr int brushBaseIndex(int brush)` — clears the MSB to recover the base index.
 - `inline constexpr int makeProceduralBrush(int base)` — sets the MSB on `base` (negative `int`; e.g. base 255 → -2147483393).

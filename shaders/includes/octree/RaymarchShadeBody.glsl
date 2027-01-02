@@ -18,6 +18,7 @@ layout(location = FRAG_OUT_COLOR) out vec4 outColor;
 // before SolidSurface.glsl and by both shading variants so the full solid body
 // and the water-only compact secondary solid shading share one implementation.
 #include "RiverSurface.glsl"
+#include "../solid/EnergySpecular.glsl"
 
 // Solid surface shading (extracted): writes outColor; debug branches return.
 #ifndef OCTREE_WATER_ONLY_SHADE
@@ -176,13 +177,17 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             cornerMix[ci] = evaluateCornerMix(
                 cornerBrush[ci], cornerUvX[ci], cornerUvY[ci], cornerUvZ[ci],
                 cornerMw[ci], mappingUsesTriplanar(cornerType[ci]),
-                h.basePos, pos, geomN, N, sampleNormals, cornerScale[ci]);
+                h.basePos, pos, geomN, N, sampleNormals, cornerScale[ci],
+                h.blend.hsv);
         }
     }
     CornerMix c0 = cornerMix[0];
     CornerMix c1 = cornerMix[1];
     CornerMix c2 = cornerMix[2];
     vec3 albedoColor = c0.albedo * w.x + c1.albedo * w.y + c2.albedo * w.z;
+    // HSV pigment is applied inside evaluateCornerMix() before weather and
+    // lighting; the water-only secondary path consumes the same pre-light
+    // albedo, so only the river marker tint remains on h.blend.hsv here.
     float albedoOpacity = clamp(c0.opacity * w.x + c1.opacity * w.y +
                                 c2.opacity * w.z, 0.0, 1.0);
     vec3 worldNormal = N;
@@ -386,9 +391,11 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
             visibility = 1.0 - (1.0 - visibility) * (1.0 - moonCloudShadow);
         float lit = 1.0 - visibility;
         directDiffuse += albedoColor * radiance * ndl * lit;
-        vec3 reflDir = reflect(-L, worldNormal);
-        float spec = (ndl > 0.0) ? pow(max(dot(viewDir, reflDir), 0.0), specPower) : 0.0;
-        directSpecular += radiance * spec * lit * blendedSpec.x;
+        directSpecular +=
+            energyConservingDirectSpecular(
+                worldNormal, viewDir, L, albedoColor,
+                roughnessValue * blendedRA.x, shininess, blendedSpec.x,
+                metallicValue) * radiance * lit;
     }
     directDiffuse *= (1.0 - 0.60 * metallicValue);
     directSpecular *= mix(1.0, 1.8, metallicValue);
@@ -442,17 +449,6 @@ vec4 rmShadeSolidHit(uint root, uint node, int brush, vec3 pos, vec3 rd,
         }
     }
     if (any(isnan(finalColor)) || any(isinf(finalColor))) finalColor = vec3(0.0);
-    vec3 hsvColor = h.blend.hsv;
-    // Neutral is (0, 0.5, 0.5) (NodeOperationResult / SimpleBrush default).
-    // Hue-zero tints such as pure saturation/value adjustments still apply,
-    // matching SolidSurface.glsl; checking only hue would skip them.
-    if (hsvColor.x != 0.0 || hsvColor.y != 0.5 || hsvColor.z != 0.5) {
-        vec3 v = rgbToHsv(finalColor);
-        v.x = mod(v.x + hsvColor.x, 360.0);
-        v.y = clamp(v.y * (hsvColor.y * 2.0), 0.0, 1.0);
-        v.z *= hsvColor.z * 2.0;
-        finalColor = hsvToRgb(v);
-    }
     return vec4(finalColor, albedoOpacity);
 }
 #else

@@ -82,6 +82,15 @@
         0.5,
         0.5
       ]
+    },
+    "frameSteel": {
+      "base": 206,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
     }
   },
   "program": {
@@ -417,6 +426,15 @@
           0.5,
           0.5
         ]
+      },
+      "frameSteel": {
+        "base": 206,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
       }
     },
     "brushes": {
@@ -437,7 +455,20 @@
                 0.09
               ],
               "minSize": 0.02
-            },
+            }
+          ],
+          "operations": [],
+          "root": {
+            "index": 0,
+            "isOperation": false
+          },
+          "hasRoot": true
+        }
+      },
+      "advertising-board-frame": {
+        "useComposite": true,
+        "composite": {
+          "primitives": [
             {
               "sdfType": 1,
               "translate": [
@@ -514,10 +545,6 @@
                 {
                   "index": 3,
                   "isOperation": false
-                },
-                {
-                  "index": 4,
-                  "isOperation": false
                 }
               ]
             }
@@ -587,6 +614,22 @@
               "yaw",
               1.05,
               "m",
+              0.55
+            ]
+          },
+          {
+            "op": "call",
+            "name": "composite",
+            "args": [
+              {
+                "value": "advertising-board-frame"
+              },
+              "vec3(x, y, z)",
+              "yaw",
+              1.05,
+              {
+                "value": "frameSteel"
+              },
               0.55
             ]
           }
@@ -752,6 +795,7 @@
       }
     ],
     "proceduralMaterialBases": [
+      206,
       219,
       248,
       249,

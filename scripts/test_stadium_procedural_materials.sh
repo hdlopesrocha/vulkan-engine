@@ -3,7 +3,8 @@
 # floodlight spot encoding and reflection/PBR formulas.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p logs/stadium-material-correction
+LOGDIR="${STADIUM_PROCEDURAL_MATERIALS_LOG_DIR:-logs/stadium-material-correction}"
+mkdir -p "$LOGDIR"
 OUT="${TMPDIR:-/tmp}/stadium_procedural_materials_test"
 g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     tests/stadium_procedural_materials_test.cpp \
@@ -24,4 +25,4 @@ g++ -std=c++23 -O2 -Wall -Wextra -I. -Ithird_party \
     src/world/scenes/SceneMaterialGroups.cpp \
     src/world/scenes/StadiumWeatherControls.cpp \
     -o "$OUT"
-"$OUT" | tee logs/stadium-material-correction/cpu_material_test.log
+"$OUT" | tee "$LOGDIR/cpu_material_test.log"

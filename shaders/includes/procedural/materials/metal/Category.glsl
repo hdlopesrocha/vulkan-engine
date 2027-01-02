@@ -15,6 +15,11 @@ void proc3EvaluateMetalCategory(const ProceduralTextureParamsGpu p, vec3 q, vec3
     const int stadiumProfile = proc3StadiumProfileId(p);
     if (stadiumProfile == 123 || stadiumProfile == 124 || stadiumProfile == 156) {
     #include "Stadium_Brushed_Metal.glsl"
+    } else if (stadiumProfile == 133 ||
+               (stadiumProfile >= 162 && stadiumProfile <= 166)) {
+    #include "Stadium_LED_Module.glsl"
+    } else if (stadiumProfile == 127) {
+    #include "Stadium_Acrylic_Roof.glsl"
     } else if (sub == 11) {
     #include "Painted_Metal.glsl"
     } else if (sub == 12) {

@@ -20,8 +20,13 @@ GPU procedural material/texture table generator and upload helper.
   fallback slot. Low entries 113--198 are never overwritten because they belong
   to terrain mixers, paint/video/extra materials and texture-mixer brushes.
   Source bases 0--112 keep their loaded layers; the reserved 113--198 profile
-  slots are skipped during initialization and cache eviction falls back to
-  layer 0 for non-source bases. Generation/preview/state logs resolve stadium
+  slots are skipped during initialization. The procedural pool reuses 33 mixer
+  layers plus 10 appended reserve layers (43 slots; 158 texture-array layers)
+  so all 43 active stadium bases fit simultaneously. Dedicated stadium bases
+  (199--252) are never chosen as LRU eviction victims in
+  `ProceduralMaterialActivation::assignBase()`: overflow fails loudly with
+  capacity exhausted instead of silently evicting a stadium base or returning
+  cache layer 0. Generation/preview/state logs resolve stadium
   names and families through `StadiumMaterialProfiles::profileNameForMaterialBase()`
   / `entryForMaterialBase()` instead of the 113-entry source catalogue.
 
@@ -46,8 +51,9 @@ Activation drains requests in sorted-unique order, expands every procedural
 brush to its catalogue/material-group bases, pins those bases for the active
 generation before slot assignment, generates them synchronously and reports
 failures with the failing brush/base/generation. `ProceduralMaterialActivation`
-protects pinned bases from LRU eviction; if every shared pool slot is pinned or
-occupied by pinned bases, assignment fails explicitly without evicting or
+protects pinned bases and dedicated stadium material bases from LRU eviction;
+if every shared pool slot is pinned/occupied by protected bases, assignment
+fails explicitly without evicting or
 corrupting existing mappings. `beginActivationGeneration()`/`endActivationGeneration()`
 release previous-generation pins, reject obsolete queued requests and discard
 stale pending work after cancellation/scene replacement. Failed drains preserve already-pinned bases/mappings, keep every requested

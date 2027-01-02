@@ -55,6 +55,15 @@
         0.5,
         0.5
       ]
+    },
+    "frameSteel": {
+      "base": 206,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
     }
   },
   "program": {
@@ -363,10 +372,46 @@
           0.5,
           0.5
         ]
+      },
+      "frameSteel": {
+        "base": 206,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
       }
     },
     "brushes": {
-      "scoreboard": {
+      "scoreboard-face": {
+        "useComposite": true,
+        "composite": {
+          "primitives": [
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0,
+                0.38
+              ],
+              "scale": [
+                5.75,
+                1.55,
+                0.06
+              ],
+              "minSize": 0.02
+            }
+          ],
+          "operations": [],
+          "root": {
+            "index": 0,
+            "isOperation": false
+          },
+          "hasRoot": true
+        }
+      },
+      "scoreboard-frame": {
         "useComposite": true,
         "composite": {
           "primitives": [
@@ -381,20 +426,6 @@
                 6.2,
                 1.95,
                 0.35
-              ],
-              "minSize": 0.02
-            },
-            {
-              "sdfType": 1,
-              "translate": [
-                0,
-                0,
-                0.38
-              ],
-              "scale": [
-                5.75,
-                1.55,
-                0.06
               ],
               "minSize": 0.02
             },
@@ -459,10 +490,6 @@
                 },
                 {
                   "index": 3,
-                  "isOperation": false
-                },
-                {
-                  "index": 4,
                   "isOperation": false
                 }
               ]
@@ -700,13 +727,29 @@
             "name": "composite",
             "args": [
               {
-                "value": "scoreboard"
+                "value": "scoreboard-face"
               },
               "boardCenter",
               "yaw",
               "boardScale",
               {
                 "value": "led"
+              },
+              0.9
+            ]
+          },
+          {
+            "op": "call",
+            "name": "composite",
+            "args": [
+              {
+                "value": "scoreboard-frame"
+              },
+              "boardCenter",
+              "yaw",
+              "boardScale",
+              {
+                "value": "frameSteel"
               },
               0.9
             ]

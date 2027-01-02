@@ -284,8 +284,9 @@ compile cost. \textbf{Evidence:}
 \textbf{Context:} generating 113 procedural texture counterparts on the CPU at
 startup would stall loading and duplicate the shader evaluator.
 \textbf{Decision:} generate maps in a compute-only service into the existing
-five texture arrays, reuse the 33 legacy mixer slots plus 8 reserve layers
-(41 cache layers), maintain an LRU cache, and bake a 64$\times$64 lit
+five texture arrays, reuse the 33 legacy mixer slots plus 10 reserve layers
+(43 cache layers), maintain an LRU cache with stadium-base eviction protection,
+and bake a 64$\times$64 lit
 thumbnail array (one layer per base) for pickers and previews. Loaded-only
 frames remain flat; missing or failed profiles fall back to loaded maps or
 preview slices rather than leaving undefined materials. \textbf{Consequences:}

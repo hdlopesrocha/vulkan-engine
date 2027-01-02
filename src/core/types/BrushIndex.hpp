@@ -15,7 +15,7 @@
 inline constexpr uint32_t kProceduralBrushBit = 0x80000000u;
 inline constexpr uint32_t kBrushBaseMask = 0x7fffffffu;
 inline constexpr uint32_t kProceduralBrushMapOffset = 4096u;
-inline constexpr uint32_t kProceduralExtraPoolLayers = 8u;
+inline constexpr uint32_t kProceduralExtraPoolLayers = 10u;
 
 
 inline constexpr bool isProceduralBrush(int brush) {

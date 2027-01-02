@@ -13,13 +13,32 @@ void proc3EvaluateCoatingCategory(const ProceduralTextureParamsGpu p, vec3 q, ve
     vec4 recipeD = vec4(0.0);
     const int sub = int(p.header.z + 0.5);
     const int stadiumProfile = proc3StadiumProfileId(p);
+    const bool stadiumPaint =
+        (stadiumProfile >= 129 && stadiumProfile <= 132) ||
+        stadiumProfile == 152;
+    const bool stadiumCeiling = stadiumProfile == 153;
+    const bool stadiumFloor = stadiumProfile == 151;
+    const bool stadiumFabric =
+        stadiumProfile == 148 ||
+        (stadiumProfile >= 158 && stadiumProfile <= 161);
+    const bool stadiumNet = stadiumProfile == 155;
     const bool stadiumSmooth =
         stadiumProfile == 125 || stadiumProfile == 126 ||
-        stadiumProfile == 128 || (stadiumProfile >= 129 && stadiumProfile <= 132) ||
+        stadiumProfile == 128 ||
         stadiumProfile == 134 || stadiumProfile == 145 ||
-        stadiumProfile == 148 || stadiumProfile == 155 ||
+        stadiumProfile == 155 ||
         (stadiumProfile >= 158 && stadiumProfile <= 161);
-    if (sub == 9) {
+    if (stadiumPaint) {
+    #include "Stadium_Paint_Render.glsl"
+    } else if (stadiumCeiling) {
+    #include "Stadium_Ceiling_Panel.glsl"
+    } else if (stadiumFloor) {
+    #include "Stadium_Floor_Terrazzo.glsl"
+    } else if (stadiumFabric) {
+    #include "Stadium_Fabric_Weave.glsl"
+    } else if (stadiumNet) {
+    #include "Stadium_Net_Fibre.glsl"
+    } else if (sub == 9) {
     #include "Rough_Concrete.glsl"
     } else if (sub == 10) {
     #include "Cracked_Concrete.glsl"

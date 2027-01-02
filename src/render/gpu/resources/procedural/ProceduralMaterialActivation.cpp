@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "src/core/types/BrushIndex.hpp"
+#include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
 
 namespace {
 
@@ -211,6 +212,14 @@ int ProceduralMaterialActivation::assignBase(
             if (pinnedBases_.find(static_cast<std::uint32_t>(oldBase)) !=
                 pinnedBases_.end()) {
                 continue; // active pinned base is never an eviction victim
+            }
+            // Dedicated Football Stadium material bases are protected from
+            // silent LRU eviction: the cache reserve is sized to hold the full
+            // active stadium program set, and exceeding it must fail loudly
+            // (capacity exhausted) instead of falling back to cache layer 0.
+            if (StadiumMaterialProfiles::validMaterialBase(
+                    static_cast<std::uint32_t>(oldBase))) {
+                continue;
             }
             if (slotLastUse_[i] < oldest) {
                 oldest = slotLastUse_[i];

@@ -11,7 +11,7 @@ binding-free and takes `ProceduralTextureParamsGpu` from
   `Proc3Types/Math/Lattice/Components/Block/Composition.glsl`).
 - `materials/` — 14 category folders with `Category.glsl` dispatchers +
   `Recipe.glsl` builders and 163 per-material profile files (113 base + 48
-  expanded subtypes + 2 stadium-specific recipes); scope-included sub-bodies (no emitted per-material
+  expanded subtypes + 9 stadium-specific recipes); scope-included sub-bodies (no emitted per-material
   function signatures). See [`materials/API.md`](materials/API.md).
 - `graph/` — graph op ids/domain/primitives/noise/value/material-tint. See
   [`graph/API.md`](graph/API.md).
@@ -210,8 +210,10 @@ keeps the same constants/functions and adds `proc3StadiumDetailFade`
 (full <=0.20 cycles/pixel, zero at 0.50), `proc3StadiumCompactAcrylicOptical`
 (profile 127 translucent roof diffuse/opacity/reflection response) and
 `proc3StadiumCompactMetallic` (live profile metallic for metal ids). Full and
-flat modules still include the original `Proc3Stadium.glsl` and remain
-byte-identical to the pre-correction sources.
+flat modules still include the original `Proc3Stadium.glsl`; shared
+STADIUM-MAT-03 energy-conserving specular (`EnergySpecular.glsl`) and
+pre-light albedo HSV pigment changes alter full/flat SPIR-V hashes, which are
+documented and reproducibly gated by the pipeline test.
 `Proc3WeatherControls` decodes `surfaceRuntime.y/z/w` as packed eight-bit
 intensity controls (dust/dirt/moisture/rain, sun/oxidation/scratches/wear,
 intensity/variation/enabled); zero words select subtle defaults and bit 1 of
@@ -229,11 +231,15 @@ material base (`header.x`) to the canonical profile ID used by `Proc3Stadium`.
 These helpers are available in full, geometry-only and generator builds.
 `Proc3Appearance.glsl` calls the stadium hook only when the record is a
 stadium material base. Category headers use `proc3StadiumProfileId(p)` for
-explicit stadium dispatch: masonry profile 117 -> `Pavement_006`, metal
-123/124/156 -> `Stadium_Brushed_Metal`, coating 125/126/128/129--132/134/145/
-148/155/158--161 -> `Stadium_Smooth_Coating`; profile 151 keeps subtype-4
-`Linoleum_Floor_001`, and the source `p.header.x == 92u` `Plaster_002`
-dispatch is preserved.
+explicit stadium dispatch: masonry profiles 113--116 use the refined
+architectural `Rough_Concrete`/`Cracked_Concrete` recipe and 117 ->
+`Pavement_006`; metal 123/124/156 -> `Stadium_Brushed_Metal`, 127 ->
+`Stadium_Acrylic_Roof`, 133/162--166 -> `Stadium_LED_Module`; coating
+125/126/128/134/145 -> `Stadium_Smooth_Coating`, 129--132/152 ->
+`Stadium_Paint_Render`, 153 -> `Stadium_Ceiling_Panel`, 151 ->
+`Stadium_Floor_Terrazzo`, 148/158--161 -> `Stadium_Fabric_Weave`, 155 ->
+`Stadium_Net_Fibre`; tile 150 -> refined `Worn_Ceramic`; source `p.header.x
+== 92u` `Plaster_002` dispatch is preserved.
 `ProcGraphCommon.glsl` exposes `PROC_GRAPH_DEFINITION_COUNT = 113`,
 `PROC_GRAPH_ENTRY_COUNT = 8` and `procGraphIndexValid(useEntryGraphs, index)`;
 `ProceduralMaterialScene.glsl` bounds-checks every definition/entry graph

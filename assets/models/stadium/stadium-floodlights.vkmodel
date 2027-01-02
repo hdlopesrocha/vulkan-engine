@@ -45,6 +45,15 @@
         0.5,
         0.5
       ]
+    },
+    "lampWarm": {
+      "base": 220,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
+      ]
     }
   },
   "program": {
@@ -344,10 +353,19 @@
           0.5,
           0.5
         ]
+      },
+      "lampWarm": {
+        "base": 220,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
+        ]
       }
     },
     "brushes": {
-      "floodlight": {
+      "floodlight-body": {
         "useComposite": true,
         "composite": {
           "primitives": [
@@ -517,7 +535,58 @@
                 0.13
               ],
               "minSize": 0.02
-            },
+            }
+          ],
+          "operations": [
+            {
+              "type": 0,
+              "operands": [
+                {
+                  "index": 0,
+                  "isOperation": false
+                },
+                {
+                  "index": 1,
+                  "isOperation": false
+                },
+                {
+                  "index": 2,
+                  "isOperation": false
+                },
+                {
+                  "index": 3,
+                  "isOperation": false
+                },
+                {
+                  "index": 4,
+                  "isOperation": false
+                },
+                {
+                  "index": 5,
+                  "isOperation": false
+                },
+                {
+                  "index": 6,
+                  "isOperation": false
+                },
+                {
+                  "index": 7,
+                  "isOperation": false
+                }
+              ]
+            }
+          ],
+          "root": {
+            "index": 0,
+            "isOperation": true
+          },
+          "hasRoot": true
+        }
+      },
+      "floodlight-lamps": {
+        "useComposite": true,
+        "composite": {
+          "primitives": [
             {
               "sdfType": 1,
               "translate": [
@@ -593,38 +662,6 @@
                 },
                 {
                   "index": 3,
-                  "isOperation": false
-                },
-                {
-                  "index": 4,
-                  "isOperation": false
-                },
-                {
-                  "index": 5,
-                  "isOperation": false
-                },
-                {
-                  "index": 6,
-                  "isOperation": false
-                },
-                {
-                  "index": 7,
-                  "isOperation": false
-                },
-                {
-                  "index": 8,
-                  "isOperation": false
-                },
-                {
-                  "index": 9,
-                  "isOperation": false
-                },
-                {
-                  "index": 10,
-                  "isOperation": false
-                },
-                {
-                  "index": 11,
                   "isOperation": false
                 }
               ]
@@ -1053,13 +1090,29 @@
             "name": "composite",
             "args": [
               {
-                "value": "floodlight"
+                "value": "floodlight-body"
               },
               "pos",
               "degrees(yaw)",
               1.25,
               {
                 "value": "metal"
+              },
+              0.55
+            ]
+          },
+          {
+            "op": "call",
+            "name": "composite",
+            "args": [
+              {
+                "value": "floodlight-lamps"
+              },
+              "pos",
+              "degrees(yaw)",
+              1.25,
+              {
+                "value": "lampWarm"
               },
               0.55
             ]
@@ -1219,7 +1272,8 @@
     ],
     "proceduralMaterialBases": [
       206,
-      207
+      207,
+      220
     ]
   },
   "operations": [],

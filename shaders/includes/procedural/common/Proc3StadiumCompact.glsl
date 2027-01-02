@@ -227,13 +227,14 @@ float proc3StadiumMicroHeight(const ProceduralTextureParamsGpu p, int id,
         const float pore = proc3Wave(q, vec3(fPore), seed + 101.0);
         const float agg = proc3Wave(q, vec3(fAgg), seed + 103.0);
         const float micro = proc3Wave1(q, fMicro, seed + 107.0);
-        const float crackField = proc3Wave(q, vec3(28.0, 20.0, 26.0), seed + 109.0);
-        const float hairline = smoothstep(0.12, 0.0, abs(crackField)) * crack;
-        // Pores recess (negative), aggregate grains protrude slightly.
-        h = -max(pore, 0.0) * (0.36 + 0.34 * poro) * wPore +
-            agg * (0.26 + 0.14 * detail) * wAgg +
-            micro * detail * 0.14 * wMicro -
-            hairline * 0.24;
+        const float crackField = proc3Wave(q, vec3(19.0, 13.0, 17.0), seed + 109.0);
+        const float hairline = smoothstep(0.07, 0.0, abs(crackField)) * crack;
+        // Pores recess (negative), aggregate grains protrude slightly; low
+        // contrast so cached normals stay restrained and away from chevrons.
+        h = -max(pore, 0.0) * (0.22 + 0.26 * poro) * wPore +
+            agg * (0.15 + 0.10 * detail) * wAgg +
+            micro * detail * 0.07 * wMicro -
+            hairline * 0.10;
         if (id == PROC3_ST_CONCRETE_ROOF) h *= 0.78;
         if (id == PROC3_ST_CONCRETE_PAVING) h *= 0.72;
     } else if (proc3StadiumIsAsphalt(id)) {
@@ -259,7 +260,7 @@ float proc3StadiumMicroHeight(const ProceduralTextureParamsGpu p, int id,
         const float scratchMask = smoothstep(0.72, 0.95, abs(scratches)) *
                                   (0.16 + 0.40 * clamp(p.shapeD.z, 0.0, 1.0)) *
                                   PROC3_STADIUM_DETAIL_FADE(170.0, qPixel);
-        h = brush * 0.24 * wB + fine * 0.10 * wF - scratchMask * 0.18;
+        h = brush * 0.16 * wB + fine * 0.06 * wF - scratchMask * 0.10;
         if (proc3StadiumIsPaintedMetal(id)) h *= 0.62;
         if (id == PROC3_ST_METAL_CHROME || id == PROC3_ST_MIRROR) h *= 0.28;
         if (id == PROC3_ST_METAL_POLISHED) h *= 0.40;
@@ -286,12 +287,12 @@ float proc3StadiumMicroHeight(const ProceduralTextureParamsGpu p, int id,
                              PROC3_STADIUM_DETAIL_FADE(132.0, qPixel);
         h = mould * 0.12 * wM + flow * 0.10 * wF - scMask * 0.10;
     } else if (proc3StadiumIsPaint(id) || id == PROC3_ST_FLOWER) {
-        const float fOrange = 88.0;
-        const float fFine = 180.0;
+        const float fOrange = 64.0;
+        const float fFine = 140.0;
         const float wO = PROC3_STADIUM_DETAIL_FADE(fOrange, qPixel);
         const float wF = PROC3_STADIUM_DETAIL_FADE(fFine, qPixel);
-        h = proc3Wave(q, vec3(fOrange), seed + 173.0) * 0.10 * wO +
-            proc3Wave(q, vec3(fFine), seed + 179.0) * 0.06 * wF;
+        h = proc3Wave(q, vec3(fOrange), seed + 173.0) * 0.055 * wO +
+            proc3Wave(q, vec3(fFine), seed + 179.0) * 0.025 * wF;
     } else if (proc3StadiumIsLed(id)) {
         // Faint panel micro-relief; pixel structure is handled in emission.
         h = proc3Wave(q, vec3(64.0), seed + 181.0) * 0.05 *
@@ -303,7 +304,7 @@ float proc3StadiumMicroHeight(const ProceduralTextureParamsGpu p, int id,
         const float wFine = PROC3_STADIUM_DETAIL_FADE(fFine, qPixel);
         const float grain = proc3Wave(q, vec3(fFiber, 3.0, 5.0), seed + 191.0);
         const float fine = proc3Wave(q, vec3(5.0, fFine, 7.0), seed + 193.0);
-        h = grain * 0.18 * wF + fine * 0.06 * wFine;
+        h = grain * 0.12 * wF + fine * 0.04 * wFine;
     } else if (proc3StadiumIsBark(id)) {
         const float fRidge = 46.0;
         const float fFine = 140.0;
@@ -340,10 +341,29 @@ float proc3StadiumMicroHeight(const ProceduralTextureParamsGpu p, int id,
         const float fY = 146.0;
         const float wX = PROC3_STADIUM_DETAIL_FADE(fX, qPixel);
         const float wY = PROC3_STADIUM_DETAIL_FADE(fY, qPixel);
-        h = proc3Wave(q, vec3(fX, 6.0, 6.0), seed + 251.0) * 0.16 * wX +
-            proc3Wave(q, vec3(6.0, fY, 6.0), seed + 257.0) * 0.16 * wY;
+        h = proc3Wave(q, vec3(fX, 6.0, 6.0), seed + 251.0) * 0.10 * wX +
+            proc3Wave(q, vec3(6.0, fY, 6.0), seed + 257.0) * 0.10 * wY;
+    } else if (id == PROC3_ST_INTERIOR_WALL) {
+        // Painted plaster/render wall: fine roller stipple only.
+        const float wF = PROC3_STADIUM_DETAIL_FADE(110.0, qPixel);
+        const float wL = PROC3_STADIUM_DETAIL_FADE(24.0, qPixel);
+        h = proc3Wave(q, vec3(110.0, 104.0, 112.0), seed + 263.0) * 0.07 * wF +
+            proc3Wave(q, vec3(22.0, 18.0, 24.0), seed + 269.0) * 0.05 * wL;
+    } else if (id == PROC3_ST_INTERIOR_CEILING) {
+        // Acoustic ceiling panels: fine perforation micro, no wavy relief.
+        const float wF = PROC3_STADIUM_DETAIL_FADE(96.0, qPixel);
+        const float wL = PROC3_STADIUM_DETAIL_FADE(24.0, qPixel);
+        h = proc3Wave(q, vec3(96.0, 92.0, 100.0), seed + 263.0) * 0.05 * wF +
+            proc3Wave(q, vec3(24.0, 20.0, 22.0), seed + 269.0) * 0.04 * wL;
+    } else if (id == PROC3_ST_CERAMIC_GLAZED || id == PROC3_ST_CERAMIC_FLOOR ||
+               id == PROC3_ST_INTERIOR_FLOOR || id == PROC3_ST_GOAL_NET) {
+        // Ceramic tiles / floor / net cord: tiny glaze pinholes only.
+        const float fPin = 124.0;
+        const float wP = PROC3_STADIUM_DETAIL_FADE(fPin, qPixel);
+        const float w58 = PROC3_STADIUM_DETAIL_FADE(58.0, qPixel);
+        h = proc3Wave(q, vec3(fPin), seed + 263.0) * 0.05 * wP +
+            proc3Wave(q, vec3(58.0), seed + 269.0) * 0.04 * w58;
     } else {
-        // Glazed ceramics / interior finishes / net: tiny pinholes/glaze wave.
         const float fPin = 124.0;
         const float wP = PROC3_STADIUM_DETAIL_FADE(fPin, qPixel);
         const float w58 = PROC3_STADIUM_DETAIL_FADE(58.0, qPixel);
@@ -578,7 +598,7 @@ vec3 proc3StadiumLedEmission(const ProceduralTextureParamsGpu p, int id,
     if (id == PROC3_ST_LED_LAMP) {
         const float w = PROC3_STADIUM_DETAIL_FADE(14.0, qPixel);
         const float hot = 0.82 + 0.18 * proc3Wave(q, vec3(6.0), seed + 307.0) * w;
-        return emissionColor * 2.4 * hot;
+        return emissionColor * 1.4 * hot;
     }
     // 8 mm pixel pitch at patternScale ~10 cells/q-unit (q=meters).
     const float cells = max(8.0, floor(p.shapeA.x * 4.0 + 0.5));
@@ -592,7 +612,7 @@ vec3 proc3StadiumLedEmission(const ProceduralTextureParamsGpu p, int id,
     const float panelFade = 0.86 + 0.14 *
         proc3Wave(q, vec3(cells * 0.125), seed + 311.0) *
         PROC3_STADIUM_DETAIL_FADE(cells * 0.125, qPixel);
-    return emissionColor * (2.1 * mask * panelFade + 0.08);
+    return emissionColor * (1.6 * mask * panelFade + 0.05);
 }
 
 #endif // !OCTREE_PROCEDURAL_GEOMETRY_ONLY && !OCTREE_NO_PROCEDURAL_SDF

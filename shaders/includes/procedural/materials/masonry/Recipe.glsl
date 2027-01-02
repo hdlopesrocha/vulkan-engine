@@ -12,43 +12,50 @@ void proc3BuildMasonry(const ProceduralTextureParamsGpu p, vec3 q, vec3 wq,
     const int mode = int(A.x + 0.5);
     const int kind = int(A.y + 0.5);
     if (mode == 1) {
-        float body = proc3Wave1(wq, max(2.0, rows * 0.7), seed + 41.0);
-        float det = proc3Wave1(wq, max(2.0, rows * 1.7), seed + 43.0);
-        float h = -(body * B.x + det * B.y + 0.10) + f.macro * erg * 0.4;
+        // Architectural cast/precast concrete (stadium profiles): restrained
+        // fine aggregate, sparse pores, formwork panel joints, board marks and
+        // tie holes instead of continuous periodic chevron/lozenge waves.
+        float panels = max(1.0, floor(rows + 0.5));
+        Proc3Cell pc = proc3Cell(wq, vec3(panels), 0, seed + 17.0);
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.cellHash = pc.hash;
+#endif
+        float seam = 1.0 - smoothstep(jw * 0.35, jw * 0.95, pc.edge);
+        float aggF = max(8.0, p.shapeC.x * 0.7);
+        float agg = proc3Wave(q, vec3(aggF, aggF * 0.86, aggF * 0.93), seed + 47.0);
+        float body = proc3Wave1(wq, max(2.0, panels * 2.0), seed + 41.0);
+        float det = proc3Wave1(wq, max(2.0, floor(p.shapeB.x + 0.5)), seed + 43.0);
+        float board = sin((q.y * max(6.0, floor(p.shapeC.x * 0.30 + 0.5)) +
+                           0.10 * agg) * 6.2831853);
+        Proc3Cell tc = proc3Cell(wq, vec3(panels * 2.0), 0, seed + 53.0);
+        float tie = (tc.hash > 0.76) ?
+            smoothstep(0.10, 0.035, length(tc.local.xz)) : 0.0;
+        float h = -(body * B.x * 0.35 + det * B.y * 0.35 +
+                    agg * B.z * 0.40 + board * B.x * 0.12) + f.macro * erg * 0.35;
+        h -= tie * B.x * 0.30 + seam * clamp(p.shapeA.w, 0.0, 1.5) * 0.035;
         float pores = 0.0;
-        if (kind == 1) { // cracked concrete
-            float cf = proc3Wave(wq,
-                vec3(max(2.0, rows * 1.4), max(2.0, rows * 0.6),
-                     max(2.0, rows * 1.1)), seed + 45.0);
-            float crack = smoothstep(0.10, 0.015, abs(cf));
-            h += crack * (0.11 + 0.20 * jw +
-                          0.12 * clamp(p.shapeC.z, 0.0, 1.0)) * C.x;
-            pores = max(pores, crack);
-        } else if (kind == 3) { // mortar
-            float sand = proc3Wave1(wq, max(2.0, rows * B.w), seed + 47.0);
-            h = h * 0.65 - 0.015 + sand * B.z;
-            pores = max(pores, smoothstep(0.55, 0.80,
-                proc3Wave(wq, vec3(max(2.0, rows * 3.0),
-                                   max(2.0, rows * 2.4),
-                                   max(2.0, rows * 2.7)), seed + 49.0)));
-        } else { // rough concrete aggregate + pores
-            float agg = proc3Wave(wq,
-                vec3(max(2.0, rows * 1.9), max(2.0, rows * 1.4),
-                     max(2.0, rows * 1.7)), seed + 47.0);
-            h += agg * B.z;
-            pores = smoothstep(0.52, 0.78,
-                proc3Wave(wq, vec3(max(2.0, rows * 2.8),
-                                   max(2.0, rows * 2.3),
-                                   max(2.0, rows * 2.6)), seed + 49.0));
+        if (p.shapeC.z > 0.025) {
+            float cf = proc3Wave(wq, vec3(max(3.0, panels * 2.1),
+                                           max(2.0, panels * 0.9),
+                                           max(3.0, panels * 1.7)), seed + 45.0);
+            float crack = smoothstep(0.022, 0.0, abs(cf)) *
+                          clamp(p.shapeC.z * 4.0, 0.0, 1.0);
+            h -= crack * B.x * 0.35;
+            pores = max(pores, crack * 0.4);
         }
-        h += B.w * proc3Wave1(wq, max(2.0, rows * D.y), seed + 51.0);
+        Proc3Cell gc = proc3Cell(wq, vec3(max(8.0, floor(aggF * 0.7 + 0.5))),
+                                 0, seed + 49.0);
+        float poreMask = smoothstep(0.80, 0.96, gc.hash);
+        float pore = procSdSphere(gc.local, 0.16 + 0.10 * gc.hash) * 2.4;
+        h = max(h, -pore * poreMask * 0.10);
+        pores = max(pores, poreMask * smoothstep(0.02, -0.04, pore) * 0.5);
         f.sdSolid = h;
 #ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
-        f.secondaryMix = clamp(0.35 + 0.40 * det + 0.20 * f.macro +
-                               D.x, 0.0, 1.0);
-        f.strata = clamp(0.5 + 0.5 * det, 0.0, 1.0);
-        f.jointMask = clamp(pores * 0.85 * C.y, 0.0, 1.0);
-        f.bump = max(0.0, det) * 0.12 * C.w;
+        f.secondaryMix = clamp(0.24 + 0.20 * det + 0.12 * f.macro + D.x, 0.0, 1.0);
+        f.strata = clamp(0.5 + 0.35 * det, 0.0, 1.0);
+        f.jointMask = clamp((seam * C.y + pores * 0.65 + tie * 0.8) * C.y,
+                            0.0, 1.0);
+        f.bump = max(0.0, det) * 0.05;
 #endif
     } else if (kind == 5) { // Portuguese wave paving
         float cc = max(4.0, floor(rows + 0.5));

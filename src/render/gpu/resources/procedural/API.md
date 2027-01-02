@@ -14,6 +14,7 @@ Public header contracts for this module. Include the owning header directly.
 - `beginGeneration(std::uint64_t)`, `endGeneration(std::uint64_t)`, `currentGeneration() const`
 - `requestBrush(generation, rawBrush)`, `requestCurrentBrush(rawBrush)`, `takeRequests(generation, std::vector<int>& out, std::string* error = nullptr)` — thread-safe deduplicated, sorted-unique publication; rejects zero/obsolete generations and drains stale requests on generation replacement.
 - `pinBase(base, generation, std::string* error = nullptr)`, `isBasePinned`, `isBasePinnedBy`, `unpinGeneration`, `pinnedBaseCount` — generation-scoped pins; exhausted pin capacity reports an error without changing existing pins.
+- `assignBase(base, outEvictedBase)` — LRU slot assignment with pinned bases and dedicated stadium bases (199--252) protected from eviction; when no unprotected victim exists it returns `-1` and reports no eviction instead of silently displacing a stadium base. The default cache pool is 33 reused mixer layers + `kProceduralExtraPoolLayers = 10` reserve layers = 43 slots (158 texture-array layers).
 - `slotForBase`, `touchBase`, `assignBase(base, std::uint32_t* outEvictedBase = nullptr)`, `slotCapacity` — logical LRU slot table; pinned bases are never eviction victims and all-pinned/full capacity returns `-1` without mutating mappings.
 
 ## `ProceduralMaterialGenerator` activation/checking surface

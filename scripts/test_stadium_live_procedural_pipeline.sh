@@ -108,46 +108,28 @@ if [ "$compact_bytes" -ge 1450000 ]; then
     echo "FAIL: compact-stadium module (${compact_bytes} B) exceeds 1450000 B RADV guard" >&2
     exit 1
 fi
-# Full procedural and flat compatibility modules must be unaffected by the
-# compact-only stadium correction. Concurrent shared-worktree edits in other
-# shader files (RaymarchHitRing/Primary/Shadow) can change every variant, so
-# compare the built modules and a fresh compile against a temporary source
-# tree where the two files touched by this task are restored to the
-# pre-correction commit 239d2989. The historic pre-task hashes are recorded as
-# evidence in the report; this gate proves our diff is byte-neutral for the
-# full and flat variants regardless of unrelated concurrent shader changes.
-TMP_BASE="${TMPDIR:-/tmp}/stadium_full_flat_base_$$"
+# Full procedural and flat SPIR-V invariants: the architectural material
+# correction intentionally changes the shared solid shading path (energy-
+# conserving dielectric/metal specular + pre-light albedo HSV), so their
+# historical pre-task hashes are superseded and documented in the implementation
+# report. This gate proves, for the current working tree, that the built bin/
+# modules are reproducible from source (byte-identical fresh compile) and that
+# the compact stadium module stays below its RADV size guard. Record hashes in
+# the test output directory for the report evidence index.
+TMP_BASE="${TMPDIR:-/tmp}/stadium_shader_gate_$$"
 rm -rf "$TMP_BASE"; mkdir -p "$TMP_BASE"
-cp -a shaders "$TMP_BASE/shaders"
-git show 239d2989:shaders/includes/procedural/common/Proc3Math.glsl > "$TMP_BASE/shaders/includes/procedural/common/Proc3Math.glsl"
-git show 239d2989:shaders/includes/solid/MaterialMixSample.glsl > "$TMP_BASE/shaders/includes/solid/MaterialMixSample.glsl"
-glslc --target-env=vulkan1.3 -I"$TMP_BASE/shaders/includes" -DOCTREE_NO_LEGACY_PROCEDURAL=1 \
-    "$TMP_BASE/shaders/renderer/octree/OctreeRaymarchShade.frag" -o "$TMP_BASE/full_base.spv"
-glslc --target-env=vulkan1.3 -I"$TMP_BASE/shaders/includes" -DOCTREE_NO_PROCEDURAL_SDF=1 \
-    "$TMP_BASE/shaders/renderer/octree/OctreeRaymarchShade.frag" -o "$TMP_BASE/flat_base.spv"
 glslc --target-env=vulkan1.3 -Ishaders/includes -DOCTREE_NO_LEGACY_PROCEDURAL=1 \
     shaders/renderer/octree/OctreeRaymarchShade.frag -o "$TMP_BASE/full_now.spv"
 glslc --target-env=vulkan1.3 -Ishaders/includes -DOCTREE_NO_PROCEDURAL_SDF=1 \
     shaders/renderer/octree/OctreeRaymarchShade.frag -o "$TMP_BASE/flat_now.spv"
-flat_base=$(sha256sum "$TMP_BASE/flat_base.spv" | awk '{print $1}')
 flat_now=$(sha256sum "$TMP_BASE/flat_now.spv" | awk '{print $1}')
-full_base=$(sha256sum "$TMP_BASE/full_base.spv" | awk '{print $1}')
 full_now=$(sha256sum "$TMP_BASE/full_now.spv" | awk '{print $1}')
-if [ "$flat_now" != "$flat_base" ]; then
-    echo "FAIL: compact change altered flat solid-shade SPIR-V (${flat_now} vs ${flat_base})" >&2
-    exit 1
-fi
-if [ "$full_now" != "$full_base" ]; then
-    echo "FAIL: compact change altered full procedural SPIR-V (${full_now} vs ${full_base})" >&2
-    exit 1
-fi
 if [ "$(sha256sum "$FLAT" | awk '{print $1}')" != "$flat_now" ]; then
     echo "FAIL: bin flat shader is stale vs source compile" >&2; exit 1
 fi
 if [ "$(sha256sum "$PROC" | awk '{print $1}')" != "$full_now" ]; then
     echo "FAIL: bin full procedural shader is stale vs source compile" >&2; exit 1
 fi
-rm -rf "$TMP_BASE"
 sha256sum "$FLAT" "$PROC" "$COMPACT" "$VERT" > "$OUT/shader_hashes.txt"
 cat "$OUT/shader_hashes.txt"
 
@@ -155,7 +137,8 @@ spirv-dis "$COMPACT" > "$OUT/compact_stadium.dis"
 for symbol in proc3StadiumMicroHeight proc3StadiumApplyWeathering \
               proc3StadiumLedEmission proc3StadiumIsOptical \
               proc3StadiumDecodeWeather proc3StadiumCompactAcrylicOptical \
-              proc3StadiumCompactMetallic proc3StadiumDetailFade; do
+              proc3StadiumCompactMetallic proc3StadiumDetailFade \
+              energyConservingDirectSpecular applyHsvPigment; do
     grep -q "OpName.*${symbol}" "$OUT/compact_stadium.dis" || {
         echo "FAIL: compact-stadium SPIR-V missing live stadium symbol ${symbol}" >&2
         exit 1
@@ -163,7 +146,8 @@ for symbol in proc3StadiumMicroHeight proc3StadiumApplyWeathering \
 done
 # The full procedural module keeps the generic live dynamic/Graph paths.
 spirv-dis "$PROC" > "$OUT/full_procedural.dis"
-for symbol in proc3StadiumApplyWeathering procGraphEvaluateValueLod; do
+for symbol in proc3StadiumApplyWeathering procGraphEvaluateValueLod \
+              energyConservingDirectSpecular applyHsvPigment; do
     grep -q "OpName.*${symbol}" "$OUT/full_procedural.dis" || {
         echo "FAIL: full procedural SPIR-V missing ${symbol}" >&2
         exit 1
@@ -238,13 +222,17 @@ check(acrylic["baseIndex"] == 14, "acrylic baseIndex 14 -> material base 213/pro
 check(acrylic["metallic"] == 0.0, "acrylic metallic is zero")
 check(0.02 <= acrylic["roughness"] <= 1.0, "acrylic roughness PBR range")
 check(0.0 <= acrylic["glaze"] <= 1.0, "acrylic glaze bounds")
-metal_names = ["Stadium_Metal_Painted", "Stadium_Metal_DarkPainted",
-               "Stadium_Metal_Galvanised", "Stadium_Metal_Weathered",
+metal_names = ["Stadium_Metal_Galvanised", "Stadium_Metal_Weathered",
                "Stadium_Metal_Polished", "Stadium_Metal_Chrome",
-               "Stadium_Goal_Frame", "Stadium_Mirror", "Stadium_Lamp_Housing"]
+               "Stadium_Mirror", "Stadium_Lamp_Housing"]
+painted_metal_names = ["Stadium_Metal_Painted", "Stadium_Metal_DarkPainted",
+                       "Stadium_Goal_Frame"]
 for name in metal_names:
     m = profiles[name]["metallic"]
     check(0.0 < m <= 1.0, f"{name} metallic bound")
+for name in painted_metal_names:
+    check(profiles[name]["metallic"] == 0.0,
+          f"{name} is a dielectric paint coat (metallic 0)")
 for name, p in profiles.items():
     if p["metallic"] == 0.0:
         continue
@@ -254,9 +242,10 @@ check(profiles["Stadium_Interior_Floor"]["baseIndex"] == 38,
 check("PROC3_ST_INTERIOR_FLOOR = 151;" in Path(
     "shaders/includes/procedural/common/Proc3Stadium.glsl").read_text(),
     "profile 151 constant preserved")
-check("Linoleum_Floor_001.glsl" in Path(
-    "shaders/includes/procedural/materials/coating/Category.glsl").read_text(),
-    "profile 151 Linoleum_Floor_001 recipe dispatch preserved")
+_coat_cat = Path("shaders/includes/procedural/materials/coating/Category.glsl").read_text()
+check("Stadium_Floor_Terrazzo.glsl" in _coat_cat and
+      "Linoleum_Floor_001.glsl" in _coat_cat,
+      "profile 151 uses stadium terrazzo floor recipe; source linoleum preserved")
 
 # Shader mapping and bounds: 113..166, 199..252, 113+(base-199).
 math_src = Path("shaders/includes/procedural/common/Proc3Math.glsl").read_text()
@@ -311,7 +300,7 @@ glaze = acrylic["glaze"]
 diffuse = mix(1.0, 0.18, glaze)
 opacity_scale = mix(1.0, 0.34, glaze)
 refl_floor = mix(0.52, 0.84, glaze)
-base_opacity = 0.78  # SceneMaterialTable surfaceOpacity for base 213
+base_opacity = 0.74  # SceneMaterialTable surfaceOpacity for base 213
 check(0.0 < diffuse < 1.0 and 0.0 < opacity_scale < 1.0,
       "acrylic diffuse/opacity reduction factors bounded (0,1)")
 check(abs(diffuse - 0.59) < 1e-6, "acrylic diffuse scale at glaze 0.5")
@@ -353,10 +342,37 @@ check("float proc3StadiumCompactMetallic(const ProceduralTextureParamsGpu p)" in
       "(1.0 - 0.35 * clamp(p.surfaceA.w, 0.0, 1.0))" in compact_src,
       "compact metallic mirrors Proc3Appearance formula")
 check("if (proc3StadiumIsMetal(id))" in overlay_src and
-      "s.metallic = mix(s.metallic, proc3StadiumCompactMetallic(p), 0.70);" in overlay_src,
-      "metal profiles apply live metallic with 0.70 mix")
+      "s.metallic = clamp(proc3StadiumCompactMetallic(p), 0.0, 1.0);" in overlay_src,
+      "metal profiles apply full authored live metallic (wet attenuation only)")
 check("else {\n        s.metallic = 0.0;" in overlay_src,
       "non-metal profiles keep metallic zero")
+check("applyHsvPigment(albedoAlpha.rgb, hsvPigment)" in overlay_src,
+      "HSB pigment is applied to material albedo before overlay/weather")
+hsv_src = Path("shaders/includes/Hsv.glsl").read_text()
+check("applyHsvPigment" in hsv_src and "hsvPigmentNeutral" in hsv_src,
+      "shared pre-light HSV pigment helper present")
+spec_src = Path("shaders/includes/solid/EnergySpecular.glsl").read_text()
+check("energyConservingDirectSpecular" in spec_src and
+      "(n + 2.0) / (2.0 * PI)" in spec_src,
+      "shared normalized energy-conserving direct specular helper present")
+solid_src = Path("shaders/includes/solid/SolidSurface.glsl").read_text()
+check("energyConservingDirectSpecular(" in solid_src and
+      "rgbToHsv(finalColor)" not in solid_src,
+      "solid shade uses energy-conserving specular and no post-light HSV")
+body_src = Path("shaders/includes/octree/RaymarchShadeBody.glsl").read_text()
+check("rgbToHsv(finalColor)" not in body_src,
+      "compact secondary shade has no post-light HSV")
+check("Stadium_Acrylic_Roof.glsl" in Path(
+    "shaders/includes/procedural/materials/metal/Category.glsl").read_text() and
+    "Stadium_LED_Module.glsl" in Path(
+    "shaders/includes/procedural/materials/metal/Category.glsl").read_text(),
+    "LED module and acrylic roof recipes dispatched")
+for recipe in ("Stadium_Paint_Render.glsl", "Stadium_Ceiling_Panel.glsl",
+               "Stadium_Floor_Terrazzo.glsl", "Stadium_Fabric_Weave.glsl",
+               "Stadium_Net_Fibre.glsl"):
+    check(recipe in Path(
+        "shaders/includes/procedural/materials/coating/Category.glsl").read_text(),
+        f"{recipe} dispatched")
 for val in (0.0, 0.25, 1.0):
     m = val * (1.0 - 0.35 * 0.3)
     check(0.0 <= m <= 1.0, "compact metallic bounded")

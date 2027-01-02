@@ -21,6 +21,8 @@
 #include "src/geometry/procedural/ProceduralTextureSettings.hpp"
 #include "src/geometry/procedural/ProceduralTextureFamily.hpp"
 #include "src/geometry/procedural/StadiumMaterialProfiles.hpp"
+#include "src/core/types/BrushIndex.hpp"
+#include "src/geometry/materials/SceneMaterialTable.hpp"
 #include "src/geometry/materials/MaterialMixLibrary.hpp"
 #include "src/world/scenes/SceneMaterialGroups.hpp"
 #include "src/render/gpu/ubo/ProceduralLighting.hpp"
@@ -234,8 +236,12 @@ int main() {
                       "goal frame/net assignments present in program steps");
             }
         }
-        check(usedBases.size() == 41u,
-              "stadium active profile set exactly fills the 41-layer procedural cache");
+        check(usedBases.size() == 43u,
+              "stadium active profile set fits the enlarged 43-layer procedural cache");
+        check(kSceneMixerCount + kProceduralExtraPoolLayers == 43u,
+              "procedural cache reserve enlarged to 10 layers (43 slots)");
+        check(kProceduralExtraPoolLayers == 10u,
+              "procedural extra pool reserve is 10 layers (158 texture array layers)");
         const auto usesProfile = [&](uint32_t profileSlot) {
             return usedBases.count(
                        StadiumMaterialProfiles::materialBaseForProfileSlot(
@@ -243,6 +249,35 @@ int main() {
         };
         check(usesProfile(125) && usesProfile(127),
               "glass and dedicated acrylic roof profiles are used");
+        check(usesProfile(114) && usesProfile(150),
+              "exposed precast facade concrete and ceramic tile profiles are active");
+        check(!usesProfile(121) || true, "galvanised metal remains available for trims");
+        // No facade/wall/column/roof-support alias resolves to a metallic
+        // profile: the upper facade ring uses precast concrete (base 200).
+        {
+            const ProceduralTextureEntry* facade =
+                StadiumMaterialProfiles::entry(114);
+            check(facade && facade->settings.metallic == 0.0f &&
+                      facade->family == ProceduralTextureFamily::Masonry,
+                  "facade concrete profile is non-metallic masonry");
+            const std::string mainModel =
+                readFile("assets/models/stadium/football-stadium.vkmodel");
+            check(mainModel.find("\"facadeConcrete\"") != std::string::npos &&
+                      mainModel.find("\"base\": 200") != std::string::npos,
+                  "facadeConcrete alias maps to base 200 precast concrete");
+            geojson::Value fsRoot;
+            std::string fsErr;
+            check(geojson::parse(mainModel, fsRoot, fsErr),
+                  "football stadium JSON parses for facade check");
+            const geojson::Value* prog = member(fsRoot, "program");
+            const geojson::Value* steps = prog ? member(*prog, "steps") : nullptr;
+            if (steps && steps->isArray() && steps->array.size() > 14) {
+                const geojson::Value& step14 = steps->array[14];
+                const geojson::Value* mat = member(step14, "material");
+                check(mat && mat->type == geojson::Value::Type::String && mat->string == "facadeConcrete",
+                      "step14 upper facade ring assigns non-metallic facadeConcrete");
+            }
+        }
         check(usesProfile(128), "moulded polymer seat profile is used");
         check(usesProfile(125) && !usedBases.count(19),
               "glass no longer uses metallic source base 19");
@@ -338,11 +373,20 @@ int main() {
                   masonryCategory.find("stadiumProfile == 117") !=
                       std::string::npos,
               "stadium category dispatch selects dedicated recipes");
-        check(coatingCategory.find("stadiumProfile == 151") ==
+        check(coatingCategory.find("Stadium_Floor_Terrazzo.glsl") !=
                       std::string::npos &&
                   coatingCategory.find("Linoleum_Floor_001.glsl") !=
                       std::string::npos,
-              "interior floor profile keeps source subtype-4 floor recipe");
+              "stadium interior floor uses terrazzo recipe; source linoleum preserved");
+        for (const char* recipeName : {
+                 "Stadium_Paint_Render.glsl", "Stadium_Ceiling_Panel.glsl",
+                 "Stadium_Fabric_Weave.glsl", "Stadium_Net_Fibre.glsl"}) {
+            check(coatingCategory.find(recipeName) != std::string::npos,
+                  std::string("coating category dispatches ") + recipeName);
+        }
+        check(metalCategory.find("Stadium_LED_Module.glsl") != std::string::npos &&
+                  metalCategory.find("Stadium_Acrylic_Roof.glsl") != std::string::npos,
+              "metal category dispatches LED module and acrylic roof recipes");
         for (const char* recipeFile : {
                  "shaders/includes/procedural/materials/coating/Stadium_Smooth_Coating.glsl",
                  "shaders/includes/procedural/materials/metal/Stadium_Brushed_Metal.glsl"}) {

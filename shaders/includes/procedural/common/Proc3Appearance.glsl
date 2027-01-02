@@ -70,7 +70,7 @@ Proc3Sample proc3ApplyProfileAppearanceAt(const ProceduralTextureParamsGpu p,
     s.metallic = mix(s.metallic,
                      clamp(p.surfaceA.z, 0.0, 1.0) *
                          (1.0 - clamp(p.surfaceA.w, 0.0, 1.0) * 0.35),
-                     0.70);
+                     1.0);
 
     const float aoStrength = clamp(p.surfaceB.x, 0.0, 1.0);
     const float aoProfile = clamp(
@@ -146,7 +146,12 @@ Proc3Sample proc3ApplyProfileAppearanceAt(const ProceduralTextureParamsGpu p,
                             clamp(p.surfaceB.z, 0.0, 1.0), 0.02, 1.0);
         s.ao = clamp(s.ao * (1.0 - max(-micro, 0.0) * 0.08 *
                              clamp(p.surfaceB.x, 0.0, 1.0)), 0.10, 1.0);
-        if (!proc3StadiumIsMetal(id)) s.metallic = 0.0;
+        if (!proc3StadiumIsMetal(id)) {
+            s.metallic = 0.0;
+        } else {
+            s.metallic = clamp(p.surfaceA.z, 0.0, 1.0) *
+                         (1.0 - clamp(p.surfaceA.w, 0.0, 1.0) * 0.35);
+        }
         if (proc3StadiumIsOptical(id)) {
             s.metallic = 0.0;
             s.roughness = clamp(min(s.roughness, 0.22), 0.02, 1.0);

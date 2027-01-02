@@ -42,17 +42,21 @@ recipeA, recipeB, recipeC, recipeD, f)`.
 canonical profile IDs 113--166 (`proc3StadiumProfileId`). Category headers call
 this helper before source-profile checks:
 
-- `masonry/Category.glsl`: profile 117 selects `Pavement_006.glsl` (concrete
-  paving slabs) instead of the subtype-14 brick fallback.
+- `masonry/Category.glsl`: profiles 113--116 use the refined architectural
+  `Rough_Concrete.glsl`/`Cracked_Concrete.glsl` concrete formwork/seam recipe;
+  profile 117 selects `Pavement_006.glsl` (concrete paving slabs) instead of
+  the subtype-14 brick fallback.
 - `metal/Category.glsl`: profiles 123/124/156 select
-  `Stadium_Brushed_Metal.glsl`; profiles 127/133/162--166 keep
-  `Metal_Panels_009.glsl`; 119/120/154 use `Painted_Metal`, 121/157 use
-  `Worn_Metal`, 122 uses `Corroded_Metal`.
-- `coating/Category.glsl`: profiles 125/126/128/129--132/134/145/148/155/
-  158--161 select `Stadium_Smooth_Coating.glsl`; profile 151 keeps the
-  subtype-4 `Linoleum_Floor_001.glsl` recipe and source profile dispatch
-  (including `p.header.x == 92u` for `Plaster_002.glsl`) is unchanged.
+  `Stadium_Brushed_Metal.glsl`; 127 selects `Stadium_Acrylic_Roof.glsl` and
+  133/162--166 select `Stadium_LED_Module.glsl`; 119/120/154 use
+  `Painted_Metal`, 121/157 use `Worn_Metal`, 122 uses `Corroded_Metal`.
+- `coating/Category.glsl`: profiles 125/126/128/134/145 select
+  `Stadium_Smooth_Coating.glsl`; 129--132/152 select `Stadium_Paint_Render`,
+  153 `Stadium_Ceiling_Panel`, 151 `Stadium_Floor_Terrazzo`, 148/158--161
+  `Stadium_Fabric_Weave` and 155 `Stadium_Net_Fibre`; tile profile 150 uses the
+  refined `Worn_Ceramic` tile grid. Source profile dispatch (including
+  `p.header.x == 92u` for `Plaster_002.glsl`) is unchanged.
 
-Two additional material recipe files are therefore present under `materials/`
-(163 material files, 191 GLSL files including the 14 `Category.glsl` and 14
+Nine additional material recipe files are therefore present under `materials/`
+(170 material files, 198 GLSL files including the 14 `Category.glsl` and 14
 `Recipe.glsl` headers).

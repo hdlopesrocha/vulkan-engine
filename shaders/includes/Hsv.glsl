@@ -40,3 +40,21 @@ vec3 rgbToHsv(vec3 rgb) {
     }
     return vec3(h, s, v);
 }
+
+// Neutral pigment sentinel (0, 0.5, 0.5) leaves the material albedo unchanged.
+bool hsvPigmentNeutral(vec3 hsv) {
+    return hsv.x == 0.0 && hsv.y == 0.5 && hsv.z == 0.5;
+}
+
+// Apply a vertex/brush/mask HSV pigment to a material albedo BEFORE weather,
+// lighting, specular and reflection. Hue is a rotation, S/V are multipliers
+// around the neutral 0.5 sentinel. Reserved river-surface markers
+// (negative hue) are never treated as pigment.
+vec3 applyHsvPigment(vec3 albedo, vec3 hsv) {
+    if (hsvPigmentNeutral(hsv) || hsv.x < -100.0) return albedo;
+    vec3 c = rgbToHsv(clamp(albedo, 0.0, 1.0));
+    c.x = mod(c.x + hsv.x, 360.0);
+    c.y = clamp(c.y * (hsv.y * 2.0), 0.0, 1.0);
+    c.z = clamp(c.z * (hsv.z * 2.0), 0.0, 1.0);
+    return hsvToRgb(c);
+}

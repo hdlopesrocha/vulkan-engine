@@ -85,6 +85,101 @@ void proc3BuildCoating(const ProceduralTextureParamsGpu p, vec3 q, vec3 wq,
         f.jointMask = clamp(smoothstep(0.01, -0.03, chip - plate) * 0.2 *
                             C.w, 0.0, 1.0);
 #endif
+    } else if (mode == 8) {
+        // Architectural paint / render / painted plaster: fine roller stipple
+        // and float marks, very low height contrast, no cracks or peeling.
+        float nFine = proc3Wave(q, vec3(48.0, 44.0, 50.0), seed + 41.0);
+        float nMed = proc3Wave(wq, vec3(17.0, 15.0, 19.0), seed + 43.0);
+        float nLow = proc3Wave1(wq, max(2.0, cells * max(D.y, 0.25)), seed + 45.0);
+        float roller = sin((q.x * 7.0 + q.y * 3.0 + 0.25 * nMed) * 6.2831853);
+        float h = -(nFine * A.y * 0.35 + nMed * A.z * 0.35 +
+                    nLow * D.x * 0.60 + roller * A.y * 0.08 + 0.03);
+        f.sdSolid = h + f.macro * erg * 0.30;
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.cellHash = clamp(0.5 + 0.5 * nMed, 0.0, 1.0);
+        f.secondaryMix = clamp(0.30 + 0.25 * nMed + 0.12 * f.macro + C.z,
+                               0.0, 1.0);
+        f.strata = clamp(0.5 + 0.5 * nLow, 0.0, 1.0);
+        f.jointMask = 0.0;
+        f.bump = max(0.0, nFine) * 0.04;
+#endif
+    } else if (mode == 9) {
+        // Woven upholstery: crossed warp/weft threads, muted yarn slub.
+        float fx = max(8.0, floor(p.shapeC.x * 0.64 + 0.5));
+        float fy = max(8.0, floor(p.shapeC.x * 0.70 + 0.5));
+        float warp = proc3Wave(q, vec3(fx, 7.0, 9.0), seed + 41.0);
+        float weft = proc3Wave(q, vec3(7.0, fy, 9.0), seed + 43.0);
+        float slub = proc3Wave1(wq, max(2.0, cells * max(D.y, 0.25)), seed + 45.0);
+        float weave = warp * weft;
+        float h = -(warp * 0.18 + weft * 0.16 + weave * 0.10 + slub * 0.25 +
+                    0.06) * A.y * 2.0;
+        f.sdSolid = h + f.macro * erg * 0.20;
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.cellHash = clamp(0.5 + 0.5 * weave, 0.0, 1.0);
+        f.secondaryMix = clamp(0.35 + 0.30 * weave + 0.18 * slub + C.z,
+                               0.0, 1.0);
+        f.strata = clamp(0.5 + 0.5 * warp, 0.0, 1.0);
+        f.jointMask = clamp(smoothstep(0.10, 0.02, abs(weave)) * 0.35 * C.w,
+                            0.0, 1.0);
+        f.bump = max(0.0, weave) * 0.10;
+#endif
+    } else if (mode == 10) {
+        // Large-format terrazzo / linoleum floor: thin grout joints and fine
+        // mineral chips, without checker parity or lozenge motifs.
+        float cc = max(1.0, floor(rows + 0.5));
+        Proc3Cell c = proc3Cell(wq, vec3(cc), 0, seed + 41.0);
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.cellHash = c.hash;
+#endif
+        float br = clamp(bevel + 0.01, 0.01, 0.08);
+        float tile = procSdRoundBox(c.local, vec3(0.5 - jw * 0.55 - br), br) * 2.0;
+        float chipF = max(16.0, floor(p.shapeC.x * 0.85 + 0.5));
+        float chip = proc3Wave(q, vec3(chipF, chipF * 0.9, chipF * 0.95), seed + 47.0);
+        float macroN = proc3Wave1(wq, max(2.0, cells * max(D.y, 0.25)), seed + 45.0);
+        f.sdSolid = tile + chip * C.y * 0.015 + macroN * D.x + f.macro * erg * 0.28;
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.secondaryMix = clamp(0.28 + 0.45 * c.hash + 0.20 * chip + C.z,
+                               0.0, 1.0);
+        f.motif = clamp(smoothstep(0.35, 0.75, chip) * 0.35, 0.0, 1.0);
+        f.jointMask = clamp(1.0 - smoothstep(jw * 0.35, jw * 0.95, c.edge),
+                            0.0, 1.0);
+        f.strata = clamp(0.5 + 0.5 * chip, 0.0, 1.0);
+        f.bump = max(0.0, 0.5 - c.edge) * 0.06;
+#endif
+    } else if (mode == 11) {
+        // Acoustic ceiling panels: square modular grid with fine perforation.
+        float cc = max(1.0, floor(rows + 0.5));
+        Proc3Cell c = proc3Cell(wq, vec3(cc), 1, seed + 41.0);
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.cellHash = c.hash;
+#endif
+        float br = clamp(bevel + 0.012, 0.01, 0.09);
+        float panel = procSdRoundBox(c.local, vec3(0.5 - jw * 0.55 - br), br) * 2.0;
+        float perf = proc3Wave(q, vec3(64.0, 64.0, 60.0), seed + 47.0);
+        float perf2 = proc3Wave(q, vec3(96.0, 92.0, 88.0), seed + 49.0);
+        f.sdSolid = panel - max(perf, 0.0) * 0.008 * C.y + f.macro * erg * 0.20;
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.secondaryMix = clamp(0.26 + 0.30 * c.hash + 0.18 * perf + C.z,
+                               0.0, 1.0);
+        f.motif = clamp((0.5 - c.edge) * 1.5, 0.0, 1.0);
+        f.jointMask = clamp(1.0 - smoothstep(jw * 0.30, jw * 0.95, c.edge),
+                            0.0, 1.0);
+        f.strata = clamp(0.5 + 0.5 * perf2, 0.0, 1.0);
+        f.bump = max(0.0, perf) * 0.05;
+#endif
+    } else if (mode == 12) {
+        // Woven cord / net fibre: fine crossing braid with subdued sheen.
+        float cord = proc3Wave(q, vec3(96.0, 8.0, 8.0), seed + 41.0);
+        float braid = proc3Wave(q, vec3(8.0, 96.0, 12.0), seed + 43.0);
+        float fib = proc3Wave1(wq, max(2.0, cells * max(D.y, 0.25)), seed + 45.0);
+        f.sdSolid = -(cord * 0.10 + braid * 0.10 + fib * 0.15 + 0.05);
+#ifndef OCTREE_PROCEDURAL_GEOMETRY_ONLY
+        f.cellHash = clamp(0.5 + 0.5 * cord * braid, 0.0, 1.0);
+        f.secondaryMix = clamp(0.40 + 0.30 * cord + 0.20 * braid, 0.0, 1.0);
+        f.strata = clamp(0.5 + 0.5 * cord, 0.0, 1.0);
+        f.jointMask = 0.0;
+        f.bump = max(0.0, cord) * 0.08;
+#endif
     } else { // plaster / concrete / cracked / worn paint
         float body = proc3Wave1(wq, max(2.0, cells * 0.7), seed + 41.0);
         float det = proc3Wave1(wq, max(2.0, cells * 1.7), seed + 43.0);

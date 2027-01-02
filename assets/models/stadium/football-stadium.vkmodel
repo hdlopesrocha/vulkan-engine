@@ -145,7 +145,7 @@
       "hsv": [
         0.0,
         0.01,
-        0.78
+        0.68
       ]
     },
     "yellowPaint": {
@@ -154,7 +154,16 @@
       "hsv": [
         48.0,
         0.5,
-        0.72
+        0.68
+      ]
+    },
+    "facadeConcrete": {
+      "base": 200,
+      "procedural": true,
+      "hsv": [
+        0.0,
+        0.5,
+        0.5
       ]
     }
   },
@@ -552,7 +561,7 @@
         "hsv": [
           0.0,
           0.01,
-          0.78
+          0.68
         ]
       },
       "yellowPaint": {
@@ -561,200 +570,20 @@
         "hsv": [
           48.0,
           0.5,
-          0.72
+          0.68
+        ]
+      },
+      "facadeConcrete": {
+        "base": 200,
+        "procedural": true,
+        "hsv": [
+          0.0,
+          0.5,
+          0.5
         ]
       }
     },
     "brushes": {
-      "roof-support": {
-        "useComposite": true,
-        "composite": {
-          "primitives": [
-            {
-              "sdfType": 1,
-              "translate": [
-                0,
-                0.35,
-                0
-              ],
-              "scale": [
-                0.7,
-                0.35,
-                0.7
-              ],
-              "minSize": 0.02
-            },
-            {
-              "sdfType": 1,
-              "translate": [
-                0,
-                6,
-                0
-              ],
-              "scale": [
-                0.3,
-                5.35,
-                0.3
-              ],
-              "minSize": 0.02
-            },
-            {
-              "sdfType": 2,
-              "translate": [
-                -1.2,
-                10.25,
-                0
-              ],
-              "scale": [
-                1,
-                1,
-                1
-              ],
-              "minSize": 0.02,
-              "capsuleA": [
-                1.2,
-                -1.05,
-                0
-              ],
-              "capsuleB": [
-                -1.2,
-                1.05,
-                0
-              ],
-              "capsuleRadius": 0.15
-            },
-            {
-              "sdfType": 2,
-              "translate": [
-                1.2,
-                10.25,
-                0
-              ],
-              "scale": [
-                1,
-                1,
-                1
-              ],
-              "minSize": 0.02,
-              "capsuleA": [
-                -1.2,
-                -1.05,
-                0
-              ],
-              "capsuleB": [
-                1.2,
-                1.05,
-                0
-              ],
-              "capsuleRadius": 0.15
-            },
-            {
-              "sdfType": 2,
-              "translate": [
-                0,
-                10.25,
-                0.9
-              ],
-              "scale": [
-                1,
-                1,
-                1
-              ],
-              "minSize": 0.02,
-              "capsuleA": [
-                0,
-                -1.05,
-                -0.9
-              ],
-              "capsuleB": [
-                0,
-                1.05,
-                0.9
-              ],
-              "capsuleRadius": 0.13
-            },
-            {
-              "sdfType": 1,
-              "translate": [
-                0,
-                11.55,
-                0
-              ],
-              "scale": [
-                2.7,
-                0.22,
-                0.5
-              ],
-              "minSize": 0.02
-            },
-            {
-              "sdfType": 2,
-              "translate": [
-                -0.425,
-                0.85,
-                0
-              ],
-              "scale": [
-                1,
-                1,
-                1
-              ],
-              "minSize": 0.02,
-              "capsuleA": [
-                -0.425,
-                0.15,
-                0
-              ],
-              "capsuleB": [
-                0.425,
-                -0.15,
-                0
-              ],
-              "capsuleRadius": 0.12
-            }
-          ],
-          "operations": [
-            {
-              "type": 0,
-              "operands": [
-                {
-                  "index": 0,
-                  "isOperation": false
-                },
-                {
-                  "index": 1,
-                  "isOperation": false
-                },
-                {
-                  "index": 2,
-                  "isOperation": false
-                },
-                {
-                  "index": 3,
-                  "isOperation": false
-                },
-                {
-                  "index": 4,
-                  "isOperation": false
-                },
-                {
-                  "index": 5,
-                  "isOperation": false
-                },
-                {
-                  "index": 6,
-                  "isOperation": false
-                }
-              ]
-            }
-          ],
-          "root": {
-            "index": 0,
-            "isOperation": true
-          },
-          "hasRoot": true
-        }
-      },
       "handrail": {
         "useComposite": true,
         "composite": {
@@ -883,6 +712,214 @@
                 0
               ],
               "capsuleRadius": 0.06
+            }
+          ],
+          "operations": [
+            {
+              "type": 0,
+              "operands": [
+                {
+                  "index": 0,
+                  "isOperation": false
+                },
+                {
+                  "index": 1,
+                  "isOperation": false
+                },
+                {
+                  "index": 2,
+                  "isOperation": false
+                },
+                {
+                  "index": 3,
+                  "isOperation": false
+                },
+                {
+                  "index": 4,
+                  "isOperation": false
+                }
+              ]
+            }
+          ],
+          "root": {
+            "index": 0,
+            "isOperation": true
+          },
+          "hasRoot": true
+        }
+      },
+      "roof-support-concrete": {
+        "useComposite": true,
+        "composite": {
+          "primitives": [
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                0.35,
+                0
+              ],
+              "scale": [
+                0.7,
+                0.35,
+                0.7
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                6,
+                0
+              ],
+              "scale": [
+                0.3,
+                5.35,
+                0.3
+              ],
+              "minSize": 0.02
+            }
+          ],
+          "operations": [
+            {
+              "type": 0,
+              "operands": [
+                {
+                  "index": 0,
+                  "isOperation": false
+                },
+                {
+                  "index": 1,
+                  "isOperation": false
+                }
+              ]
+            }
+          ],
+          "root": {
+            "index": 0,
+            "isOperation": true
+          },
+          "hasRoot": true
+        }
+      },
+      "roof-support-steel": {
+        "useComposite": true,
+        "composite": {
+          "primitives": [
+            {
+              "sdfType": 2,
+              "translate": [
+                -1.2,
+                10.25,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "minSize": 0.02,
+              "capsuleA": [
+                1.2,
+                -1.05,
+                0
+              ],
+              "capsuleB": [
+                -1.2,
+                1.05,
+                0
+              ],
+              "capsuleRadius": 0.15
+            },
+            {
+              "sdfType": 2,
+              "translate": [
+                1.2,
+                10.25,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "minSize": 0.02,
+              "capsuleA": [
+                -1.2,
+                -1.05,
+                0
+              ],
+              "capsuleB": [
+                1.2,
+                1.05,
+                0
+              ],
+              "capsuleRadius": 0.15
+            },
+            {
+              "sdfType": 2,
+              "translate": [
+                0,
+                10.25,
+                0.9
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "minSize": 0.02,
+              "capsuleA": [
+                0,
+                -1.05,
+                -0.9
+              ],
+              "capsuleB": [
+                0,
+                1.05,
+                0.9
+              ],
+              "capsuleRadius": 0.13
+            },
+            {
+              "sdfType": 1,
+              "translate": [
+                0,
+                11.55,
+                0
+              ],
+              "scale": [
+                2.7,
+                0.22,
+                0.5
+              ],
+              "minSize": 0.02
+            },
+            {
+              "sdfType": 2,
+              "translate": [
+                -0.425,
+                0.85,
+                0
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ],
+              "minSize": 0.02,
+              "capsuleA": [
+                -0.425,
+                0.15,
+                0
+              ],
+              "capsuleB": [
+                0.425,
+                -0.15,
+                0
+              ],
+              "capsuleRadius": 0.12
             }
           ],
           "operations": [
@@ -1566,6 +1603,50 @@
             ]
           }
         ]
+      },
+      "roofSupport": {
+        "params": [
+          "pos",
+          "yaw",
+          "scale",
+          "mConcrete",
+          "mSteel",
+          "tile"
+        ],
+        "steps": [
+          {
+            "op": "stamp",
+            "shape": {
+              "composite": {
+                "brush": "roof-support-concrete",
+                "position": "pos",
+                "yawDeg": "yaw",
+                "scale": "scale"
+              }
+            },
+            "material": {
+              "expr": "mConcrete"
+            },
+            "minSize": "compMin(tile)",
+            "tile": "tile"
+          },
+          {
+            "op": "stamp",
+            "shape": {
+              "composite": {
+                "brush": "roof-support-steel",
+                "position": "pos",
+                "yawDeg": "yaw",
+                "scale": "scale"
+              }
+            },
+            "material": {
+              "expr": "mSteel"
+            },
+            "minSize": "compMin(tile)",
+            "tile": "tile"
+          }
+        ]
       }
     },
     "steps": [
@@ -1766,7 +1847,7 @@
             "center": "vec3(0, 0.5 * (13.44 + roofCenterY - roofHalfThickness), 0)"
           }
         },
-        "material": "metal",
+        "material": "facadeConcrete",
         "tile": 1.4
       },
       {
@@ -2074,16 +2155,16 @@
           },
           {
             "op": "call",
-            "name": "composite",
+            "name": "roofSupport",
             "args": [
-              {
-                "value": "roof-support"
-              },
               "vec3(fp.position.x, 0.0, fp.position.y)",
               "degrees(yaw)",
               2.05,
               {
                 "value": "roofConcrete"
+              },
+              {
+                "value": "metal"
               },
               1.2
             ]
@@ -3432,6 +3513,7 @@
     },
     "proceduralMaterialBases": [
       199,
+      200,
       201,
       203,
       206,

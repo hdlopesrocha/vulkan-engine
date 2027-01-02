@@ -21,7 +21,7 @@ Shared GLSL include library used by both entry-point families. Files here declar
 | `BlendModes.glsl` | Nineteen W3C-style blend modes used by the video layer composite; indices match `MaterialBlendMode` in `src/core/types/MaterialProperties.hpp`. |
 | `DebugModes.glsl` | Debug view ids mirroring `src/render/gpu/includes/debug/DebugMode.hpp`, shared by solid, water, sky, vegetation and octree paths (including material-mixing 65–69, vegetation 70–75 and Surface Effects 148–167). |
 | `lighting/SceneLighting.glsl` | Scene-light helpers shared by the solid/raymarch shading: `sceneLightAttenuation()` for the `(kc, kl, kq)` point-light falloff. The light arrays themselves are in `UniformObject`. |
-| `Hsv.glsl` | HSV to RGB and RGB to HSV conversion in the engine's H range [0, 360]. |
+| `Hsv.glsl` | HSV/RGB conversion (H in [0,360]) plus pre-light albedo pigment helpers `hsvPigmentNeutral` / `applyHsvPigment`. |
 | `brush/` | CPU brush-stack SDF mirror used by the brush preview and paint/remove tests. |
 | `foliage/` | Leaf-atlas grid/UV helpers, card wind functions and the shared foliage push-constant block. |
 | `noise/` | 3D/4D Perlin with fBm (`Perlin.glsl`), the dependency-free 2D variant (`Perlin2D.glsl`), tileable periodic FBM/Voronoi (`ProceduralNoise.glsl`) and the precomputed material-mixing mask (`MixNoise.glsl`, set 0 binding 14). |

@@ -8,6 +8,7 @@
 #include "../vegetation/VegetationClump.glsl"
 #include "../TextureMapping.glsl"
 #include "MaterialMixSample.glsl"
+#include "EnergySpecular.glsl"
 #ifdef OCTREE_AUTOMOTIVE_PBR
 #include "AutomotiveBrdf.glsl"
 #endif
@@ -163,7 +164,7 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
                 cornerBrush[ci], cornerUvX[ci], cornerUvY[ci], cornerUvZ[ci],
                 cornerMw[ci], mappingUsesTriplanar(cornerType[ci]),
                 fragPosWorldNotDisplaced, fragPosWorld, geomN, N,
-                sampleNormals, cornerScale[ci]);
+                sampleNormals, cornerScale[ci], hsvColor);
         }
     }
     CornerMix c0 = cornerMix[0];
@@ -654,12 +655,14 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
         } else {
 #endif
             directDiffuse += albedoColor * radiance * ndl * lit;
-            vec3 reflectDir = reflect(-L, worldNormal);
-            float spec = (ndl > 0.0) ? pow(max(dot(viewDir, reflectDir), 0.0), specPower) : 0.0;
-            // Contact/cavity occlusion also attenuates direct specular; the
-            // diffuse term keeps its own albedo/AO energy.
-            directSpecular += radiance * spec * lit * blendedSpec.x *
-                              mix(1.0, aoBlend, 0.55);
+            // Energy-conserving dielectric/metal direct specular lobe
+            // (F0 ~0.04 matte default; contact/cavity AO attenuates energy).
+            directSpecular +=
+                energyConservingDirectSpecular(
+                    worldNormal, viewDir, L, albedoColor,
+                    roughnessValue * roughnessFactor, shininess,
+                    blendedSpec.x, metallicValue) *
+                radiance * lit * mix(1.0, aoBlend, 0.55);
 #ifdef OCTREE_AUTOMOTIVE_PBR
         }
 #endif
@@ -1720,11 +1723,11 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
 #ifdef OCTREE_AUTOMOTIVE_PBR
     if (!autoShade) {
         directDiffuse *= (1.0 - 0.60 * metallicValue);
-        directSpecular *= mix(1.0, 1.8, metallicValue);
+        directSpecular *= mix(1.0, 1.25, metallicValue);
     }
 #else
     directDiffuse *= (1.0 - 0.60 * metallicValue);
-    directSpecular *= mix(1.0, 1.8, metallicValue);
+    directSpecular *= mix(1.0, 1.25, metallicValue);
 #endif
 
     // Energy-conserving blend between lit color and environment reflection.
@@ -1753,24 +1756,9 @@ void shadeSolidSurface(vec3 geomNormalOverride) {
     // outColor = vec4(albedoColor, 1.0); return; // Show raw albedo
     // outColor = vec4(vec3(NdotL), 1.0); return; // Show N·L term
     
-    // Apply per-vertex HSV: rotate hue, offset saturation, scale value
-    // In paint mode, hsvColor is overridden with the brush's HSV from the UBO.
-    // H5: skip the round-trip for the identity tint (0, 0.5, 0.5), which the
-    // conversion pair leaves unchanged. Baked non-identity tints
-    // (Simple/NormalBrush paintHSV) and brush-tint pixels still convert; the
-    // compare is uniform wherever the tint is uniform, and inexact
-    // interpolation safely falls into the conversion path.
-#ifdef OCTREE_AUTOMOTIVE_PBR
-    if (!autoShade && (hsvColor.x != 0.0 || hsvColor.y != 0.5 || hsvColor.z != 0.5)) {
-#else
-    if (hsvColor.x != 0.0 || hsvColor.y != 0.5 || hsvColor.z != 0.5) {
-#endif
-        vec3 texHSV = rgbToHsv(finalColor);
-        texHSV.x = mod(texHSV.x + hsvColor.x, 360.0);
-        texHSV.y = clamp(texHSV.y * (hsvColor.y * 2.0), 0.0, 1.0);
-        texHSV.z *= hsvColor.z * 2.0;
-        finalColor = hsvToRgb(texHSV);
-    }
+    // Per-vertex/brush HSV is applied to the material albedo before weather,
+    // lighting, specular and reflection inside evaluateCornerMix(); the neutral
+    // (0, 0.5, 0.5) sentinel and river-surface marker are preserved there.
     
     // Optional surface-mapping texture-fetch counter (mapping-related fetches
     // counted by the single-mapping fetch helpers across all contributions).

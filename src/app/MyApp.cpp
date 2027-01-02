@@ -3210,8 +3210,14 @@ void MyApp::prepareLoadOptions(scene::LoadOptions& options) {
             for (const SceneProgram& program :
                  sceneDocumentPrograms(type->document.get())) {
                 for (int base : program.proceduralMaterialBases()) {
-                    proceduralMaterials_->ensureBase(
-                        static_cast<uint32_t>(base), true);
+                    std::string warmError;
+                    if (!proceduralMaterials_->ensureBase(
+                            static_cast<uint32_t>(base), true, &warmError) &&
+                        !warmError.empty()) {
+                        std::cerr << "[ProceduralMaterials] program base "
+                                  << base << " warm failed: " << warmError
+                                  << std::endl;
+                    }
                 }
             }
         }

@@ -82,7 +82,7 @@
         0.92,
         0.8
       ],
-      "intensity": 2.8,
+      "intensity": 0.55,
       "direction": [
         0.7589057163369625,
         -0.14557191467918099,
@@ -108,7 +108,7 @@
         0.92,
         0.8
       ],
-      "intensity": 2.8,
+      "intensity": 0.55,
       "direction": [
         -0.7589057163369625,
         -0.14557191467918099,
@@ -134,7 +134,7 @@
         0.92,
         0.8
       ],
-      "intensity": 2.8,
+      "intensity": 0.55,
       "direction": [
         0.0,
         -0.1760216182577672,
@@ -160,7 +160,7 @@
         0.92,
         0.78
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         -30,
         21.6,
@@ -183,7 +183,7 @@
         0.92,
         0.78
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         30,
         21.6,
@@ -206,7 +206,7 @@
         0.92,
         0.78
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         -30,
         21.6,
@@ -229,7 +229,7 @@
         0.92,
         0.78
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         30,
         21.6,
@@ -252,7 +252,7 @@
         0.92,
         0.78
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         -61.5,
         21.6,
@@ -275,7 +275,7 @@
         0.92,
         0.78
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         -61.5,
         21.6,
@@ -298,7 +298,7 @@
         0.92,
         0.78
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         61.5,
         21.6,
@@ -321,7 +321,7 @@
         0.92,
         0.78
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         61.5,
         21.6,
@@ -344,7 +344,7 @@
         0.9,
         0.76
       ],
-      "intensity": 4.5,
+      "intensity": 3.375,
       "position": [
         0,
         5.2,
@@ -367,7 +367,7 @@
         0.9,
         0.76
       ],
-      "intensity": 4.5,
+      "intensity": 3.375,
       "position": [
         0,
         5.2,
@@ -390,7 +390,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.0,
+      "intensity": 2.25,
       "position": [
         0.0,
         4.3,
@@ -413,7 +413,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.0,
+      "intensity": 2.25,
       "position": [
         0.0,
         4.3,
@@ -436,7 +436,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.0,
+      "intensity": 2.25,
       "position": [
         74.6,
         4.3,
@@ -459,7 +459,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.0,
+      "intensity": 2.25,
       "position": [
         -74.6,
         4.3,
@@ -482,7 +482,7 @@
         0.94,
         0.84
       ],
-      "intensity": 2.6,
+      "intensity": 1.95,
       "position": [
         -73.0,
         3.5,
@@ -505,7 +505,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         -30.0,
         4.0,
@@ -528,7 +528,7 @@
         0.94,
         0.84
       ],
-      "intensity": 2.4,
+      "intensity": 1.8,
       "position": [
         -35.0,
         4.0,
@@ -551,7 +551,7 @@
         0.97,
         1.0
       ],
-      "intensity": 3.0,
+      "intensity": 2.25,
       "position": [
         -119.0,
         3.8,
@@ -574,7 +574,7 @@
         0.97,
         1.0
       ],
-      "intensity": 2.2,
+      "intensity": 1.65,
       "position": [
         30.0,
         3.6,
@@ -597,7 +597,7 @@
         0.97,
         1.0
       ],
-      "intensity": 2.2,
+      "intensity": 1.65,
       "position": [
         -33.0,
         3.6,
@@ -620,7 +620,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         27.0,
         4.5,
@@ -643,7 +643,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.2,
+      "intensity": 2.4,
       "position": [
         30.0,
         10.5,
@@ -666,7 +666,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.8,
+      "intensity": 2.85,
       "position": [
         27.0,
         18.0,
@@ -689,7 +689,7 @@
         0.94,
         0.84
       ],
-      "intensity": 2.0,
+      "intensity": 1.5,
       "position": [
         8.0,
         14.0,
@@ -712,7 +712,7 @@
         0.94,
         0.84
       ],
-      "intensity": 2.0,
+      "intensity": 1.5,
       "position": [
         48.2,
         12.0,
@@ -735,7 +735,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.0,
+      "intensity": 2.25,
       "position": [
         28.0,
         4.2,
@@ -758,7 +758,7 @@
         0.97,
         1.0
       ],
-      "intensity": 3.5,
+      "intensity": 2.625,
       "position": [
         170.0,
         9.0,
@@ -781,7 +781,7 @@
         0.97,
         1.0
       ],
-      "intensity": 3.5,
+      "intensity": 2.625,
       "position": [
         215.0,
         9.0,
@@ -804,7 +804,7 @@
         0.94,
         0.84
       ],
-      "intensity": 3.0,
+      "intensity": 2.25,
       "position": [
         0.0,
         8.0,
@@ -827,7 +827,7 @@
         0.97,
         1.0
       ],
-      "intensity": 2.8,
+      "intensity": 2.1,
       "position": [
         -140.0,
         8.0,
@@ -850,7 +850,7 @@
         0.94,
         0.84
       ],
-      "intensity": 2.0,
+      "intensity": 1.5,
       "position": [
         -230.0,
         3.0,
