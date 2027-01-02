@@ -186,3 +186,39 @@ historical constraints.
   regional landscapes; wired through `SceneDocumentScene`.
 - Report: [docs/procedural_historical_agriculture.tex](../../../docs/procedural_historical_agriculture.tex);
   test: `scripts/test_historical_agriculture.sh`.
+
+## Building placement, transform and batch multi-root stamping (TASK A2)
+
+- `BuildingPlacementTransform`, `BuildingWorldBounds`, `BuildingPlacement`:
+  Vulkan-free translation + world-Y yaw placement contract (radians; metres),
+  explicit rejection/diagnostics for pitch/roll/scale/affine, double-precision
+  8-corner transformed world bounds from actual model root bounds, library
+  placement seed/provenance and A1 `BuildingGenerationResult -> ArchitecturalPlan
+  -> .vkmodel -> BuildingPlacement` conversion (rejecting unsupported and
+  agricultural-landscape outputs). See
+  [docs/specs/historical-building-placement-and-stamping.md](../../../docs/specs/historical-building-placement-and-stamping.md).
+- `ModelDocument::stampInto()` (non-resetting, validates first, preserves root
+  bounds, never resets) alongside legacy `ModelDocument::stamp()`; shared
+  operation execution with existing shape/material/painter/simplifier/transform
+  path, no second evaluator.
+- `BuildingRootBudget`, `BuildingRootCostEstimate`, `BuildingStampBatchRequest`,
+  `BuildingStampItemResult`, `BuildingStampBatchResult`, `BuildingBatchStamper`:
+  single-root preflight (all documents/transforms/bounds/budget before target
+  mutation) + deterministic aggregate bounds/root cube sizing + one root
+  configure/reset + ordered non-resetting stamping; empty batch no-op; honest
+  partial-mutation semantics after preflight; conservative cost upper bound
+  reusing `Octree::estimatedBytesPerNode()`/`MemoryBudgetController` headroom.
+- `BuildingRootGroup`, `BuildingRootTarget`, `BuildingRootStampResult`,
+  `BuildingMultiRootStampResult`, `BuildingMultiRootStamper`: caller-owned
+  octrees, ordered spatially grouped root contract, independent per-root
+  preflight/configure/reset/stamp, target validation/isolation, deterministic
+  root ids/assignments and root+building failure diagnostics; no chunk residency
+  manager/streaming/city layout.
+- `BuildingPlacementScene`: minimal `building-placement` scene builder used for
+  Maximum runtime validation (two residential in one root, two religious in one
+  root, declared scene layers) and diagnostic manifest logging.
+- Dedicated CPU contract: `scripts/test_building_placement.sh`
+  (`tests/building_placement_test.cpp`) covering placement/transforms, world
+  bounds, non-resetting stamping, batch, multi-root, A1 integration and legacy
+  regressions. Report:
+  [docs/reports/historical_building_placement_transform_batch_stamping.md](../../../docs/reports/historical_building_placement_transform_batch_stamping.md).

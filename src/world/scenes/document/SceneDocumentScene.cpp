@@ -64,6 +64,7 @@
 #include "src/world/civilizations/GardenLabScene.hpp"
 #include "src/world/civilizations/AgricultureLabRecipe.hpp"
 #include "src/world/civilizations/AgricultureLabScene.hpp"
+#include "src/world/civilizations/BuildingPlacementScene.hpp"
 #include "src/world/scenes/components/HeightmapIslandTerrain.hpp"
 #include "src/world/scenes/components/WaterEnvironmentsScene.hpp"
 #include "src/world/scenes/components/LisbonTerrain.hpp"
@@ -186,6 +187,7 @@ struct SceneDocumentScene::Impl {
     std::unique_ptr<ReligiousLabScene> religiousLab;
     std::unique_ptr<GardenLabScene> gardenLab;
     std::unique_ptr<AgricultureLabScene> agricultureLab;
+    std::unique_ptr<BuildingPlacementScene> buildingPlacement;
     std::unique_ptr<MoonTerrainScene> moonTerrain;
     SceneContentBuilder* activeComponent = nullptr;
 
@@ -200,7 +202,7 @@ struct SceneDocumentScene::Impl {
                                 madeira || madeiraCinematic ||
                                 treeLabValidation || desert || architectureLab ||
                                 religiousLab || gardenLab || agricultureLab ||
-                                moonTerrain))
+                                buildingPlacement || moonTerrain))
             return;
         document = doc;
         program.reset();
@@ -215,6 +217,7 @@ struct SceneDocumentScene::Impl {
         religiousLab.reset();
         gardenLab.reset();
         agricultureLab.reset();
+        buildingPlacement.reset();
         moonTerrain.reset();
         activeComponent = nullptr;
         if (!doc) return;
@@ -310,6 +313,10 @@ struct SceneDocumentScene::Impl {
             agricultureLab = std::make_unique<AgricultureLabScene>();
             if (sharedDoc) agricultureLab->setSceneDocument(sharedDoc);
             activeComponent = agricultureLab.get();
+        } else if (kind == "building-placement") {
+            buildingPlacement = std::make_unique<BuildingPlacementScene>();
+            if (sharedDoc) buildingPlacement->setSceneDocument(sharedDoc);
+            activeComponent = buildingPlacement.get();
         } else if (kind == "moon-terrain") {
             moonTerrain = std::make_unique<MoonTerrainScene>(options);
             if (sharedDoc) moonTerrain->setSceneDocument(sharedDoc);
