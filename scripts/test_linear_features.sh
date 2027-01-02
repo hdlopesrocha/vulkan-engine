@@ -11,6 +11,7 @@ mkdir -p "$LOG_DIR"
 g++ -std=c++23 -O2 -Wall -Wextra -ffunction-sections -fdata-sections \
     -Wl,--gc-sections -I. -Ithird_party \
     tests/linear_feature_test.cpp \
+    $(find src/core/memory -name '*.cpp' | sort) \
     src/world/linear/LinearFeatureType.cpp \
     src/world/linear/LinearFeatureSurface.cpp \
     src/world/linear/LinearFeatureStyle.cpp \

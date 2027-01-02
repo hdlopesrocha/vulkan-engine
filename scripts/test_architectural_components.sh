@@ -19,7 +19,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wno-unused-parameter -I. -Ithird_party \
     $SETTINGS_DOC_SRCS \
     $(find src/core/memory -name '*.cpp' | sort) \
     $(find src/world/history -name '*.cpp' | sort) \
-    $(find src/world/civilizations -name '*.cpp' ! -name '*LabScene.cpp' | sort) \
+    $(find src/world/civilizations -name '*.cpp' ! -name '*LabScene.cpp' ! -name 'Settlement*.cpp' ! -name 'BuildingSite.cpp' | sort) \
     tests/architectural_components_test.cpp \
     src/world/landmarks/document/ModelDocument.cpp \
     src/world/landmarks/document/ModelDocumentLibrary.cpp \
