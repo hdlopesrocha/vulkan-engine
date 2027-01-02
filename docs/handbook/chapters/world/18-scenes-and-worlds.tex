@@ -405,6 +405,41 @@ roles map DB materials explicitly. \code{ModelDocument} validates and builds
 \fpath{docs/specs/historical-building-program-contract.md} and
 \fpath{docs/reports/historical_building_program_typology_material_contract_implementation.md}.
 
+\paragraph{Building placement and batch multi-root stamping (TASK A2).}
+The Vulkan-free A2 contract under \fpath{src/world/civilizations/} bridges
+A1 building generation to the existing octree world without a second geometry
+evaluator, city layout, streaming manager or renderer change.
+\code{BuildingPlacement} carries a stable site id, requested typology, shared
+const \code{ModelDocument}, placement seed/provenance and target root/layer;
+\code{BuildingPlacementTransform} supports translation (metres) plus world-Y
+yaw (radians) and explicitly rejects pitch/roll, non-unit scale and arbitrary
+affine transforms with diagnostics (terrain-normal alignment is not
+implemented). Shape-level \code{rotationDeg} yaw and placement yaw are added
+once and the world translation is never rotated. \code{BuildingWorldBounds}
+computes double-precision world AABBs from all eight corners of the actual
+local model root cube (\code{rootOffset}..\code{rootOffset+rootLength}),
+rejecting non-finite or invalid roots. \code{ModelDocument::stampInto()} is the
+non-resetting path: it validates first, requires a configured root, never
+calls \code{reset()} or changes root bounds, and executes the same ordered
+shape/material/painter/simplifier/transform path; legacy \code{stamp()} keeps
+its configure/reset behaviour. \code{BuildingBatchStamper} preflights every
+document/transform/bounds/budget before mutation, sizes one enclosing root cube
+from the aggregate world bounds, configures/resets once and stamps every item
+non-resetting in deterministic input order, returning per-item/aggregate
+results and honest partial-mutation semantics after preflight.
+\code{BuildingMultiRootStamper} accepts ordered spatial \code{BuildingRootGroup}s
+bound to distinct caller-owned \code{Octree}s, preflights all groups before
+mutation, configures/resets each root independently and leaves other roots
+untouched. \code{BuildingRootBudget} caps root length (default 512\,m), optional
+conservative node/byte upper bounds and reuses existing
+\code{Octree::estimatedBytesPerNode()} / \code{MemoryBudgetController}
+admission headroom; actual adaptive node/memory costs are measured after
+stamping. \code{BuildingPlacementScene} is a minimal \code{building-placement}
+scene/layer validation builder (real A1 residential and religious models in
+two root-group layers, diagnostic manifest logging), not a city scene. See
+\fpath{docs/specs/historical-building-placement-and-stamping.md} and
+\fpath{docs/reports/historical_building_placement_transform_batch_stamping.md}.
+
 The \code{football-stadium} document is the reference large authored SDF scene
 and the reference application of the model-program engine. It has no dedicated
 C++ builder and there is no C++ built-in brush catalog: the scene references
