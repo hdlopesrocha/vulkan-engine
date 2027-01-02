@@ -149,6 +149,14 @@ public:
     const std::vector<WildlifeRenderAnimal>& animals() const;
     const std::vector<uint32_t>& enabledSpecies() const;
     std::size_t memoryBytes() const;
+
+    // Diagnostic-only capture factory (isolated baseline evidence): builds a
+    // valid immutable snapshot from explicit renderer animals without a
+    // WildlifeWorld. Never called by simulation/population code.
+    static WildlifeRenderSnapshot createDiagnostic(
+        std::vector<WildlifeRenderAnimal> animals,
+        int renderQuality, float nearLodDistanceMeters,
+        float farLodDistanceMeters, int maxRenderBodies);
 };
 ```
 

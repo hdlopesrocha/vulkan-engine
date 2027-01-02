@@ -1,0 +1,242 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Wildlife Anatomy Baseline",
+    "description": "Diagnostic-only isolated specimen capture scene for the Task 01 wildlife anatomy and biomechanics baseline audit. Neutral studio lights, cloud-disabled neutral sky and a ground slab; the app renders an explicit diagnostic WildlifeRenderSnapshot through the unmodified WildlifeRenderer and shared dynamic-SDF body override for one catalogue species or the 13-species overview. Never used by simulated Open World wildlife.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2027-01-02T00:00:00Z"
+  },
+  "sceneType": "wildlife-anatomy-baseline",
+  "sceneName": "Wildlife Anatomy Baseline",
+  "worldSize": 16,
+  "chunkSize": 2,
+  "seed": "20270102",
+  "presentation": {
+    "displayName": "Wildlife Anatomy Baseline",
+    "category": "Validation",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": false,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      2.25,
+      1.35,
+      2.3
+    ],
+    "yawDeg": 44.4,
+    "pitchDeg": -7.1,
+    "rollDeg": 0.0,
+    "farPlane": 200.0
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Studio Key Neutral",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.98,
+        0.95
+      ],
+      "intensity": 1.3,
+      "direction": [
+        -0.35,
+        -0.82,
+        -0.45
+      ]
+    },
+    {
+      "type": "directional",
+      "name": "Studio Fill Neutral",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.9,
+        0.94,
+        1.0
+      ],
+      "intensity": 0.6,
+      "direction": [
+        0.55,
+        -0.35,
+        -0.76
+      ]
+    },
+    {
+      "type": "point",
+      "name": "Studio Rim",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        0.86,
+        0.92,
+        1.0
+      ],
+      "intensity": 0.95,
+      "position": [
+        -1.8,
+        2.2,
+        -1.7
+      ],
+      "attenuation": [
+        1.0,
+        0.12,
+        0.06
+      ],
+      "range": 9.0
+    },
+    {
+      "type": "point",
+      "name": "Studio Bounce",
+      "enabled": true,
+      "castShadows": false,
+      "color": [
+        1.0,
+        0.94,
+        0.86
+      ],
+      "intensity": 0.72,
+      "position": [
+        1.4,
+        0.8,
+        2.2
+      ],
+      "attenuation": [
+        1.0,
+        0.18,
+        0.09
+      ],
+      "range": 8.0
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "wildlife-anatomy-baseline",
+    "painterScale": 1.0,
+    "rootHalfExtent": 16,
+    "wildlifeBaseline": {
+      "layout": "single",
+      "defaultSpecies": "red_deer",
+      "behavior": "idle",
+      "scale": 1.0,
+      "speedMps": 0.0,
+      "travelPhase": 0.0,
+      "altitudeMeters": 0.0,
+      "renderQuality": 2,
+      "nearLodDistanceMeters": 1000.0,
+      "farLodDistanceMeters": 4000.0,
+      "maxRenderBodies": 2048,
+      "layoutNote": "isolated_specimen: single animal at origin, scale=1.0, heading +X, ground y=0"
+    }
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {
+    "weather": {
+      "preset": "PartlyCloudy",
+      "season": "Spring",
+      "timeOfDay": "Noon",
+      "enabled": true
+    },
+    "snow": {
+      "enabled": false,
+      "amount": 0.0
+    },
+    "sky": {
+      "horizonColor": [
+        0.44,
+        0.46,
+        0.49
+      ],
+      "zenithColor": [
+        0.24,
+        0.27,
+        0.32
+      ],
+      "warmth": 0.0,
+      "exponent": 1.25
+    },
+    "clouds": {
+      "enabled": false,
+      "lowCoverage": 0.0,
+      "midCoverage": 0.0,
+      "highCoverage": 0.0,
+      "densityScale": 0.7,
+      "timeScale": 0.0,
+      "windResponse": 0.0,
+      "exposure": 0.55,
+      "shadowStrength": 0.0,
+      "raymarchSteps": 16,
+      "lightSteps": 3
+    },
+    "atmosphere": {
+      "enabled": true,
+      "density": 2.5e-05,
+      "distanceDensity": 1e-06,
+      "scatteringScale": 0.55,
+      "sunScattering": 0.55,
+      "ambientTinting": 0.12,
+      "color": [
+        0.63,
+        0.66,
+        0.7
+      ]
+    },
+    "sun": {
+      "azimuth": 135.0,
+      "elevation": 52.0,
+      "intensity": 0.78,
+      "color": [
+        1.0,
+        0.98,
+        0.95
+      ]
+    },
+    "wind": {
+      "enabled": true,
+      "speed": 0.15,
+      "fbmAmplitude": 0.8,
+      "strength": 1.0,
+      "fbmFrequency": 0.004,
+      "fbmSeed": 7.0
+    }
+  },
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [
+    {
+      "id": "ground",
+      "label": "neutral studio ground slab (top y=0)",
+      "shape": "box",
+      "center": [
+        0.0,
+        -1.0,
+        0.0
+      ],
+      "halfExtents": [
+        10.0,
+        1.0,
+        10.0
+      ],
+      "brush": {
+        "kind": "simple",
+        "index": 13
+      },
+      "tileSize": 1.0,
+      "simplifier": 0.05
+    }
+  ],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1",
+    "dynamic-sdf",
+    "wildlife-anatomy-baseline"
+  ],
+  "dependencyVersions": {}
+}

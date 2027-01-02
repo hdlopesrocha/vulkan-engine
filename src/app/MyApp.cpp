@@ -6839,8 +6839,30 @@ void MyApp::syncActiveClimate() {
 }
 
 void MyApp::updateWildlifeRuntime(float deltaTime) {
-    scene::SceneTab* tab = activeSceneIsOpenWorld() ? activeSceneTab()
-                                                    : nullptr;
+    scene::SceneTab* activeTab = activeSceneTab();
+    const SceneDocument* activeDocument = activeTab
+        ? activeTab->document().get() : nullptr;
+    // Diagnostic-only isolated anatomy baseline capture: uses the same
+    // WildlifeRenderer unchanged, driven by an explicit immutable snapshot
+    // from the committed `wildlife-anatomy-baseline` scene document. This is
+    // never active in production Open World/World Genesis scenes.
+    if (activeDocument &&
+        activeDocument->configObject("wildlifeBaseline") != nullptr) {
+        if (!wildlifeBaselineRuntime_.configure(activeDocument)) {
+            wildlifeRenderBodies_.clear();
+        } else {
+            wildlifeBaselineRuntime_.build(camera.getViewProjectionMatrix(),
+                                           camera.getPosition(),
+                                           wildlifeRenderBodies_);
+        }
+        wildlifeRuntimeSnapshot_.reset();
+        wildlifeSnapshotRevision_ = 0u;
+        wildlifeRuntimeTab_ = nullptr;
+        wildlifeStepAccumulator_ = 0.0f;
+        return;
+    }
+    wildlifeBaselineRuntime_.reset();
+    scene::SceneTab* tab = activeSceneIsOpenWorld() ? activeTab : nullptr;
     std::shared_ptr<WildlifeWorld> wildlifeWorld;
     std::shared_ptr<const WildlifeRenderSnapshot> snapshot;
     if (tab && tab->builder()) {

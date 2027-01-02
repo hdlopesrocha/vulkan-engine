@@ -261,6 +261,23 @@ an immutable snapshot when `stateRevision()` changes, and calls
 The existing dynamic-SDF override selects wildlife bodies only when no brick
 text/human character override is active; no new GPU pass/allocation is added.
 
+**Diagnostic-only anatomy baseline capture (`wildlife-anatomy-baseline`):**
+`assets/scenes/wildlife-anatomy-baseline.vkscene` authors neutral studio
+lights/sky and a ground slab plus `sceneConfiguration.wildlifeBaseline`.
+`MyApp::updateWildlifeRuntime()` detects that configuration and delegates to
+`WildlifeBaselineRuntime`, which feeds an explicit immutable
+`WildlifeRenderSnapshot` through the unmodified `WildlifeRenderer` into the
+shared dynamic-SDF override for either one catalogue species or the complete
+13-species overview (`overview_true_scale`, `overview_normalized` display-only
+layout). Env overrides: `VULKAN_WILDLIFE_BASELINE_LAYOUT`, `_SPECIES`,
+`_BEHAVIOR`, `_SCALE`, `_SPEED`, `_PHASE`, `_ALTITUDE`, `_RENDER_QUALITY`,
+`_NEAR_LOD`, `_FAR_LOD`, `_MAX_BODIES`. This path is never used by
+Open World/World Genesis wildlife and changes no simulation, population or
+renderer geometry. Captures are produced by
+`scripts/capture_wildlife_anatomy_baseline.py`; evidence and the Task 01 audit
+live in `docs/reports/wildlife_anatomy_biomechanics_baseline_audit.tex` and
+`docs/reports/wildlife_anatomy_biomechanics_baseline_assets/`.
+
 
 ## Phase 16 insect ecology runtime
 

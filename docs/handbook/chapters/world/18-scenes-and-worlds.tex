@@ -2151,6 +2151,18 @@ formation remains absent. See
 \fpath{src/world/wildlife/README.md} and
 \fpath{src/render/passes/wildlife/README.md}.
 
+\paragraph{Diagnostic specimen capture.} The committed
+\fpath{wildlife-anatomy-baseline.vkscene} (neutral studio lights/sky/ground)
+and app-only \code{WildlifeBaselineRuntime} provide a diagnostic-only capture
+path for the Task 01 anatomy baseline: it builds an explicit immutable
+\code{WildlifeRenderSnapshot} from the real catalogue via
+\code{createDiagnostic()} and feeds it through the unmodified
+\code{WildlifeRenderer} into the shared dynamic-SDF override for one species or
+the 13-species overview. It does not touch \code{WildlifeWorld}, population
+dynamics, profile data or renderer geometry; captures are driven by
+\fpath{scripts/capture_wildlife_anatomy_baseline.py} and archived with the audit
+in \fpath{docs/reports/wildlife_anatomy_biomechanics_baseline_audit.tex}.
+
 \subsection{Insect ecology, pollination, soil organisms and mycorrhizal networks (Phase 16)}
 \input{figures/tikz/insect-ecology.tex}
 The Phase 16 Vulkan-free extension in \fpath{src/world/insects/} adds the

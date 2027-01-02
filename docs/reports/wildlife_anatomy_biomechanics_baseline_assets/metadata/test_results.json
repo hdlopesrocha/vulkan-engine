@@ -1,0 +1,96 @@
+{
+  "schema": "wildlife-anatomy-baseline-tests-v1",
+  "generatedUtc": "2027-01-02T01:46:49Z",
+  "gitHead": "846753a6",
+  "build": {
+    "command": "flock -w 7200 /tmp/opencode/vulkan-build-gpu.lock bash -c \"cd /tmp/opencode/wildlife-task01-wt && ALERT_MODE=off make -j8 debug\"",
+    "result": "success exit 0",
+    "debugBinaryTimestamp": "2027-01-02 01:26:56",
+    "preExistingWarningCount": 15,
+    "taskFileWarningCount": 0,
+    "warningFiles": [
+      "src/world/trees/document/TreeAssetBindingMigration.cpp",
+      "src/world/civilizations/GardenGenerator.cpp",
+      "src/core/clothing/GarmentFabricProfile.cpp",
+      "src/core/clothing/GarmentDefinition.cpp",
+      "src/world/civilizations/ArchitecturalPrimitive.cpp",
+      "src/world/botanical/BotanicalSpeciesDefinition.cpp",
+      "src/world/architecture/ArchitectureValidator.cpp",
+      "src/geometry/octree/compression/SdfFourierCompressor.cpp",
+      "src/core/animation/AnimationCommand.cpp"
+    ],
+    "cleanBuildObjectFiles": 1264,
+    "fullBuildLogWarnings": 15,
+    "taskFileWarnings": 0,
+    "taskFileWarningFiles": [],
+    "finalIncrementalBuild": "success exit 0; no compiler warnings; relinked bin/app",
+    "makeDocs": {
+      "command": "ALERT_MODE=off make docs",
+      "exitCode": 0,
+      "output": "logs/handbook/main.pdf (5.7 MiB)",
+      "log": "logs/wildlife-anatomy-biomechanics-baseline/make_docs.log"
+    },
+    "reportPdf": {
+      "source": "docs/reports/wildlife_anatomy_biomechanics_baseline_audit.tex",
+      "pdf": "logs/reports/wildlife-anatomy-biomechanics-baseline/wildlife_anatomy_biomechanics_baseline_audit.pdf",
+      "pages": 22,
+      "authorMetadata": "Henrique Lopes Rocha",
+      "pdflatexPasses": 2,
+      "undefinedReferences": 0
+    }
+  },
+  "tests": [
+    {
+      "command": "bash scripts/test_wildlife_ecosystem.sh",
+      "exitCode": 0,
+      "checks": 197,
+      "failures": 0,
+      "extra": "behavior coverage observed: 22/22"
+    },
+    {
+      "command": "bash scripts/test_insect_ecology.sh",
+      "exitCode": 0,
+      "checks": 126,
+      "failures": 0,
+      "extra": "pollinator visits with=917 without=0; pollinationSuccess 0.0462314 vs 0.0378933; seedBank 74.263 vs 72.2284"
+    },
+    {
+      "command": "bash scripts/test_scene_documents.sh",
+      "exitCode": 0,
+      "checks": 436,
+      "failures": 0
+    },
+    {
+      "command": "bash scripts/bench_wildlife_ecosystem.sh",
+      "exitCode": 0,
+      "json": "metadata/wildlife_ecosystem_benchmark.json"
+    },
+    {
+      "command": "bash scripts/generate_wildlife_ecosystem_maps.sh",
+      "exitCode": 0,
+      "channels": 12,
+      "summary": "metadata/wildlife_ecosystem_maps_summary.json"
+    }
+  ],
+  "capture": {
+    "runs": 15,
+    "views": 34,
+    "failures": 0,
+    "qualityPreset": "maximum",
+    "resolution": [
+      1280,
+      720
+    ]
+  },
+  "validation": {
+    "runs": 15,
+    "completed": 15,
+    "configured_lines": 15,
+    "build_lines": 17,
+    "maximum_preset_lines": 15,
+    "validation_error_or_warning_lines": 0,
+    "vuid_lines": 0,
+    "device_lost_lines": 0,
+    "fatal_error_lines": 0
+  }
+}

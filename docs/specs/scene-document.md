@@ -25,8 +25,9 @@ one `<scene-type>.vkscene` file per built-in scene (thirty-eight files: `empty`,
 `surface-effects-lab`, `procedural-texture-lab`, `football-stadium`, `football-stadium-human-walk`,
 `human-character`, `human-anatomy-validation`, `human-locomotion-validation`,
 `human-environment-interaction-validation`, `human-social-interaction-validation`,
-`human-voice-speech-validation`, `tree-lab-validation`, `brush-showcase` and
-`matrix-sphere`). The build stages the directory to `bin/assets/scenes/`.
+`human-voice-speech-validation`, `tree-lab-validation`, `brush-showcase`,
+`matrix-sphere` and the diagnostic-only `wildlife-anatomy-baseline`). The build
+stages the directory to `bin/assets/scenes/`.
 
 ## Top-level schema
 

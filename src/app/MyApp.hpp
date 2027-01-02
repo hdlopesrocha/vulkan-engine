@@ -196,6 +196,7 @@
 #include "src/world/characters/HumanSocialInteractionValidationProject.hpp"
 #include "src/world/characters/HumanVoiceSpeechValidationProject.hpp"
 #include "src/app/controllers/ProceduralBiomeTextRuntime.hpp"
+#include "src/app/controllers/WildlifeBaselineRuntime.hpp"
 #include "src/app/controllers/SdfVegetationSceneBuilder.hpp"
 #include "src/app/controllers/VegetationSampler.hpp"
 #include "src/app/controllers/CommandLine.hpp"
@@ -763,6 +764,9 @@ public:
     // from the active scene type every frame.
     std::shared_ptr<OpenWorldTerrainWidget> openWorldTerrainWidget;
     WildlifeRenderer wildlifeRenderer_;
+    // Diagnostic-only isolated-capture runtime for the
+    // `wildlife-anatomy-baseline` scene (unmodified WildlifeRenderer path).
+    WildlifeBaselineRuntime wildlifeBaselineRuntime_;
     std::vector<DynamicSdfBodyGpu> wildlifeRenderBodies_;
     std::shared_ptr<const WildlifeRenderSnapshot> wildlifeRuntimeSnapshot_;
     std::uint64_t wildlifeSnapshotRevision_ = 0u;

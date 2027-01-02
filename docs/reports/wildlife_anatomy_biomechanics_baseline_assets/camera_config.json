@@ -1,0 +1,540 @@
+{
+  "schema": "wildlife-anatomy-baseline-camera-config-v1",
+  "createdUtc": "2027-01-02T00:00:00Z",
+  "projection": {
+    "fovDeg": 32.0,
+    "aspect": 1.7777777777777777,
+    "resolution": [
+      1280,
+      720
+    ],
+    "nearPlane": 0.1,
+    "farPlane": 200.0
+  },
+  "framingPolicy": "AABB centered, bounding-box projected fit at 78% of vertical/horizontal half-frame, vertical FOV 32 deg; animal heading +X, ground plane y=0. Three-quarter azimuth 35 deg / elevation 18 deg (camera from +X,+Z), side azimuth 0 deg / elevation 10 deg (camera from +Z), front_three_quarter azimuth 70 deg / elevation 20 deg for winged species.",
+  "speciesOrder": [
+    "red_deer",
+    "roe_deer",
+    "wild_boar",
+    "european_hare",
+    "gray_wolf",
+    "red_fox",
+    "pheasant",
+    "mallard_duck",
+    "common_hawk",
+    "hedgehog",
+    "common_lizard",
+    "common_frog",
+    "bumblebee"
+  ],
+  "species": {
+    "red_deer": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            2.7219,
+            2.2979,
+            3.9035
+          ],
+          "target": [
+            -0.0114,
+            0.7496,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.0114,
+            1.4161,
+            3.7799
+          ],
+          "target": [
+            -0.0114,
+            0.7496,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "roe_deer": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            1.514,
+            1.289,
+            2.1717
+          ],
+          "target": [
+            -0.0066,
+            0.4276,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.0066,
+            0.7924,
+            2.0687
+          ],
+          "target": [
+            -0.0066,
+            0.4276,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "wild_boar": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            1.6801,
+            1.3894,
+            2.4114
+          ],
+          "target": [
+            -0.0084,
+            0.433,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.0084,
+            0.8147,
+            2.1652
+          ],
+          "target": [
+            -0.0084,
+            0.433,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "european_hare": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            0.642,
+            0.539,
+            0.9226
+          ],
+          "target": [
+            -0.004,
+            0.173,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.004,
+            0.3269,
+            0.8728
+          ],
+          "target": [
+            -0.004,
+            0.173,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "gray_wolf": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            1.6772,
+            1.3671,
+            2.4081
+          ],
+          "target": [
+            -0.009,
+            0.4119,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.009,
+            0.8095,
+            2.2553
+          ],
+          "target": [
+            -0.009,
+            0.4119,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "red_fox": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            0.9403,
+            0.7614,
+            1.3508
+          ],
+          "target": [
+            -0.0055,
+            0.2256,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.0055,
+            0.4682,
+            1.3762
+          ],
+          "target": [
+            -0.0055,
+            0.2256,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "pheasant": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            1.1026,
+            0.7941,
+            1.5804
+          ],
+          "target": [
+            -0.004,
+            0.1673,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.004,
+            0.4371,
+            1.5304
+          ],
+          "target": [
+            -0.004,
+            0.1673,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "front_three_quarter": {
+          "position": [
+            1.5586,
+            0.7725,
+            0.5687
+          ],
+          "target": [
+            -0.004,
+            0.1673,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "mallard_duck": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            0.97,
+            0.6929,
+            1.3911
+          ],
+          "target": [
+            -0.004,
+            0.1412,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.004,
+            0.3761,
+            1.3324
+          ],
+          "target": [
+            -0.004,
+            0.1412,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "front_three_quarter": {
+          "position": [
+            1.3673,
+            0.6723,
+            0.4991
+          ],
+          "target": [
+            -0.004,
+            0.1412,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "common_hawk": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            1.0075,
+            0.7315,
+            1.4445
+          ],
+          "target": [
+            -0.004,
+            0.1586,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.004,
+            0.4063,
+            1.4049
+          ],
+          "target": [
+            -0.004,
+            0.1586,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "front_three_quarter": {
+          "position": [
+            1.4266,
+            0.7127,
+            0.5207
+          ],
+          "target": [
+            -0.004,
+            0.1586,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "hedgehog": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            0.3138,
+            0.2767,
+            0.4539
+          ],
+          "target": [
+            -0.004,
+            0.0966,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.004,
+            0.1719,
+            0.4268
+          ],
+          "target": [
+            -0.004,
+            0.0966,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "common_lizard": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            0.1923,
+            0.1666,
+            0.2803
+          ],
+          "target": [
+            -0.004,
+            0.0554,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            -0.004,
+            0.1141,
+            0.3332
+          ],
+          "target": [
+            -0.004,
+            0.0554,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "common_frog": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            0.1442,
+            0.1273,
+            0.1879
+          ],
+          "target": [
+            0.0126,
+            0.0528,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            0.0126,
+            0.0832,
+            0.1725
+          ],
+          "target": [
+            0.0126,
+            0.0528,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    },
+    "bumblebee": {
+      "views": {
+        "three_quarter": {
+          "position": [
+            0.1174,
+            0.1154,
+            0.1584
+          ],
+          "target": [
+            0.0065,
+            0.0526,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "side": {
+          "position": [
+            0.0065,
+            0.0837,
+            0.1768
+          ],
+          "target": [
+            0.0065,
+            0.0526,
+            0.0
+          ],
+          "fovDeg": 32.0
+        },
+        "front_three_quarter": {
+          "position": [
+            0.177,
+            0.1186,
+            0.0621
+          ],
+          "target": [
+            0.0065,
+            0.0526,
+            0.0
+          ],
+          "fovDeg": 32.0
+        }
+      }
+    }
+  },
+  "overview": {
+    "overview_true_scale": {
+      "layout": "overview_true_scale",
+      "azimuthDeg": 25.0,
+      "elevationDeg": 35.0,
+      "views": {
+        "overview_three_quarter": [
+          [
+            4.95,
+            8.9484,
+            10.6378
+          ],
+          [
+            0.0015,
+            0.7496,
+            0.0257
+          ]
+        ],
+        "overview_high": [
+          [
+            0.0015,
+            11.987,
+            7.8943
+          ],
+          [
+            0.0015,
+            0.7496,
+            0.0257
+          ]
+        ]
+      },
+      "note": "All 13 species at scale 1.0 in SI metres; two rows 7+6, row separation max(0.8, 0.7*maxHeight) m."
+    },
+    "overview_normalized": {
+      "layout": "overview_normalized",
+      "azimuthDeg": 25.0,
+      "elevationDeg": 35.0,
+      "views": {
+        "overview_three_quarter": [
+          [
+            4.4977,
+            7.8339,
+            9.6199
+          ],
+          [
+            0.0119,
+            0.4016,
+            0.0
+          ]
+        ],
+        "overview_high": [
+          [
+            0.0119,
+            10.5926,
+            7.1358
+          ],
+          [
+            0.0119,
+            0.4016,
+            0.0
+          ]
+        ]
+      },
+      "note": "Display-only normalization to 1.0 m body length per species; two rows 7+6; NOT for anatomical scale measurements."
+    }
+  }
+}

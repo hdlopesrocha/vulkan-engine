@@ -35,6 +35,15 @@ public:
     }
     std::size_t memoryBytes() const;
 
+    // Diagnostic-only capture helper: constructs an immutable snapshot from
+    // explicit renderer animals without touching WildlifeWorld state. Used by
+    // the isolated wildlife anatomy baseline validation scene; simulation and
+    // population code never calls this factory.
+    static WildlifeRenderSnapshot createDiagnostic(
+        std::vector<WildlifeRenderAnimal> animals,
+        int renderQuality, float nearLodDistanceMeters,
+        float farLodDistanceMeters, int maxRenderBodies);
+
 private:
     friend class WildlifeWorld;
     bool valid_ = false;

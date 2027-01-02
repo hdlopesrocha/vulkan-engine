@@ -1,0 +1,28 @@
+{
+  "resolution": 128,
+  "worldId": "1a9425f83ddb1ab4",
+  "timeYears": 3,
+  "population": 94,
+  "individuals": 94,
+  "cohorts": 0,
+  "groups": 10,
+  "carcasses": 15,
+  "routes": 21,
+  "births": 45,
+  "deaths": 34,
+  "predationDeaths": 10,
+  "channels": [
+    {"index": 0, "name": "Animal Positions", "file": "channel_0_Animal_Positions.ppm"},
+    {"index": 1, "name": "Movement Directions", "file": "channel_1_Movement_Directions.ppm"},
+    {"index": 2, "name": "Home Ranges", "file": "channel_2_Home_Ranges.ppm"},
+    {"index": 3, "name": "Herd/Flock Boundaries", "file": "channel_3_Herd_Flock_Boundaries.ppm"},
+    {"index": 4, "name": "Migration Routes", "file": "channel_4_Migration_Routes.ppm"},
+    {"index": 5, "name": "Perception Ranges", "file": "channel_5_Perception_Ranges.ppm"},
+    {"index": 6, "name": "Food Availability", "file": "channel_6_Food_Availability.ppm"},
+    {"index": 7, "name": "Habitat Suitability", "file": "channel_7_Habitat_Suitability.ppm"},
+    {"index": 8, "name": "Predator-Prey Relationships", "file": "channel_8_Predator-Prey_Relationships.ppm"},
+    {"index": 9, "name": "Population Density", "file": "channel_9_Population_Density.ppm"},
+    {"index": 10, "name": "Health and Energy", "file": "channel_10_Health_and_Energy.ppm"},
+    {"index": 11, "name": "Water Availability", "file": "channel_11_Water_Availability.ppm"}
+  ]
+}

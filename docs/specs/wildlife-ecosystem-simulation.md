@@ -75,6 +75,27 @@ Phase 7 geological material formation remains absent and is not fabricated.
   `WildlifeRenderer`; procedural primitive pose/animation/LOD/batching into the
   existing dynamic-SDF body override.
 
+## Diagnostic isolated anatomy baseline capture (Task 01)
+
+The `wildlife-anatomy-baseline` scene (`assets/scenes/wildlife-anatomy-baseline.vkscene`)
+is a diagnostic-only capture harness, not a simulation feature. Its
+`sceneConfiguration.wildlifeBaseline` block is detected by
+`MyApp::updateWildlifeRuntime()`, which delegates to the app-owned
+`WildlifeBaselineRuntime` instead of stepping `WildlifeWorld`.
+`WildlifeBaselineRuntime` builds explicit `WildlifeRenderAnimal` entries from
+the real default catalogue (one species at origin or the complete 13-species
+overview) and passes a `WildlifeRenderSnapshot::createDiagnostic()` snapshot to
+the unmodified `WildlifeRenderer`, preserving its production primitive geometry,
+LOD rules, pose cache, material styles and shared `DynamicSdfBodyGpu` override.
+It never mutates Wildlife simulation, population, ecology, profile or renderer
+geometry code. Environment overrides (`VULKAN_WILDLIFE_BASELINE_LAYOUT`,
+`_SPECIES`, `_BEHAVIOR`, `_SCALE`, `_SPEED`, `_PHASE`, `_ALTITUDE`,
+`_RENDER_QUALITY`, `_NEAR_LOD`, `_FAR_LOD`, `_MAX_BODIES`) and the frozen
+camera manifest are consumed by `scripts/capture_wildlife_anatomy_baseline.py`;
+the baseline evidence lives under
+`docs/reports/wildlife_anatomy_biomechanics_baseline_assets/` and the audit
+report at `docs/reports/wildlife_anatomy_biomechanics_baseline_audit.tex`.
+
 ## Species profiles
 
 `WildlifeSpeciesProfile` carries identity (`id`, names), ecological category,
