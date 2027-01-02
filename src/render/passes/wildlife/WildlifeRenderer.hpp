@@ -10,6 +10,7 @@
 #include "src/world/wildlife/WildlifePaletteSlot.hpp"
 #include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
 #include "src/world/wildlife/WildlifeSpeciesProfile.hpp"
+#include "src/world/wildlife/anatomy/WildlifeSpeciesAnatomy.hpp"
 
 // CPU-side wildlife rendering path integrated with the existing shared
 // dynamic-SDF body buffer (OctreeRaymarchRenderer setDynamicSdfBodiesOverride).
@@ -33,10 +34,16 @@ public:
         std::uint32_t capSkippedAnimals = 0u;
     };
 
+    // Optional anatomyOverrides (same indexing as profiles) replaces the
+    // catalogue-resolved anatomy for tests/tools while profile flags are still
+    // applied; the effective anatomy content hash participates in the pose
+    // cache signature.
     void build(const WildlifeRenderSnapshot& snapshot,
                const std::vector<WildlifeSpeciesProfile>& profiles,
                const glm::mat4& viewProj, const glm::vec3& cameraPosition,
-               std::vector<DynamicSdfBodyGpu>& outBodies);
+               std::vector<DynamicSdfBodyGpu>& outBodies,
+               const std::vector<WildlifeSpeciesAnatomy>*
+                   anatomyOverrides = nullptr);
 
     // Resolves one profile RGB palette slot with finite [0,1] sanitization
     // (falls back to the slot's default colour only for non-finite values).
