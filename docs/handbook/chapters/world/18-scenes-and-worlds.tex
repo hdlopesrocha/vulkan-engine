@@ -440,6 +440,44 @@ two root-group layers, diagnostic manifest logging), not a city scene. See
 \fpath{docs/specs/historical-building-placement-and-stamping.md} and
 \fpath{docs/reports/historical_building_placement_transform_batch_stamping.md}.
 
+\paragraph{Reusable architectural component and geometry system (TASK A3).}
+The existing \code{ArchitecturalComponents}/\code{ReligiousComponents} helpers
+are consolidated into a Vulkan-free parameterized kit that emits ordered
+\code{ArchitecturalPrimitive} operations into an existing
+\code{ArchitecturalPlan} with stable hierarchical group/label metadata and
+invalid-parameter diagnostics (\code{component-warning:...} in
+\code{plan.warnings}). Families cover foundations/floors/thresholds; straight
+walls with base/cap courses and pilasters plus interlocking corner quoins,
+intersection and end piers; opening cuts/details preserving opening IDs
+(deep-set reveals, stone jambs/lintels/sills, glazed frames/mullions,
+shuttered/lattice windows, single/double timber door leaves, arched heads and
+balcony-door transition); semicircular/pointed/segmental/horseshoe arches with
+discrete voussoirs, imposts, keystones and archivolts; portal and repeated
+arcade assemblies; order-specific columns/piers/pilasters with continuous
+base/shaft/capital stacks; gable/hip/flat-parapet/thatch/cross-gable roof
+assemblies with exact wall-top support, eaves, ridge caps, gable verges and
+transition flashing; individual-step stairs with landings and railings;
+opening-aware facade composition (pilasters, string courses split around
+openings, friezes, cornices, azulejo panels, quoins); and density-driven
+cornices, mouldings, stone bands, azulejo panels, finials and portal/roof-edge
+ornament. \code{ArchitecturalComponentStyle} is populated by the existing
+residential and religious style catalogs into the existing profiles, so style
+geometry has one source of truth (Portuguese rural/whitewash, Northern
+granite/timber, Alentejo chimney, Algarve terrace, Roman, Romanesque, Gothic,
+Manueline, Renaissance, Baroque and Islamic/Mud\'ejar identities remain
+distinct). \code{ResidentialBuildingGenerator} and
+\code{ReligiousBuildingGenerator} consume the shared kit for common geometry
+while retaining their typology/structure-specific compositions and all
+existing configs/rooms/openings/labs/direct APIs; garden/agriculture consumers
+remain compatible. Both validators additionally check opening record
+versus cut width/height/through-wall coverage, roof support/coverage, column
+base/shaft/capital continuity and floor support, stair step/landing continuity,
+stable metadata and religious portal cut/jamb/head/door coherence. No plan or
+\code{.vkmodel} schema changed; A1 resolver and A2 placement/stamping remain
+compatible. See \fpath{docs/specs/historical-architectural-component-system.md}
+and
+\fpath{docs/reports/historical_architectural_component_system_implementation.md}.
+
 The \code{football-stadium} document is the reference large authored SDF scene
 and the reference application of the model-program engine. It has no dedicated
 C++ builder and there is no C++ built-in brush catalog: the scene references

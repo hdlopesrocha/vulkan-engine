@@ -29,18 +29,49 @@ only uses the generic SceneContentBuilder/ModelDocument/Document APIs).
   issue severity/code/message/subject, `valid()`, `errorCount()`,
   `warningCount()`, `addError/Warning/Info()`, `append()`, JSON.
 - `ArchitecturalComponents`: static `addBox/addPrism/addPyramid/addCylinder`,
-  `openingCutSize`, `cutOpening`, `addOpeningDetails`, `addRoof`,
+  `openingCutSize`, `cutOpening`, `addOpeningCut(plan, opening, style)`,
+  `addOpeningDetails`, `addOpeningDetailsEx(plan, opening, profile[, params])`,
+  `addOpeningAssembly(plan, opening, profile[, params])`, `addRoof`,
   `addChimney`, `addExternalStoneStair`, `addBalcony`, `addVeranda`,
-  `addHearth`, `addInteriorStair`, `addColumnRow`, `addEspigueiro`,
-  `addOutbuildingWing`, `addEira`, `addCistern`, `addAzulejoBench`,
-  `addFountainBasin`, `addHalfTimbering`.
+  `addHearth`, `addInteriorStair`, `addColumnRow` (legacy and
+  order/capitalRole/id overload), `addEspigueiro`, `addOutbuildingWing`,
+  `addEira`, `addCistern`, `addAzulejoBench`, `addFountainBasin`,
+  `addHalfTimbering`.
+- `ArchitecturalComponents` TASK A3 family API (nested POD parameter structs
+  and `Emission { firstIndex, primitiveCount, warningCount, valid() }`):
+  `FoundationParams`/`addFoundation`, `FloorParams`/`addFloorSlab`,
+  `ThresholdParams`/`addThreshold`, `WallParams`/`addWall`,
+  `WallCornerParams`/`addWallCorner`/`addWallIntersection`/`addWallEnd`,
+  `OpeningParams`/`addOpeningCut`/`addOpeningDetailsEx`/`addOpeningAssembly`,
+  `ArchParams`/`addArch`, `ArcadeParams`/`addArcade`, `PortalParams`/
+  `addPortal`, `ColumnParams`/`addColumn`/`addPilaster`/`addPier`,
+  `RoofParams`/`addRoofAssembly(plan, params, float* outRise = nullptr)`,
+  `StairParams`/`addStair`, `FacadeParams`/`addFacadeComposition`,
+  `OrnamentParams`/`addOrnament` plus `addCornice`/`addStringCourse`/
+  `addMoulding`/`addFrieze`/`addStoneBand`/`addAzulejoPanel`/`addFinial`/
+  `addRoofEdge`/`addPortalOrnament`, `archFits(kind, width, height)`, and
+  `addComponentWarning(plan, component, message)`. Components append ordered
+  primitives with stable hierarchical group/label metadata, return `Emission`
+  and write invalid-parameter diagnostics to `plan.warnings`.
+- `ArchitecturalComponentStyle` (`ArchitecturalComponentStyle.hpp`): enums
+  `ArchKind { Flat, Semicircular, Pointed, Segmental, Horseshoe }`,
+  `ColumnOrder { None, Tuscan, Doric, Ionic, Corinthian, Composite,
+  Romanesque, Gothic, Manueline, Baroque, Islamic, TimberFrame }`,
+  `CorniceStyle { Plain, Classical, Romanesque, Gothic, Manueline, Baroque,
+  Islamic, Modern }`; fields `arch`, `column`, `cornice`, `deepReveals`,
+  `pilasters`, `quoins`, `stringCourses`, `azulejoPanels`, `doubleDoors`,
+  `framedWindows`, `revealDepth`, `ornamentDensity`; inline name helpers
+  `architecturalArchKindName`/`architecturalColumnOrderName`/
+  `architecturalCorniceStyleName`. Populated into both existing profiles by
+  their existing style catalogs (single style source of truth).
 - `ArchitecturalStyleProfile`: `RoofForm { Gable, Hip, CrossGable,
   FlatTerrace, SteepThatch, GableWithWing }`, `ChimneyForm { None,
   SimpleStone, Alentejo, Algarve, Madeira }`, `ShutterForm { None, Wooden,
   Lattice }`, `PlanForm { LinearSingleStorey, TwoStoreyNorthern, Courtyard,
   RomanDomus, AlentejoWing, AlgarveTerrace, MadeiraAframe, HalfTimberedHall,
   RenaissanceSymmetric }`, `StairForm { None, Interior, ExternalStone }`,
-  material roles, feature flags and dimension/proportion ranges.
+  material roles, feature flags, dimension/proportion ranges and
+  `ArchitecturalComponentStyle componentStyle`.
 - `ArchitecturalStyleCatalog`: `resolve(db, styleId, regionId, typologyId,
   periodId)`, `regionalVariants()`, `supportedStyles()`.
 - `ResidentialBuildingConfig`: typology/style/period/region/culture/year/seed,
@@ -50,7 +81,14 @@ only uses the generic SceneContentBuilder/ModelDocument/Document APIs).
   style/period/region/year and evidence level; `valid()`.
 - `ResidentialBuildingGenerator`: `generate(db, config, error)`,
   `resolveYear(db, config, style)`.
-- `ArchitecturalValidator`: `validate(db, config, profile, plan, year)`.
+- `ArchitecturalValidator`: `validate(db, config, profile, plan, year)`;
+  TASK A3 geometry validation adds stable metadata, opening record↔cut
+  width/height/through-wall checks, column base/shaft/capital continuity and
+  support, and stair step/landing elevation/continuity checks.
+- `ReligiousArchitectureValidator`: same TASK A3 geometric relationship checks
+  plus portal cut/jamb/head/door-leaf coherence.
+- `tests/fixtures/historical_city_baseline_v2.json`: regenerated 68-case A3
+  generator/lab baseline consumed by `test_building_program` (v1 archived).
 - `ArchitecturalVariation`: deterministic SplitMix64 streams
   (`nextU64`, `unit`, `range`, `rangeInt`, `chance`, static `mix`).
 - `ArchitectureLabRecipe`: `kSceneKind = "architecture-lab"`, entries,
@@ -81,12 +119,19 @@ into `SceneDocumentScene` for the normal build.
   MudejarChurch, ItalianRenaissanceChurch, MonasteryComplex,
   MosqueHypostyle, SynagogueHall), vaultKind (TimberRoof, Barrel, Groin,
   RibVault, StarVault, DomeOnPendentiive [sic], PendentiveDome, Artesonado),
-  towerKind, apseKind, material roles and feature flags.
+  towerKind, apseKind, material roles, feature flags and
+  `ArchitecturalComponentStyle componentStyle` populated by the catalog.
 - `ReligiousStyleCatalog`: `resolve(db, config)`, `supportedConfigurations()`.
 - `ReligiousComponents`: `addPortal`, `addRoseWindow`, `addStainedWindow`,
-  `addButtress`, `addFlyingButtress`, `addTower`, `addBellGable`, `addDome`,
-  `addVaultRibs`, `addAltar`, `addChoirStalls`, `addPulpit`, `addPews`,
-  `addCloister`, `addMonasticRange`.
+  `addButtress(plan, role, center, height, width, depth, id = "")`,
+  `addFlyingButtress(plan, role, wallTop, pierTop, height, id = "")`,
+  `addTower(..., bool belfryOpenings, id = "")`,
+  `addBellGable(..., thickness, id = "tower/bell-gable")`,
+  `addDome(..., domeHeight, id = "dome/main")`, `addVaultRibs`, `addAltar`,
+  `addChoirStalls`, `addPulpit`, `addPews`, `addCloister`, `addMonasticRange`.
+  Appends residential-style `ResidentialOpening` records for the main portal,
+  stained windows and monastic doors/windows while emitting shared component
+  geometry and stable labels.
 - `ReligiousBuilding`: config, profile, plan, validation, resolved ids/year,
   evidence; `valid()`.
 - `ReligiousBuildingGenerator`: `generate(db, config, error)`,

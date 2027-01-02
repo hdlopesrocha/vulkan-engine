@@ -101,12 +101,36 @@ modern smoke test; determinism and seed variation; dimension overrides;
 JSON round-trip; `.vkmodel` export with procedural-only materials;
 regional feature checks and validation.
 
+## Reusable component system (TASK A3)
+
+TASK A3 refactored the residential generator onto the shared
+`ArchitecturalComponents`/`ArchitecturalComponentStyle` kit documented in
+[`historical-architectural-component-system.md`](historical-architectural-component-system.md):
+`addFoundation`/`addFloorSlab`, `addWall` (base/cap courses), `addWallCorner`
+(stone quoins), `addOpeningCut`/`addOpeningDetailsEx` (deep reveals, stone
+surrounds, timber single/double doors, glazed frames/mullions, shutters,
+arched heads, balcony-door transition), `addRoofAssembly` (gable/hip/flat
+parapet/thatch/cross-gable with eaves, ridge, verges and transitions),
+`addStair` (individual steps, landing, railings), `addColumnRow`/`addColumn`
+(order-specific bases/shafts/capitals), `addFacadeComposition` (pilasters,
+opening-aware string courses, cornices/friezes, azulejo panels) and
+`addOrnament`/finial/roof-edge details. `ArchitecturalStyleCatalog` remains the
+single style source and fills the shared component style from style/region
+profiles. `ArchitecturalValidator` additionally checks opening cut geometry and
+through-wall penetration, column base/shaft/capital continuity/support, stair
+continuity/landing and stable metadata. The 68-case generator/lab fixture
+baseline was regenerated as `tests/fixtures/historical_city_baseline_v2.json`
+(v1 preserved); `scripts/test_architectural_components.sh` covers all component
+families and representative scenarios.
+
 ## Limitations
 
 The architecture lab recipe/scene builder, document, interactive
 controller/widget and Maximum GPU validation are implemented and documented in
 the closure report. Interiors have room metadata, partitions, floors, stairs, hearths and doors but not full
-furniture sets. Roof/arch details are simplified SDF approximations.
+furniture sets. Roof/arch details are simplified/composed SDF approximations;
+curved arch profiles are discrete voussoir/cut approximations as documented in
+the component-system specification.
 
 ## Interactive Architecture Lab and runtime closure
 

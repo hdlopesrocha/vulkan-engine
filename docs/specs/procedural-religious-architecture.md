@@ -63,6 +63,27 @@ stamped through `ModelDocument::stamp()` into the opaque layer.
 Portuguese Romanesque, Portuguese Baroque, French Gothic cathedral and
 Byzantine church configurations.
 
+## Reusable component system (TASK A3)
+
+Religious generation consumes the shared architectural kit in
+[`historical-architectural-component-system.md`](historical-architectural-component-system.md):
+foundations/floors, walls/quoins, opening cuts/details, semicircular/pointed/
+segmental/horseshoe arches with voussoirs/imposts/keystones/archivolts, arched
+portal assemblies with timber leaves/steps/ornament, repeated arcade bays,
+order-specific columns/piers, roof assemblies (nave/transept/apse/monastic
+range with eaves/ridge/transitions), stairs and ornament (string courses,
+cornices, friezes, azulejo panels, finials/portal ornament). Religious-specific
+compositions remain dedicated in `ReligiousComponents` (`addPortal` wrapper,
+`addRoseWindow`, `addStainedWindow`, `addButtress`, `addFlyingButtress`,
+`addTower`, `addBellGable`, `addDome`, `addVaultRibs`, `addAltar`,
+`addChoirStalls`, `addPulpit`, `addPews`, `addCloister`, `addMonasticRange`)
+and call shared components for common geometry. `ReligiousArchitectureValidator`
+additionally validates opening cut coverage/through-wall geometry, column
+continuity/support and portal cut/jamb/head/leaf coherence. The 68-case fixture
+baseline was regenerated as `tests/fixtures/historical_city_baseline_v2.json`;
+the dedicated `scripts/test_architectural_components.sh` suite covers
+generator integration.
+
 ## Tests and limitations
 
 `scripts/test_religious_architecture.sh` / `tests/religious_architecture_test.cpp`

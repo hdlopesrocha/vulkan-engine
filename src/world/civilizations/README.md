@@ -56,6 +56,20 @@ reused by residential, religious, garden and agricultural generators.
 - `ArchitecturalComponents`: reusable builders for walls/roofs/chimneys/
   openings/frames/shutters/stairs/balconies/verandas/columns/hearth/
   half-timbering/espigueiro/outbuilding/eira/cistern/azulejo bench/fountain.
+  TASK A3 extends this into the shared parameterized component/geometry system:
+  `addFoundation`/`addFloorSlab`/`addThreshold`, `addWall`/`addWallCorner`/
+  `addWallIntersection`/`addWallEnd`, `addOpeningCut`/`addOpeningDetailsEx`/
+  `addOpeningAssembly`, `addArch`/`addArcade`/`addPortal`,
+  `addColumn`/`addPilaster`/`addPier`, `addRoofAssembly`, `addStair`,
+  `addFacadeComposition`, and `addOrnament` (cornice/string course/moulding/
+  frieze/stone band/azulejo panel/finial/roof edge/portal ornament) plus
+  `archFits` and component diagnostics in `plan.warnings`. `Emission`
+  reports appended primitive count/warnings; invalid parameters emit no
+  geometry and report `component-warning:<id>: ...`.
+- `ArchitecturalComponentStyle`: compact style value (`arch`, `column`,
+  `cornice`, reveal/frame/panel/density flags) populated by the existing
+  `ArchitecturalStyleCatalog`/`ReligiousStyleCatalog` into the profiles; no
+  second style database.
 - `ArchitecturalStyleProfile` + `ArchitecturalStyleCatalog`: data-driven
   geometric interpretation of historical styles and Portuguese/European
   regional traditions.
@@ -64,7 +78,11 @@ reused by residential, religious, garden and agricultural generators.
   period/year, culture/region, style resolution, dimensions, structural
   layout, walls/floors, roof, openings, materials/details, validation, plan).
 - `ArchitecturalValidator`: geometric, historical, typology/style,
-  material-availability, anachronism and regional-identity checks.
+  material-availability, anachronism and regional-identity checks plus TASK
+  A3 relationship validation (opening record↔cut coverage/through-wall,
+  column base/shaft/capital continuity and floor support, stair step/landing
+  continuity, stable metadata). `ReligiousArchitectureValidator` gains the
+  same geometric relationship checks plus portal cut/jamb/head/leaf coherence.
 - `ArchitecturalVariation`: deterministic SplitMix64 streams.
 - `ArchitectureLabRecipe`, `ArchitectureLabScene`: `.vkscene`
   `architecture-lab` recipe and generic SceneContentBuilder that generates
@@ -118,6 +136,15 @@ historical constraints.
   scene kind and built-in `assets/scenes/religious-architecture-lab.vkscene`.
 - Report: [docs/procedural_religious_architecture.tex](../../../docs/procedural_religious_architecture.tex);
   test: `scripts/test_religious_architecture.sh`.
+- TASK A3: religious components consume the shared kit for foundations,
+  walls/quoins, opening cuts/details, arches/pointed/horseshoe heads, columns/
+  arcades, roof assemblies, stairs, ornament and facade composition while
+  retaining religious-specific portal, rose window, buttress/flying buttress,
+  tower/bell gable/minaret, dome, vault rib, altar, choir/pulpit/pew and
+  cloister/monastic compositions. See
+  [docs/specs/historical-architectural-component-system.md](../../../docs/specs/historical-architectural-component-system.md)
+  and
+  [docs/reports/historical_architectural_component_system_implementation.md](../../../docs/reports/historical_architectural_component_system_implementation.md).
 
 ## Historical gardens (Prompt 5)
 
@@ -222,3 +249,40 @@ historical constraints.
   bounds, non-resetting stamping, batch, multi-root, A1 integration and legacy
   regressions. Report:
   [docs/reports/historical_building_placement_transform_batch_stamping.md](../../../docs/reports/historical_building_placement_transform_batch_stamping.md).
+
+## Reusable architectural components and geometry system (TASK A3)
+
+- `ArchitecturalComponentSystem.cpp` + `ArchitecturalComponentStyle.hpp`
+  extend/consolidate `ArchitecturalComponents`/`ReligiousComponents` into a
+  shared parameterized kit (foundations/floors/thresholds; walls/corners/
+  intersections/ends/pilasters; openings/doors/windows with deep reveals,
+  shuttered/glazed frames, timber double leaves and arched heads; arches/
+  portals/arcades with semicircular/pointed/segmental/horseshoe geometry,
+  imposts/keystones/archivolts; columns/piers with base/shaft/capital/order
+  transitions; gable/hip/flat-parapet/thatch/cross-gable roofs with eaves,
+  ridge caps, verge boards and transitions; individual-step stairs/landings/
+  railings; opening-aware facade composition; density-driven cornices,
+  mouldings, friezes, stone bands, azulejo panels, finials and portal ornament).
+- Contract: Vulkan-free destination plan, local metre dims/anchors, material
+  roles, optional style params, ordered deterministic primitives with stable
+  hierarchical group/label metadata, invalid-parameter diagnostics. Existing
+  pipeline unchanged (`BuildingRequest → resolver → ArchitecturalPlan →
+  .vkmodel → ModelDocument → A2 stamping → Octree`), no schema/second style
+  database/second geometry evaluator.
+- `ResidentialBuildingGenerator` and `ReligiousBuildingGenerator` consume the
+  shared components (foundations/walls/quoins/openings/roof/stairs/columns/
+  facade/ornament/arcade/portal/tower/cloister/ranges) while preserving
+  typology/style/region/seed/rooms/openings/lab/direct APIs and distinct
+  Portuguese rural whitewash, Northern granite/timber, Alentejo chimney,
+  Algarve terrace, Roman, Romanesque, Gothic, Manueline, Renaissance, Baroque
+  and Islamic/Mudéjar/Synagogue identities. Garden/agriculture consumers remain
+  compatible; `quinta` remains a landscape.
+- `tests/fixtures/historical_city_baseline_v2.json` records the regenerated
+  68-case A1 generator/lab baseline (v1 preserved); `test_building_program`
+  validates v2. Specification:
+  [docs/specs/historical-architectural-component-system.md](../../../docs/specs/historical-architectural-component-system.md);
+  report:
+  [docs/reports/historical_architectural_component_system_implementation.md](../../../docs/reports/historical_architectural_component_system_implementation.md);
+  dedicated suite `scripts/test_architectural_components.sh`
+  (`tests/architectural_components_test.cpp`, 711 checks) and Maximum capture
+  harness `scripts/capture_architectural_components.py`.
