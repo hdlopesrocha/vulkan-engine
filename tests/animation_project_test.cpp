@@ -18,6 +18,7 @@
 #include "src/core/animation/CameraPresetFactory.hpp"
 #include "src/core/animation/PlanetaryCameraTrajectory.hpp"
 #include "src/core/animation/PlanetaryTrajectoryKey.hpp"
+#include "src/core/animation/LunarBodyReference.hpp"
 #include "src/core/planetary/PlanetaryFrameSystem.hpp"
 #include "src/core/planetary/PlanetaryRenderOrigin.hpp"
 
@@ -1383,6 +1384,126 @@ void testPlanetaryTrajectoryProject() {
               disabledLoaded.sequences.front().planetaryTrajectory.empty(),
           "disabled trajectory state round-trips");
 }
+
+void testLunarBodyReferenceProject() {
+    PlanetaryFrameSystem frames;
+    PlanetaryTangentAnchor anchor(PlanetaryBodyId::Moon,
+                                  PlanetaryGeodeticCoordinate(
+                                      0.0, 0.0, 0.0, kMoonPhysicalRadiusMeters));
+    frames.setMoon(CelestialBodyState::moon(glm::dvec3(0.0),
+                                            glm::dquat(1.0, 0.0, 0.0, 0.0)));
+
+    AnimationProject project;
+    project.name = "Lunar surface to orbit reference";
+    project.addSequence("Lunar journey");
+    AnimationSequence& sequence = project.activeSequence();
+    sequence.durationSeconds = 200.0;
+    sequence.planetaryTrajectory.enabled = true;
+    sequence.planetaryTrajectory.addKey(PlanetaryTrajectoryKey::fromLookAt(
+        0.0, PlanetaryReferenceFrame::MoonFixed,
+        glm::dvec3(1737400.0, 0.0, 0.0), glm::dvec3(0.0, 0.0, 0.0),
+        glm::dvec3(0.0, 1.0, 0.0), 50.0, 0.0, &anchor));
+    sequence.planetaryTrajectory.addKey(PlanetaryTrajectoryKey::fromLookAt(
+        200.0, PlanetaryReferenceFrame::MoonFixed,
+        glm::dvec3(8000000.0, 0.0, 0.0), glm::dvec3(0.0, 0.0, 0.0),
+        glm::dvec3(0.0, 1.0, 0.0), 55.0, 1000.0, &anchor));
+
+    // Disabled lunar block adds no .vkanim field.
+    std::string error;
+    const std::string withoutLunar = project.serialize();
+    check(withoutLunar.find("\"lunarBody\"") == std::string::npos,
+          "disabled lunar body reference is omitted from .vkanim");
+
+    project.lunarBody.enabled = true;
+    project.lunarBody.persistentBodyId = "moon";
+    project.lunarBody.body = PlanetaryBodyId::Moon;
+    project.lunarBody.radiusMeters = kMoonPhysicalRadiusMeters;
+    project.lunarBody.terrainSeed = 1;
+    project.lunarBody.startCoordinate = PlanetaryGeodeticCoordinate(
+        0.0, 0.0, 0.0, kMoonPhysicalRadiusMeters);
+    check(project.lunarBody.isValid(&error),
+          "Animation Lab lunar body reference validates");
+    check(project.validate(&error),
+          "project with lunar body reference and trajectory validates");
+    const std::string json = project.serialize();
+    check(json.find("\"lunarBody\"") != std::string::npos &&
+              json.find("\"body\": \"moon\"") != std::string::npos &&
+              json.find("\"persistentBodyId\": \"moon\"") != std::string::npos &&
+              json.find("\"terrainSeed\"") != std::string::npos &&
+              json.find("\"maximumCellSizeMeters\"") != std::string::npos &&
+              json.find("\"startCoordinate\"") != std::string::npos,
+          "lunar body identity, physical/terrain parameters and start coordinate serialize");
+    check(json.find("octree") == std::string::npos &&
+              json.find("octreeNode") == std::string::npos &&
+              json.find("gpuBuffers") == std::string::npos &&
+              json.find("sdfCorners") == std::string::npos &&
+              json.find("chunks") == std::string::npos &&
+              json.find("triangles") == std::string::npos,
+          ".vkanim never serializes generated lunar octree/GPU/terrain geometry");
+
+    AnimationProject loaded;
+    check(loaded.deserialize(json, &error),
+          "project with lunar body reference deserializes");
+    check(loaded.lunarBody.enabled &&
+              loaded.lunarBody.persistentBodyId == "moon" &&
+              loaded.lunarBody.body == PlanetaryBodyId::Moon &&
+              loaded.lunarBody.terrainSeed == project.lunarBody.terrainSeed &&
+              loaded.lunarBody.maximumCellSizeMeters ==
+                  project.lunarBody.maximumCellSizeMeters &&
+              std::fabs(loaded.lunarBody.startCoordinate.planetRadiusMeters -
+                        kMoonPhysicalRadiusMeters) < 1e-6,
+          "lunar body reference survives JSON round-trip");
+    check(loaded.contentHash() == project.contentHash(),
+          "lunar body reference participates in project content hash");
+
+    // Deterministic seeking: direct frame evaluation equals sequential playback.
+    PlanetaryRenderOrigin renderOrigin;
+    PlanetaryCameraPose poseDirect;
+    check(sequence.planetaryTrajectory.evaluateAtFrame(
+              15, 30, 1, frames, poseDirect, &renderOrigin),
+          "lunar reference trajectory evaluates at frame 15");
+    PlanetaryCameraPose poseSequential;
+    for (int frame = 0; frame <= 15; ++frame) {
+        check(sequence.planetaryTrajectory.evaluateAtFrame(
+                  frame, 30, 1, frames, poseSequential, &renderOrigin),
+              "sequential frame trajectory evaluation succeeds");
+    }
+    check(poseSequential.astronomicalPosition ==
+              poseDirect.astronomicalPosition &&
+              poseSequential.astronomicalOrientation ==
+                  poseDirect.astronomicalOrientation &&
+              poseSequential.renderRelativePosition ==
+                  poseDirect.renderRelativePosition,
+          "direct frame seek equals sequential lunar playback bit-for-bit");
+
+    AnimationProject invalid = project;
+    invalid.lunarBody.body = PlanetaryBodyId::Earth;
+    check(!invalid.validate(&error) &&
+              error.find("lunarBody") != std::string::npos,
+          "project validation rejects non-lunar body identity");
+    invalid = project;
+    invalid.lunarBody.maximumCellSizeMeters = 0.0f;
+    error.clear();
+    check(!invalid.validate(&error) &&
+              error.find("lunarBody") != std::string::npos,
+          "project validation rejects invalid lunar LOD parameters");
+    check(json.find("\"lunarBody\"") != std::string::npos,
+          "lunarBody block present for tamper test");
+    geojson::Value root;
+    std::string parseError;
+    check(geojson::parse(json, root, parseError),
+          "lunar project JSON parses for forbidden state rejection");
+    geojson::Value badLunar;
+    const geojson::Value* lunarNode = root.find("lunarBody");
+    check(lunarNode != nullptr, "lunarBody node present");
+    badLunar = *lunarNode;
+    geojson::Value dummy;
+    dummy.type = geojson::Value::Type::Array;
+    badLunar.object.emplace_back("gpuBuffers", dummy);
+    LunarBodyReference rejected;
+    check(!LunarBodyReference::readJson(badLunar, rejected, &error),
+          "lunar body reference rejects serialized GPU buffers");
+}
 }  // namespace
 
 int main() {
@@ -1396,6 +1517,7 @@ int main() {
     testOverlayLayers();
     testSceneReferenceAndProjectPaths();
     testPlanetaryTrajectoryProject();
+    testLunarBodyReferenceProject();
     std::printf("animation project test: %d checks, %d failure(s)\n", gChecks, gFailures);
     return gFailures == 0 ? 0 : 1;
 }

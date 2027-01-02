@@ -1239,7 +1239,7 @@ bool knownTopLevelKey(const std::string& key) {
         "description", "engineVersion", "createdUtc", "scene", "timeline",
         "frameRate", "duration", "looping", "resolution", "renderSettings",
         "activeSequence", "sequences", "audioTracks", "speechTracks", "sceneRecipe",
-        "commandLog", "simulation"
+        "lunarBody", "commandLog", "simulation"
     };
     for (const char* known : keys) if (key == known) return true;
     return false;
@@ -1566,6 +1566,11 @@ bool AnimationProject::validate(std::string* error,
     std::string recipeError;
     if (!sceneRecipe.validate(&recipeError))
         return fail("sceneRecipe: " + recipeError);
+    if (lunarBody.enabled) {
+        std::string lunarError;
+        if (!lunarBody.isValid(&lunarError))
+            return fail("lunarBody: " + lunarError);
+    }
     std::string simError;
     if (!simulation.validate(&simError))
         return fail("simulation: " + simError);
@@ -1633,6 +1638,9 @@ std::string AnimationProject::serialize() const {
     w.key("renderSettings"); writeRenderSettings(w, renderSettings);
     w.key("activeSequence"); w.integer(activeSequenceIndex);
     w.key("sceneRecipe"); sceneRecipe.writeJson(w);
+    if (lunarBody.enabled) {
+        w.key("lunarBody"); lunarBody.writeJson(w);
+    }
     w.key("commandLog"); commandLog.writeJson(w);
     w.key("simulation"); simulation.writeJson(w);
     w.key("sequences");
@@ -1783,6 +1791,11 @@ bool AnimationProject::deserialize(const std::string& json, std::string* error) 
     if (const auto* recipe = root.find("sceneRecipe")) {
         if (!AnimationSceneRecipe::readJson(*recipe, loaded.sceneRecipe, error)) return false;
         hasRecipe = true;
+    }
+    if (const auto* lunar = root.find("lunarBody")) {
+        std::string lunarError;
+        if (!LunarBodyReference::readJson(*lunar, loaded.lunarBody, &lunarError))
+            return false;
     }
     if (const auto* log = root.find("commandLog")) {
         if (!AnimationCommandLog::readJson(*log, loaded.commandLog, error)) return false;

@@ -8,6 +8,7 @@
 #include "src/core/animation/AnimationClock.hpp"
 #include "src/core/animation/AnimationCommandLog.hpp"
 #include "src/core/animation/AnimationSceneRecipe.hpp"
+#include "src/core/animation/LunarBodyReference.hpp"
 #include "src/core/animation/AnimationSequence.hpp"
 #include "src/core/animation/AnimationSimulationConfig.hpp"
 #include "src/core/animation/AudioTrack.hpp"
@@ -53,6 +54,10 @@ public:
 
     // Version 2 layer data.
     AnimationSceneRecipe sceneRecipe;
+    // Optional reference to the persistent lunar body (identity, physical
+    // parameters, starting coordinate); generated octree/GPU state is never
+    // serialized. Written only when enabled so older projects stay byte-fit.
+    LunarBodyReference lunarBody;
     AnimationCommandLog commandLog;
     AnimationSimulationConfig simulation;
 

@@ -4544,6 +4544,10 @@ public:
         } else if (std::getenv("VULKAN_MAIN_SCENE") != nullptr) {
             sceneManager_->requestGenerate(scene::kMainType, {});
             std::cout << "[MyApp::setup] Main scene selected\n";
+        } else if (std::getenv("VULKAN_MOON_SCENE") != nullptr ||
+                   std::getenv("VULKAN_MOON_SURFACE_SCENE") != nullptr) {
+            sceneManager_->requestGenerate(scene::kMoonTerrainType, {});
+            std::cout << "[MyApp::setup] Lunar terrain scene selected\n";
         } else {
             // Empty scene is a valid ready state; the manager's initial tab
             // is already marked ready and the renderer presents an empty world.

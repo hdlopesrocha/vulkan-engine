@@ -70,6 +70,8 @@
 #include "src/world/scenes/components/MadeiraCinematicScene.hpp"
 #include "src/world/scenes/components/MadeiraTerrain.hpp"
 #include "src/world/scenes/components/TreeLabValidationScene.hpp"
+#include "src/world/scenes/components/MoonTerrainScene.hpp"
+#include "src/world/planetary/MoonTerrainSdf.hpp"
 #include "src/world/scenes/components/OpenWorldTerrain.hpp"
 #include "src/world/scenes/document/SceneDocumentCamera.hpp"
 #include "src/core/io/DocumentJson.hpp"
@@ -184,6 +186,7 @@ struct SceneDocumentScene::Impl {
     std::unique_ptr<ReligiousLabScene> religiousLab;
     std::unique_ptr<GardenLabScene> gardenLab;
     std::unique_ptr<AgricultureLabScene> agricultureLab;
+    std::unique_ptr<MoonTerrainScene> moonTerrain;
     SceneContentBuilder* activeComponent = nullptr;
 
     // Test scene foliage binding.
@@ -195,7 +198,9 @@ struct SceneDocumentScene::Impl {
                          std::shared_ptr<const SceneDocument> sharedDoc) {
         if (document == doc && (program || heightmap || openWorld || lisbon ||
                                 madeira || madeiraCinematic ||
-                                treeLabValidation || desert || architectureLab || religiousLab || gardenLab || agricultureLab))
+                                treeLabValidation || desert || architectureLab ||
+                                religiousLab || gardenLab || agricultureLab ||
+                                moonTerrain))
             return;
         document = doc;
         program.reset();
@@ -210,6 +215,7 @@ struct SceneDocumentScene::Impl {
         religiousLab.reset();
         gardenLab.reset();
         agricultureLab.reset();
+        moonTerrain.reset();
         activeComponent = nullptr;
         if (!doc) return;
         if (doc->configObject("program") ||
@@ -304,6 +310,10 @@ struct SceneDocumentScene::Impl {
             agricultureLab = std::make_unique<AgricultureLabScene>();
             if (sharedDoc) agricultureLab->setSceneDocument(sharedDoc);
             activeComponent = agricultureLab.get();
+        } else if (kind == "moon-terrain") {
+            moonTerrain = std::make_unique<MoonTerrainScene>(options);
+            if (sharedDoc) moonTerrain->setSceneDocument(sharedDoc);
+            activeComponent = moonTerrain.get();
         }
     }
 
@@ -1158,6 +1168,35 @@ SceneCameraPose SceneDocumentScene::cameraPose() const {
     std::string sceneKind;
     documentJsonReadString(doc->sceneConfiguration, "sceneKind", sceneKind);
     const auto& opt = impl_->options;
+    if (sceneKind == "moon-terrain") {
+        const char* viewEnv = std::getenv("VULKAN_MOON_VIEW");
+        const std::string view = viewEnv != nullptr ? viewEnv : "far";
+        MoonTerrainSdf terrain;
+        const bool surfaceLike = (view == "surface" || view == "maximum" ||
+                                  view == "local");
+        const glm::vec3 dir = surfaceLike ? glm::vec3(0.0f, 1.0f, 0.0f)
+                                          : glm::vec3(0.0f, 0.0f, 1.0f);
+        const float surfaceRadius = terrain.surfaceRadiusAtDirection(dir);
+        float altitude = 2400000.0f;
+        float pitchDeg = 0.0f;
+        float farPlane = 12000000.0f;
+        if (view == "regional") {
+            altitude = 850000.0f;
+            farPlane = 9000000.0f;
+        } else if (view == "local") {
+            altitude = 20000.0f;
+            pitchDeg = -10.0f;
+            farPlane = 1500000.0f;
+        } else if (view == "surface" || view == "maximum") {
+            altitude = 400.0f;
+            pitchDeg = -4.0f;
+            farPlane = 400000.0f;
+        }
+        SceneCameraPose pose = makeSceneCameraPose(
+            dir * (surfaceRadius + altitude), 0.0f, pitchDeg, 0.0f);
+        pose.farPlane = farPlane;
+        return pose;
+    }
     if (sceneKind == "test-shape") {
         return TestScene::cameraPose(opt.testShape, opt.testText);
     }

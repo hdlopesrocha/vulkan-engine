@@ -1,0 +1,82 @@
+{
+  "format": "vulkan-scene",
+  "compatibilityFormat": "vulkan-engine-scene",
+  "version": 1,
+  "metadata": {
+    "name": "Lunar Terrain",
+    "description": "Persistent Moon-local SDF octree with deterministic craters, maria, highlands, mountains and progressive camera-dependent refinement.",
+    "engineVersion": "0.1.0",
+    "createdUtc": "2027-01-02T00:00:00Z"
+  },
+  "sceneType": "moon-terrain",
+  "sceneName": "Lunar Terrain",
+  "worldSize": 4194304,
+  "chunkSize": 262144,
+  "seed": "1",
+  "presentation": {
+    "displayName": "Lunar Terrain",
+    "category": "Planetary",
+    "testShapePicker": false,
+    "musicReactive": false,
+    "editable": false,
+    "globalForest": false,
+    "sceneForest": false
+  },
+  "camera": {
+    "valid": true,
+    "position": [
+      0,
+      0,
+      4137400
+    ],
+    "yawDeg": 0,
+    "pitchDeg": 0,
+    "rollDeg": 0,
+    "farPlane": 12000000
+  },
+  "lights": [
+    {
+      "type": "directional",
+      "name": "Lunar Sun",
+      "enabled": true,
+      "castShadows": true,
+      "color": [
+        1.0,
+        0.985,
+        0.95
+      ],
+      "intensity": 1.6,
+      "direction": [
+        -0.45,
+        -0.72,
+        -0.53
+      ]
+    }
+  ],
+  "sceneConfiguration": {
+    "sceneKind": "moon-terrain",
+    "painterScale": 1.0,
+    "terrainSeed": 1,
+    "largeCraterCount": 6,
+    "mediumCraterCount": 24,
+    "smallCraterCount": 72,
+    "globalCellSizeMeters": 65536,
+    "regionalCellSizeMeters": 32768,
+    "localCellSizeMeters": 2048,
+    "maximumCellSizeMeters": 32,
+    "regionalRegionRadiusMeters": 131072,
+    "localRegionRadiusMeters": 16384,
+    "maximumRegionRadiusMeters": 1024
+  },
+  "terrainConfiguration": {},
+  "initialEnvironment": {},
+  "proceduralSeeds": {},
+  "materials": {},
+  "dynamicLayers": [],
+  "objects": [],
+  "assets": [],
+  "requiredFeatures": [
+    "scene-document-v1"
+  ],
+  "dependencyVersions": {}
+}
