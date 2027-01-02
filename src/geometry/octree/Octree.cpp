@@ -1660,8 +1660,16 @@ void Octree::shape(
 
         if(!processed) {
             process = shapeSdfCenter <= halfDiagonal;
-
-            if(process) {
+            if(!process && shapeSdfCenter == INFINITY) {
+                // A clipped/regional field returns the INFINITY sentinel
+                // outside its domain. Its cube centre can be outside the
+                // domain while the cube still overlaps it (for example a
+                // local refinement sphere inside a much larger root cube), so
+                // an infinite centre value does not prove the cube disjoint:
+                // let the shape's own conservative containment test decide.
+                process = args.function.check(frame.cube) !=
+                          ContainmentType::Disjoint;
+            } else if(process) {
                 const ContainmentType check = args.function.check(frame.cube);
                 process = check != ContainmentType::Disjoint;
             }
