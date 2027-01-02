@@ -72,6 +72,7 @@ g++ -std=c++23 -O2 -Wall -Wextra -pthread -I. -Ithird_party \
     src/world/wildlife/WildlifeRenderSnapshot.cpp \
     src/world/wildlife/WildlifeDebugMap.cpp \
     src/render/passes/wildlife/WildlifeRenderer.cpp \
+    src/geometry/character/CharacterMaterialStyle.cpp \
     src/world/insects/InsectEcologyConfig.cpp \
     src/world/insects/InvertebrateSpeciesProfile.cpp \
     src/world/insects/InvertebrateSpeciesCatalog.cpp \

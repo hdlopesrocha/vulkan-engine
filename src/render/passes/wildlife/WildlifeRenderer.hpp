@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 
 #include "src/render/passes/octree/DynamicSdfRecord.hpp"
+#include "src/world/wildlife/WildlifePaletteSlot.hpp"
 #include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
 #include "src/world/wildlife/WildlifeSpeciesProfile.hpp"
 
@@ -36,6 +37,11 @@ public:
                const std::vector<WildlifeSpeciesProfile>& profiles,
                const glm::mat4& viewProj, const glm::vec3& cameraPosition,
                std::vector<DynamicSdfBodyGpu>& outBodies);
+
+    // Resolves one profile RGB palette slot with finite [0,1] sanitization
+    // (falls back to the slot's default colour only for non-finite values).
+    static glm::vec3 resolvePaletteColor(const WildlifeSpeciesProfile& profile,
+                                         WildlifePaletteSlot slot);
 
     const Stats& stats() const { return stats_; }
     void reset();

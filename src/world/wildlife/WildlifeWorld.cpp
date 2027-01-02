@@ -5393,6 +5393,24 @@ std::size_t WildlifeWorld::metricsCacheHits() const {
     return impl_->metricsCacheHits_;
 }
 
+float WildlifeWorld::renderScaleForMass(float bodyMassKg,
+                                        float adultReferenceMassKg) {
+    if (!std::isfinite(adultReferenceMassKg) || adultReferenceMassKg <= 0.0f)
+        return 1.0f;
+    if (!std::isfinite(bodyMassKg) || bodyMassKg <= 0.0f)
+        return kMinRenderScale;
+    const double ratio = static_cast<double>(bodyMassKg) /
+                         static_cast<double>(adultReferenceMassKg);
+    if (!std::isfinite(ratio) || ratio <= 0.0)
+        return kMinRenderScale;
+    const double scale = std::cbrt(ratio);
+    if (!std::isfinite(scale))
+        return ratio > 1.0 ? kMaxRenderScale : kMinRenderScale;
+    return static_cast<float>(std::clamp(
+        scale, static_cast<double>(kMinRenderScale),
+        static_cast<double>(kMaxRenderScale)));
+}
+
 std::shared_ptr<const WildlifeRenderSnapshot>
 WildlifeWorld::createRenderSnapshot() const {
     const Impl& d = *impl_;
@@ -5435,8 +5453,7 @@ WildlifeWorld::createRenderSnapshot() const {
         r.ageYears = a.ageYears;
         r.health = a.health;
         r.energy = a.energy;
-        r.scale = std::clamp(std::cbrt(std::max(0.02f, a.bodyMassKg) /
-            std::max(0.02f, p.bodyMassKg)), 0.25f, 1.35f);
+        r.scale = renderScaleForMass(a.bodyMassKg, p.bodyMassKg);
         r.aggregateCount = 1u;
         r.aggregate = false;
         snap->animals_.push_back(r);
@@ -5473,8 +5490,7 @@ WildlifeWorld::createRenderSnapshot() const {
         r.energy = c.meanEnergy;
         const float perMass = c.totalBiomassKg /
             std::max(1.0f, static_cast<float>(c.count));
-        r.scale = std::clamp(std::cbrt(std::max(0.02f, perMass) /
-            std::max(0.02f, p.bodyMassKg)), 0.25f, 1.35f);
+        r.scale = renderScaleForMass(perMass, p.bodyMassKg);
         r.aggregateCount = c.count;
         r.aggregate = true;
         snap->animals_.push_back(r);

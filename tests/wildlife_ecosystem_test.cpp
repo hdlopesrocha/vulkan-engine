@@ -24,9 +24,11 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "src/core/io/DocumentJson.hpp"
 #include "src/core/math/HeightFunction.hpp"
+#include "src/geometry/character/CharacterMaterialStyle.hpp"
 #include "src/geometry/sdf/core/SignedDistanceFunction.hpp"
 #include "src/render/passes/wildlife/WildlifeRenderer.hpp"
 #include "src/world/climate/ClimateConfig.hpp"
@@ -43,6 +45,7 @@
 #include "src/world/wildlife/WildlifeConfig.hpp"
 #include "src/world/wildlife/WildlifeDebugChannel.hpp"
 #include "src/world/wildlife/WildlifeDebugMap.hpp"
+#include "src/world/wildlife/WildlifeDevelopmentalStage.hpp"
 #include "src/world/wildlife/WildlifeInspection.hpp"
 #include "src/world/wildlife/WildlifeMetrics.hpp"
 #include "src/world/wildlife/WildlifeRenderSnapshot.hpp"
@@ -2203,6 +2206,723 @@ void testRuntimeControlsAndAcceleratedObservation() {
           "accelerated 5-year observation advances deterministic time");
 }
 
+
+WildlifeRenderAnimal makeDiagnosticAnimal(std::uint64_t id,
+                                          std::uint32_t speciesIndex) {
+    WildlifeRenderAnimal a;
+    a.id = id;
+    a.speciesIndex = speciesIndex;
+    a.position = glm::vec2(0.0f);
+    a.elevationMeters = 0.0f;
+    a.groundNormal = glm::vec3(0.0f, 1.0f, 0.0f);
+    a.heading = glm::vec2(1.0f, 0.0f);
+    a.speedMps = 0.0f;
+    a.altitudeMeters = 0.0f;
+    a.locomotionPhase = 0.0f;
+    a.behavior = static_cast<std::uint8_t>(WildlifeBehavior::Idle);
+    a.activity = 0u;
+    a.developmentalStage =
+        static_cast<std::uint8_t>(WildlifeDevelopmentalStage::Adult);
+    a.scale = 1.0f;
+    a.aggregateCount = 1u;
+    a.aggregate = false;
+    return a;
+}
+
+std::pair<glm::mat4, glm::vec3> nearOriginView(float targetY = 0.1f) {
+    const glm::vec3 cam(0.0f, targetY + 0.4f, 5.0f);
+    const glm::vec3 target(0.0f, targetY, 0.0f);
+    const glm::mat4 view = glm::lookAt(cam, target, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 proj = glm::perspective(glm::radians(35.0f), 16.0f / 9.0f,
+                                            0.01f, 200.0f);
+    return {proj * view, cam};
+}
+
+bool closeVec3(const glm::vec3& a, const glm::vec3& b, float eps = 1.0e-5f) {
+    return finite(a.x) && finite(a.y) && finite(a.z) &&
+           std::abs(a.x - b.x) <= eps && std::abs(a.y - b.y) <= eps &&
+           std::abs(a.z - b.z) <= eps;
+}
+
+bool baked_shape_changed(const DynamicSdfBodyGpu& a,
+                         const DynamicSdfBodyGpu& b) {
+    return std::abs(a.shape.x - b.shape.x) > 1.0e-5f ||
+           std::abs(a.shape.y - b.shape.y) > 1.0e-5f ||
+           std::abs(a.shape.z - b.shape.z) > 1.0e-5f ||
+           std::abs(a.boundsMax.x - b.boundsMax.x) > 1.0e-5f ||
+           std::abs(a.boundsMax.y - b.boundsMax.y) > 1.0e-5f ||
+           std::abs(a.boundsMax.z - b.boundsMax.z) > 1.0e-5f;
+}
+
+bool boundsContainPoint(const DynamicSdfBodyGpu& b, const glm::vec3& p,
+                        float eps = 2.0e-5f) {
+    for (int k = 0; k < 3; ++k)
+        if (p[k] < b.boundsMin[k] - eps || p[k] > b.boundsMax[k] + eps)
+            return false;
+    return true;
+}
+
+bool recordBoundsContainGeometry(const DynamicSdfBodyGpu& b) {
+    const glm::quat q(b.rot.w, b.rot.x, b.rot.y, b.rot.z);
+    const glm::vec3 c(b.posType.x, b.posType.y, b.posType.z);
+    if (b.meta.w == DynamicSdfBodyGpu::kEllipsoid) {
+        const glm::vec3 r(b.shape.x, b.shape.y, b.shape.z);
+        const glm::vec3 axes[3] = {
+            q * glm::vec3(1, 0, 0), q * glm::vec3(0, 1, 0),
+            q * glm::vec3(0, 0, 1)};
+        for (int i = 0; i < 3; ++i)
+            for (int s = -1; s <= 1; s += 2)
+                if (!boundsContainPoint(b, c + axes[i] * (r[i] *
+                                                          static_cast<float>(s))))
+                    return false;
+        return true;
+    }
+    if (b.meta.w == DynamicSdfBodyGpu::kCapsule) {
+        const float rA = b.shape.x;
+        const float rB = b.shape.y;
+        const float h = b.shape.z;
+        const glm::vec3 axisY = q * glm::vec3(0, 1, 0);
+        const glm::vec3 axisX = q * glm::vec3(1, 0, 0);
+        const glm::vec3 axisZ = q * glm::vec3(0, 0, 1);
+        for (int sy = -1; sy <= 1; sy += 2) {
+            const float r = sy < 0 ? rA : rB;
+            const glm::vec3 end = c + axisY * (h * static_cast<float>(sy));
+            for (int dx = -1; dx <= 1; dx += 2)
+                for (int dz = -1; dz <= 1; dz += 2) {
+                    if (!boundsContainPoint(b, end + axisX * (r * dx) +
+                                              axisZ * (r * dz)))
+                        return false;
+                    if (!boundsContainPoint(b, end + axisX * (r * dx) +
+                                              axisZ * (r * dz) * 0.707f +
+                                              axisY * (r * dz) * 0.707f))
+                        return false;
+                }
+        }
+        return true;
+    }
+    return false;
+}
+
+void testMaterialPaletteAndHumanStyles() {
+    const auto& profiles = defaultWildlifeSpeciesProfiles();
+    bool colorsValid = true;
+    bool allRecordsHavePalette = true;
+    bool allSlotsResolve = true;
+    bool allSlotsCoverParts = true;
+    for (std::size_t si = 0; si < profiles.size(); ++si) {
+        const WildlifeSpeciesProfile& p = profiles[si];
+        for (const glm::vec3& c :
+             {p.bodyColor, p.secondaryColor, p.accentColor}) {
+            for (int k = 0; k < 3; ++k)
+                if (!finite(c[k]) || c[k] < 0.0f || c[k] > 1.0f)
+                    colorsValid = false;
+        }
+        WildlifeRenderer renderer;
+        std::vector<DynamicSdfBodyGpu> bodies;
+        const auto view = nearOriginView();
+        const auto snapshot = WildlifeRenderSnapshot::createDiagnostic(
+            {makeDiagnosticAnimal(1000u + si, static_cast<std::uint32_t>(si))},
+            2, 1000.0f, 4000.0f, 2048);
+        renderer.build(snapshot, profiles, view.first, view.second, bodies);
+        bool hasBody = false;
+        bool hasSecondary = false;
+        bool hasAccent = false;
+        for (const DynamicSdfBodyGpu& b : bodies) {
+            if (!b.hasWildlifePalette()) {
+                allRecordsHavePalette = false;
+                continue;
+            }
+            if (b.meta.y >= kWildlifePaletteSlotCount) {
+                allSlotsResolve = false;
+                continue;
+            }
+            const auto slot = static_cast<WildlifePaletteSlot>(b.meta.y);
+            const glm::vec3 expected =
+                WildlifeRenderer::resolvePaletteColor(p, slot);
+            const glm::vec3 actual(b.home.x, b.home.y, b.home.z);
+            if (!closeVec3(actual, expected)) allSlotsResolve = false;
+            if (b.meta.z != DynamicSdfBodyGpu::kWildlifePaletteStyle)
+                allSlotsResolve = false;
+            if (slot == WildlifePaletteSlot::Body) hasBody = true;
+            if (slot == WildlifePaletteSlot::Secondary) hasSecondary = true;
+            if (slot == WildlifePaletteSlot::Accent) hasAccent = true;
+        }
+        if (!hasBody || !hasSecondary) allSlotsCoverParts = false;
+        if ((p.hasEars || p.hasAntlers || p.hasHorns) && !hasAccent)
+            allSlotsCoverParts = false;
+    }
+    check(colorsValid,
+          "WILD-02: all 13 species have finite in-range palette RGB values");
+    check(allRecordsHavePalette && allSlotsResolve,
+          "WILD-02: wildlife records carry encoded palette marker/RGB/slot");
+    check(allSlotsCoverParts,
+          "WILD-02: body/secondary/accent parts resolve intended palette slots");
+
+    const std::size_t beeIndex = wildlifeSpeciesIndexById("bumblebee");
+    const std::size_t pheasantIndex = wildlifeSpeciesIndexById("pheasant");
+    const std::size_t lizardIndex = wildlifeSpeciesIndexById("common_lizard");
+    check(beeIndex < profiles.size() && pheasantIndex < profiles.size() &&
+              lizardIndex < profiles.size(),
+          "WILD-02: representative palette species present");
+    if (beeIndex < profiles.size() && pheasantIndex < profiles.size() &&
+        lizardIndex < profiles.size()) {
+        const auto beeBody = WildlifeRenderer::resolvePaletteColor(
+            profiles[beeIndex], WildlifePaletteSlot::Body);
+        const auto pheasantSecondary = WildlifeRenderer::resolvePaletteColor(
+            profiles[pheasantIndex], WildlifePaletteSlot::Secondary);
+        const auto lizardBody = WildlifeRenderer::resolvePaletteColor(
+            profiles[lizardIndex], WildlifePaletteSlot::Body);
+        check(closeVec3(beeBody, profiles[beeIndex].bodyColor) &&
+                  beeBody.r > beeBody.b * 2.0f &&
+                  closeVec3(pheasantSecondary,
+                            profiles[pheasantIndex].secondaryColor) &&
+                  pheasantSecondary.g > pheasantSecondary.b &&
+                  closeVec3(lizardBody, profiles[lizardIndex].bodyColor) &&
+                  lizardBody.g > lizardBody.b,
+              "WILD-02: bee yellow/black, pheasant green and lizard green palettes replace human shirt blue");
+    }
+
+    // Aggregate marker also carries body palette RGB.
+    {
+        WildlifeRenderer renderer;
+        std::vector<DynamicSdfBodyGpu> bodies;
+        WildlifeRenderAnimal agg =
+            makeDiagnosticAnimal(0xABCDull, static_cast<std::uint32_t>(beeIndex));
+        agg.aggregate = true;
+        agg.aggregateCount = 7u;
+        const auto snapshot = WildlifeRenderSnapshot::createDiagnostic(
+            {agg}, 2, 1000.0f, 4000.0f, 2048);
+        const auto view = nearOriginView();
+        renderer.build(snapshot, profiles, view.first, view.second, bodies);
+        check(bodies.size() == 1u && bodies[0].hasWildlifePalette() &&
+                  bodies[0].meta.y ==
+                      static_cast<std::uint32_t>(WildlifePaletteSlot::Body) &&
+                  closeVec3(glm::vec3(bodies[0].home),
+                            profiles[beeIndex].bodyColor),
+              "WILD-02: aggregate marker resolves species body palette");
+    }
+
+    // Existing human character material identifiers/shader families unchanged;
+    // human/insect records without the marker are not reinterpreted.
+    check(static_cast<std::uint32_t>(CharacterMaterialStyle::Skin) == 0u &&
+              static_cast<std::uint32_t>(CharacterMaterialStyle::Shirt) == 1u &&
+              static_cast<std::uint32_t>(CharacterMaterialStyle::Hair) == 4u &&
+              static_cast<std::uint32_t>(CharacterMaterialStyle::Eye) == 5u &&
+              static_cast<std::uint32_t>(CharacterMaterialStyle::Bone) == 6u &&
+              static_cast<std::uint32_t>(CharacterMaterialStyle::Count) == 64u,
+          "WILD-02: legacy human CharacterMaterialStyle identifiers preserved");
+    bool humanKeysOk =
+        std::string(characterMaterialStyleKey(CharacterMaterialStyle::Skin)) ==
+            "style.skin" &&
+        std::string(characterMaterialStyleKey(CharacterMaterialStyle::Shirt)) ==
+            "style.shirt" &&
+        std::string(characterMaterialStyleKey(CharacterMaterialStyle::Hair)) ==
+            "style.hair" &&
+        std::string(characterMaterialStyleKey(CharacterMaterialStyle::Bone)) ==
+            "style.bone";
+    bool legacyShaderStylesIdentity = true;
+    for (std::uint32_t i = 0u; i <= 34u; ++i) {
+        const auto style = static_cast<CharacterMaterialStyle>(i);
+        if (characterMaterialShaderStyle(style) != style)
+            legacyShaderStylesIdentity = false;
+    }
+    DynamicSdfBodyGpu legacyCapsule{};
+    legacyCapsule.meta = glm::uvec4(11u, 0u,
+        static_cast<std::uint32_t>(CharacterMaterialStyle::Hair),
+        DynamicSdfBodyGpu::kCapsule);
+    legacyCapsule.home = glm::vec4(0.0f);
+    DynamicSdfBodyGpu legacyEllipsoid{};
+    legacyEllipsoid.meta = glm::uvec4(12u, 0u,
+        static_cast<std::uint32_t>(CharacterMaterialStyle::Skin),
+        DynamicSdfBodyGpu::kEllipsoid);
+    legacyEllipsoid.home = glm::vec4(1000.0f, 0.0f, 0.0f, 0.0f);
+    check(humanKeysOk && legacyShaderStylesIdentity &&
+              !legacyCapsule.hasWildlifePalette() &&
+              !legacyEllipsoid.hasWildlifePalette(),
+          "WILD-02: human/non-wildlife dynamic-SDF material path preserved");
+}
+
+void testGrowthScale() {
+    const auto& profiles = defaultWildlifeSpeciesProfiles();
+    const std::size_t beeIndex = wildlifeSpeciesIndexById("bumblebee");
+    check(beeIndex < profiles.size() &&
+              std::abs(profiles[beeIndex].bodyMassKg - 0.0002f) < 1.0e-7f,
+          "WILD-05: bumblebee adult reference mass remains 0.0002 kg");
+    bool allFinitePositive = true;
+    bool allAdultReference = true;
+    bool stagesOrdered = true;
+    bool stageContinuity = true;
+    for (const WildlifeSpeciesProfile& p : profiles) {
+        const float adult = p.bodyMassKg;
+        const float adultScale =
+            WildlifeWorld::renderScaleForMass(adult, adult);
+        if (!(finite(adultScale) && adultScale > 0.0f &&
+              std::abs(adultScale - 1.0f) < 1.0e-5f))
+            allAdultReference = false;
+        const float juvenile =
+            WildlifeWorld::renderScaleForMass(adult * 0.10f, adult);
+        const float subadult =
+            WildlifeWorld::renderScaleForMass(adult * 0.55f, adult);
+        const float adultAgain =
+            WildlifeWorld::renderScaleForMass(adult, adult);
+        const float senior =
+            WildlifeWorld::renderScaleForMass(adult * 1.05f, adult);
+        if (!(finite(juvenile) && finite(subadult) && finite(adultAgain) &&
+              finite(senior) && juvenile > 0.0f && subadult > 0.0f &&
+              senior > 0.0f))
+            allFinitePositive = false;
+        if (!(juvenile < subadult && subadult < adultAgain &&
+              senior >= adultAgain))
+            stagesOrdered = false;
+        const float nearA =
+            WildlifeWorld::renderScaleForMass(adult * 0.999f, adult);
+        const float nearB =
+            WildlifeWorld::renderScaleForMass(adult * 1.001f, adult);
+        if (!(std::abs(nearB - nearA) < 2.0e-2f && nearA < adultAgain &&
+              nearB >= adultAgain))
+            stageContinuity = false;
+    }
+    check(allFinitePositive && allAdultReference,
+          "WILD-05: every species adult mass maps to finite scale 1.0");
+    check(stagesOrdered && stageContinuity,
+          "WILD-05: juvenile/subadult/adult/senior scales are continuous and ordered");
+    if (beeIndex < profiles.size()) {
+        const float ref = profiles[beeIndex].bodyMassKg;
+        const float beeAdult = WildlifeWorld::renderScaleForMass(
+            ref, ref);
+        const float beeJuvenile = WildlifeWorld::renderScaleForMass(
+            ref * 0.10f, ref);
+        const float beeHalf = WildlifeWorld::renderScaleForMass(
+            ref * 0.50f, ref);
+        check(std::abs(beeAdult - 1.0f) < 1.0e-6f &&
+                  std::abs(beeJuvenile - std::cbrt(0.10f)) < 1.0e-4f &&
+                  std::abs(beeHalf - std::cbrt(0.50f)) < 1.0e-4f &&
+                  beeJuvenile < 0.6f && beeJuvenile > 0.40f,
+              "WILD-05: bumblebee juvenile/intermediate scales follow cube-root mass ratio without 0.02 kg floor");
+    }
+    // Representative frog/lizard/hare/roe/red deer values remain continuous
+    // and preserve adult reference 1.0.
+    for (const char* id : {"common_frog", "common_lizard", "european_hare",
+                           "roe_deer", "red_deer"}) {
+        const std::size_t idx = wildlifeSpeciesIndexById(id);
+        if (idx >= profiles.size()) {
+            check(false, "WILD-05: expected species present");
+            continue;
+        }
+        const float adult = profiles[idx].bodyMassKg;
+        const float sJ = WildlifeWorld::renderScaleForMass(adult * 0.10f, adult);
+        const float sA = WildlifeWorld::renderScaleForMass(adult, adult);
+        const float sM = WildlifeWorld::renderScaleForMass(adult * 0.5f, adult);
+        check(std::abs(sJ - std::cbrt(0.10f)) < 1.0e-4f &&
+                  std::abs(sM - std::cbrt(0.50f)) < 1.0e-4f &&
+                  std::abs(sA - 1.0f) < 1.0e-5f && sJ < sM && sM < sA,
+              std::string("WILD-05: ") + id +
+                  " juvenile/intermediate/adult reference scales");
+    }
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    bool defensiveOk = true;
+    for (float badMass : {0.0f, -1.0f, nan, inf, -inf}) {
+        const float s = WildlifeWorld::renderScaleForMass(badMass, 2.0f);
+        if (!(finite(s) && s > 0.0f)) defensiveOk = false;
+    }
+    for (float badRef : {0.0f, -1.0f, nan, inf, -inf}) {
+        const float s = WildlifeWorld::renderScaleForMass(2.0f, badRef);
+        if (!(finite(s) && s > 0.0f)) defensiveOk = false;
+    }
+    const float huge = std::numeric_limits<float>::max();
+    if (!(finite(WildlifeWorld::renderScaleForMass(huge, 0.0002f)) &&
+          finite(WildlifeWorld::renderScaleForMass(0.0002f, huge))))
+        defensiveOk = false;
+    check(defensiveOk,
+          "WILD-05: invalid/zero/non-finite growth inputs stay finite positive");
+
+    // Snapshot integration: simulated bumblebee body masses map through the
+    // same species-aware renderer scale (~1 for adult, ~0.46 for 10% juvenile).
+    EnvironmentOptions opts;
+    opts.withEcology = false;
+    TestEnvironment env = makeEnvironment(opts);
+    if (beeIndex < profiles.size()) {
+        WildlifeSpeciesProfile bee = profiles[beeIndex];
+        bee.baseDensityPerSquareKm = 120.0f;
+        bee.growthRate = 0.0f;
+        bee.sanitize();
+        WildlifeConfig cfg = baseConfig(0x0BEEF02u);
+        cfg.reproductionEnabled = false;
+        cfg.populationDensity = 1.5f;
+        cfg.maxIndividuals = 128;
+        cfg.renderQuality = 2;
+        WildlifeWorld world = makeWorld(env, cfg, {bee});
+        auto snap = world.createRenderSnapshot();
+        bool snapshotScaleOk = world.valid() && snap && snap->valid() &&
+                               !snap->animals().empty();
+        if (snapshotScaleOk) {
+            const auto& worldAnimals = world.animals();
+            for (const WildlifeRenderAnimal& ra : snap->animals()) {
+                if (ra.aggregate) continue;
+                const WildlifeAnimal* source = nullptr;
+                for (const WildlifeAnimal& a : worldAnimals)
+                    if (a.id == ra.id) { source = &a; break; }
+                if (!source) { snapshotScaleOk = false; break; }
+                const float expected = WildlifeWorld::renderScaleForMass(
+                    source->bodyMassKg, bee.bodyMassKg);
+                if (!(finite(ra.scale) && ra.scale > 0.0f &&
+                      std::abs(ra.scale - expected) < 1.0e-6f)) {
+                    snapshotScaleOk = false;
+                    break;
+                }
+            }
+        }
+        check(snapshotScaleOk,
+              "WILD-05: snapshot animal scales use species-aware mass ratio");
+    }
+}
+
+void testSmallSpeciesGeometryAndBounds() {
+    const auto& profiles = defaultWildlifeSpeciesProfiles();
+    const std::array<int, 13> expectedNearCounts = {
+        12, 12, 10, 10, 10, 10, 8, 8, 8, 10, 8, 7, 7};
+    bool allValid = true;
+    bool allBoundsContain = true;
+    bool allCountsStable = true;
+    const auto view = nearOriginView();
+    for (std::size_t si = 0; si < profiles.size(); ++si) {
+        WildlifeRenderer renderer;
+        std::vector<DynamicSdfBodyGpu> bodies;
+        const auto snapshot = WildlifeRenderSnapshot::createDiagnostic(
+            {makeDiagnosticAnimal(2000u + si, static_cast<std::uint32_t>(si))},
+            2, 1000.0f, 4000.0f, 2048);
+        renderer.build(snapshot, profiles, view.first, view.second, bodies);
+        if (si < expectedNearCounts.size() &&
+            bodies.size() != static_cast<std::size_t>(expectedNearCounts[si]))
+            allCountsStable = false;
+        for (const DynamicSdfBodyGpu& b : bodies) {
+            if (b.meta.w != DynamicSdfBodyGpu::kEllipsoid &&
+                b.meta.w != DynamicSdfBodyGpu::kCapsule)
+                allValid = false;
+            const float qLen = std::sqrt(b.rot.x * b.rot.x + b.rot.y * b.rot.y +
+                                         b.rot.z * b.rot.z + b.rot.w * b.rot.w);
+            if (!finite(qLen) || std::abs(qLen - 1.0f) > 1.0e-3f)
+                allValid = false;
+            for (int k = 0; k < 3; ++k) {
+                if (!finite(b.posType[k]) || !finite(b.rot[k]) ||
+                    !finite(b.boundsMin[k]) || !finite(b.boundsMax[k]) ||
+                    !finite(b.shape[k]) || !(b.shape[k] > 0.0f) ||
+                    b.boundsMin[k] > b.boundsMax[k])
+                    allValid = false;
+            }
+            if (!boundsContainPoint(b, glm::vec3(b.posType)))
+                allValid = false;
+            if (!recordBoundsContainGeometry(b)) allBoundsContain = false;
+        }
+    }
+    check(allValid,
+          "WILD-07: all 13 species generate finite valid normalized primitives");
+    check(allBoundsContain,
+          "WILD-07: primitive AABBs conservatively contain actual SDF geometry");
+    check(allCountsStable,
+          "WILD-07: removal of absolute clamps preserves per-species primitive counts");
+
+    // Measured small-species proportions (order: torso, head, neck, legs...).
+    const std::size_t beeIndex = wildlifeSpeciesIndexById("bumblebee");
+    const std::size_t frogIndex = wildlifeSpeciesIndexById("common_frog");
+    const std::size_t lizardIndex = wildlifeSpeciesIndexById("common_lizard");
+    const std::size_t deerIndex = wildlifeSpeciesIndexById("red_deer");
+    const std::size_t pheasantIndex = wildlifeSpeciesIndexById("pheasant");
+    if (beeIndex < profiles.size() && frogIndex < profiles.size() &&
+        lizardIndex < profiles.size() && deerIndex < profiles.size() &&
+        pheasantIndex < profiles.size()) {
+        auto buildOne = [&](std::size_t si) {
+            WildlifeRenderer renderer;
+            std::vector<DynamicSdfBodyGpu> bodies;
+            const auto snapshot = WildlifeRenderSnapshot::createDiagnostic(
+                {makeDiagnosticAnimal(3000u + si,
+                                      static_cast<std::uint32_t>(si))},
+                2, 1000.0f, 4000.0f, 2048);
+            renderer.build(snapshot, profiles, view.first, view.second, bodies);
+            return bodies;
+        };
+        const auto bee = buildOne(beeIndex);
+        check(bee.size() == 7u &&
+                  bee[0].meta.w == DynamicSdfBodyGpu::kEllipsoid &&
+                  std::abs(bee[0].shape.y - 0.0038f) < 2.0e-4f &&
+                  bee[0].shape.y < 0.006f &&
+                  std::abs(bee[0].shape.x - 0.0085f) < 3.0e-4f &&
+                  std::abs(bee[0].shape.z - 0.0040f) < 2.0e-4f &&
+                  bee[1].meta.w == DynamicSdfBodyGpu::kEllipsoid &&
+                  bee[2].meta.w == DynamicSdfBodyGpu::kCapsule &&
+                  bee[2].shape.x < 0.003f &&
+                  bee[3].shape.x < 0.001f && bee[4].shape.x < 0.001f &&
+                  bee[5].meta.w == DynamicSdfBodyGpu::kCapsule &&
+                  bee[5].shape.x < 0.003f &&
+                  bee[6].shape.x < 0.003f,
+              "WILD-07: bumblebee torso/neck/head/legs/wings proportions corrected");
+        bool beeBoundsTight = true;
+        glm::vec3 mn(1e9f), mx(-1e9f);
+        for (const auto& b : bee) {
+            mn = glm::min(mn, glm::vec3(b.boundsMin));
+            mx = glm::max(mx, glm::vec3(b.boundsMax));
+        }
+        if (!(mx.y - mn.y < 0.045f && mx.z - mn.z < 0.060f))
+            beeBoundsTight = false;
+        check(beeBoundsTight,
+              "WILD-07: bumblebee overall bounds no longer inflated by absolute clamps");
+
+        const auto frog = buildOne(frogIndex);
+        check(frog.size() == 7u &&
+                  std::abs(frog[0].shape.y - 0.0133f) < 1.0e-3f &&
+                  frog[0].shape.y < 0.018f &&
+                  frog[2].shape.x < frog[1].shape.x &&
+                  frog[3].shape.x < 0.003f,
+              "WILD-07: frog body depth and limb radii corrected; neck does not engulf head");
+        const auto lizard = buildOne(lizardIndex);
+        check(lizard.size() == 8u &&
+                  std::abs(lizard[0].shape.y - 0.0152f) < 1.0e-3f &&
+                  lizard[0].shape.y < 0.020f &&
+                  lizard[3].meta.w == DynamicSdfBodyGpu::kCapsule &&
+                  lizard[4].shape.x < 0.003f,
+              "WILD-07: lizard body depth and limb radii corrected");
+        const auto deer = buildOne(deerIndex);
+        check(deer.size() == 12u &&
+                  std::abs(deer[0].shape.y - 0.2565f) < 0.002f &&
+                  deer[8].shape.x > 0.05f && deer[8].shape.x < 0.07f,
+              "WILD-07: large deer proportions retained after clamp removal");
+        const auto pheasant = buildOne(pheasantIndex);
+        check(pheasant.size() == 8u &&
+                  pheasant[4].shape.x > 0.002f &&
+                  pheasant[4].shape.x < 0.010f &&
+                  pheasant[6].shape.x > 0.02f &&
+                  pheasant[6].shape.x < 0.05f,
+              "WILD-07: bird leg/wing proportions remain sensible");
+    }
+}
+
+void testAggregatePoseCacheSignature() {
+    const auto& profiles = defaultWildlifeSpeciesProfiles();
+    const std::size_t deerIndex = wildlifeSpeciesIndexById("red_deer");
+    check(deerIndex < profiles.size(), "WILD-09: deer profile available");
+    if (deerIndex >= profiles.size()) return;
+    WildlifeRenderer renderer;
+    std::vector<DynamicSdfBodyGpu> bodies;
+    const auto view = nearOriginView();
+    WildlifeRenderAnimal agg =
+        makeDiagnosticAnimal(0x9001ull, static_cast<std::uint32_t>(deerIndex));
+    agg.aggregate = true;
+    agg.aggregateCount = 1u;
+    auto snapshot = WildlifeRenderSnapshot::createDiagnostic(
+        {agg}, 2, 1000.0f, 4000.0f, 2048);
+    renderer.build(snapshot, profiles, view.first, view.second, bodies);
+    const DynamicSdfBodyGpu first = bodies.empty() ? DynamicSdfBodyGpu{}
+                                                   : bodies[0];
+    check(bodies.size() == 1u && renderer.stats().aggregateMarkers == 1u &&
+              renderer.stats().updatedAnimals == 1u &&
+              renderer.stats().reusedAnimals == 0u,
+          "WILD-09: aggregate marker builds and caches geometry");
+
+    renderer.build(snapshot, profiles, view.first, view.second, bodies);
+    check(bodies.size() == 1u && renderer.stats().updatedAnimals == 0u &&
+              renderer.stats().reusedAnimals == 1u &&
+              std::memcmp(&bodies[0], &first, sizeof(DynamicSdfBodyGpu)) == 0,
+          "WILD-09: unchanged aggregate state reuses cached geometry");
+
+    agg.aggregateCount = 2u;
+    snapshot = WildlifeRenderSnapshot::createDiagnostic(
+        {agg}, 2, 1000.0f, 4000.0f, 2048);
+    renderer.build(snapshot, profiles, view.first, view.second, bodies);
+    check(bodies.size() == 1u && renderer.stats().updatedAnimals == 1u &&
+              renderer.stats().reusedAnimals == 0u &&
+              baked_shape_changed(first, bodies[0]),
+          "WILD-09: aggregate count change invalidates signature and resizes marker");
+
+    // Aggregate flag change with identical other fields also rebuilds.
+    WildlifeRenderAnimal detailed = agg;
+    detailed.aggregate = false;
+    snapshot = WildlifeRenderSnapshot::createDiagnostic(
+        {detailed}, 2, 1000.0f, 4000.0f, 2048);
+    renderer.build(snapshot, profiles, view.first, view.second, bodies);
+    check(renderer.stats().updatedAnimals == 1u &&
+              renderer.stats().reusedAnimals == 0u &&
+              renderer.stats().aggregateMarkers == 0u &&
+              bodies.size() > 1u,
+          "WILD-09: aggregate identity/state change rebuilds cached entry");
+
+    // Material profile edit with identical animal state rebuilds bodies.
+    std::vector<WildlifeSpeciesProfile> edited = profiles;
+    edited[deerIndex].bodyColor = glm::vec3(0.11f, 0.22f, 0.33f);
+    WildlifeRenderAnimal painted =
+        makeDiagnosticAnimal(0x9002ull, static_cast<std::uint32_t>(deerIndex));
+    painted.aggregate = true;
+    painted.aggregateCount = 3u;
+    snapshot = WildlifeRenderSnapshot::createDiagnostic(
+        {painted}, 2, 1000.0f, 4000.0f, 2048);
+    renderer.build(snapshot, profiles, view.first, view.second, bodies);
+    const auto originalBodyColor = bodies[0].home;
+    renderer.build(snapshot, edited, view.first, view.second, bodies);
+    const bool paletteUpdated = renderer.stats().updatedAnimals == 1u &&
+        closeVec3(glm::vec3(bodies[0].home), glm::vec3(0.11f, 0.22f, 0.33f)) &&
+        std::abs(originalBodyColor.x - 0.11f) > 0.01f;
+    renderer.build(snapshot, edited, view.first, view.second, bodies);
+    check(paletteUpdated && renderer.stats().updatedAnimals == 0u &&
+              renderer.stats().reusedAnimals == 1u,
+          "WILD-09: material/anatomy profile input participates in cache signature");
+}
+
+void testVisualFlagConsistency() {
+    const auto& profiles = defaultWildlifeSpeciesProfiles();
+    struct ExpectedFlags {
+        const char* id;
+        bool wings, tail, ears, antlers, horns, canFly;
+    };
+    static constexpr ExpectedFlags expected[] = {
+        {"red_deer", false, true, true, true, false, false},
+        {"roe_deer", false, true, true, true, false, false},
+        {"wild_boar", false, true, true, false, false, false},
+        {"european_hare", false, true, true, false, false, false},
+        {"gray_wolf", false, true, true, false, false, false},
+        {"red_fox", false, true, true, false, false, false},
+        {"pheasant", true, true, false, false, false, true},
+        {"mallard_duck", true, true, false, false, false, true},
+        {"common_hawk", true, true, false, false, false, true},
+        {"hedgehog", false, true, true, false, false, false},
+        {"common_lizard", false, true, false, false, false, false},
+        {"common_frog", false, false, false, false, false, false},
+        {"bumblebee", true, false, false, false, false, true},
+    };
+    std::array<bool, 13> seen{};
+    bool tableOk = profiles.size() == 13u;
+    bool noContradictions = true;
+    for (const WildlifeSpeciesProfile& p : profiles) {
+        if (p.canFly && !p.hasWings) noContradictions = false;
+        if (p.hasAntlers && p.hasHorns) noContradictions = false;
+        bool matched = false;
+        for (std::size_t i = 0; i < 13; ++i) {
+            if (p.id != expected[i].id) continue;
+            seen[i] = true;
+            if (p.hasWings != expected[i].wings ||
+                p.hasTail != expected[i].tail ||
+                p.hasEars != expected[i].ears ||
+                p.hasAntlers != expected[i].antlers ||
+                p.hasHorns != expected[i].horns ||
+                p.canFly != expected[i].canFly) {
+                tableOk = false;
+            }
+            matched = true;
+        }
+        if (!matched) tableOk = false;
+    }
+    for (bool s : seen) if (!s) tableOk = false;
+    check(tableOk && noContradictions,
+          "WILD-10: all 13 catalogue species explicit non-contradictory visual flags");
+
+    // Sanitize repairs contradictory custom setups while preserving valid
+    // flightless-wing or horn-only species.
+    WildlifeSpeciesProfile contradictory =
+        profiles[wildlifeSpeciesIndexById("red_deer")];
+    contradictory.hasWings = false;
+    contradictory.canFly = true;
+    contradictory.hasAntlers = true;
+    contradictory.hasHorns = true;
+    contradictory.sanitize();
+    check(contradictory.hasWings && contradictory.canFly &&
+              contradictory.hasAntlers && !contradictory.hasHorns,
+          "WILD-10: sanitize repairs flight without wings and antler/horn conflict");
+    WildlifeSpeciesProfile flightless = contradictory;
+    flightless.canFly = false;
+    flightless.hasWings = true;
+    flightless.hasAntlers = false;
+    flightless.hasHorns = false;
+    flightless.sanitize();
+    check(flightless.hasWings && !flightless.canFly,
+          "WILD-10: sanitize preserves valid winged flightless profile");
+    WildlifeSpeciesProfile horned = flightless;
+    horned.hasHorns = true;
+    horned.hasWings = false;
+    horned.sanitize();
+    check(horned.hasHorns && !horned.hasAntlers,
+          "WILD-10: sanitize preserves valid horn-only profile");
+
+    // Renderer wing geometry follows hasWings only; flying follows canFly too.
+    WildlifeSpeciesProfile base =
+        profiles[wildlifeSpeciesIndexById("red_deer")];
+    base.hasEars = false;
+    base.hasTail = false;
+    base.hasAntlers = false;
+    base.hasHorns = false;
+    base.hasWings = false;
+    base.canFly = false;
+    base.bodyLengthMeters = 0.5f;
+    base.bodyHeightMeters = 0.3f;
+    base.sanitize();
+    std::vector<WildlifeSpeciesProfile> custom{base};
+    const auto view = nearOriginView();
+    auto countBodies = [&](const WildlifeSpeciesProfile& p,
+                           const WildlifeRenderAnimal& a,
+                           const std::pair<glm::mat4, glm::vec3>& useView) {
+        WildlifeRenderer r;
+        std::vector<DynamicSdfBodyGpu> out;
+        const auto snap = WildlifeRenderSnapshot::createDiagnostic(
+            {a}, 2, 1000.0f, 4000.0f, 2048);
+        r.build(snap, {p}, useView.first, useView.second, out);
+        return out;
+    };
+    WildlifeRenderAnimal ground =
+        makeDiagnosticAnimal(0x9100ull, 0u);
+    const auto noWings = countBodies(base, ground, view);
+    WildlifeSpeciesProfile winged = base;
+    winged.hasWings = true;
+    winged.canFly = false;
+    winged.sanitize();
+    const auto flightlessWings = countBodies(winged, ground, view);
+    WildlifeSpeciesProfile flyer = winged;
+    flyer.canFly = true;
+    flyer.sanitize();
+    const auto flyerWings = countBodies(flyer, ground, view);
+    WildlifeSpeciesProfile unsanitizedNoWings = base;
+    unsanitizedNoWings.canFly = true;
+    unsanitizedNoWings.hasWings = false;
+    const auto canFlyNoWingAnatomy = countBodies(unsanitizedNoWings, ground, view);
+    check(noWings.size() == 7u && flightlessWings.size() == 9u &&
+              flyerWings.size() == 9u &&
+              canFlyNoWingAnatomy.size() == 7u,
+          "WILD-10: wing geometry is controlled by hasWings, not canFly");
+
+    WildlifeRenderAnimal high = ground;
+    high.altitudeMeters = 2.0f;
+    const auto highView = nearOriginView(2.1f);
+    const auto flightlessHigh = countBodies(winged, high, highView);
+    const auto flyerHigh = countBodies(flyer, high, highView);
+    float spanFlightless = 0.0f;
+    float spanFlyer = 0.0f;
+    for (const auto& b : flightlessHigh)
+        spanFlightless = std::max(spanFlightless,
+            std::max(std::abs(b.boundsMax.z), std::abs(b.boundsMin.z)));
+    for (const auto& b : flyerHigh)
+        spanFlyer = std::max(spanFlyer,
+            std::max(std::abs(b.boundsMax.z), std::abs(b.boundsMin.z)));
+    check(flightlessHigh.size() == 9u && flyerHigh.size() == 9u &&
+              spanFlyer > spanFlightless * 1.2f,
+          "WILD-10: flight capability changes wing pose while wings remain present");
+
+    // Horns, antlers, ears and tail are independently consumed by the renderer.
+    WildlifeSpeciesProfile parts = base;
+    parts.hasEars = true;
+    parts.hasTail = true;
+    parts.hasAntlers = false;
+    parts.hasHorns = true;
+    parts.hasWings = false;
+    parts.canFly = false;
+    parts.sanitize();
+    const auto earsTailHorns = countBodies(parts, ground, view);
+    check(earsTailHorns.size() == 12u,
+          "WILD-10: ear/tail/horn flags independently generate appendages");
+    parts.hasHorns = false;
+    parts.hasAntlers = true;
+    parts.sanitize();
+    const auto earsTailAntlers = countBodies(parts, ground, view);
+    check(earsTailAntlers.size() == 12u &&
+              !parts.hasHorns,
+          "WILD-10: antler flag replaces horn appendage without double geometry");
+}
 } // namespace
 
 int main() {
@@ -2216,6 +2936,11 @@ int main() {
     testReproductionRegulationAndLifeHistory(allBehaviors);
     testMigrationAndHierarchy(allBehaviors);
     testRendererAndDebugMaps();
+    testMaterialPaletteAndHumanStyles();
+    testGrowthScale();
+    testSmallSpeciesGeometryAndBounds();
+    testAggregatePoseCacheSignature();
+    testVisualFlagConsistency();
     testClimateHazardsAndEcologicalScenarios(allBehaviors);
     testRuntimeControlsAndAcceleratedObservation();
     // Accumulate behavior coverage across scenario worlds for reporting.

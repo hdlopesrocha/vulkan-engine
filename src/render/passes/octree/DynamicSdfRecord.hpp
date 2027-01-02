@@ -30,6 +30,19 @@ struct DynamicSdfBodyGpu {
     // stable seed.
     static constexpr uint32_t kCapsule = 8u;
     static constexpr uint32_t kEllipsoid = 9u;
+    // Wildlife palette encoding (backwards-compatible, no record growth):
+    // wildlife capsule/ellipsoid records store resolved linear albedo RGB in
+    // home.xyz and mark the record with home.w = kWildlifePaletteMarker; meta.y
+    // carries the WildlifePaletteSlot (0 body, 1 secondary, 2 accent) and
+    // meta.z = kWildlifePaletteStyle (63, outside every human shading style
+    // branch) so the existing human style tree keeps the palette albedo with
+    // neutral matte defaults. Legacy human character and insect
+    // capsule/ellipsoid records keep home.w = 0 and continue to use meta.y =
+    // anatomical region and meta.z = CharacterMaterialStyle. The marker is
+    // only meaningful for kCapsule/kEllipsoid; wall/fragment records retain
+    // their documented home fields.
+    static constexpr float kWildlifePaletteMarker = 1.0f;
+    static constexpr uint32_t kWildlifePaletteStyle = 63u;
     // Individual-brick masonry mortar backing slab: rounded recessed box
     // (shape.x bevel radius, shape.yzw half extents) carved by per-detached-
     // brick spheres stored in the shared plane buffer (meta.y start,
@@ -68,7 +81,11 @@ struct DynamicSdfBodyGpu {
     glm::vec4 carveCenter{0.0f};  // xyz wall-local carve centre, w enabled
     glm::vec4 cutMin{0.0f};       // xyz cut min wall-local, w enabled
     glm::vec4 cutMax{0.0f};       // xyz cut max wall-local
-    glm::uvec4 meta{0u};          // x seed, y plane start, z plane count, w type
+    glm::uvec4 meta{0u};          // x seed, y plane start/region/slot, z plane count/style, w type
+    bool hasWildlifePalette() const {
+        return (meta.w == kCapsule || meta.w == kEllipsoid) &&
+               home.w >= 0.5f * kWildlifePaletteMarker;
+    }
 };
 static_assert(sizeof(DynamicSdfBodyGpu) == 192,
               "DynamicSdfBodyGpu must match the GLSL std430 layout");

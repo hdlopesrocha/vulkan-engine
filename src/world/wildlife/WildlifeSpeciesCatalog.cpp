@@ -86,13 +86,19 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     deer.seedDispersalAmount = 0.18f;
     deer.nutrientDepositionFactor = 0.035f;
     deer.baseDensityPerSquareKm = 18.0f;
-    deer.hasAntlers = true;
     deer.bodyMaterialStyle = 0u;
     deer.secondaryMaterialStyle = 4u;
     deer.accentMaterialStyle = 6u;
     deer.bodyColor = {0.42f, 0.28f, 0.16f};
     deer.secondaryColor = {0.68f, 0.58f, 0.44f};
     deer.accentColor = {0.25f, 0.18f, 0.12f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    deer.hasWings = false;
+    deer.hasTail = true;
+    deer.hasEars = true;
+    deer.hasAntlers = true;
+    deer.hasHorns = false;
+    deer.canFly = false;
     deer.sanitize();
     p.push_back(deer);
 
@@ -152,13 +158,19 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     roe.seedDispersalAmount = 0.14f;
     roe.nutrientDepositionFactor = 0.028f;
     roe.baseDensityPerSquareKm = 32.0f;
-    roe.hasAntlers = true;
     roe.bodyMaterialStyle = 0u;
     roe.secondaryMaterialStyle = 4u;
     roe.accentMaterialStyle = 6u;
     roe.bodyColor = {0.50f, 0.33f, 0.18f};
     roe.secondaryColor = {0.76f, 0.68f, 0.55f};
     roe.accentColor = {0.22f, 0.17f, 0.12f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    roe.hasWings = false;
+    roe.hasTail = true;
+    roe.hasEars = true;
+    roe.hasAntlers = true;
+    roe.hasHorns = false;
+    roe.canFly = false;
     roe.sanitize();
     p.push_back(roe);
 
@@ -230,6 +242,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     boar.bodyColor = {0.25f, 0.22f, 0.19f};
     boar.secondaryColor = {0.44f, 0.37f, 0.30f};
     boar.accentColor = {0.75f, 0.72f, 0.62f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    boar.hasWings = false;
+    boar.hasTail = true;
+    boar.hasEars = true;
+    boar.hasAntlers = false;
+    boar.hasHorns = false;
+    boar.canFly = false;
     boar.sanitize();
     p.push_back(boar);
 
@@ -286,6 +305,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     hare.bodyColor = {0.52f, 0.43f, 0.31f};
     hare.secondaryColor = {0.82f, 0.77f, 0.68f};
     hare.accentColor = {0.20f, 0.16f, 0.13f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    hare.hasWings = false;
+    hare.hasTail = true;
+    hare.hasEars = true;
+    hare.hasAntlers = false;
+    hare.hasHorns = false;
+    hare.canFly = false;
     hare.sanitize();
     p.push_back(hare);
 
@@ -358,6 +384,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     wolf.bodyColor = {0.34f, 0.34f, 0.36f};
     wolf.secondaryColor = {0.62f, 0.60f, 0.56f};
     wolf.accentColor = {0.12f, 0.12f, 0.13f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    wolf.hasWings = false;
+    wolf.hasTail = true;
+    wolf.hasEars = true;
+    wolf.hasAntlers = false;
+    wolf.hasHorns = false;
+    wolf.canFly = false;
     wolf.sanitize();
     p.push_back(wolf);
 
@@ -424,6 +457,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     fox.bodyColor = {0.58f, 0.25f, 0.10f};
     fox.secondaryColor = {0.80f, 0.68f, 0.50f};
     fox.accentColor = {0.16f, 0.12f, 0.10f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    fox.hasWings = false;
+    fox.hasTail = true;
+    fox.hasEars = true;
+    fox.hasAntlers = false;
+    fox.hasHorns = false;
+    fox.canFly = false;
     fox.sanitize();
     p.push_back(fox);
 
@@ -457,9 +497,6 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     pheasant.minGrassCover = 0.08f;
     pheasant.shelterCoverPreference = 0.62f;
     pheasant.waterProximityPreference = 0.45f;
-    pheasant.canFly = true;
-    pheasant.hasWings = true;
-    pheasant.hasEars = false;
     pheasant.flightAltitudeMeters = 6.0f;
     pheasant.walkSpeedMps = 0.9f;
     pheasant.runSpeedMps = 4.2f;
@@ -496,6 +533,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     pheasant.bodyColor = {0.55f, 0.38f, 0.20f};
     pheasant.secondaryColor = {0.28f, 0.42f, 0.30f};
     pheasant.accentColor = {0.72f, 0.20f, 0.12f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    pheasant.hasWings = true;
+    pheasant.hasTail = true;
+    pheasant.hasEars = false;
+    pheasant.hasAntlers = false;
+    pheasant.hasHorns = false;
+    pheasant.canFly = true;
     pheasant.sanitize();
     p.push_back(pheasant);
 
@@ -532,9 +576,6 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     duck.wetlandAffinity = 0.85f;
     duck.maxWaterDepthMeters = 1.5f;
     duck.canSwim = true;
-    duck.canFly = true;
-    duck.hasWings = true;
-    duck.hasEars = false;
     duck.flightAltitudeMeters = 8.0f;
     duck.walkSpeedMps = 0.7f;
     duck.runSpeedMps = 2.0f;
@@ -573,6 +614,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     duck.bodyColor = {0.42f, 0.42f, 0.36f};
     duck.secondaryColor = {0.24f, 0.36f, 0.22f};
     duck.accentColor = {0.72f, 0.58f, 0.18f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    duck.hasWings = true;
+    duck.hasTail = true;
+    duck.hasEars = false;
+    duck.hasAntlers = false;
+    duck.hasHorns = false;
+    duck.canFly = true;
     duck.sanitize();
     p.push_back(duck);
 
@@ -604,9 +652,6 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     hawk.maxSlope = 1.0f;
     hawk.shelterCoverPreference = 0.55f;
     hawk.waterProximityPreference = 0.35f;
-    hawk.canFly = true;
-    hawk.hasWings = true;
-    hawk.hasEars = false;
     hawk.flightAltitudeMeters = 38.0f;
     hawk.walkSpeedMps = 0.4f;
     hawk.runSpeedMps = 1.0f;
@@ -646,6 +691,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     hawk.bodyColor = {0.30f, 0.22f, 0.15f};
     hawk.secondaryColor = {0.68f, 0.60f, 0.48f};
     hawk.accentColor = {0.72f, 0.55f, 0.16f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    hawk.hasWings = true;
+    hawk.hasTail = true;
+    hawk.hasEars = false;
+    hawk.hasAntlers = false;
+    hawk.hasHorns = false;
+    hawk.canFly = true;
     hawk.sanitize();
     p.push_back(hawk);
 
@@ -700,6 +752,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     hedgehog.bodyColor = {0.30f, 0.25f, 0.20f};
     hedgehog.secondaryColor = {0.68f, 0.58f, 0.46f};
     hedgehog.accentColor = {0.12f, 0.10f, 0.09f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    hedgehog.hasWings = false;
+    hedgehog.hasTail = true;
+    hedgehog.hasEars = true;
+    hedgehog.hasAntlers = false;
+    hedgehog.hasHorns = false;
+    hedgehog.canFly = false;
     hedgehog.sanitize();
     p.push_back(hedgehog);
 
@@ -731,8 +790,6 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     lizard.shelterCoverPreference = 0.72f;
     lizard.waterProximityPreference = 0.3f;
     lizard.canClimb = true;
-    lizard.hasTail = true;
-    lizard.hasEars = false;
     lizard.walkSpeedMps = 0.45f;
     lizard.runSpeedMps = 2.4f;
     lizard.maxSpeedMps = 2.5f;
@@ -757,6 +814,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     lizard.bodyColor = {0.28f, 0.42f, 0.20f};
     lizard.secondaryColor = {0.48f, 0.52f, 0.26f};
     lizard.accentColor = {0.16f, 0.18f, 0.10f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    lizard.hasWings = false;
+    lizard.hasTail = true;
+    lizard.hasEars = false;
+    lizard.hasAntlers = false;
+    lizard.hasHorns = false;
+    lizard.canFly = false;
     lizard.sanitize();
     p.push_back(lizard);
 
@@ -790,8 +854,6 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     frog.wetlandAffinity = 0.95f;
     frog.maxWaterDepthMeters = 0.8f;
     frog.canSwim = true;
-    frog.hasTail = false;
-    frog.hasEars = false;
     frog.walkSpeedMps = 0.18f;
     frog.runSpeedMps = 0.8f;
     frog.maxSpeedMps = 1.0f;
@@ -825,6 +887,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     frog.bodyColor = {0.24f, 0.44f, 0.22f};
     frog.secondaryColor = {0.62f, 0.68f, 0.42f};
     frog.accentColor = {0.14f, 0.18f, 0.10f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    frog.hasWings = false;
+    frog.hasTail = false;
+    frog.hasEars = false;
+    frog.hasAntlers = false;
+    frog.hasHorns = false;
+    frog.canFly = false;
     frog.sanitize();
     p.push_back(frog);
 
@@ -857,10 +926,6 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     bee.minGrassCover = 0.05f;
     bee.shelterCoverPreference = 0.35f;
     bee.waterProximityPreference = 0.35f;
-    bee.canFly = true;
-    bee.hasWings = true;
-    bee.hasEars = false;
-    bee.hasTail = false;
     bee.flightAltitudeMeters = 2.0f;
     bee.walkSpeedMps = 0.12f;
     bee.runSpeedMps = 0.25f;
@@ -893,6 +958,13 @@ std::vector<WildlifeSpeciesProfile> buildCatalogue() {
     bee.bodyColor = {0.78f, 0.58f, 0.12f};
     bee.secondaryColor = {0.16f, 0.14f, 0.12f};
     bee.accentColor = {0.82f, 0.74f, 0.40f};
+    // Explicit visual/flag contract (see WildlifeSpeciesProfile.hpp).
+    bee.hasWings = true;
+    bee.hasTail = false;
+    bee.hasEars = false;
+    bee.hasAntlers = false;
+    bee.hasHorns = false;
+    bee.canFly = true;
     bee.sanitize();
     p.push_back(bee);
 

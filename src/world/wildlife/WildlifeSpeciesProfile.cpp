@@ -196,6 +196,8 @@ void WildlifeSpeciesProfile::sanitize() {
     baseDensityPerSquareKm =
         clampFinite(baseDensityPerSquareKm, 4.0f, 0.0f, 5000.0f);
 
+    if (canFly) hasWings = true;
+    if (hasAntlers && hasHorns) hasHorns = false;
     if (bodyMaterialStyle > 24u) bodyMaterialStyle = 0u;
     if (secondaryMaterialStyle > 24u) secondaryMaterialStyle = 4u;
     if (accentMaterialStyle > 24u) accentMaterialStyle = 6u;

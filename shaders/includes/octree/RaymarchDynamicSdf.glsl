@@ -482,6 +482,9 @@ vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
     if (type == RM_DYN_SPHERE) return vec3(0.30, 0.32, 0.35);
     if (type == RM_DYN_BOX) return vec3(0.42, 0.40, 0.37);
     if (rmDynIsCharacterType(type)) {
+        // Wildlife palette records: home.w = 1, home.xyz = resolved RGB,
+        // meta.y = slot, meta.z = 63 neutral. Human/insect keep home.w = 0.
+        if (b.home.w > 0.5) return b.home.xyz;
         const uint style = b.meta.z;
         if (style == RM_CHAR_STYLE_SHIRT) return vec3(0.12, 0.29, 0.42);
         if (style == RM_CHAR_STYLE_PANTS) return vec3(0.10, 0.12, 0.17);
@@ -1663,8 +1666,6 @@ vec3 rmCharacterStyleAlbedo(uint style) {
     if (style == RM_CHAR_STYLE_EYE_SCLERA) return vec3(0.64, 0.61, 0.56);
     if (style == RM_CHAR_STYLE_EYE_IRIS) return vec3(0.12, 0.20, 0.22);
     if (style == RM_CHAR_STYLE_EYE_PUPIL) return vec3(0.012, 0.012, 0.016);
-    if (style == RM_CHAR_STYLE_SKIN_EPIDERMIS || style == RM_CHAR_STYLE_SKIN)
-        return vec3(0.44, 0.30, 0.245);
     if (style == RM_CHAR_STYLE_SKIN_DERMIS) return vec3(0.54, 0.27, 0.23);
     if (style == RM_CHAR_STYLE_MUCOSA) return vec3(0.30, 0.12, 0.11);
     if (style == RM_CHAR_STYLE_TONGUE) return vec3(0.66, 0.22, 0.24);
@@ -1695,7 +1696,10 @@ vec3 rmDynamicAlbedoAt(uint idx, vec3 worldPos) {
             rmCharacterFieldSdf(idx, worldPos, evaluatedStyle);
             style = evaluatedStyle;
         }
-        return rmCharacterStyleAlbedo(style);
+        // Wildlife palette records store RGB in home.xyz with home.w = 1 and
+        // meta.z = 63 (unmatched style); human/insect keep home.w = 0 so mix
+        // returns the exact legacy style albedo.
+        return mix(rmCharacterStyleAlbedo(style), b.home.xyz, b.home.w);
     }
     if (type == RM_DYN_MORTAR_BLOCK || type == RM_DYN_MORTAR_LATTICE) {
         float grain = rmDynUnitHash(rmDynHashCell(

@@ -62,6 +62,17 @@ public:
     // from the provider (null preserves exact Phase 15 behaviour).
     void setInsectFoodProvider(WildlifeInsectFoodProvider* provider);
 
+    // Renderer scale derived from an animal's simulated mass relative to its
+    // species adult reference mass (cube-root volume scaling). Simulation mass
+    // and renderer scale stay conceptually separate: the 0.02 kg universal
+    // floor and biological minimum clamps of earlier snapshots are removed;
+    // kMinRenderScale/kMaxRenderScale are numerical safety bounds only. A
+    // valid mass equal to the adult reference maps exactly to scale 1.0.
+    static constexpr float kMinRenderScale = 1.0e-3f;
+    static constexpr float kMaxRenderScale = 16.0f;
+    static float renderScaleForMass(float bodyMassKg,
+                                    float adultReferenceMassKg);
+
     bool valid() const;
     const WildlifeConfig& config() const;
     const BoundingBox& bounds() const;

@@ -131,12 +131,26 @@ struct WildlifeSpeciesProfile {
     float aquaticForageFactor = 0.0f;
     float baseDensityPerSquareKm = 4.0f;
 
-    // Procedural visual styles (CharacterMaterialStyle indices 0..24).
+    // Explicit anatomical presence flags (independent of simulation ability):
+    // - hasWings: wing anatomy is generated (folded when not flying; may be
+    //   true for a flightless species).
+    // - hasTail: external tail anatomy is generated.
+    // - hasEars: external ear pinnae are generated.
+    // - hasAntlers / hasHorns: mutually exclusive cranial appendages; antlers
+    //   take precedence if both are set on an unsanitized profile.
+    // Simulation flight capability is the separate canFly flag: flight pose
+    // and wing flap require both canFly and hasWings, while wing geometry is
+    // controlled only by hasWings. sanitize() repairs canFly without hasWings
+    // by enabling hasWings.
     bool hasWings = false;
     bool hasTail = true;
     bool hasEars = true;
     bool hasAntlers = false;
     bool hasHorns = false;
+    // Legacy CharacterMaterialStyle ids kept for serialization/debug metadata.
+    // Wildlife albedo is resolved from the RGB palette colours below into the
+    // shared dynamic-SDF body record (the ids are not used as human style
+    // lookups for wildlife shading).
     std::uint8_t bodyMaterialStyle = 0u;
     std::uint8_t secondaryMaterialStyle = 4u;
     std::uint8_t accentMaterialStyle = 6u;
