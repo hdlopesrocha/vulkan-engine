@@ -53,6 +53,7 @@
 #include "src/world/wildlife/WildlifeSpeciesCatalog.hpp"
 #include "src/world/wildlife/WildlifeSpeciesProfile.hpp"
 #include "src/world/wildlife/WildlifeWorld.hpp"
+#include "src/world/wildlife/anatomy/WildlifeSpeciesAnatomyCatalog.hpp"
 #include "src/world/worldgen/WorldGenerationConfig.hpp"
 #include "src/world/worldgen/WorldGenerationCoordinator.hpp"
 #include "src/world/worldgen/WorldGenerationData.hpp"
@@ -2265,38 +2266,53 @@ bool boundsContainPoint(const DynamicSdfBodyGpu& b, const glm::vec3& p,
 bool recordBoundsContainGeometry(const DynamicSdfBodyGpu& b) {
     const glm::quat q(b.rot.w, b.rot.x, b.rot.y, b.rot.z);
     const glm::vec3 c(b.posType.x, b.posType.y, b.posType.z);
-    if (b.meta.w == DynamicSdfBodyGpu::kEllipsoid) {
-        const glm::vec3 r(b.shape.x, b.shape.y, b.shape.z);
-        const glm::vec3 axes[3] = {
-            q * glm::vec3(1, 0, 0), q * glm::vec3(0, 1, 0),
-            q * glm::vec3(0, 0, 1)};
-        for (int i = 0; i < 3; ++i)
-            for (int s = -1; s <= 1; s += 2)
-                if (!boundsContainPoint(b, c + axes[i] * (r[i] *
-                                                          static_cast<float>(s))))
-                    return false;
+    const glm::vec3 axisX = q * glm::vec3(1, 0, 0);
+    const glm::vec3 axisY = q * glm::vec3(0, 1, 0);
+    const glm::vec3 axisZ = q * glm::vec3(0, 0, 1);
+    auto sampleUnitSphere = [&](const glm::vec3& center,
+                                const glm::vec3& radii) {
+        // Dense deterministic surface sampling of the actual transformed
+        // analytic primitive (not an over-sized virtual corner box).
+        constexpr int kSteps = 9;
+        for (int i = 0; i < kSteps; ++i) {
+            const float u = 2.0f * 3.14159265358979f *
+                            static_cast<float>(i) / static_cast<float>(kSteps);
+            for (int j = 0; j <= kSteps; ++j) {
+                const float v = 3.14159265358979f *
+                                static_cast<float>(j) / static_cast<float>(kSteps);
+                const glm::vec3 d(std::sin(v) * std::cos(u), std::cos(v),
+                                  std::sin(v) * std::sin(u));
+                const glm::vec3 local(radii.x * d.x, radii.y * d.y,
+                                      radii.z * d.z);
+                const glm::vec3 p = center + axisX * local.x +
+                                    axisY * local.y + axisZ * local.z;
+                if (!boundsContainPoint(b, p)) return false;
+            }
+        }
         return true;
+    };
+    if (b.meta.w == DynamicSdfBodyGpu::kEllipsoid) {
+        return sampleUnitSphere(c, glm::vec3(b.shape.x, b.shape.y, b.shape.z));
     }
     if (b.meta.w == DynamicSdfBodyGpu::kCapsule) {
         const float rA = b.shape.x;
         const float rB = b.shape.y;
         const float h = b.shape.z;
-        const glm::vec3 axisY = q * glm::vec3(0, 1, 0);
-        const glm::vec3 axisX = q * glm::vec3(1, 0, 0);
-        const glm::vec3 axisZ = q * glm::vec3(0, 0, 1);
-        for (int sy = -1; sy <= 1; sy += 2) {
-            const float r = sy < 0 ? rA : rB;
-            const glm::vec3 end = c + axisY * (h * static_cast<float>(sy));
-            for (int dx = -1; dx <= 1; dx += 2)
-                for (int dz = -1; dz <= 1; dz += 2) {
-                    if (!boundsContainPoint(b, end + axisX * (r * dx) +
-                                              axisZ * (r * dz)))
-                        return false;
-                    if (!boundsContainPoint(b, end + axisX * (r * dx) +
-                                              axisZ * (r * dz) * 0.707f +
-                                              axisY * (r * dz) * 0.707f))
-                        return false;
-                }
+        if (!sampleUnitSphere(c + axisY * (-h), glm::vec3(rA)))
+            return false;
+        if (!sampleUnitSphere(c + axisY * h, glm::vec3(rB)))
+            return false;
+        for (int ti = 0; ti <= 4; ++ti) {
+            const float t = static_cast<float>(ti) / 4.0f;
+            const float y = -h + 2.0f * h * t;
+            const float r = rA + (rB - rA) * t;
+            for (int i = 0; i < 12; ++i) {
+                const float u = 2.0f * 3.14159265358979f *
+                                static_cast<float>(i) / 12.0f;
+                const glm::vec3 p = c + axisY * y +
+                    axisX * (r * std::cos(u)) + axisZ * (r * std::sin(u));
+                if (!boundsContainPoint(b, p)) return false;
+            }
         }
         return true;
     }
@@ -2581,7 +2597,7 @@ void testGrowthScale() {
 void testSmallSpeciesGeometryAndBounds() {
     const auto& profiles = defaultWildlifeSpeciesProfiles();
     const std::array<int, 13> expectedNearCounts = {
-        12, 12, 10, 10, 10, 10, 8, 8, 8, 10, 8, 7, 7};
+        72, 57, 54, 52, 66, 63, 53, 43, 55, 91, 73, 42, 28};
     bool allValid = true;
     bool allBoundsContain = true;
     bool allCountsStable = true;
@@ -2600,6 +2616,10 @@ void testSmallSpeciesGeometryAndBounds() {
             if (b.meta.w != DynamicSdfBodyGpu::kEllipsoid &&
                 b.meta.w != DynamicSdfBodyGpu::kCapsule)
                 allValid = false;
+            if (!b.hasWildlifePalette() ||
+                b.meta.y >= kWildlifePaletteSlotCount ||
+                b.meta.z != DynamicSdfBodyGpu::kWildlifePaletteStyle)
+                allValid = false;
             const float qLen = std::sqrt(b.rot.x * b.rot.x + b.rot.y * b.rot.y +
                                          b.rot.z * b.rot.z + b.rot.w * b.rot.w);
             if (!finite(qLen) || std::abs(qLen - 1.0f) > 1.0e-3f)
@@ -2611,19 +2631,21 @@ void testSmallSpeciesGeometryAndBounds() {
                     b.boundsMin[k] > b.boundsMax[k])
                     allValid = false;
             }
+            if (b.meta.w == DynamicSdfBodyGpu::kEllipsoid &&
+                !(b.shape.y > 0.0f && b.shape.z > 0.0f))
+                allValid = false;
             if (!boundsContainPoint(b, glm::vec3(b.posType)))
                 allValid = false;
             if (!recordBoundsContainGeometry(b)) allBoundsContain = false;
         }
     }
     check(allValid,
-          "WILD-07: all 13 species generate finite valid normalized primitives");
+          "WILD-07/TASK03: all 13 species generate finite valid normalized palette primitives");
     check(allBoundsContain,
-          "WILD-07: primitive AABBs conservatively contain actual SDF geometry");
+          "WILD-07/TASK03: primitive AABBs conservatively contain actual transformed SDF geometry");
     check(allCountsStable,
-          "WILD-07: removal of absolute clamps preserves per-species primitive counts");
+          "TASK03: explicit per-species anatomy primitive counts are stable and bounded");
 
-    // Measured small-species proportions (order: torso, head, neck, legs...).
     const std::size_t beeIndex = wildlifeSpeciesIndexById("bumblebee");
     const std::size_t frogIndex = wildlifeSpeciesIndexById("common_frog");
     const std::size_t lizardIndex = wildlifeSpeciesIndexById("common_lizard");
@@ -2632,68 +2654,81 @@ void testSmallSpeciesGeometryAndBounds() {
     if (beeIndex < profiles.size() && frogIndex < profiles.size() &&
         lizardIndex < profiles.size() && deerIndex < profiles.size() &&
         pheasantIndex < profiles.size()) {
-        auto buildOne = [&](std::size_t si) {
+        auto buildOne = [&](std::size_t si, int lod = 0) {
             WildlifeRenderer renderer;
             std::vector<DynamicSdfBodyGpu> bodies;
+            const float nearLod = lod == 0 ? 1000.0f : 0.0f;
+            const float farLod = lod == 0 ? 4000.0f
+                                          : (lod == 1 ? 100.0f : 1.0f);
             const auto snapshot = WildlifeRenderSnapshot::createDiagnostic(
                 {makeDiagnosticAnimal(3000u + si,
                                       static_cast<std::uint32_t>(si))},
-                2, 1000.0f, 4000.0f, 2048);
+                2, nearLod, farLod, 2048);
             renderer.build(snapshot, profiles, view.first, view.second, bodies);
             return bodies;
         };
+        auto boundsOf = [](const std::vector<DynamicSdfBodyGpu>& bodies) {
+            glm::vec3 mn(1e9f), mx(-1e9f);
+            for (const auto& b : bodies) {
+                mn = glm::min(mn, glm::vec3(b.boundsMin));
+                mx = glm::max(mx, glm::vec3(b.boundsMax));
+            }
+            return std::pair<glm::vec3, glm::vec3>(mn, mx);
+        };
         const auto bee = buildOne(beeIndex);
-        check(bee.size() == 7u &&
-                  bee[0].meta.w == DynamicSdfBodyGpu::kEllipsoid &&
-                  std::abs(bee[0].shape.y - 0.0038f) < 2.0e-4f &&
-                  bee[0].shape.y < 0.006f &&
-                  std::abs(bee[0].shape.x - 0.0085f) < 3.0e-4f &&
-                  std::abs(bee[0].shape.z - 0.0040f) < 2.0e-4f &&
-                  bee[1].meta.w == DynamicSdfBodyGpu::kEllipsoid &&
-                  bee[2].meta.w == DynamicSdfBodyGpu::kCapsule &&
-                  bee[2].shape.x < 0.003f &&
-                  bee[3].shape.x < 0.001f && bee[4].shape.x < 0.001f &&
-                  bee[5].meta.w == DynamicSdfBodyGpu::kCapsule &&
-                  bee[5].shape.x < 0.003f &&
-                  bee[6].shape.x < 0.003f,
-              "WILD-07: bumblebee torso/neck/head/legs/wings proportions corrected");
-        bool beeBoundsTight = true;
-        glm::vec3 mn(1e9f), mx(-1e9f);
-        for (const auto& b : bee) {
-            mn = glm::min(mn, glm::vec3(b.boundsMin));
-            mx = glm::max(mx, glm::vec3(b.boundsMax));
-        }
-        if (!(mx.y - mn.y < 0.045f && mx.z - mn.z < 0.060f))
-            beeBoundsTight = false;
-        check(beeBoundsTight,
-              "WILD-07: bumblebee overall bounds no longer inflated by absolute clamps");
+        const auto beeBounds = boundsOf(bee);
+        const glm::vec3 beeSize = beeBounds.second - beeBounds.first;
+        check(bee.size() == 28u &&
+                  beeSize.x < 0.026f && beeSize.y < 0.025f &&
+                  beeSize.z < 0.030f &&
+                  beeBounds.first.y >= 0.0f,
+              "TASK03: bumblebee stays proportional/tight at 25 mm adult scale");
 
         const auto frog = buildOne(frogIndex);
-        check(frog.size() == 7u &&
-                  std::abs(frog[0].shape.y - 0.0133f) < 1.0e-3f &&
-                  frog[0].shape.y < 0.018f &&
-                  frog[2].shape.x < frog[1].shape.x &&
-                  frog[3].shape.x < 0.003f,
-              "WILD-07: frog body depth and limb radii corrected; neck does not engulf head");
+        const auto frogBounds = boundsOf(frog);
+        const glm::vec3 frogSize = frogBounds.second - frogBounds.first;
+        check(frog.size() == 42u &&
+                  frogSize.x > 0.06f && frogSize.x < 0.10f &&
+                  frogSize.y > 0.04f && frogSize.y < 0.08f &&
+                  frogSize.z > 0.05f && frogSize.z < 0.09f,
+              "TASK03: common frog compact broad body stays at realistic 0.12 m scale");
         const auto lizard = buildOne(lizardIndex);
-        check(lizard.size() == 8u &&
-                  std::abs(lizard[0].shape.y - 0.0152f) < 1.0e-3f &&
-                  lizard[0].shape.y < 0.020f &&
-                  lizard[3].meta.w == DynamicSdfBodyGpu::kCapsule &&
-                  lizard[4].shape.x < 0.003f,
-              "WILD-07: lizard body depth and limb radii corrected");
+        const auto lizardBounds = boundsOf(lizard);
+        const glm::vec3 lizardSize = lizardBounds.second - lizardBounds.first;
+        check(lizard.size() == 73u &&
+                  lizardSize.x > profiles[lizardIndex].bodyLengthMeters * 1.15f &&
+                  lizardSize.y < 0.075f,
+              "TASK03: common lizard elongated body/long tail preserve realistic scale");
         const auto deer = buildOne(deerIndex);
-        check(deer.size() == 12u &&
-                  std::abs(deer[0].shape.y - 0.2565f) < 0.002f &&
-                  deer[8].shape.x > 0.05f && deer[8].shape.x < 0.07f,
-              "WILD-07: large deer proportions retained after clamp removal");
+        const auto deerBounds = boundsOf(deer);
+        check(deer.size() == 72u &&
+                  deerBounds.second.y > profiles[deerIndex].bodyHeightMeters * 1.2f &&
+                  deerBounds.second.z - deerBounds.first.z > 0.8f,
+              "TASK03: red deer retains large proportions with branching antlers above head");
         const auto pheasant = buildOne(pheasantIndex);
-        check(pheasant.size() == 8u &&
-                  pheasant[4].shape.x > 0.002f &&
-                  pheasant[4].shape.x < 0.010f &&
-                  pheasant[6].shape.x > 0.02f &&
-                  pheasant[6].shape.x < 0.05f,
-              "WILD-07: bird leg/wing proportions remain sensible");
+        const auto pheasantBounds = boundsOf(pheasant);
+        check(pheasant.size() == 53u &&
+                  pheasantBounds.second.x - pheasantBounds.first.x > 0.55f &&
+                  pheasantBounds.second.z - pheasantBounds.first.z > 0.20f,
+              "TASK03: pheasant body/wings/tail proportions remain sensible");
+
+        // Far LOD is compact but never collapses to a single generic ellipsoid.
+        bool farDistinct = true;
+        for (std::size_t si = 0; si < profiles.size(); ++si) {
+            const auto near = buildOne(si, 0);
+            const auto far = buildOne(si, 2);
+            if (far.size() < 9u || far.size() > 24u) farDistinct = false;
+            const auto nearB = boundsOf(near);
+            const auto farB = boundsOf(far);
+            const glm::vec3 nearSize = nearB.second - nearB.first;
+            const glm::vec3 farSize = farB.second - farB.first;
+            if (!(farSize.x > nearSize.x * 0.70f &&
+                  farSize.y > nearSize.y * 0.65f &&
+                  farSize.z > nearSize.z * 0.55f))
+                farDistinct = false;
+        }
+        check(farDistinct,
+              "TASK03: far LOD keeps compact species-specific multi-part silhouettes");
     }
 }
 
@@ -2881,9 +2916,9 @@ void testVisualFlagConsistency() {
     unsanitizedNoWings.canFly = true;
     unsanitizedNoWings.hasWings = false;
     const auto canFlyNoWingAnatomy = countBodies(unsanitizedNoWings, ground, view);
-    check(noWings.size() == 7u && flightlessWings.size() == 9u &&
-              flyerWings.size() == 9u &&
-              canFlyNoWingAnatomy.size() == 7u,
+    check(flightlessWings.size() > noWings.size() &&
+              flyerWings.size() == flightlessWings.size() &&
+              canFlyNoWingAnatomy.size() == noWings.size(),
           "WILD-10: wing geometry is controlled by hasWings, not canFly");
 
     WildlifeRenderAnimal high = ground;
@@ -2899,7 +2934,8 @@ void testVisualFlagConsistency() {
     for (const auto& b : flyerHigh)
         spanFlyer = std::max(spanFlyer,
             std::max(std::abs(b.boundsMax.z), std::abs(b.boundsMin.z)));
-    check(flightlessHigh.size() == 9u && flyerHigh.size() == 9u &&
+    check(flightlessHigh.size() > noWings.size() &&
+              flyerHigh.size() == flightlessHigh.size() &&
               spanFlyer > spanFlightless * 1.2f,
           "WILD-10: flight capability changes wing pose while wings remain present");
 
@@ -2913,15 +2949,21 @@ void testVisualFlagConsistency() {
     parts.canFly = false;
     parts.sanitize();
     const auto earsTailHorns = countBodies(parts, ground, view);
-    check(earsTailHorns.size() == 12u,
+    const auto hornAnatomy = resolveWildlifeSpeciesAnatomy(parts);
+    check(earsTailHorns.size() > noWings.size() + 4u &&
+              hornAnatomy.ears.enabled && hornAnatomy.tail.enabled &&
+              hornAnatomy.horns.enabled && !hornAnatomy.antlers.enabled,
           "WILD-10: ear/tail/horn flags independently generate appendages");
     parts.hasHorns = false;
     parts.hasAntlers = true;
     parts.sanitize();
     const auto earsTailAntlers = countBodies(parts, ground, view);
-    check(earsTailAntlers.size() == 12u &&
-              !parts.hasHorns,
-          "WILD-10: antler flag replaces horn appendage without double geometry");
+    const auto antlerAnatomy = resolveWildlifeSpeciesAnatomy(parts);
+    check(earsTailAntlers.size() > earsTailHorns.size() &&
+              !parts.hasHorns && antlerAnatomy.antlers.enabled &&
+              antlerAnatomy.antlers.tineCount >= 2u &&
+              !antlerAnatomy.horns.enabled,
+          "WILD-10: antler flag replaces straight horn appendage with branching antlers");
 }
 } // namespace
 
