@@ -892,7 +892,7 @@ void testGeneratorIntegration() {
     check(maleGenerator.generate(request, generated, &error),
           "generate male profile succeeds: " + error);
     check(generated.schemaVersion == CharacterAnatomySchema::kCurrentVersion,
-          "generated profile uses current schema 4");
+          "generated profile uses current schema 5");
     check(generated.variation.generated &&
               generated.variation.algorithmId ==
                   IndividualVariationGenerator::kAlgorithmId &&
@@ -1171,11 +1171,11 @@ void testGeneratorIntegration() {
           "generated profile JSON includes schema version and generation block");
     CharacterAnatomyProfile loaded;
     check(loaded.fromJson(json, &error) &&
-              loaded.schemaVersion == 4u &&
+              loaded.schemaVersion == 5u &&
               loaded.canonicalJson() == canonical &&
               loaded.contentHash() == hash &&
               loaded.variation == constrainedProfile.variation,
-          "generated schema-4 profile canonical round-trip stable");
+          "generated schema-5 profile canonical round-trip stable");
     CharacterAnatomyProfile regenerated;
     check(IndividualVariationGenerator::regenerate(loaded, library,
                                                    regenerated, &error),
@@ -1208,6 +1208,7 @@ void testGeneratorIntegration() {
     // metadata; failed migration leaves destination unchanged.
     CharacterAnatomyProfile v2Profile = constrainedProfile;
     v2Profile.variation = CharacterVariationMetadata{};
+    v2Profile.hair = HairBiologyProfile{};
     v2Profile.skin.pigmentation.useChromophoreModel = false;
     geojson::Value v2Json = v2Profile.toJson();
     documentJsonSetMember(v2Json, "schemaVersion", numberValue(2.0));
@@ -1231,7 +1232,7 @@ void testGeneratorIntegration() {
     CharacterAnatomyProfile migratedProfile;
     check(migratedProfile.fromJson(v2Json, &error),
           "schema-2 profile loads through v2 -> v3 migration: " + error);
-    check(migratedProfile.schemaVersion == 4u &&
+    check(migratedProfile.schemaVersion == 5u &&
               !migratedProfile.variation.generated &&
               migratedProfile.variation.fieldOverrides.empty() &&
               migratedProfile.canonicalJson() == v2Profile.canonicalJson() &&
@@ -1243,10 +1244,11 @@ void testGeneratorIntegration() {
           "missing/legacy v1 migrates through v2 to v4: " + error);
     double version = 0.0;
     check(documentJsonReadNumber(v1Like, "schemaVersion", version) &&
-              version == 4.0 &&
-              documentJsonMember(v1Like, "generation") != nullptr,
-          "missing-version migration chains 1 -> 2 -> 3 -> 4");
-    geojson::Value future = parseJson("{\"schemaVersion\":5}");
+              version == 5.0 &&
+              documentJsonMember(v1Like, "generation") != nullptr &&
+              documentJsonMember(v1Like, "hair") != nullptr,
+          "missing-version migration chains 1 -> 2 -> 3 -> 4 -> 5");
+    geojson::Value future = parseJson("{\"schemaVersion\":6}");
     geojson::Value sentinel = parseJson("{\"keep\":true}");
     check(!CharacterAnatomySchema::migrateToCurrent(future, sentinel, &error) &&
               !error.empty() &&

@@ -373,7 +373,7 @@ static void testLegacyCompatibility() {
     CharacterAnatomyProfile loaded;
     check(loaded.fromJson(json, &error),
           "schema-3 profile migrates/loads: " + error);
-    check(loaded.schemaVersion == 4u &&
+    check(loaded.schemaVersion == 5u &&
               !loaded.skin.pigmentation.useChromophoreModel &&
               closef(loaded.skin.melanin, 0.58f),
           "schema-3 load pins legacy scalar path and preserves melanin");
@@ -414,17 +414,18 @@ static void testLegacyCompatibility() {
 }
 
 static void testSchema4PersistenceAndMigrations() {
-    check(CharacterAnatomySchema::kCurrentVersion == 4u &&
+    check(CharacterAnatomySchema::kCurrentVersion == 5u &&
               CharacterAnatomySchema::kMinSupportedVersion == 1u &&
               CharacterAnatomySchema::isSupportedVersion(1u) &&
               CharacterAnatomySchema::isSupportedVersion(2u) &&
               CharacterAnatomySchema::isSupportedVersion(3u) &&
               CharacterAnatomySchema::isSupportedVersion(4u) &&
+              CharacterAnatomySchema::isSupportedVersion(5u) &&
               !CharacterAnatomySchema::isSupportedVersion(0u) &&
-              !CharacterAnatomySchema::isSupportedVersion(5u),
-          "schema 4 supported version range is [1,4]");
+              !CharacterAnatomySchema::isSupportedVersion(6u),
+          "schema 5 supported version range is [1,5]");
     std::string error;
-    check(CharacterAnatomyProfile::defaultHuman().schemaVersion == 4u &&
+    check(CharacterAnatomyProfile::defaultHuman().schemaVersion == 5u &&
               CharacterAnatomyProfile::defaultHuman()
                   .skin.pigmentation.useChromophoreModel &&
               CharacterAnatomyProfile::defaultHuman().validate(&error),
@@ -452,22 +453,23 @@ static void testSchema4PersistenceAndMigrations() {
               documentJsonReadNumber(*v4Pig, "eumelanin", eum) &&
               closef(static_cast<float>(eum), 0.12f),
           "v3 -> v4 installs explicit legacy-pinned pigmentation block");
-    geojson::Value v2Direct, v2Chain;
+    geojson::Value v2Direct, v2Chain, v4Chain, v4ToV5;
     check(CharacterAnatomySchema::migrateV2ToV3(v2, v2Direct, &error) &&
-              CharacterAnatomySchema::migrateV3ToV4(v2Direct, v2Direct,
-                                                    &error),
-          "explicit 2 -> 3 -> 4 migration succeeds");
+              CharacterAnatomySchema::migrateV3ToV4(v2Direct, v4Chain,
+                                                    &error) &&
+              CharacterAnatomySchema::migrateV4ToV5(v4Chain, v4ToV5, &error),
+          "explicit 2 -> 3 -> 4 -> 5 migration succeeds");
     check(CharacterAnatomySchema::migrateToCurrent(v2, v2Chain, &error) &&
-              documentJsonString(v2Chain) == documentJsonString(v4),
-          "migrateToCurrent 2 -> 4 equals explicit chain");
+              documentJsonString(v2Chain) == documentJsonString(v4ToV5),
+          "migrateToCurrent 2 -> 5 equals explicit chain");
     geojson::Value missingDoc = parseJson("{}");
     geojson::Value missingCurrent;
     check(CharacterAnatomySchema::migrateToCurrent(missingDoc,
                                                    missingCurrent, &error) &&
               documentJsonReadNumber(missingCurrent, "schemaVersion",
                                      version) &&
-              version == 4.0,
-          "missing schemaVersion migrates to schema 4");
+              version == 5.0,
+          "missing schemaVersion migrates to schema 5");
     geojson::Value v3Direct = parseJson(
         "{\"schemaVersion\":3,\"skin\":{\"regions\":{}},\"generation\":"
         "{\"generated\":false}}");
@@ -475,19 +477,19 @@ static void testSchema4PersistenceAndMigrations() {
     check(CharacterAnatomySchema::migrateToCurrent(v3Direct, migrated3,
                                                    &error) &&
               documentJsonReadNumber(migrated3, "schemaVersion", version) &&
-              version == 4.0,
-          "missing/1/2/3 chains all reach schema 4");
+              version == 5.0,
+          "missing/1/2/3 chains all reach schema 5");
 
     // Future/invalid rejection and failure atomicity.
     geojson::Value future = parseJson(
-        "{\"schemaVersion\":5,\"skin\":{\"regions\":{}}}");
+        "{\"schemaVersion\":6,\"skin\":{\"regions\":{}}}");
     geojson::Value sentinel = parseJson("{\"keep\":true}");
     error.clear();
     check(!CharacterAnatomySchema::migrateToCurrent(future, sentinel,
                                                     &error) &&
               !error.empty() &&
               documentJsonString(sentinel) == "{\n  \"keep\": true\n}",
-          "future schema 5 rejected without mutating destination");
+          "future schema 6 rejected without mutating destination");
     geojson::Value malformed = parseJson(
         "{\"schemaVersion\":3,\"skin\":{\"pigmentation\":\"bad\"}}");
     // schema3 has no pigmentation; malformed v3 skin.jet still rejected by
@@ -622,10 +624,11 @@ static void testSchema4PersistenceAndMigrations() {
         CharacterDefinition def;
         check(characterNode && def.fromJson(*characterNode, &error) &&
                   def.validate(&error) &&
-                  def.anatomy.schemaVersion == 4u &&
+                  def.anatomy.schemaVersion == 5u &&
                   !def.anatomy.skin.pigmentation.useChromophoreModel &&
-                  closef(def.anatomy.skin.melanin, 0.35f),
-              "existing human-character.vkscene migrates to schema 4 preserving legacy appearance");
+                  closef(def.anatomy.skin.melanin, 0.35f) &&
+                  def.anatomy.hair.valid(),
+              "existing human-character.vkscene migrates to schema 5 preserving legacy appearance and neutral hair");
     } else {
         check(false, "human-character.vkscene parses: " + error);
     }

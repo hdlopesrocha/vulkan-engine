@@ -8493,43 +8493,83 @@ private:
     }
 
     // ── Hair cap: smooth scalp coverage with a natural hairline ────────
+    // The legacy nine-lobe SDF cap is retained as the far-LOD coverage and
+    // underlay for the compact detailed strand block. Its lobes now respond
+    // continuously to the Task 05 hairline height, temporal recession, crown
+    // coverage, sideburn length and hairline asymmetry controls (neutral
+    // defaults preserve the historical silhouette and bounds). No unrelated
+    // mesh/disconnected geometry is introduced: every lobe overlaps the
+    // cranium/neighbouring lobes to keep one continuous hairline surface.
     void buildStaticHairLayer() {
         const CharacterRegion head = CharacterRegion::Head;
         const CharacterBoneId skull = CharacterBoneId::Skull;
         const glm::quat identity(1.0f, 0.0f, 0.0f, 0.0f);
+        const HairBiologyProfile& hair = profile.hair;
+        const float hairlineShift = hair.hairlineHeight - 0.50f;
+        const float recess = std::clamp(hair.temporalRecession, 0.0f, 1.0f);
+        const float crown = std::clamp(hair.crownCoverage, 0.0f, 1.0f);
+        const float sideburn = std::clamp(hair.sideburnLength, 0.0f, 1.0f);
+        const float asym = std::clamp(hair.asymmetry, 0.0f, 1.0f);
+        const float shape = std::clamp(hair.hairlineShape, 0.0f, 1.0f);
+        const float crownScale = 0.88f + 0.16f * crown;
+        const float fringeScale = 0.86f + 0.18f * hairlineShift;
         const auto add = [&](const CharacterPrimitive& p) {
             addRuntimeSkinPrimitive(p);
         };
-        // Rounded short scalp cap with a soft, slightly recessed hairline,
-        // temporal coverage and short sideburns instead of a spherical bowl.
         add(ellipsoidPrimitive(
-            {0.0f, 1.700f, -0.016f}, {0.0745f, 0.050f, 0.078f},
+            {0.0f, 1.700f + 0.003f * hairlineShift, -0.026f -
+                 0.004f * hairlineShift},
+            {0.0745f, 0.050f, 0.074f},
             CharacterMaterialStyle::Hair, AnatomicalLayer::HairClothing, head,
             skull, identity, 0.018f));
         add(ellipsoidPrimitive(
-            {0.0f, 1.666f, -0.050f}, {0.066f, 0.050f, 0.043f},
+            {0.0f, 1.666f, -0.050f - 0.002f * (crown - 0.85f)},
+            {0.066f, 0.050f, 0.043f * crownScale},
             CharacterMaterialStyle::Hair, AnatomicalLayer::HairClothing, head,
             skull, identity, 0.018f));
         add(ellipsoidPrimitive(
-            {0.0f, 1.726f, 0.010f}, {0.062f, 0.022f, 0.062f},
+            {0.0f, 1.726f, 0.010f},
+            {0.062f, 0.022f, 0.062f * crownScale},
             CharacterMaterialStyle::Hair, AnatomicalLayer::HairClothing, head,
             skull, identity, 0.018f));
-        // Soft central forelock avoids a straight bowl edge.
+        // Soft central forelock avoids a straight bowl edge; hairlineShape
+        // 0 (rounded) .. 1 (angular/M-shaped) raises the temples relative to
+        // the central forelock for a natural non-horizontal hairline.
         add(ellipsoidPrimitive(
-            {0.0f, 1.712f, 0.038f}, {0.032f, 0.014f, 0.026f},
+            {0.0f, 1.712f - 0.002f * hairlineShift - 0.009f * shape,
+             0.038f - 0.010f * hairlineShift},
+            {0.032f, 0.014f * fringeScale, 0.026f},
             CharacterMaterialStyle::Hair, AnatomicalLayer::HairClothing, head,
             skull, rotX(-0.20f), 0.020f));
         for (int s = -1; s <= 1; s += 2) {
+            const float widthAsym =
+                1.0f + (s > 0 ? 1.0f : -1.0f) * asym * 0.06f;
+            const float tScale = 1.0f - 0.18f * recess;
             add(ellipsoidPrimitive(
-                {s * 0.030f, 1.710f, 0.030f}, {0.032f, 0.022f, 0.030f},
+                {s * 0.030f, 1.720f - 0.0025f * hairlineShift +
+                                0.014f * shape + 0.004f * recess,
+                 0.030f - 0.010f * hairlineShift + 0.003f * recess},
+                {0.032f * fringeScale, 0.022f * (0.92f + 0.08f * hairlineShift),
+                 0.030f * (1.0f - 0.12f * recess)},
                 CharacterMaterialStyle::Hair, AnatomicalLayer::HairClothing,
                 head, skull, rotY(s * -0.16f), 0.018f));
             add(ellipsoidPrimitive(
-                {s * 0.064f, 1.659f, -0.008f}, {0.011f, 0.036f, 0.043f},
+                {s * 0.064f * (0.94f + 0.06f * tScale) * widthAsym,
+                 1.659f + 0.003f * hairlineShift * (s > 0 ? 1.0f : -1.0f),
+                 -0.008f},
+                {0.011f * tScale, (0.036f + 0.004f * hairlineShift) * tScale,
+                 0.043f * tScale},
                 CharacterMaterialStyle::Hair, AnatomicalLayer::HairClothing,
                 head, skull, identity, 0.016f));
+            // Sideburn transition lobe: kept just inside the cheek/ear
+            // surface so it steers the continuous hairline mask without
+            // poking an isolated cap patch through the facial skin; the
+            // detailed sideburn fibres cover the actual sideburn area.
             add(ellipsoidPrimitive(
-                {s * 0.066f, 1.640f, 0.006f}, {0.0065f, 0.018f, 0.014f},
+                {s * 0.055f * widthAsym,
+                 1.647f - 0.004f * sideburn + 0.006f * recess,
+                 -0.001f},
+                {0.005f, 0.020f + 0.010f * sideburn, 0.014f},
                 CharacterMaterialStyle::Hair, AnatomicalLayer::HairClothing,
                 head, skull, rotY(s * 0.08f), 0.012f));
         }

@@ -177,17 +177,18 @@ static geojson::Value toLegacyV1Json(const CharacterAnatomyProfile& profile,
 }
 
 static void testSchemaVersionsAndValidationSeparation() {
-    check(CharacterAnatomySchema::kCurrentVersion == 4u &&
+    check(CharacterAnatomySchema::kCurrentVersion == 5u &&
               CharacterAnatomySchema::kMinSupportedVersion == 1u,
-          "current anatomy schema is 4 and minimum supported is 1");
+          "current anatomy schema is 5 and minimum supported is 1");
     check(CharacterAnatomySchema::isSupportedVersion(1u) &&
               CharacterAnatomySchema::isSupportedVersion(2u) &&
               CharacterAnatomySchema::isSupportedVersion(3u) &&
               CharacterAnatomySchema::isSupportedVersion(4u) &&
+              CharacterAnatomySchema::isSupportedVersion(5u) &&
               !CharacterAnatomySchema::isSupportedVersion(0u) &&
-              !CharacterAnatomySchema::isSupportedVersion(5u) &&
+              !CharacterAnatomySchema::isSupportedVersion(6u) &&
               !CharacterAnatomySchema::isSupportedVersion(16u),
-          "supported schema version range is exactly [1, 4]");
+          "supported schema version range is exactly [1, 5]");
 
     CharacterAnatomyProfile profile = CharacterAnatomyProfile::defaultHuman();
     std::string error;
@@ -203,9 +204,9 @@ static void testSchemaVersionsAndValidationSeparation() {
     check(!oldVersion.validate(&error),
           "validate rejects non-current schema version after sanitize");
     CharacterAnatomyProfile futureVersion = profile;
-    futureVersion.schemaVersion = 5u;
+    futureVersion.schemaVersion = 6u;
     futureVersion.sanitize();
-    check(futureVersion.schemaVersion == 5u,
+    check(futureVersion.schemaVersion == 6u,
           "sanitize preserves unsupported future schemaVersion without loss");
     check(!futureVersion.validate(&error),
           "validate rejects unsupported future schemaVersion");
@@ -222,7 +223,8 @@ static void testSchemaVersionsAndValidationSeparation() {
           "missing schemaVersion is interpreted as legacy v1");
     for (const char* valid :
          {"{\"schemaVersion\":1}", "{\"schemaVersion\":2}",
-          "{\"schemaVersion\":3}", "{\"schemaVersion\":4}"}) {
+          "{\"schemaVersion\":3}", "{\"schemaVersion\":4}",
+          "{\"schemaVersion\":5}"}) {
         geojson::Value node = parseJson(valid);
         check(CharacterAnatomySchema::parseVersion(node, parsed, &error) &&
                   parsed == static_cast<uint32_t>(valid[17] - '0'),
@@ -232,7 +234,7 @@ static void testSchemaVersionsAndValidationSeparation() {
         "{\"schemaVersion\":0}",       "{\"schemaVersion\":-1}",
         "{\"schemaVersion\":1.5}",     "{\"schemaVersion\":\"2\"}",
         "{\"schemaVersion\":null}",    "{\"schemaVersion\":true}",
-        "{\"schemaVersion\":5}",       "{\"schemaVersion\":16}",
+        "{\"schemaVersion\":6}",       "{\"schemaVersion\":16}",
         "{\"schemaVersion\":999999}",  "{\"schemaVersion\":[2]}"};
     for (const char* json : invalidVersions) {
         geojson::Value node = parseJson(json);
@@ -278,17 +280,26 @@ static void testSchemaVersionsAndValidationSeparation() {
                                    migratedLegacyFlag) &&
               !migratedLegacyFlag,
           "v2 -> v3 -> v4 stamps schema 4 and pins legacy chromophore path");
+    geojson::Value migratedV5;
+    check(CharacterAnatomySchema::migrateV4ToV5(migratedV4, migratedV5,
+                                                &error),
+          "explicit v4 -> v5 migration succeeds");
+    double v5Version = 0.0;
+    check(documentJsonReadNumber(migratedV5, "schemaVersion", v5Version) &&
+              v5Version == 5.0 &&
+              documentJsonMember(migratedV5, "hair") != nullptr,
+          "v4 -> v5 stamps schema 5 and installs neutral hair block");
     geojson::Value migratedDirect;
     check(CharacterAnatomySchema::migrateToCurrent(parseJson("{}"),
                                                    migratedDirect, &error),
-          "missing schemaVersion migrates to v4");
+          "missing schemaVersion migrates to v5");
     check(documentJsonString(migratedDirect) ==
-              documentJsonString(migratedV4),
-          "missing/1 -> 2 -> 3 -> 4 chain matches explicit v3 -> v4 result");
+              documentJsonString(migratedV5),
+          "missing/1 -> 2 -> 3 -> 4 -> 5 chain matches explicit chain result");
 
     // Unsupported future version rejects without mutating output/target.
     geojson::Value futureDoc = parseJson(
-        "{\"schemaVersion\":5,\"futureField\":{\"x\":1},\"skin\":"
+        "{\"schemaVersion\":6,\"futureField\":{\"x\":1},\"skin\":"
         "{\"regions\":\"future\"}}");
     geojson::Value sentinel = parseJson("{\"kept\":true}");
     error.clear();
@@ -301,12 +312,12 @@ static void testSchemaVersionsAndValidationSeparation() {
 
     CharacterAnatomyProfile target = profile;
     target.skin.melanin = 0.12f;
-    target.schemaVersion = 4u;
+    target.schemaVersion = 5u;
     error.clear();
     check(!target.fromJson(futureDoc, &error) && !error.empty(),
           "fromJson rejects unsupported future schema version");
     check(closef(target.skin.melanin, 0.12f) &&
-              target.schemaVersion == 4u,
+              target.schemaVersion == 5u,
           "failed fromJson leaves destination profile unchanged");
 }
 
@@ -682,17 +693,19 @@ static void testCanonicalDeterminismAndHashStability() {
     // Exact fixed canonical hash for the v3 default profile (stability pin).
     CharacterAnatomyProfile defaults = CharacterAnatomyProfile::defaultHuman();
     const uint64_t defaultHash = defaults.contentHash();
-    constexpr uint64_t kExpectedDefaultAnatomyHashV4 = 44527006187585358ull;
+    constexpr uint64_t kExpectedDefaultAnatomyHashV5 = 9474397929893647082ull;
     std::cout << "DEFAULT_ANATOMY_HASH=" << defaultHash << "\n";
-    check(defaultHash == kExpectedDefaultAnatomyHashV4,
-          "schema-4 default profile content hash matches pinned value");
+    check(defaultHash == kExpectedDefaultAnatomyHashV5,
+          "schema-5 default profile content hash matches pinned value");
     check(defaults.canonicalJson() == documentJsonString(defaults.toJson()),
           "default canonical serialization matches toJson");
-    check(defaults.canonicalJson().find("\"schemaVersion\": 4") !=
+    check(defaults.canonicalJson().find("\"schemaVersion\": 5") !=
               std::string::npos &&
               defaults.canonicalJson().find("\"generation\"") !=
+                  std::string::npos &&
+              defaults.canonicalJson().find("\"hair\"") !=
                   std::string::npos,
-          "canonical JSON has explicit schemaVersion 4, pigmentation and generation");
+          "canonical JSON has explicit schemaVersion 5, hair, pigmentation and generation");
 
     // Negative zero normalizes identically to +0.
     CharacterAnatomyProfile negZero = defaults;
@@ -1034,12 +1047,12 @@ static void testSchema3GenerationMetadata() {
                   members.end());
     CharacterAnatomyProfile migrated;
     check(migrated.fromJson(v2Json, &error) &&
-              migrated.schemaVersion == 4u &&
+              migrated.schemaVersion == 5u &&
               !migrated.variation.generated &&
               migrated.canonicalJson() == v2.canonicalJson() &&
               migrated.contentHash() == v2.contentHash(),
-          "schema-2 document migrates to schema 4 with legacy pigmentation and "
-          "stable values/hash");
+          "schema-2 document migrates to schema 5 with legacy pigmentation, "
+          "neutral hair and stable values/hash");
     // Malformed schema-3 generation block rejects without mutating target.
     geojson::Value malformed = profile.toJson();
     documentJsonSetMember(malformed, "generation", parseJson("\"bad\""));
@@ -1049,9 +1062,9 @@ static void testSchema3GenerationMetadata() {
               closef(target.skin.melanin, 0.23f),
           "malformed generation block rejected without mutating destination");
     check(!CharacterAnatomyProfile{}.fromJson(
-              parseJson("{\"schemaVersion\":6}"), &error) &&
+              parseJson("{\"schemaVersion\":7}"), &error) &&
               !error.empty(),
-          "schema version 6 rejected before interpretation");
+          "schema version 7 rejected before interpretation");
 }
 
 int main() {
